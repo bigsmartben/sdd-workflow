@@ -1,8 +1,8 @@
-"""``speckit-install``: write the global ``sdd-init`` Skill for a host.
+"""``sdd install``: write the global ``sdd-init`` Skill for a host.
 
 This is the only host bootstrap step::
 
-    uvx --from <source> speckit-install [--dest <dir>] [--source <spec>]
+    uvx --from <source> sdd install [--dest <dir>] [--source <spec>]
 
 It writes ``<dest>/sdd-init/SKILL.md`` with the pinned engine source baked
 in and never touches any project.
@@ -15,11 +15,11 @@ import os
 import sys
 from pathlib import Path
 
-from .._assets import _locate_core_pack, _repo_root
-from .._file_policy import prepare_init_root
-from ..file_helper import FileHelper, FileHelperError
-from .render import read_template_text
-from .source import SourceResolutionError, engine_command, resolve_pinned_source
+from ._assets import _locate_core_pack, _repo_root
+from ._file_policy import prepare_init_root
+from .core.render import read_template_text
+from .core.source import SourceResolutionError, engine_command, resolve_pinned_source
+from .file_helper import FileHelper, FileHelperError
 
 SKILL_NAME = "sdd-init"
 PLACEHOLDER = "{{PINNED_SOURCE}}"
@@ -70,7 +70,7 @@ def install_init_skill(dest: Path, source: str) -> Path:
     return target
 
 
-def main(argv: list[str] | None = None) -> None:
+def run(argv: list[str]) -> None:
     if os.name == "nt":
         for stream in (sys.stdout, sys.stderr):
             try:
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> None:
             except (AttributeError, ValueError, OSError):
                 pass
     parser = argparse.ArgumentParser(
-        prog="speckit-install", description="Write the global sdd-init Skill.", allow_abbrev=False,
+        prog="sdd install", description="Write the global sdd-init Skill.", allow_abbrev=False,
     )
     parser.add_argument("--dest", type=Path, help="Global Skill directory (default: ~/.agents/skills).")
     parser.add_argument("--source", help="Pinned engine source, if not discoverable from the installed package.")
@@ -91,7 +91,3 @@ def main(argv: list[str] | None = None) -> None:
         parser.exit(1, f"Error: {exc}\n")
     print(f"sdd-init Skill written to {target}")
     print(f"Pinned engine: {engine_command(pinned)}")
-
-
-if __name__ == "__main__":
-    main()

@@ -8,8 +8,9 @@ from .core._commands import register as register_core
 from .workflows._commands import register as register_workflow
 
 app = typer.Typer(
-    name="speckit",
+    name="sdd",
     help="Install and run the Spec Kit Core workflow.",
+    epilog="Use sdd install to write the global sdd-init Skill (see sdd install --help).",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -17,7 +18,7 @@ app = typer.Typer(
 
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"speckit {get_speckit_version()}")
+        typer.echo(f"sdd {get_speckit_version()}")
         raise typer.Exit()
 
 

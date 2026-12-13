@@ -200,7 +200,7 @@ Core Workflow Engine
 
 Core never starts an agent process. The Harness drives the run, and the engine
 hands work to it through persisted requests. In this section, `<engine>` is the
-pinned engine invocation `uvx --from <source> speckit` defined in
+pinned engine invocation `uvx --from <source> sdd` defined in
 [Distribution and Invocation](#distribution-and-invocation).
 
 1. `<engine> workflow run speckit --input spec=... --json` starts a run. The
@@ -276,21 +276,14 @@ rewrite them. Rendering is covered by deterministic tests.
 
 ## Distribution and Invocation
 
-Spec Kit installs no system command. Users never run `uv tool install`, and no
-`specify` or `speckit` command is placed on `PATH`. The `specify` console
-script is removed from the package.
-
-The package still declares two console scripts, used only through `uvx`:
-
-| Entry point | Purpose |
-| --- | --- |
-| `speckit-install` | Host bootstrap: write the global `sdd-init` Skill. |
-| `speckit` | Core engine and Core operations, called by `sdd-init` and by the Harness during a workflow run. |
+SDD Workflow installs no system command. Users do not need `uv tool install`.
+The package declares a single console script, `sdd`, for both host bootstrap
+and Core operations through `uvx`.
 
 **Host bootstrap.** The only manual step on a host machine is:
 
 ```text
-uvx --from <source> speckit-install [--dest <dir>]
+uvx --from <source> sdd install [--dest <dir>]
 ```
 
 - `<source>` is the package source. SDD Workflow is not published to PyPI,
@@ -299,17 +292,17 @@ uvx --from <source> speckit-install [--dest <dir>]
 - `--dest` defaults to `~/.agents/skills/`, the open Agent Skills user
   location. Users whose Harness reads another global Skill directory pass it
   with `--dest`. Core does not know any Harness-specific directory.
-- `speckit-install` writes `<dest>/sdd-init/SKILL.md` and bakes in a
+- `sdd install` writes `<dest>/sdd-init/SKILL.md` and bakes in a
   **pinned source**: the Git URL and resolved commit from the package's PEP 610
   `direct_url.json`. If the source cannot be resolved, for example from a
   local wheel, `--source <spec>` is required.
-- Re-running `speckit-install` with a newer `<source>` upgrades the global
+- Re-running `sdd install` with a newer `<source>` upgrades the global
   Skill. It never touches projects.
 
 **Engine invocation.** Every engine and Core call uses the pinned source:
 
 ```text
-<engine> = uvx --from <pinned source> speckit
+<engine> = uvx --from <pinned source> sdd
 ```
 
 | Command | Purpose |
@@ -324,9 +317,9 @@ uvx --from <source> speckit-install [--dest <dir>]
 
 Version rules:
 
-- A project records its pinned source in `.specify/core.json`. All engine calls
-  for that project use the recorded source, so the engine version always
-  matches the installed Core assets.
+- A project records its pinned source and engine invocation in
+  `.specify/core.json`. Until an upgrade is approved, use that source so
+  the engine matches the installed Core assets.
 - A newer global `sdd-init` upgrades a project only when the user runs it
   in that project and approves the upgrade, which re-runs `core install`.
 - Pins use the resolved commit, so `uvx` can reuse its cache without network
@@ -420,7 +413,7 @@ They map to repository paths as follows:
 | Logical component | Repository path |
 | --- | --- |
 | `workflow-engine/` | `src/specify_cli/workflows/` (engine, expressions, retained steps, run commands) |
-| `speckit` and `speckit-install` entry points, Core operations | `src/specify_cli/` (`command_check.py`, `command_version.py`, new `core/`) |
+| `sdd` entry point, Core operations | `src/specify_cli/` (`command_install.py`, `command_check.py`, `command_version.py`, `core/`) |
 | `workflows/speckit/` | `workflows/speckit/` |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
 | `skills/sdd-init/` | `skills/sdd-init/SKILL.md` |
@@ -503,7 +496,7 @@ The restructuring is complete only when:
 - the current Core Workflow runs without any Agent/Harness integration package;
 - the current core instruction set is fully available after `sdd-init`;
 - on a host with `uv` and `git`,
-  `uvx --from <source> speckit-install` followed by `sdd-init` onboards a
+  `uvx --from <source> sdd install` followed by `sdd-init` onboards a
   project, and no Spec Kit command is added to `PATH`;
 - `workflow.yml` retains its workflow content and usage within the
   [Freeze Boundary](#freeze-boundary);
@@ -530,7 +523,7 @@ The restructuring is complete only when:
 | D1 | Harness drives execution through the handoff protocol; Core never launches agent processes. | *confirmed* |
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
 | D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
-| D4 | No system command. `uvx --from <source> speckit-install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the engine runs on demand as `uvx --from <pinned source> speckit` with `version`, `check`, `core`, and the run-time `workflow` commands. | *confirmed* |
+| D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
 | D5 | Only the `speckit` workflow and the general built-in step types listed above are retained. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 

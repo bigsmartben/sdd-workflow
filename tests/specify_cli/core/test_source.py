@@ -76,4 +76,4 @@ def test_invalid_explicit_sources_are_rejected(value: str) -> None:
 
 
 def test_engine_command() -> None:
-    assert engine_command("git+https://h/r@abc") == "uvx --from git+https://h/r@abc speckit"
+    assert engine_command("git+https://h/r@abc") == "uvx --from git+https://h/r@abc sdd"

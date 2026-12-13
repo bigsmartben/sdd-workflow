@@ -19,21 +19,15 @@ only connects them to this Harness; it never edits Core assets by hand.
 Every Core call in this Skill uses the pinned engine:
 
 ```text
-ENGINE = uvx --from {{PINNED_SOURCE}} speckit
+ENGINE = uvx --from {{PINNED_SOURCE}} sdd
 ```
 
 If the project already has `.specify/core.json`, read its `source` field. If
 the pin cannot be determined, report the problem and stop. When the pin differs
-from the one above, tell the user which version each side uses and ask whether
-to upgrade the project. Without approval, use the project's recorded source
-as `ENGINE` and keep its existing runtime
-requirements; do not run `core install`. Before upgrading a legacy project,
-review modified Skills and any Harness copies that still call the old scripts.
-Ask how to migrate those customizations before removing their dependencies.
-Before upgrading from `speckit-` Skill names, finish active runs with their
-existing engine: pending requests retain their original Skill names. Review
-preserved or untracked project Skills and any old global or Harness-side
-copies separately; Core does not remove those copies.
+from the one above, tell the user which source each side uses and ask whether
+to upgrade the project in place. Without approval, use
+`uvx --from <recorded source> sdd` as `ENGINE` and do not run `core install`.
+Review locally modified Skills and any Harness copies before upgrading.
 
 ## Onboard
 

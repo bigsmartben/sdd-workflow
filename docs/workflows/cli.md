@@ -1,9 +1,9 @@
 # Workflow CLI and Harness handoff
 
-Every command below runs through `uvx --from <pinned-source> speckit`, where
+Every command below runs through `uvx --from <pinned-source> sdd`, where
 `<pinned-source>` is the `source` stored in `.specify/core.json`.
 
-| Command after `speckit` | Purpose |
+| Command after `sdd` | Purpose |
 | --- | --- |
 | `workflow list` | List project-local workflow definitions. |
 | `workflow info <id>` | Inspect a local definition and step graph. |

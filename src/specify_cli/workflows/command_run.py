@@ -1,4 +1,4 @@
-"""Command handler for ``speckit workflow run``."""
+"""Command handler for ``sdd workflow run``."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def workflow_run(
 
         if not print_pending_request(state):
             cli.console.print(
-                f"\nResume with: [cyan]speckit workflow resume {state.run_id}[/cyan]"
+                f"\nResume with: [cyan]sdd workflow resume {state.run_id}[/cyan]"
             )
 
     raise cli.typer.Exit(cli._run_outcome_exit_code(state.status.value))

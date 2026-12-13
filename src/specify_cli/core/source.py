@@ -1,6 +1,6 @@
 """Resolve the pinned package source used to invoke the Core engine.
 
-The engine is invoked as ``uvx --from <pinned source> speckit``. The pinned
+The engine is invoked as ``uvx --from <pinned source> sdd``. The pinned
 source is derived from the installed distribution's PEP 610
 ``direct_url.json``: a Git URL plus its resolved commit, or a remote archive
 URL. Anything else (a local wheel, a local directory, or a registry install)
@@ -92,4 +92,4 @@ def resolve_pinned_source(explicit: str | None = None) -> str:
 
 def engine_command(source: str) -> str:
     """Return the engine invocation for *source*."""
-    return f"uvx --from {source} speckit"
+    return f"uvx --from {source} sdd"

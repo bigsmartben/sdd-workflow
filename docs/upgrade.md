@@ -16,10 +16,7 @@ reported as preserved or skipped instead of forcing replacement. Put
 template customizations in `.specify/templates/overrides/` and verify your
 Harness discovers the updated Skills.
 
-Skill names now use the `sdd-` prefix; CLI commands and workflow operation
-names are unchanged. Finish active workflow runs with their existing engine
-before upgrading: a pending request retains its original Skill name and ID.
-On upgrade, unmodified managed `speckit-` project Skills are removed, while
-modified or untracked files are preserved for review. The global installer
-writes `sdd-init` but does not remove an existing `speckit-init` or any
-Harness-managed copies; review and remove those separately when appropriate.
+The package exports only `sdd`. Run `uvx --from <new-source> sdd install`
+to refresh the global `sdd-init` Skill in place, then invoke it in the
+target project's Harness to update the existing Core installation.
+Workflow IDs and operation names are unchanged.

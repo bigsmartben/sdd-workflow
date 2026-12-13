@@ -1,4 +1,4 @@
-"""Implementation of ``speckit core install``."""
+"""Implementation of ``sdd core install``."""
 
 from __future__ import annotations
 

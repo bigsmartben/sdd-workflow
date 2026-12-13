@@ -1,4 +1,4 @@
-"""Shared infrastructure and registration for ``speckit workflow`` commands.
+"""Shared infrastructure and registration for ``sdd workflow`` commands.
 
 Decorated handlers live in command modules matching the CLI surface.
 """

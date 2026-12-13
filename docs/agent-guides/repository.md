@@ -39,7 +39,7 @@ Use this checkout's own environment:
 
 ```powershell
 uv sync --extra test
-.\.venv\Scripts\speckit.exe --help
+.\.venv\Scripts\sdd.exe --help
 .\.venv\Scripts\python.exe -m pytest <affected-test-paths> -q
 ```
 
@@ -52,7 +52,7 @@ another checkout's editable install.
 For reproducible installation, prefer a commit SHA:
 
 ```powershell
-uvx --from "git+https://github.com/bigsmartben/sdd-workflow@<commit-sha>" speckit-install
+uvx --from "git+https://github.com/bigsmartben/sdd-workflow@<commit-sha>" sdd install
 ```
 
 When explicitly authorized to release, follow the
@@ -60,7 +60,7 @@ When explicitly authorized to release, follow the
 from the validated `v<version>` tag:
 
 ```powershell
-uvx --from "git+https://github.com/bigsmartben/sdd-workflow@v<version>" speckit-install
+uvx --from "git+https://github.com/bigsmartben/sdd-workflow@v<version>" sdd install
 ```
 
 Invoke `sdd-init` inside the Harness. Project engine calls use the

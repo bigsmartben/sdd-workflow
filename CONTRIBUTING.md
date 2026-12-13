@@ -37,7 +37,7 @@ On [GitHub Codespaces](https://github.com/features/codespaces) it's even simpler
 
 1. Clone `bigsmartben/sdd-workflow`, using your own fork if you need a writable copy
 1. Set up this checkout's `.venv` using the [local development guide](docs/how-to/local-development.md)
-1. Make sure the CLI works: `.venv/bin/speckit --help` (Windows PowerShell: `.\.venv\Scripts\speckit.exe --help`)
+1. Make sure the CLI works: `.venv/bin/sdd --help` (Windows PowerShell: `.\.venv\Scripts\sdd.exe --help`)
 1. Create a new branch (see [Branch naming](#branch-naming) below)
 1. Make your change, add tests, and make sure everything still works
 1. Test the CLI functionality with a sample project if relevant

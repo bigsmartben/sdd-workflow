@@ -8,7 +8,7 @@ To run workflow commands or scripts from elsewhere, set `SPECIFY_INIT_DIR`
 to the member directory containing `.specify/`:
 
 ```bash
-SPECIFY_INIT_DIR=apps/web uvx --from '<web-project-pin>' speckit workflow list
+SPECIFY_INIT_DIR=apps/web uvx --from '<web-project-pin>' sdd workflow list
 ```
 
 On PowerShell, set `$env:SPECIFY_INIT_DIR = 'apps/web'` before the command

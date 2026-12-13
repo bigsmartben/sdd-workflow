@@ -1,14 +1,15 @@
 # Core CLI architecture
 
-The package exports `speckit` and `speckit-install`. They are invoked through
-`uvx`; project and user installs do not add commands to `PATH`.
+The package exports only `sdd`, invoked through `uvx`. Project and user
+Skill installs do not add commands to `PATH`.
 See the [target design](core-workflow-only.md) for the public inventory.
 
 ## Ownership
 
-- `_cli.py` constructs the engine's Typer app and registers `check`, `version`,
-  `core`, and `workflow`. The one-shot `core/installer_cli.py` bootstrap uses
-  `argparse` and does not load the engine CLI or workflow registry.
+- `__init__.py` routes `sdd install` to `command_install.py`. This one-shot
+  bootstrap uses `argparse` without loading the engine CLI or workflow
+  registry. For other commands, `_cli.py` constructs the Typer app and
+  registers `check`, `version`, `core`, and `workflow`.
 - Each registered command lives in `command_<name>.py` in its owning package.
   `core/_commands.py` and `workflows/_commands.py` register their groups and
   contain related CLI helpers. Avoid re-exporting individual commands.

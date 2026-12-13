@@ -56,14 +56,11 @@ def test_wheel_contains_only_core(wheel):
         (metadata,) = [p for p in paths if p.endswith(".dist-info/entry_points.txt")]
         config = configparser.ConfigParser()
         config.read_string(archive.read(metadata).decode("utf-8"))
-    assert dict(config["console_scripts"]) == {
-        "speckit": "specify_cli:main",
-        "speckit-install": "specify_cli.core.installer_cli:main",
-    }
+    assert dict(config["console_scripts"]) == {"sdd": "specify_cli:main"}
     modules = {p.removeprefix(PREFIX).split("/", 1)[0] for p in paths if p.startswith(PREFIX)}
     assert modules == {
         "__init__.py", "_assets.py", "_cli.py", "_console.py", "_file_handles.py", "_file_policy.py",
-        "_json_cli.py", "_project.py", "_windows_abi.py", "command_check.py",
+        "_json_cli.py", "_project.py", "_windows_abi.py", "command_check.py", "command_install.py",
         "command_version.py", "core", "core_pack", "file_helper.py", "workflows",
     }
     assets = {p.removeprefix(PREFIX + "core_pack/") for p in paths if p.startswith(PREFIX + "core_pack/")}
@@ -101,19 +98,23 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         PYTHONUTF8="1",
         PATH=str(bin_dir) + os.pathsep + env["PATH"],
     )
-    executables = ("specify", "speckit", "speckit-install")
+    executables = ("sdd", "specify", "speckit", "speckit-install")
     before = {name: shutil.which(name, path=env["PATH"]) for name in executables}
-    run("uvx", "--from", str(wheel), "speckit-install", "--dest", str(global_skills),
+    assert "sdd install" in run("uvx", "--from", str(wheel), "sdd", "--help", cwd=project, env=env)
+    run("uvx", "--from", str(wheel), "sdd", "install", "--dest", str(global_skills),
         "--source", PIN, cwd=project, env=env)
-    assert f"uvx --from {PIN} speckit" in (
+    assert list(project.iterdir()) == []
+    assert f"ENGINE = uvx --from {PIN} sdd\n" in (
         global_skills / "sdd-init" / "SKILL.md"
     ).read_text(encoding="utf-8")
 
     def engine(*args, expected=0):
-        return json.loads(run("uvx", "--from", str(wheel), "speckit", *args, "--json",
+        return json.loads(run("uvx", "--from", str(wheel), "sdd", *args, "--json",
                               cwd=project, env=env, expected=expected))
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
+    core_state = json.loads((project / ".specify" / "core.json").read_text(encoding="utf-8"))
+    assert core_state["engine"] == f"uvx --from {PIN} sdd"
     align = (project / ".specify" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
@@ -136,6 +137,10 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         return engine("workflow", "complete", run_id, "--request", request["request_id"],
                       "--status", status, *args, expected=expected)
 
+    upgraded_pin = PIN.rsplit("@", 1)[0] + "@" + "a" * 40
+    assert engine("core", "install", "--source", upgraded_pin)["source"] == upgraded_pin
+    updated_state = json.loads((project / ".specify" / "core.json").read_text(encoding="utf-8"))
+    assert updated_state["engine"] == f"uvx --from {upgraded_pin} sdd"
     assert next_action()["request"] == start["request"]
     first_gate = complete("sdd-specify")
     assert first_gate["gate"]["step_id"] == "review-spec"
@@ -144,7 +149,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert next_action()["request"]["skill"] == "sdd-tasks"
     state = project / ".specify" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
-    run("uvx", "--from", str(wheel), "speckit", "workflow", "complete", run_id,
+    run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
         "--request", start["request"]["request_id"], "--status", "completed", "--json",
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint

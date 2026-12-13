@@ -57,8 +57,8 @@ class TestWorkflowStartupArtifacts:
 
     def _invoke(self, project_dir, arguments, transport="runner"):
         if transport == "subprocess":
-            executable = shutil.which("speckit", path=str(Path(sys.executable).parent))
-            assert executable is not None, "checkout's speckit executable is required"
+            executable = shutil.which("sdd", path=str(Path(sys.executable).parent))
+            assert executable is not None, "checkout's sdd executable is required"
             result = subprocess.run(
                 [str(Path(executable).absolute()), "workflow", *arguments],
                 cwd=project_dir, input="",

@@ -1,4 +1,4 @@
-"""Command handler for ``speckit workflow list``."""
+"""Command handler for ``sdd workflow list``."""
 
 from . import _commands as cli
 from ._operation_list import list_workflows

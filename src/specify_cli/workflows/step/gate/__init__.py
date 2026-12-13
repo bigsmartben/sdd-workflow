@@ -258,7 +258,7 @@ class GateStep(StepBase):
                 # and ``WorkflowEngine.resume`` turn a propagated
                 # KeyboardInterrupt into ``RunStatus.PAUSED`` plus a
                 # ``workflow_interrupted`` log event, so the operator can pick
-                # the run back up with ``speckit workflow resume``. Swallowing it here produced a
+                # the run back up with ``sdd workflow resume``. Swallowing it here produced a
                 # *decision* instead -- ``on_reject`` then fired, usually
                 # aborting the whole run -- which is the one outcome an
                 # interrupted reviewer did not choose. Re-raise so the gate

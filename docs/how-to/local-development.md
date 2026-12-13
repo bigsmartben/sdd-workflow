@@ -4,7 +4,7 @@ Use the checkout's own environment:
 
 ```bash
 uv sync --extra test
-uv run speckit --help
+uv run sdd --help
 uv run pytest tests
 ```
 

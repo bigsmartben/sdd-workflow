@@ -1,4 +1,4 @@
-"""Command handler for ``speckit workflow definition``."""
+"""Command handler for ``sdd workflow definition``."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ._storage import WorkflowStorageError, validate_workflow_storage
 def _require_json_flag(json_output: bool) -> None:
     if not json_output:
         print(
-            "speckit workflow definition requires --json for now; "
+            "sdd workflow definition requires --json for now; "
             "text output is not yet implemented.",
             file=sys.stderr,
         )

@@ -6,7 +6,7 @@ SDD Workflow는 명세 기반 개발을 위한 Skill 9개와 재개 가능한 �
 `uv`와 Git을 준비하고, 이 저장소에서 검증된 커밋 또는 태그를 사용하여 설치합니다.
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
 Harness에서 프로젝트를 열고 `sdd-init`을 실행합니다. Core 파일은 `.specify/`에

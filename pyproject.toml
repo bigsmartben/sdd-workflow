@@ -17,8 +17,7 @@ Repository = "https://github.com/bigsmartben/sdd-workflow"
 Issues = "https://github.com/bigsmartben/sdd-workflow/issues"
 
 [project.scripts]
-speckit = "specify_cli:main"
-speckit-install = "specify_cli.core.installer_cli:main"
+sdd = "specify_cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -39,7 +38,7 @@ packages = ["src/specify_cli"]
 # Command templates
 "templates/commands" = "specify_cli/core_pack/commands"
 "scripts/python" = "specify_cli/core_pack/scripts/python"
-# Global host bootstrap Skill written by `speckit-install`
+# Global host bootstrap Skill written by `sdd install`
 "skills/sdd-init" = "specify_cli/core_pack/skills/sdd-init"
 # Harness handoff contracts
 "contracts" = "specify_cli/core_pack/contracts"

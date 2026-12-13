@@ -11,7 +11,7 @@ With `uv` and Git available, install the global onboarding Skill from a
 tested commit or release tag in this repository. No global CLI install is needed:
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
 Open the project in your Harness and invoke `sdd-init`. It installs the

@@ -24,5 +24,5 @@ Actions' built-in token and does not publish to PyPI.
 After the workflow succeeds, install from the release tag:
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<tag>' sdd install
 ```

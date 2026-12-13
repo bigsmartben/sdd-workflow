@@ -1,7 +1,14 @@
 """Spec Kit Core. The global Skill bootstrap does not load the engine CLI."""
 
+import sys
+
 
 def main() -> None:
+    if sys.argv[1:2] == ["install"]:
+        from .command_install import run
+
+        run(sys.argv[2:])
+        return
     from ._cli import app
 
     app()

@@ -1,4 +1,4 @@
-"""CLI adapter for ``speckit check``."""
+"""CLI adapter for ``sdd check``."""
 
 from __future__ import annotations
 

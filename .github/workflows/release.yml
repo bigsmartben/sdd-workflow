@@ -96,7 +96,7 @@ jobs:
           ## Install
 
           \`\`\`bash
-          uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@${VERSION}' speckit-install
+          uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@${VERSION}' sdd install
           \`\`\`
 
           Open the project in your Harness and invoke \`sdd-init\`.

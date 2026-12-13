@@ -6,7 +6,7 @@ SDD Workflow 提供九个用于规格驱动开发的 Skill，以及可暂停和�
 安装 `uv` 和 Git 后，只需一条 `uvx` 命令即可安装全局引导 Skill，无需先安装项目 CLI。请选择本仓库已验证的提交或标签：
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
 在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.specify/`，

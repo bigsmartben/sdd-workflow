@@ -661,7 +661,7 @@ class RunState:
     def definition_path(self) -> Path:
         """Snapshot of the workflow definition the run was started with.
 
-        Storage contract: ``resume`` and ``speckit workflow definition`` both
+        Storage contract: ``resume`` and ``sdd workflow definition`` both
         read this file, so its location and persisted shape must not change.
         """
         return self.runs_dir / "workflow.yml"
@@ -781,7 +781,7 @@ class RunState:
 
         Validates ``run_id`` against ``_RUN_ID_PATTERN`` *before* building
         the lookup path. Without this guard, a caller passing a value like
-        ``../escape`` (e.g. via ``speckit workflow resume`` CLI argument)
+        ``../escape`` (e.g. via ``sdd workflow resume`` CLI argument)
         would interpolate path-traversal segments into
         ``runs_dir`` below, letting ``state_path.exists()`` probe arbitrary
         paths and ``json.load`` read attacker-planted JSON from outside
@@ -1049,7 +1049,7 @@ class WorkflowEngine:
 
         # Persist the definition the run was started with. Storage contract
         # (see RunState.definition_path): read by resume and by
-        # `speckit workflow definition`; do not change location or content.
+        # `sdd workflow definition`; do not change location or content.
         state.runs_dir.mkdir(parents=True, exist_ok=True)
         with open(state.definition_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(definition.data, f, sort_keys=False, allow_unicode=True)

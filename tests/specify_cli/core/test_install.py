@@ -84,7 +84,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
 
     state = json.loads((tmp_path / CORE_STATE_FILE).read_text(encoding="utf-8"))
     assert state["source"] == SOURCE
-    assert state["engine"] == f"uvx --from {SOURCE} speckit"
+    assert state["engine"] == f"uvx --from {SOURCE} sdd"
     assert state["script"] == "py"
     assert result.constitution_created
     assert TASKS_SKILL in result.written

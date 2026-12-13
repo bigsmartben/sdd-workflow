@@ -8,7 +8,7 @@
 
 Set up this checkout's `.venv` using the [local development guide](https://github.com/bigsmartben/sdd-workflow/blob/main/docs/how-to/local-development.md). Run commands from the checkout root.
 
-- [ ] Tested locally with `.venv/bin/speckit --help` (Windows PowerShell: `.\.venv\Scripts\speckit.exe --help`)
+- [ ] Tested locally with `.venv/bin/sdd --help` (Windows PowerShell: `.\.venv\Scripts\sdd.exe --help`)
 - [ ] Ran relevant existing tests with `.venv/bin/python -m pytest tests -q` (Windows PowerShell: `.\.venv\Scripts\python.exe -m pytest tests -q`); use affected test paths for focused checks and `LC_ALL=en_US.UTF-8` on macOS
 - [ ] Tested with a sample project (if applicable)
 

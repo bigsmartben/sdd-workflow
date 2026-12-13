@@ -6,7 +6,7 @@ SDD Workflow は仕様駆動開発向けの 9 つの Skill と、再開可能な
 `uv` と Git を用意し、このリポジトリの検証済みコミットまたはタグから導入します。
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
 Harness でプロジェクトを開き、`sdd-init` を実行します。

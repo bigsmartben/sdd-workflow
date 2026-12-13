@@ -1,4 +1,4 @@
-"""Command handler for ``speckit workflow info``."""
+"""Command handler for ``sdd workflow info``."""
 
 from . import _commands as cli
 from .engine import load_workflow_id, validate_workflow

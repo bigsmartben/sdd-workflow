@@ -1,4 +1,4 @@
-"""Shared infrastructure and registration for ``speckit core`` commands.
+"""Shared infrastructure and registration for ``sdd core`` commands.
 
 Command handlers live in ``command_*.py`` modules. Installation behavior lives
 in the Typer-free :mod:`specify_cli.core.install` module, following

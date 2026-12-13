@@ -7,7 +7,7 @@ tested SHA or tag from `bigsmartben/sdd-workflow` in the command below. The
 unqualified PyPI package belongs to a different repository.
 
 ```bash
-uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
+uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
 This one `uvx` command writes `sdd-init/SKILL.md` to `~/.agents/skills/`;
@@ -30,9 +30,9 @@ loading, and Skill discovery are checked. A new or changed Harness connection
 also checks prerequisites and verifies [one handoff, a human gate decision,
 and checkpoint recovery](workflows/cli.md) in a separate scratch project.
 
-The project stores its pin in `.specify/core.json`. Invoke the engine as
-`uvx --from <pinned-source> speckit`, substituting that recorded source.
-`speckit check` checks for `uv`, `uvx`, and Git. Project Skills run Python 3.11
+The project stores its pin and engine invocation in `.specify/core.json`.
+For a new installation, the engine is `uvx --from <pinned-source> sdd`.
+`sdd check` checks for `uv`, `uvx`, and Git. Project Skills run Python 3.11
 or newer through `uv run --no-project`, without using or changing the host
 project's Python environment. Core does not require Bash or PowerShell.
 The first invocation may download an interpreter or tool environment;

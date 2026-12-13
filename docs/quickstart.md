@@ -9,7 +9,7 @@ The Harness starts the engine using the `source` value in
 `.specify/core.json`:
 
 ```bash
-uvx --from '<pinned-source>' speckit workflow run speckit --input 'spec=Add a keyboard shortcut to save drafts' --json
+uvx --from '<pinned-source>' sdd workflow run speckit --input 'spec=Add a keyboard shortcut to save drafts' --json
 ```
 
 The first request names `sdd-specify`. After the Harness completes that
