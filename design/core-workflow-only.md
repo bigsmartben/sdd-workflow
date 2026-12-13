@@ -344,9 +344,13 @@ Harness onboarding is performed by the global `speckit-init` Skill inside the
 target Harness. It is the only Harness-facing onboarding mechanism.
 
 `speckit-init` checks native discovery, invocation, permissions, and project
-instructions. It runs `<engine> check` and `<engine> core install`, preserving
-the project's pin unless the user approves a change. Only Core materializes
-the workflow, templates, Python scripts, and complete Skill set.
+instructions. It reads `<engine> core status --json` before deciding to
+install. It runs `<engine> check` and `<engine> core install` for a first
+install, missing managed files, or an approved pin change. If the user
+declines a pin change, it keeps the recorded engine and never installs.
+An existing installation at the selected pin with no missing managed files
+is reused; report modified files rather than rewriting them. Only Core
+materializes the workflow, templates, Python scripts, and complete Skill set.
 
 If the Harness discovers `.specify/skills/` and dispatches requests by `skill`
 and `args`, no duplicate Skills or mapping are needed. Otherwise, prefer a
@@ -357,11 +361,11 @@ instead of duplicating it. Preserve unrelated instructions and obtain
 approval before replacing existing customizations.
 
 Every onboarding checks Skill visibility, Core file status, and workflow
-loading. For a new or changed setup without prior verification, use a
-separate scratch project to exercise request completion, a human gate
-decision, and checkpoint recovery. An unchanged, previously verified setup
-does not start a test run. Report what was verified, any conflicts or
-unverified behavior, and how to remove only the onboarding changes.
+loading. An unchanged, previously verified setup needs only these checks.
+For a new or changed setup, also check prerequisites and use a separate
+scratch project to exercise request completion, a human gate decision, and
+checkpoint recovery. Report what was verified, any conflicts or unverified
+behavior, and how to remove only the onboarding changes.
 
 The Skill may generate a local connection configuration, but that configuration
 must not become a Core-owned integration registry or adapter framework.

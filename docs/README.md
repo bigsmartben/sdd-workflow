@@ -1,7 +1,14 @@
-# Documentation
+# SDD Workflow documentation
 
-The documentation site is built with DocFX. Install DocFX, then run
-`docfx docs/docfx.json` from the repository root. The output is `docs/_site/`.
-Update `toc.yml` when a page moves, and use this repository's pinned Git
-source in examples. To enable deployment, configure GitHub Pages to use
-GitHub Actions and set the repository variable `DOCS_PAGES_ENABLED` to `true`.
+Read these Markdown guides in the repository; no site build is required.
+
+| Goal | Guides |
+| --- | --- |
+| Get started | [Installation](installation.md), [Quickstart](quickstart.md), [Upgrades](upgrade.md) |
+| Understand Core | [Core assets](overview/core.md), [SDD Skills](reference/agentic-sdd.md) |
+| Use workflows | [Overview](workflows/overview.md), [CLI and Harness handoff](workflows/cli.md) |
+| Author workflows | [Authoring](workflows/developing.md), [Step types](workflow-steps/types.md), [Expressions](workflows/expressions.md) |
+| Apply SDD | [How-to guides](how-to/index.md) |
+
+Use relative links between repository pages and this repository's pinned
+Git source in installation examples.

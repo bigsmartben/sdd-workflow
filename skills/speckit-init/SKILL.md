@@ -22,25 +22,34 @@ Every Core call in this Skill uses the pinned engine:
 ENGINE = uvx --from {{PINNED_SOURCE}} speckit
 ```
 
-If the project already has `.specify/core.json`, read its `source` field. When
-it differs from the pinned source above, tell the user which version each side
-uses and ask whether to upgrade the project. Without approval, use the
-project's recorded source as `ENGINE` and keep its existing runtime
+If the project already has `.specify/core.json`, read its `source` field. If
+the pin cannot be determined, report the problem and stop. When the pin differs
+from the one above, tell the user which version each side uses and ask whether
+to upgrade the project. Without approval, use the project's recorded source
+as `ENGINE` and keep its existing runtime
 requirements; do not run `core install`. Before upgrading a legacy project,
 review modified Skills and any Harness copies that still call the old scripts.
 Ask how to migrate those customizations before removing their dependencies.
 
 ## Onboard
 
-1. **Check the project and Harness.** Read existing agent instructions and
-   confirm native project Skill discovery, invocation, shell access, and
-   permissions from the Harness's own configuration or documentation.
-   Run `ENGINE check` from the project root. Stop if it fails. Core Skills
-   use Python through `uv`, independently of the host project environment.
-2. **Install Core in the project root** unless a pin change was declined.
-   Only `ENGINE core install --json` materializes the managed files and
-   all nine Skills in `.specify/skills/`. Report removed legacy scripts and
-   any preserved or skipped files; never use `--force` without approval.
+1. **Inspect the project and Harness.** From the project root, run
+   `ENGINE core status --json` with the selected engine. Exit 1 with
+   `ok: true` and `installed: false` means Core is not installed; stop and
+   report other failures. Read existing agent instructions and use the
+   Harness's native configuration to check Skill discovery, invocation,
+   shell access, and permissions.
+2. **Install only when needed.** Run `ENGINE check` and then
+   `ENGINE core install --json` only for a first install, to repair missing
+   managed files at the selected pin, or for an approved pin change.
+   Stop if the prerequisite check fails. Do not install if a pin change
+   was declined, even to repair files; report the missing files instead.
+   Reuse an installation at the selected pin when `installed` is true and
+   `missing` is empty. Report `modified` files without rewriting them.
+   Recheck status after installation and report removed, preserved, or
+   skipped files. If Core is still not installed or managed files are still
+   missing, stop before changing Harness configuration. Never use `--force`
+   without approval.
 3. **Expose only what the Harness needs.** If it already discovers
    `.specify/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
@@ -52,15 +61,16 @@ Ask how to migrate those customizations before removing their dependencies.
    pinned source, plus any native invocation details. Keep these additions
    in the project's Harness configuration. Preserve unrelated content and
    ask before replacing any differing existing Skill or local guidance.
-4. **Verify and report.** Confirm all nine Skills are discoverable,
-   `ENGINE core status --json` reports an installed Core with no missing
-   files, and `ENGINE workflow info speckit` loads. For a new or changed
-   discovery, dispatch, runtime, or permissions setup not already verified, also
-   exercise the handoff below in a separate scratch project. Do not start a
-   test run for a previously verified, unchanged setup. Report the pin and
-   version, local changes or conflicts, and whether the handoff was verified,
-   reused, or could not be verified. To undo onboarding, use
-   `ENGINE core uninstall` and remove only the Harness-side additions you made.
+4. **Verify and report.** Confirm all nine Skills are discoverable and
+   `ENGINE workflow info speckit` loads. If either check fails, report the
+   blocker and stop. If both pass and the previously verified setup is
+   unchanged, do not start a test run. For an unverified setup or a change to
+   discovery, dispatch, runtime, or permissions, run `ENGINE check` if not
+   already run; verify the handoff below in a separate scratch project only
+   if it passes. Report the pin and version, local changes or conflicts, and
+   whether handoff verification was performed, reused, or unavailable. To
+   undo onboarding, use `ENGINE core uninstall` and remove only the
+   Harness-side additions you made.
 
 ## Handoff for first-time verification
 

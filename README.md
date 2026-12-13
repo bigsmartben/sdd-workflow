@@ -34,8 +34,8 @@ project's language and remember confirmed terms in `.specify/memory/domain.md`.
 `speckit-constitution`, `speckit-clarify`, `speckit-checklist`,
 `speckit-analyze`, and `speckit-converge` are also available as individual Skills.
 
-See [installation](docs/installation.md), the [quickstart](docs/quickstart.md),
-the [workflow CLI](docs/workflows/cli.md), and [upgrading Core](docs/upgrade.md).
+See the [documentation index](docs/README.md) for installation, the quickstart,
+the workflow CLI, and upgrades.
 For repository changes, see [CONTRIBUTING.md](CONTRIBUTING.md).
 See [NOTICE.md](NOTICE.md) for attribution and [LICENSE](LICENSE) for the MIT terms.
 

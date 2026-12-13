@@ -273,7 +273,10 @@ dispatch needs no redundant Skill copies or mapping. Check that a Harness
 requiring local configuration gets only the necessary connection. A new or
 changed setup must exercise one real handoff, a human gate decision, and
 checkpoint recovery in a scratch project; a verified, unchanged setup must
-not start another test run. Record the exact OS and shell versions.
+reuse the installation without reinstalling or starting another test run.
+Check that missing managed files can be repaired at the same pin, but that
+declining a pin change leaves the installation untouched. Record the exact
+OS and shell versions.
 
 #### Reporting results
 
