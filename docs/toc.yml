@@ -1,0 +1,26 @@
+- name: Overview
+  href: index.md
+- name: Install Core
+  href: installation.md
+- name: Quickstart
+  href: quickstart.md
+- name: Upgrade
+  href: upgrade.md
+- name: Core assets
+  href: overview/core.md
+- name: SDD Skills
+  href: reference/agentic-sdd.md
+- name: Workflows
+  items:
+    - name: Overview
+      href: workflows/overview.md
+    - name: CLI and handoff
+      href: workflows/cli.md
+    - name: Authoring
+      href: workflows/developing.md
+    - name: Step types
+      href: workflow-steps/types.md
+    - name: Expressions
+      href: workflows/expressions.md
+- name: How-to guides
+  href: how-to/index.md

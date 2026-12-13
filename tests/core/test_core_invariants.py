@@ -1,0 +1,161 @@
+"""Frozen Core invariants for the Core Workflow-only restructuring.
+
+See ``design/core-workflow-only.md`` (Freeze Boundary). These assertions must
+hold before, during, and after every migration phase.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
+WORKFLOW_FILE = REPO_ROOT / "workflows" / "speckit" / "workflow.yml"
+
+CORE_COMMANDS = (
+    "align",
+    "analyze",
+    "checklist",
+    "clarify",
+    "constitution",
+    "converge",
+    "implement",
+    "specify",
+    "tasks",
+)
+
+EXPECTED_SCRIPTS = {
+    "align": "resolve-template align-template --json",
+    "analyze": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "checklist": "check-prerequisites --json --template checklist-template",
+    "clarify": "check-prerequisites --json --require-contract",
+    "constitution": "resolve-template constitution-template --json",
+    "converge": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "specify": "resolve-template spec-template --json",
+    "tasks": "setup-tasks --json",
+}
+
+EXPECTED_HANDOFFS = {
+    "align": [],
+    "analyze": [],
+    "checklist": [],
+    "clarify": ["speckit.tasks"],
+    "constitution": ["speckit.specify"],
+    "converge": [],
+    "implement": [],
+    "specify": ["speckit.tasks", "speckit.clarify"],
+    "tasks": ["speckit.analyze", "speckit.implement"],
+}
+
+ARTIFACT_TEMPLATES = (
+    "align-template.md",
+    "checklist-template.md",
+    "constitution-template.md",
+    "prototype-template.md",
+    "quickstart-template.md",
+    "spec-template.md",
+    "tasks-template.md",
+)
+
+
+def _frontmatter(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---"), path
+    end = text.index("\n---", 3)
+    return yaml.safe_load(text[3:end]) or {}
+
+
+def test_core_command_set_is_complete() -> None:
+    names = sorted(p.stem for p in COMMANDS_DIR.glob("*.md"))
+    assert names == sorted(CORE_COMMANDS)
+
+
+def test_core_commands_keep_python_script_contracts() -> None:
+    for name in CORE_COMMANDS:
+        frontmatter = _frontmatter(COMMANDS_DIR / f"{name}.md")
+        assert "scripts" not in frontmatter, name
+        script, *args = frontmatter["script"].split()
+        path = Path(script)
+        assert path.parent.as_posix() == "scripts/python" and path.suffix == ".py", name
+        assert " ".join([path.stem.replace("_", "-"), *args]) == EXPECTED_SCRIPTS[name], name
+        assert (REPO_ROOT / path).is_file(), name
+
+
+def test_core_command_handoffs_are_frozen() -> None:
+    for name in CORE_COMMANDS:
+        handoffs = _frontmatter(COMMANDS_DIR / f"{name}.md").get("handoffs") or []
+        assert [h["agent"] for h in handoffs] == EXPECTED_HANDOFFS[name], name
+        for handoff in handoffs:
+            assert handoff.get("label"), name
+            assert handoff.get("prompt"), name
+
+
+def test_speckit_workflow_shape_is_frozen() -> None:
+    data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
+    assert data["workflow"]["id"] == "speckit"
+    steps = data["steps"]
+    assert [s["id"] for s in steps] == ["specify", "review-spec", "tasks", "implement"]
+    assert [s.get("command") for s in steps] == [
+        "speckit.specify",
+        None,
+        "speckit.tasks",
+        "speckit.implement",
+    ]
+    for step in steps:
+        if step.get("command"):
+            assert step["input"] == {"args": "{{ inputs.spec }}"}, step["id"]
+    gate = steps[1]
+    assert gate["type"] == "gate"
+    assert gate["verdict_input"] == "speckit_review_spec_verdict"
+    assert gate["message"] == (
+        "Review the generated specification and UAT contract before task generation."
+    )
+    assert gate["options"] == ["approve", "reject"]
+    assert gate["on_reject"] == "abort"
+    inputs = data["inputs"]
+    assert inputs["spec"]["required"] is True
+    assert inputs["speckit_review_spec_verdict"]["default"] == ""
+
+
+def test_speckit_workflow_is_integration_neutral() -> None:
+    data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
+    assert "integrations" not in (data.get("requires") or {})
+    assert "integration" not in data["inputs"]
+    for step in data["steps"]:
+        assert "integration" not in step, step["id"]
+
+
+def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
+    forbidden = (
+        "extensions.yml",
+        "hooks.before_",
+        "hooks.after_",
+        "Extension Hooks",
+        "extension hook",
+        ".specify/presets",
+        ".specify/extensions",
+        "Pre-Execution Checks",
+        "Post-Execution Checks",
+    )
+    for name in CORE_COMMANDS:
+        text = (COMMANDS_DIR / f"{name}.md").read_text(encoding="utf-8")
+        lowered = text.lower()
+        for token in forbidden:
+            assert token.lower() not in lowered, (name, token)
+
+
+def test_core_artifact_templates_exist() -> None:
+    for name in ARTIFACT_TEMPLATES:
+        assert (REPO_ROOT / "templates" / name).is_file(), name
+
+
+def test_core_script_sources_only_ship_python() -> None:
+    scripts = REPO_ROOT / "scripts"
+    assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
+        f"python/{name}.py" for name in (
+            "common", "check_prerequisites", "create_new_feature", "resolve_template", "setup_tasks"
+        )
+    }

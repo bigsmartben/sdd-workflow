@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Check tasks prerequisites and resolve the tasks template."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+try:
+    from common import (
+        FeaturePaths,
+        TemplateResolutionError,
+        format_speckit_command,
+        get_feature_paths,
+        resolve_template,
+        resolve_template_content,
+    )
+except ImportError:  # pragma: no cover - direct execution from unusual cwd
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from common import (
+        FeaturePaths,
+        TemplateResolutionError,
+        format_speckit_command,
+        get_feature_paths,
+        resolve_template,
+        resolve_template_content,
+    )
+
+
+def _json_line(payload: object) -> str:
+    # ASCII escapes keep the JSON intact on a legacy Windows stdout code page.
+    return json.dumps(payload, ensure_ascii=True, separators=(",", ":")) + "\n"
+
+
+def _help_text(argv0: str) -> str:
+    return f"""Usage: {argv0} [--json]
+  --json    Output results in JSON format
+  --help    Show this help message
+"""
+
+
+def _available_docs(paths: FeaturePaths) -> list[str]:
+    return ["spec.md", "prototype.html", "quickstart.md"]
+
+
+def _status_marker(ok: bool) -> str:
+    """Return the status glyph, downgraded to ASCII when stdout cannot encode it.
+
+    On Windows sys.stdout falls back to the ANSI code page whenever it is not a
+    console - a pipe or a file redirect, which is how agents and workflow steps
+    invoke these scripts - and U+2713 is unencodable in cp1252, so printing it
+    raised UnicodeEncodeError and aborted the report mid-listing.
+    Fall back to "[OK]"/"[FAIL]" for those streams.
+    """
+    glyph = "✓" if ok else "✗"
+    try:
+        glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except (LookupError, UnicodeEncodeError):
+        return "[OK]" if ok else "[FAIL]"
+    return glyph
+
+
+def _check_file(path: Path, description: str) -> None:
+    print(f"  {_status_marker(path.is_file())} {description}")
+
+
+def _require_nonempty(path: Path, description: str, paths: FeaturePaths) -> bool:
+    if not path.is_file():
+        print(f"ERROR: {description} not found in {paths.feature_dir}", file=sys.stderr)
+        print(
+            f"Run {format_speckit_command('specify', paths.repo_root)} first "
+            "to create the frozen requirement contract.",
+            file=sys.stderr,
+        )
+        return False
+    if path.stat().st_size == 0:
+        print(f"ERROR: {description} is empty in {paths.feature_dir}", file=sys.stderr)
+        print(
+            f"Rerun {format_speckit_command('specify', paths.repo_root)} "
+            f"to regenerate {description}.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    json_mode = False
+    for arg in list(argv if argv is not None else sys.argv[1:]):
+        if arg == "--json":
+            json_mode = True
+        elif arg in {"--help", "-h"}:
+            sys.stdout.write(_help_text(sys.argv[0]))
+            return 0
+        else:
+            print(f"ERROR: Unknown option '{arg}'", file=sys.stderr)
+            return 1
+
+    try:
+        paths = get_feature_paths(script_file=Path(__file__))
+    except SystemExit as exc:
+        if exc.code == 0:
+            return 0
+        print("ERROR: Failed to resolve feature paths", file=sys.stderr)
+        return int(exc.code) if isinstance(exc.code, int) else 1
+
+    required = (
+        (paths.feature_spec, "spec.md"),
+        (paths.prototype, "prototype.html"),
+        (paths.quickstart, "quickstart.md"),
+    )
+    if not all(_require_nonempty(path, name, paths) for path, name in required):
+        return 1
+
+    docs = _available_docs(paths)
+
+    try:
+        tasks_template_content = resolve_template_content(
+            "tasks-template", paths.repo_root
+        )
+    except TemplateResolutionError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    if tasks_template_content is None:
+        print(
+            "ERROR: Could not resolve required tasks-template from the template "
+            f"override stack for {paths.repo_root}",
+            file=sys.stderr,
+        )
+        print(
+            "Template 'tasks-template' was not found in "
+            ".specify/templates/overrides/ or .specify/templates/. Add an override "
+            "at .specify/templates/overrides/tasks-template.md, or run the "
+            "speckit-init skill to install Spec Kit Core into this project.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if json_mode:
+        tasks_template = resolve_template("tasks-template", paths.repo_root)
+        sys.stdout.write(
+            _json_line(
+                {
+                    "FEATURE_DIR": str(paths.feature_dir),
+                    "FEATURE_SPEC": str(paths.feature_spec),
+                    "PROTOTYPE": str(paths.prototype),
+                    "QUICKSTART": str(paths.quickstart),
+                    "AVAILABLE_DOCS": docs,
+                    "TASKS_TEMPLATE": str(tasks_template) if tasks_template else "",
+                    "TASKS_TEMPLATE_CONTENT": tasks_template_content,
+                }
+            )
+        )
+    else:
+        tasks_template = resolve_template("tasks-template", paths.repo_root)
+        print(f"FEATURE_DIR: {paths.feature_dir}")
+        print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
+        print("AVAILABLE_DOCS:")
+        _check_file(paths.feature_spec, "spec.md")
+        _check_file(paths.prototype, "prototype.html")
+        _check_file(paths.quickstart, "quickstart.md")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

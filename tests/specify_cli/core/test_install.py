@@ -1,0 +1,304 @@
+"""Tests for Core install, status, and uninstall operations."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from specify_cli.core.install import (
+    CORE_STATE_FILE,
+    LOCK_FILE,
+    CoreInstallError,
+    core_install,
+    core_status,
+    core_uninstall,
+    plan_core_files,
+)
+from specify_cli.core.manifest import CoreManifest
+from tests.script_helpers import clean_env, write_feature_json
+
+SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
+TASKS_SKILL = ".specify/skills/speckit-tasks/SKILL.md"
+
+
+def _install(root: Path, **kwargs):
+    return core_install(root, source=SOURCE, **kwargs)
+
+
+def _track_legacy_files(root: Path, *paths: str) -> None:
+    manifest = CoreManifest.load_project(root)
+    content = b"previously managed\n"
+    for rel in paths:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        manifest.record_installed_file(rel, hashlib.sha256(content).hexdigest(), written=True)
+    manifest.save()
+    state_path = root / CORE_STATE_FILE
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state.update(script="ps", source="git+https://github.com/bigsmartben/sdd-workflow@aaaaaaaa")
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+
+def _can_symlink(tmp_path: Path) -> bool:
+    try:
+        (tmp_path / "probe-link").symlink_to(tmp_path)
+    except (OSError, NotImplementedError):
+        return False
+    (tmp_path / "probe-link").unlink()
+    return True
+
+
+def test_install_materializes_core(tmp_path: Path) -> None:
+    result = _install(tmp_path)
+
+    specify = tmp_path / ".specify"
+    assert sorted(p.name for p in (specify / "skills").iterdir()) == [
+        "speckit-align",
+        "speckit-analyze",
+        "speckit-checklist",
+        "speckit-clarify",
+        "speckit-constitution",
+        "speckit-converge",
+        "speckit-implement",
+        "speckit-specify",
+        "speckit-tasks",
+    ]
+    assert (specify / "templates" / "spec-template.md").is_file()
+    assert not (specify / "templates" / "vscode-settings.json").exists()
+    assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
+    assert (specify / "scripts" / "python" / "common.py").is_file()
+    assert (specify / "workflows" / "speckit" / "workflow.yml").is_file()
+    assert (specify / "memory" / "constitution.md").is_file()
+    assert not (specify / "memory" / "domain.md").exists()
+    assert "feature.json" in (specify / ".gitignore").read_text(encoding="utf-8")
+    for path in (specify / "templates").iterdir():
+        assert "__SPECKIT_COMMAND_" not in path.read_text(encoding="utf-8")
+
+    state = json.loads((tmp_path / CORE_STATE_FILE).read_text(encoding="utf-8"))
+    assert state["source"] == SOURCE
+    assert state["engine"] == f"uvx --from {SOURCE} speckit"
+    assert state["script"] == "py"
+    assert result.constitution_created
+    assert TASKS_SKILL in result.written
+    assert (specify / "core.manifest.json").is_file()
+
+
+def test_installed_workflow_loads(tmp_path: Path) -> None:
+    from specify_cli.workflows.engine import WorkflowEngine
+
+    _install(tmp_path)
+
+    assert WorkflowEngine(tmp_path).load_workflow("speckit").id == "speckit"
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path: Path) -> None:
+    _install(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
+        encoding="utf-8",
+    )
+    skill = (tmp_path / ".specify" / "skills" / "speckit-align" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    command, = re.findall(r"`([^`\n]+align-template --json)`", skill)
+    result = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["TEMPLATE_CONTENT"] == (
+        tmp_path / ".specify" / "templates" / "align-template.md"
+    ).read_text(encoding="utf-8")
+    assert not (tmp_path / ".venv").exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -> None:
+    _install(tmp_path)
+    (tmp_path / "specs" / "001-功能").mkdir(parents=True)
+    write_feature_json(tmp_path, "specs/001-功能")
+    skill = (tmp_path / ".specify" / "skills" / "speckit-analyze" / "SKILL.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)
+    result = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        env={**clean_env(), "PYTHONUTF8": "0"}, timeout=30, check=False,
+    )
+    assert result.returncode == 1
+    assert not result.stdout
+    assert "spec.md not found" in result.stderr
+    assert "001-功能" in result.stderr
+
+
+def test_reinstall_is_idempotent_and_preserves_user_edits(tmp_path: Path) -> None:
+    _install(tmp_path)
+    constitution = tmp_path / ".specify" / "memory" / "constitution.md"
+    constitution.write_text("my constitution", encoding="utf-8")
+    skill = tmp_path / TASKS_SKILL
+    skill.write_text("edited", encoding="utf-8")
+
+    result = _install(tmp_path)
+
+    assert result.written == []
+    assert result.preserved == [TASKS_SKILL]
+    assert skill.read_text(encoding="utf-8") == "edited"
+    assert constitution.read_text(encoding="utf-8") == "my constitution"
+    assert not result.constitution_created
+    assert core_status(tmp_path).modified == [TASKS_SKILL]
+
+
+def test_force_overwrites_user_edits(tmp_path: Path) -> None:
+    _install(tmp_path)
+    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+
+    result = _install(tmp_path, force=True)
+
+    assert result.written == [TASKS_SKILL]
+    assert core_status(tmp_path).modified == []
+
+
+def test_untracked_existing_file_is_skipped_unless_forced(tmp_path: Path) -> None:
+    existing = tmp_path / TASKS_SKILL
+    existing.parent.mkdir(parents=True)
+    existing.write_text("mine", encoding="utf-8")
+
+    result = _install(tmp_path)
+    assert TASKS_SKILL in result.skipped
+    assert existing.read_text(encoding="utf-8") == "mine"
+
+    forced = _install(tmp_path, force=True)
+    assert TASKS_SKILL in forced.written
+    assert existing.read_text(encoding="utf-8") != "mine"
+
+
+def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) -> None:
+    _install(tmp_path)
+    removed = ".specify/scripts/powershell/setup-tasks.ps1"
+    modified = ".specify/scripts/powershell/common.ps1"
+    bash = ".specify/scripts/bash/common.sh"
+    untracked = ".specify/scripts/powershell/custom.ps1"
+    _track_legacy_files(tmp_path, removed, modified, bash, TASKS_SKILL)
+    (tmp_path / modified).write_text("customized", encoding="utf-8")
+    (tmp_path / untracked).write_text("untracked", encoding="utf-8")
+    assert core_status(tmp_path).script_type == "ps"
+
+    result = _install(tmp_path)
+
+    assert result.removed == [bash, removed]
+    assert result.stale_preserved == [modified]
+    assert (tmp_path / modified).read_text(encoding="utf-8") == "customized"
+    assert (tmp_path / untracked).read_text(encoding="utf-8") == "untracked"
+    assert not (tmp_path / removed).exists()
+    assert not (tmp_path / bash).exists()
+    assert "uv run --no-project" in (tmp_path / TASKS_SKILL).read_text(encoding="utf-8")
+    status = core_status(tmp_path)
+    assert status.script_type == "py"
+    assert status.source == SOURCE
+    assert not status.modified
+    assert not status.missing
+
+
+def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:
+    if not _can_symlink(tmp_path):
+        pytest.skip("symlinks unavailable")
+    project = tmp_path / "project"
+    project.mkdir()
+    _install(project)
+    _track_legacy_files(project, ".specify/scripts/bash/common.sh")
+    scripts = project / ".specify" / "scripts" / "bash"
+    outside = tmp_path / "outside"
+    scripts.rename(outside)
+    scripts.symlink_to(outside, target_is_directory=True)
+
+    assert ".specify/scripts/bash/common.sh" in core_status(project).modified
+    result = _install(project, force=True)
+
+    assert ".specify/scripts/bash/common.sh" in result.stale_preserved
+    assert (outside / "common.sh").is_file()
+
+
+def test_status_reports_missing_and_uninstalled(tmp_path: Path) -> None:
+    assert not core_status(tmp_path).installed
+
+    _install(tmp_path)
+    (tmp_path / TASKS_SKILL).unlink()
+    status = core_status(tmp_path)
+
+    assert status.installed
+    assert status.source == SOURCE
+    assert status.script_type == "py"
+    assert status.missing == [TASKS_SKILL]
+
+
+def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
+    _install(tmp_path)
+    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+    run_state = tmp_path / ".specify" / "workflows" / "runs" / "r1" / "state.json"
+    run_state.parent.mkdir(parents=True)
+    run_state.write_text("{}", encoding="utf-8")
+
+    result = core_uninstall(tmp_path)
+
+    assert result.preserved == [TASKS_SKILL]
+    assert CORE_STATE_FILE in result.removed
+    assert (tmp_path / TASKS_SKILL).exists()
+    assert (tmp_path / ".specify" / "memory" / "constitution.md").exists()
+    assert run_state.exists()
+    assert not (tmp_path / ".specify" / "templates").exists()
+    assert not (tmp_path / ".specify" / "core.manifest.json").exists()
+    assert (tmp_path / LOCK_FILE).is_file()
+    assert not core_status(tmp_path).installed
+
+
+def test_uninstall_force_removes_modified_files(tmp_path: Path) -> None:
+    _install(tmp_path)
+    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+
+    result = core_uninstall(tmp_path, force=True)
+
+    assert result.preserved == []
+    assert not (tmp_path / ".specify" / "skills").exists()
+
+
+def test_uninstall_without_install_fails(tmp_path: Path) -> None:
+    with pytest.raises(CoreInstallError, match="not installed"):
+        core_uninstall(tmp_path)
+
+
+def test_install_rejects_missing_project_and_bad_inputs(tmp_path: Path) -> None:
+    with pytest.raises(CoreInstallError, match="does not exist"):
+        _install(tmp_path / "missing")
+    with pytest.raises(CoreInstallError):
+        core_install(tmp_path, source="-x")
+    assert not (tmp_path / ".specify" / "core.json").exists()
+
+
+def test_symlinked_managed_directory_is_never_written(tmp_path: Path) -> None:
+    if not _can_symlink(tmp_path):
+        pytest.skip("symlinks unavailable")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    project = tmp_path / "project"
+    (project / ".specify").mkdir(parents=True)
+    (project / ".specify" / "skills").symlink_to(outside, target_is_directory=True)
+
+    result = _install(project)
+
+    assert TASKS_SKILL in result.skipped
+    assert list(outside.iterdir()) == []
+
+
+def test_plan_is_deterministic() -> None:
+    first = plan_core_files(version="1.0.0")
+    second = plan_core_files(version="1.0.0")
+
+    assert first == second
+    assert len({item.rel for item in first}) == len(first)

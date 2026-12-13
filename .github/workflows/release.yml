@@ -1,0 +1,120 @@
+name: Create Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    if: github.repository == 'bigsmartben/sdd-workflow'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: '$VERSION' is not a valid release tag (expected vX.Y.Z)"
+            exit 1
+          fi
+          echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building release for $VERSION"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Verify tag matches package version
+        env:
+          VERSION: ${{ steps.version.outputs.tag }}
+        run: |
+          PACKAGE_VERSION=$(sed -nE 's/^version = "([^"]+)"$/\1/p' pyproject.toml)
+          if [ "$VERSION" != "v$PACKAGE_VERSION" ]; then
+            echo "Error: Tag '$VERSION' does not match package version '$PACKAGE_VERSION'"
+            exit 1
+          fi
+
+      - name: Build and verify the Core wheel
+        run: |
+          uv build --wheel
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "${wheels[0]}" ]; then
+            echo "Error: Expected exactly one Core wheel in dist/"
+            exit 1
+          fi
+          export SPECKIT_TEST_WHEEL_PATH="${wheels[0]}"
+          uv run --extra test pytest tests/contract/test_core_wheel.py -q
+        env:
+          SPECKIT_TEST_WHEEL: "1"
+
+      - name: Check if release already exists
+        id: check_release
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "Release $VERSION already exists, skipping..."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Release $VERSION does not exist, proceeding..."
+          fi
+        env:
+          VERSION: ${{ steps.version.outputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate release notes
+        if: steps.check_release.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.tag }}
+        run: |
+          # Find previous tag
+          PREVIOUS_TAG=$(git tag -l 'v*' --sort=-version:refname | grep -v "^${VERSION}$" | head -n 1)
+          if [ -z "$PREVIOUS_TAG" ]; then
+            PREVIOUS_TAG=""
+          fi
+
+          # Get commits since previous tag
+          if [ -z "$PREVIOUS_TAG" ]; then
+            COMMIT_COUNT=$(git rev-list --count HEAD)
+            if [ "$COMMIT_COUNT" -gt 20 ]; then
+              COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges HEAD~20..HEAD)
+            else
+              COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges)
+            fi
+          else
+            COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges "$PREVIOUS_TAG"..HEAD)
+          fi
+
+          cat > release_notes.md << NOTES_EOF
+          ## Install
+
+          \`\`\`bash
+          uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@${VERSION}' speckit-install
+          \`\`\`
+
+          Open the project in your Harness and invoke \`speckit-init\`.
+
+          NOTES_EOF
+
+          echo "## What's Changed" >> release_notes.md
+          echo "" >> release_notes.md
+          echo "$COMMITS" >> release_notes.md
+
+      - name: Create GitHub Release
+        if: steps.check_release.outputs.exists == 'false'
+        run: |
+          VERSION_NO_V=${VERSION#v}
+          gh release create "$VERSION" \
+            --title "SDD Workflow - $VERSION_NO_V" \
+            --notes-file release_notes.md \
+            dist/*.whl
+        env:
+          VERSION: ${{ steps.version.outputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
