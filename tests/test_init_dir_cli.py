@@ -8,7 +8,7 @@ project-scoped subcommand) and the `workflow run <file>` standalone-YAML path �
 so those can target a member project without `cd` too.
 
 The contract mirrors `tests/test_script_init_dir.py`: the value names
-the project root (the directory *containing* `.specify/`), relative paths
+the project root (the directory *containing* `.sdd/`), relative paths
 resolve against cwd, and an invalid value hard-errors with no silent fallback to
 cwd. See proposals/monorepo-support and github/spec-kit discussion #2834.
 
@@ -30,9 +30,9 @@ runner = CliRunner()
 
 
 def _make_project(root, name):
-    """Create <root>/<name>/.specify (the minimal Spec Kit project marker)."""
+    """Create <root>/<name>/.sdd (the minimal Spec Kit project marker)."""
     proj = root / name
-    (proj / ".specify").mkdir(parents=True)
+    (proj / ".sdd").mkdir(parents=True)
     return proj
 
 
@@ -54,7 +54,7 @@ def _workflow_yaml(wf_id):
 
 # ── chokepoint: _require_specify_project() via `workflow list` ───────────────
 # `workflow list` is the lightest subcommand routed through the chokepoint: it
-# resolves the project, then reads <project>/.specify/workflows/. An empty
+# resolves the project, then reads <project>/.sdd/workflows/. An empty
 # project prints "No local workflows"; a failed resolution prints the error
 # and exits non-zero.
 
@@ -98,7 +98,7 @@ def test_override_trusts_the_explicit_root_alias(tmp_path, monkeypatch):
     from specify_cli._project import resolve_specify_project_root
 
     project = _make_project(tmp_path, "web")
-    (project / ".specify" / "init-options.json").write_text(
+    (project / ".sdd" / "init-options.json").write_text(
         '{"allow_symlinks": false}', encoding="utf-8"
     )
     alias = tmp_path / "alias"
@@ -118,7 +118,7 @@ def test_cwd_marker_probe_propagates_permission_failure(tmp_path, monkeypatch):
     original = Path.lstat
 
     def deny_marker(path, *args, **kwargs):
-        if path == project / ".specify":
+        if path == project / ".sdd":
             raise PermissionError("marker access denied")
         return original(path, *args, **kwargs)
 
@@ -131,8 +131,8 @@ def test_cwd_marker_probe_propagates_permission_failure(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("fifo_path", "message"),
     [
-        (".specify", r"\.specify path exists but is not a directory"),
-        (".specify/init-options.json", r"Cannot read \.specify/init-options\.json"),
+        (".sdd", r"\.sdd path exists but is not a directory"),
+        (".sdd/init-options.json", r"Cannot read \.sdd/init-options\.json"),
     ],
 )
 def test_project_diagnostic_for_fifo(tmp_path, monkeypatch, fifo_path, message):
@@ -188,7 +188,7 @@ def test_override_nonexistent_errors_no_fallback(tmp_path, monkeypatch):
 
 
 def test_override_without_specify_errors_no_fallback(tmp_path, monkeypatch):
-    """A path that exists but lacks .specify/ hard-errors, no fallback."""
+    """A path that exists but lacks .sdd/ hard-errors, no fallback."""
     cwd_proj = _make_project(tmp_path, "cwd")
     nodot = tmp_path / "nodot"
     nodot.mkdir()
@@ -231,8 +231,8 @@ def test_override_redirects_workflow_run_file(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file)], catch_exceptions=False)
     assert result.exit_code == 0, result.output
-    assert (web / ".specify" / "workflows" / "runs").is_dir()
-    assert not (elsewhere / ".specify").exists()  # cwd was not used as the project
+    assert (web / ".sdd" / "workflows" / "runs").is_dir()
+    assert not (elsewhere / ".sdd").exists()  # cwd was not used as the project
 
 
 def test_override_invalid_errors_workflow_run_file(tmp_path, monkeypatch):
@@ -251,7 +251,7 @@ def test_override_invalid_errors_workflow_run_file(tmp_path, monkeypatch):
 
 
 def test_override_rejects_symlinked_specify(tmp_path, monkeypatch):
-    """`workflow run <file>` refuses a symlinked .specify under the override
+    """`workflow run <file>` refuses a symlinked .sdd under the override
     target, matching the guard the cwd path applies (the override resolver's
     is_dir() check follows symlinks, so this is re-checked on the override path)."""
     web = tmp_path / "web"
@@ -259,7 +259,7 @@ def test_override_rejects_symlinked_specify(tmp_path, monkeypatch):
     real = tmp_path / "real-specify"
     real.mkdir()
     try:
-        (web / ".specify").symlink_to(real, target_is_directory=True)
+        (web / ".sdd").symlink_to(real, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("Symlinks are not available in this environment")
     elsewhere = tmp_path / "elsewhere"
@@ -271,7 +271,7 @@ def test_override_rejects_symlinked_specify(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file)])
     assert result.exit_code != 0
-    assert "Refusing to use symlinked .specify path" in result.output
+    assert "Refusing to use symlinked .sdd path" in result.output
 
 
 def test_override_rejects_symlinked_specify_json_error_stays_off_stdout(tmp_path, monkeypatch):
@@ -281,7 +281,7 @@ def test_override_rejects_symlinked_specify_json_error_stays_off_stdout(tmp_path
     real = tmp_path / "real-specify"
     real.mkdir()
     try:
-        (web / ".specify").symlink_to(real, target_is_directory=True)
+        (web / ".sdd").symlink_to(real, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("Symlinks are not available in this environment")
     elsewhere = tmp_path / "elsewhere"
@@ -294,4 +294,4 @@ def test_override_rejects_symlinked_specify_json_error_stays_off_stdout(tmp_path
     result = runner.invoke(app, ["workflow", "run", str(workflow_file), "--json"])
     assert result.exit_code != 0
     assert result.stdout == ""
-    assert "Refusing to use symlinked .specify path" in result.stderr
+    assert "Refusing to use symlinked .sdd path" in result.stderr

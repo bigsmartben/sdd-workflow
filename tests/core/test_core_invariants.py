@@ -135,8 +135,8 @@ def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
         "hooks.after_",
         "Extension Hooks",
         "extension hook",
-        ".specify/presets",
-        ".specify/extensions",
+        ".sdd/presets",
+        ".sdd/extensions",
         "Pre-Execution Checks",
         "Post-Execution Checks",
     )

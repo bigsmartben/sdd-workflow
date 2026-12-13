@@ -113,14 +113,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                               cwd=project, env=env, expected=expected))
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
-    core_state = json.loads((project / ".specify" / "core.json").read_text(encoding="utf-8"))
+    core_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert core_state["engine"] == f"uvx --from {PIN} sdd"
-    align = (project / ".specify" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
+    align = (project / ".sdd" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
     assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "align-template.md").read_text(encoding="utf-8")
-    assert not (project / ".specify" / "templates" / "domain-template.md").exists()
-    assert {p.parent.name for p in (project / ".specify" / "skills").glob("*/SKILL.md")} == SKILLS
+    assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
+    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
     start = engine("workflow", "run", "speckit", "--input", "spec=Verify a local delivery")
@@ -139,7 +139,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
 
     upgraded_pin = PIN.rsplit("@", 1)[0] + "@" + "a" * 40
     assert engine("core", "install", "--source", upgraded_pin)["source"] == upgraded_pin
-    updated_state = json.loads((project / ".specify" / "core.json").read_text(encoding="utf-8"))
+    updated_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert updated_state["engine"] == f"uvx --from {upgraded_pin} sdd"
     assert next_action()["request"] == start["request"]
     first_gate = complete("sdd-specify")
@@ -147,7 +147,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert next_action()["type"] == "gate"
     engine("workflow", "resume", run_id, "--input", "speckit_review_spec_verdict=approve")
     assert next_action()["request"]["skill"] == "sdd-tasks"
-    state = project / ".specify" / "workflows" / "runs" / run_id / "state.json"
+    state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
     run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
         "--request", start["request"]["request_id"], "--status", "completed", "--json",
@@ -178,5 +178,6 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                       "speckit_review_spec_verdict=reject", expected=1)
     assert rejected["status"] == "aborted"
     assert next_action()["type"] == "none"
+    assert not (project / ".specify").exists()
     assert {name: shutil.which(name, path=env["PATH"]) for name in executables} == before
     assert not bin_dir.exists() or not list(bin_dir.iterdir())

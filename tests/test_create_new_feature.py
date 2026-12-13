@@ -17,7 +17,7 @@ SCRIPT = "create-new-feature"
 def repo(tmp_path: Path) -> Path:
     project = make_repo(tmp_path, "O'Brien [project]")
     install_scripts(project, SCRIPT)
-    templates = project / ".specify" / "templates"
+    templates = project / ".sdd" / "templates"
     templates.mkdir()
     (templates / "spec-template.md").write_bytes(b"# Default spec\r\n")
     return project
@@ -44,7 +44,7 @@ def test_dry_run_derives_feature_name_without_writing(repo, description, expecte
     assert json_stdout(result)["BRANCH_NAME"] == f"001-{expected}"
     assert ("Feature name is empty" in result.stderr) is (not expected)
     assert not (repo / "specs").exists()
-    assert not (repo / ".specify" / "feature.json").exists()
+    assert not (repo / ".sdd" / "feature.json").exists()
 
 
 @pytest.mark.parametrize(
@@ -121,7 +121,7 @@ def test_timestamp_takes_precedence_over_explicit_number(repo):
 
 
 def test_creates_from_override_and_persists_relative_feature_pin(repo):
-    overrides = repo / ".specify" / "templates" / "overrides"
+    overrides = repo / ".sdd" / "templates" / "overrides"
     overrides.mkdir()
     content = "# 功能\r\n"
     (overrides / "spec-template.md").write_bytes(content.encode("utf-8"))
@@ -133,13 +133,13 @@ def test_creates_from_override_and_persists_relative_feature_pin(repo):
     payload = json_stdout(result)
     assert payload["BRANCH_NAME"] == "001-添加用户"
     assert Path(payload["SPEC_FILE"]).read_bytes() == content.encode("utf-8")
-    assert (repo / ".specify" / "feature.json").read_bytes() == (
+    assert (repo / ".sdd" / "feature.json").read_bytes() == (
         '{"feature_directory":"specs/001-添加用户"}\n'.encode("utf-8")
     )
 
 
 def test_missing_template_warns_and_creates_empty_spec(repo):
-    (repo / ".specify" / "templates" / "spec-template.md").unlink()
+    (repo / ".sdd" / "templates" / "spec-template.md").unlink()
     result = invoke(repo, "x")
 
     assert result.returncode == 0, result.stderr
@@ -174,7 +174,7 @@ def test_lexical_pin_survives_symlinked_specs(repo, tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert (target / "001-x" / "spec.md").exists()
-    assert json.loads((repo / ".specify" / "feature.json").read_bytes()) == {
+    assert json.loads((repo / ".sdd" / "feature.json").read_bytes()) == {
         "feature_directory": "specs/001-x",
     }
 
@@ -197,7 +197,7 @@ def test_persist_feature_json_keeps_lf(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "write_text", windows_write_text)
     persist_feature_json(tmp_path, "specs/001-test")
 
-    assert (tmp_path / ".specify" / "feature.json").read_bytes() == b'{"feature_directory":"specs/001-test"}\n'
+    assert (tmp_path / ".sdd" / "feature.json").read_bytes() == b'{"feature_directory":"specs/001-test"}\n'
 
 
 def test_windows_persistence_hint_still_escapes_apostrophes():

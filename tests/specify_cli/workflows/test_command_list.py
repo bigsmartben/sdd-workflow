@@ -8,7 +8,7 @@ from specify_cli import app
 
 def test_list_reads_local_definitions_and_ignores_legacy_registry(project_dir, monkeypatch):
     monkeypatch.chdir(project_dir)
-    root = project_dir / ".specify" / "workflows"
+    root = project_dir / ".sdd" / "workflows"
     (root / ".registry").write_text("not JSON", encoding="utf-8")
     for directory in ("demo", "bad", "orphan", "runs"):
         (root / directory).mkdir()
@@ -30,7 +30,7 @@ def test_list_reads_local_definitions_and_ignores_legacy_registry(project_dir, m
 
 def test_list_missing_workflow_storage_is_read_only(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    marker = tmp_path / ".specify"
+    marker = tmp_path / ".sdd"
     marker.mkdir()
 
     result = CliRunner().invoke(app, ["workflow", "list"])
@@ -42,7 +42,7 @@ def test_list_missing_workflow_storage_is_read_only(tmp_path, monkeypatch):
 
 def test_list_refuses_symlinked_workflow_storage(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    marker = tmp_path / ".specify"
+    marker = tmp_path / ".sdd"
     marker.mkdir()
     try:
         (marker / "workflows").symlink_to(tmp_path, target_is_directory=True)
@@ -52,4 +52,4 @@ def test_list_refuses_symlinked_workflow_storage(tmp_path, monkeypatch):
     result = CliRunner().invoke(app, ["workflow", "list"])
 
     assert result.exit_code == 1
-    assert "symlinked .specify/workflows" in result.stderr
+    assert "symlinked .sdd/workflows" in result.stderr

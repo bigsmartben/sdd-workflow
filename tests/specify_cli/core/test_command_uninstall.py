@@ -20,9 +20,9 @@ def test_uninstall_removes_core_files(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
-    assert ".specify/core.json" in payload["removed"]
+    assert ".sdd/core.json" in payload["removed"]
     assert payload["preserved"] == []
-    assert not (tmp_path / ".specify" / "skills").exists()
+    assert not (tmp_path / ".sdd" / "skills").exists()
 
 
 def test_uninstall_fails_when_not_installed(tmp_path: Path) -> None:

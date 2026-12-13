@@ -40,13 +40,13 @@ def _status(project_dir, run_id):
 
 
 def _install(project_dir, workflow_id, body):
-    wf_dir = project_dir / ".specify" / "workflows" / workflow_id
+    wf_dir = project_dir / ".sdd" / "workflows" / workflow_id
     wf_dir.mkdir(parents=True, exist_ok=True)
     (wf_dir / "workflow.yml").write_text(body, encoding="utf-8")
 
 
 def _snapshot(project_dir, run_id) -> Path:
-    return project_dir / ".specify" / "workflows" / "runs" / run_id / "workflow.yml"
+    return project_dir / ".sdd" / "workflows" / "runs" / run_id / "workflow.yml"
 
 
 def _assert_json_error(result, fragment):
@@ -319,7 +319,7 @@ steps:
             _invoke(project_dir, ["workflow", "run", "gate-wf", "--json"]).stdout
         )
         before = _definition(project_dir, run["run_id"]).stdout
-        wf = project_dir / ".specify" / "workflows" / "gate-wf" / "workflow.yml"
+        wf = project_dir / ".sdd" / "workflows" / "gate-wf" / "workflow.yml"
         wf.write_text(
             GATE_WF.replace("approve\n    type", "renamed\n    type").replace(
                 'message: "Review"', 'message: "Changed"'
@@ -336,7 +336,7 @@ steps:
         run = json.loads(
             _invoke(project_dir, ["workflow", "run", "gate-wf", "--json"]).stdout
         )
-        (project_dir / ".specify" / "workflows" / "gate-wf" / "workflow.yml").unlink()
+        (project_dir / ".sdd" / "workflows" / "gate-wf" / "workflow.yml").unlink()
         result = _definition(project_dir, run["run_id"])
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["definition"]["workflow"]["id"] == "gate-wf"
@@ -575,10 +575,10 @@ class TestComposition:
     def test_callee_drift_frozen(self, project_dir):
         run = self._call_run(project_dir)
         before = _definition(project_dir, run["run_id"]).stdout
-        child = project_dir / ".specify" / "workflows" / "child" / "workflow.yml"
+        child = project_dir / ".sdd" / "workflows" / "child" / "workflow.yml"
         child.write_text(CHILD.replace("message: Review", "message: Changed"), encoding="utf-8")
         assert _definition(project_dir, run["run_id"]).stdout == before
-        (project_dir / ".specify" / "workflows" / "child" / "workflow.yml").unlink()
+        (project_dir / ".sdd" / "workflows" / "child" / "workflow.yml").unlink()
         after = _definition(project_dir, run["run_id"])
         assert after.exit_code == 0, after.output
         assert after.stdout == before
@@ -650,7 +650,7 @@ class TestComposition:
 
     def test_legacy_run_without_execution_tree(self, project_dir):
         run = self._call_run(project_dir)
-        state_path = project_dir / ".specify" / "workflows" / "runs" / run["run_id"] / "state.json"
+        state_path = project_dir / ".sdd" / "workflows" / "runs" / run["run_id"] / "state.json"
         state = json.loads(state_path.read_text())
         state.pop("execution", None)
         state_path.write_text(json.dumps(state), encoding="utf-8")
@@ -670,7 +670,7 @@ class TestNegative:
         _assert_json_error(_definition(temp_dir, "x"), "Not a Spec Kit project")
 
     def test_symlinked_workflow_runs_storage(self, project_dir, tmp_path):
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         runs_dir.mkdir(parents=True)
         runs_dir.rmdir()
         try:
@@ -680,7 +680,7 @@ class TestNegative:
                 raise
             pytest.skip(f"Symlink privilege unavailable: {exc}")
         result = _definition(project_dir, "run")
-        _assert_json_error(result, "Refusing to use symlinked .specify/workflows/runs path")
+        _assert_json_error(result, "Refusing to use symlinked .sdd/workflows/runs path")
 
     def test_invalid_specify_init_dir(self, project_dir, tmp_path, monkeypatch):
         invalid_root = tmp_path / "not-a-project"
@@ -689,7 +689,7 @@ class TestNegative:
         result = _definition(project_dir, "run")
         _assert_json_error(
             result,
-            f"SPECIFY_INIT_DIR is not a Spec Kit project (no .specify/ directory): {invalid_root}",
+            f"SPECIFY_INIT_DIR is not a Spec Kit project (no .sdd/ directory): {invalid_root}",
         )
 
     def test_missing_snapshot_does_not_fall_back(self, project_dir):
@@ -773,7 +773,7 @@ class TestNegative:
     def test_deeply_nested_state_returns_json_error(self, project_dir):
         run = _run(project_dir, GATE_WF)
         state = (
-            project_dir / ".specify" / "workflows" / "runs" / run["run_id"] / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run["run_id"] / "state.json"
         )
         state.write_text("[" * 100000, encoding="utf-8")
 
@@ -788,7 +788,7 @@ class TestNegative:
     def test_decoder_error_on_state_returns_run_scoped_json_error(self, project_dir):
         run = _run(project_dir, GATE_WF)
         state = (
-            project_dir / ".specify" / "workflows" / "runs" / run["run_id"] / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run["run_id"] / "state.json"
         )
         # Interpreters 3.13+ report pathological nesting as a decode error
         # rather than RecursionError; plain invalid JSON exercises that path.
@@ -989,7 +989,7 @@ class TestNegative:
         )
 
     def _mutate_state(self, project_dir, run_id, mutate):
-        path = project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+        path = project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         state = json.loads(path.read_text())
         mutate(state["execution"])
         path.write_text(json.dumps(state), encoding="utf-8")
@@ -1047,7 +1047,7 @@ class TestScopeSummaries:
         run = _run(project_dir, PARENT, "parent")
         state = json.loads(
             (
-                project_dir / ".specify" / "workflows" / "runs" / run["run_id"] / "state.json"
+                project_dir / ".sdd" / "workflows" / "runs" / run["run_id"] / "state.json"
             ).read_text()
         )
         tree = state["execution"]

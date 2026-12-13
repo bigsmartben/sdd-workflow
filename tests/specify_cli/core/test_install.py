@@ -25,7 +25,7 @@ from specify_cli.core.manifest import CoreManifest
 from tests.script_helpers import clean_env, write_feature_json
 
 SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
-TASKS_SKILL = ".specify/skills/sdd-tasks/SKILL.md"
+TASKS_SKILL = ".sdd/skills/sdd-tasks/SKILL.md"
 
 
 def _install(root: Path, **kwargs):
@@ -59,7 +59,7 @@ def _can_symlink(tmp_path: Path) -> bool:
 def test_install_materializes_core(tmp_path: Path) -> None:
     result = _install(tmp_path)
 
-    specify = tmp_path / ".specify"
+    specify = tmp_path / ".sdd"
     assert sorted(p.name for p in (specify / "skills").iterdir()) == [
         "sdd-align",
         "sdd-analyze",
@@ -106,7 +106,7 @@ def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path
         '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
         encoding="utf-8",
     )
-    skill = (tmp_path / ".specify" / "skills" / "sdd-align" / "SKILL.md").read_text(
+    skill = (tmp_path / ".sdd" / "skills" / "sdd-align" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     command, = re.findall(r"`([^`\n]+align-template --json)`", skill)
@@ -116,7 +116,7 @@ def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["TEMPLATE_CONTENT"] == (
-        tmp_path / ".specify" / "templates" / "align-template.md"
+        tmp_path / ".sdd" / "templates" / "align-template.md"
     ).read_text(encoding="utf-8")
     assert not (tmp_path / ".venv").exists()
 
@@ -126,7 +126,7 @@ def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -
     _install(tmp_path)
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
-    skill = (tmp_path / ".specify" / "skills" / "sdd-analyze" / "SKILL.md").read_text(encoding="utf-8")
+    skill = (tmp_path / ".sdd" / "skills" / "sdd-analyze" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
@@ -140,7 +140,7 @@ def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -
 
 def test_reinstall_is_idempotent_and_preserves_user_edits(tmp_path: Path) -> None:
     _install(tmp_path)
-    constitution = tmp_path / ".specify" / "memory" / "constitution.md"
+    constitution = tmp_path / ".sdd" / "memory" / "constitution.md"
     constitution.write_text("my constitution", encoding="utf-8")
     skill = tmp_path / TASKS_SKILL
     skill.write_text("edited", encoding="utf-8")
@@ -181,10 +181,10 @@ def test_untracked_existing_file_is_skipped_unless_forced(tmp_path: Path) -> Non
 
 def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) -> None:
     _install(tmp_path)
-    removed = ".specify/scripts/powershell/setup-tasks.ps1"
-    modified = ".specify/scripts/powershell/common.ps1"
-    bash = ".specify/scripts/bash/common.sh"
-    untracked = ".specify/scripts/powershell/custom.ps1"
+    removed = ".sdd/scripts/powershell/setup-tasks.ps1"
+    modified = ".sdd/scripts/powershell/common.ps1"
+    bash = ".sdd/scripts/bash/common.sh"
+    untracked = ".sdd/scripts/powershell/custom.ps1"
     _track_legacy_files(tmp_path, removed, modified, bash, TASKS_SKILL)
     (tmp_path / modified).write_text("customized", encoding="utf-8")
     (tmp_path / untracked).write_text("untracked", encoding="utf-8")
@@ -208,11 +208,11 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
 
 def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path) -> None:
     _install(tmp_path)
-    old_tasks = ".specify/skills/speckit-tasks/SKILL.md"
-    old_align = ".specify/skills/speckit-align/SKILL.md"
+    old_tasks = ".sdd/skills/speckit-tasks/SKILL.md"
+    old_align = ".sdd/skills/speckit-align/SKILL.md"
     _track_legacy_files(tmp_path, old_tasks, old_align)
     (tmp_path / old_align).write_text("customized", encoding="utf-8")
-    untracked = tmp_path / ".specify/skills/speckit-custom/SKILL.md"
+    untracked = tmp_path / ".sdd/skills/speckit-custom/SKILL.md"
     untracked.parent.mkdir(parents=True)
     untracked.write_text("untracked", encoding="utf-8")
 
@@ -223,8 +223,8 @@ def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path
     assert not (tmp_path / old_tasks).exists()
     assert (tmp_path / old_align).read_text(encoding="utf-8") == "customized"
     assert untracked.read_text(encoding="utf-8") == "untracked"
-    assert (tmp_path / ".specify/skills/sdd-tasks/SKILL.md").is_file()
-    assert (tmp_path / ".specify/skills/sdd-align/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/skills/sdd-tasks/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/skills/sdd-align/SKILL.md").is_file()
 
 
 def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:
@@ -233,16 +233,16 @@ def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Pat
     project = tmp_path / "project"
     project.mkdir()
     _install(project)
-    _track_legacy_files(project, ".specify/scripts/bash/common.sh")
-    scripts = project / ".specify" / "scripts" / "bash"
+    _track_legacy_files(project, ".sdd/scripts/bash/common.sh")
+    scripts = project / ".sdd" / "scripts" / "bash"
     outside = tmp_path / "outside"
     scripts.rename(outside)
     scripts.symlink_to(outside, target_is_directory=True)
 
-    assert ".specify/scripts/bash/common.sh" in core_status(project).modified
+    assert ".sdd/scripts/bash/common.sh" in core_status(project).modified
     result = _install(project, force=True)
 
-    assert ".specify/scripts/bash/common.sh" in result.stale_preserved
+    assert ".sdd/scripts/bash/common.sh" in result.stale_preserved
     assert (outside / "common.sh").is_file()
 
 
@@ -262,7 +262,7 @@ def test_status_reports_missing_and_uninstalled(tmp_path: Path) -> None:
 def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     _install(tmp_path)
     (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
-    run_state = tmp_path / ".specify" / "workflows" / "runs" / "r1" / "state.json"
+    run_state = tmp_path / ".sdd" / "workflows" / "runs" / "r1" / "state.json"
     run_state.parent.mkdir(parents=True)
     run_state.write_text("{}", encoding="utf-8")
 
@@ -271,10 +271,10 @@ def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     assert result.preserved == [TASKS_SKILL]
     assert CORE_STATE_FILE in result.removed
     assert (tmp_path / TASKS_SKILL).exists()
-    assert (tmp_path / ".specify" / "memory" / "constitution.md").exists()
+    assert (tmp_path / ".sdd" / "memory" / "constitution.md").exists()
     assert run_state.exists()
-    assert not (tmp_path / ".specify" / "templates").exists()
-    assert not (tmp_path / ".specify" / "core.manifest.json").exists()
+    assert not (tmp_path / ".sdd" / "templates").exists()
+    assert not (tmp_path / ".sdd" / "core.manifest.json").exists()
     assert (tmp_path / LOCK_FILE).is_file()
     assert not core_status(tmp_path).installed
 
@@ -286,7 +286,7 @@ def test_uninstall_force_removes_modified_files(tmp_path: Path) -> None:
     result = core_uninstall(tmp_path, force=True)
 
     assert result.preserved == []
-    assert not (tmp_path / ".specify" / "skills").exists()
+    assert not (tmp_path / ".sdd" / "skills").exists()
 
 
 def test_uninstall_without_install_fails(tmp_path: Path) -> None:
@@ -299,7 +299,7 @@ def test_install_rejects_missing_project_and_bad_inputs(tmp_path: Path) -> None:
         _install(tmp_path / "missing")
     with pytest.raises(CoreInstallError):
         core_install(tmp_path, source="-x")
-    assert not (tmp_path / ".specify" / "core.json").exists()
+    assert not (tmp_path / ".sdd" / "core.json").exists()
 
 
 def test_symlinked_managed_directory_is_never_written(tmp_path: Path) -> None:
@@ -308,8 +308,8 @@ def test_symlinked_managed_directory_is_never_written(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     project = tmp_path / "project"
-    (project / ".specify").mkdir(parents=True)
-    (project / ".specify" / "skills").symlink_to(outside, target_is_directory=True)
+    (project / ".sdd").mkdir(parents=True)
+    (project / ".sdd" / "skills").symlink_to(outside, target_is_directory=True)
 
     result = _install(project)
 

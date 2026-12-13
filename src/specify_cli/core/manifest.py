@@ -182,7 +182,7 @@ class IntegrationManifest:
         return self._manifest_path_for(self.project_root)
 
     def _manifest_path_for(self, root: Path) -> Path:
-        return root / ".specify" / "integrations" / f"{self.key}.manifest.json"
+        return root / ".sdd" / "integrations" / f"{self.key}.manifest.json"
 
     # -- Recording files --------------------------------------------------
 
@@ -616,7 +616,7 @@ CORE_MANIFEST_KEY = "core"
 
 
 class CoreManifest(IntegrationManifest):
-    """Hash-tracked manifest of Core-managed files at ``.specify/core.manifest.json``."""
+    """Hash-tracked manifest of Core-managed files at ``.sdd/core.manifest.json``."""
 
     def record_installed_file(self, relative: str, digest: str, *, written: bool) -> None:
         """Track a file already validated and read or written by the project FileHelper."""
@@ -626,7 +626,7 @@ class CoreManifest(IntegrationManifest):
         self._recovered_files.discard(relative)
 
     def _manifest_path_for(self, root: Path) -> Path:
-        return root / ".specify" / "core.manifest.json"
+        return root / ".sdd" / "core.manifest.json"
 
     @classmethod
     def for_project(cls, project_root: Path, version: str = "") -> CoreManifest:

@@ -21,8 +21,8 @@ def temp_dir():
 
 @pytest.fixture
 def project_dir(temp_dir):
-    """Create a mock spec-kit project with ``.specify/workflows/`` directory."""
-    workflows_dir = temp_dir / ".specify" / "workflows"
+    """Create a mock spec-kit project with ``.sdd/workflows/`` directory."""
+    workflows_dir = temp_dir / ".sdd" / "workflows"
     workflows_dir.mkdir(parents=True, exist_ok=True)
     return temp_dir
 

@@ -56,9 +56,7 @@
 			"speckit.implement": true
 		},
 		"chat.tools.terminal.autoApprove": {
-			".specify/scripts/bash/": true,
-			".specify/scripts/powershell/": true,
-			".specify/scripts/python/": true
+			".sdd/scripts/python/": true
 		}
       }
     }

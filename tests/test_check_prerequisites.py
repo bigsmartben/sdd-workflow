@@ -86,7 +86,7 @@ def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
     ],
 )
 def test_negative_cases_are_stderr_only(repo, filename, flags, expected):
-    path = repo / "specs" / "001-功能" / filename if filename else repo / ".specify" / "feature.json"
+    path = repo / "specs" / "001-功能" / filename if filename else repo / ".sdd" / "feature.json"
     path.unlink()
     result = invoke(repo, "--json", *flags)
 
@@ -97,7 +97,7 @@ def test_negative_cases_are_stderr_only(repo, filename, flags, expected):
 
 @pytest.mark.parametrize("json_mode", [False, True])
 def test_template_selection_and_missing_template(repo, json_mode):
-    templates = repo / ".specify" / "templates" / "overrides"
+    templates = repo / ".sdd" / "templates" / "overrides"
     templates.mkdir(parents=True)
     custom = templates / "checklist-template.md"
     custom.write_bytes("# 审查\r\n".encode("utf-8"))
@@ -118,7 +118,7 @@ def test_template_selection_and_missing_template(repo, json_mode):
 def test_feature_directory_override_only_persists_in_normal_mode(repo, paths_only):
     feature = repo / "specs" / "002-other"
     feature.mkdir()
-    state = repo / ".specify" / "feature.json"
+    state = repo / ".sdd" / "feature.json"
     before = state.read_bytes()
     env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": "specs/002-other"}
     args = ("--json", "--paths-only") if paths_only else ("--json",)
@@ -135,7 +135,7 @@ def test_feature_directory_override_only_persists_in_normal_mode(repo, paths_onl
 
 
 def test_checkout_script_finds_project_from_outside_working_directory(repo, tmp_path):
-    bundled = repo / ".specify" / "scripts"
+    bundled = repo / ".sdd" / "scripts"
     bundled.rename(repo / "scripts")
     command = [sys.executable, "-X", "utf8", str(repo / "scripts" / "python" / "check_prerequisites.py"), "--json"]
     result = run(command, tmp_path)

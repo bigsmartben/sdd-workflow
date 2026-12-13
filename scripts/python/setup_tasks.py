@@ -130,8 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             "Template 'tasks-template' was not found in "
-            ".specify/templates/overrides/ or .specify/templates/. Add an override "
-            "at .specify/templates/overrides/tasks-template.md, or run the "
+            ".sdd/templates/overrides/ or .sdd/templates/. Add an override "
+            "at .sdd/templates/overrides/tasks-template.md, or run the "
             "sdd-init skill to install Spec Kit Core into this project.",
             file=sys.stderr,
         )

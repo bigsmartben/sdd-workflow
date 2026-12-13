@@ -16,7 +16,7 @@ OVERRIDE = "# Override\n\u65e5\u672c\u8a9e\n\n"
 def resolve(tmp_path: Path):
     repo = make_repo(tmp_path, "project [core]")
     install_scripts(repo, SCRIPT)
-    templates = repo / ".specify" / "templates"
+    templates = repo / ".sdd" / "templates"
     templates.mkdir()
 
     def invoke(name: str):

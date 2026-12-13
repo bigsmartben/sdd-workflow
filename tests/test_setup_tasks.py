@@ -19,7 +19,7 @@ def repo(tmp_path):
     feature.mkdir(parents=True)
     for name in ("spec.md", "prototype.html", "quickstart.md"):
         (feature / name).write_text("Content", encoding="utf-8")
-    template = project / ".specify" / "templates" / "tasks-template.md"
+    template = project / ".sdd" / "templates" / "tasks-template.md"
     template.parent.mkdir()
     template.write_bytes(b"# Tasks template\r\n")
     return project
@@ -35,9 +35,9 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
     feature = repo / "specs" / "001-my-feature"
     (feature / "tasks.md").write_text("# Existing tasks\n", encoding="utf-8")
     before = {path: path.read_bytes() for path in feature.iterdir()}
-    directory = repo / ".specify" / "templates"
+    directory = repo / ".sdd" / "templates"
     for legacy in ("extensions", "presets"):
-        ignored = repo / ".specify" / legacy / "sample" / "templates" / "tasks-template.md"
+        ignored = repo / ".sdd" / legacy / "sample" / "templates" / "tasks-template.md"
         ignored.parent.mkdir(parents=True)
         ignored.write_text("Ignored", encoding="utf-8")
     if use_override:
@@ -46,7 +46,7 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
         (directory / "tasks-template.md").write_bytes("# 任务\r\n".encode("utf-8"))
     env = {**clean_env(), "PYTHONIOENCODING": "cp1252"}
     if feature_env:
-        (repo / ".specify" / "feature.json").unlink()
+        (repo / ".sdd" / "feature.json").unlink()
         env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-my-feature"
 
     result = invoke(repo, "--json", env=env)
@@ -72,7 +72,7 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     result = invoke(tmp_path, "--json")
 
     assert result.returncode == 0, result.stderr
-    expected = (tmp_path / ".specify" / "templates" / "tasks-template.md").read_bytes().decode("utf-8")
+    expected = (tmp_path / ".sdd" / "templates" / "tasks-template.md").read_bytes().decode("utf-8")
     assert "[UAT]" in expected
     assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected
 
@@ -83,8 +83,8 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
         ("specs/001-my-feature/spec.md", "spec.md not found"),
         ("specs/001-my-feature/prototype.html", "prototype.html not found"),
         ("specs/001-my-feature/quickstart.md", "quickstart.md not found"),
-        (".specify/templates/tasks-template.md", "tasks-template"),
-        (".specify/feature.json", "Feature directory not found"),
+        (".sdd/templates/tasks-template.md", "tasks-template"),
+        (".sdd/feature.json", "Feature directory not found"),
     ],
 )
 def test_missing_inputs_report_an_error_on_stderr(repo, path, diagnostic):
@@ -98,7 +98,7 @@ def test_missing_inputs_report_an_error_on_stderr(repo, path, diagnostic):
 
 @pytest.mark.parametrize("data", [b"{invalid JSON", b"\xff"])
 def test_malformed_feature_state_is_rejected(repo, data):
-    (repo / ".specify" / "feature.json").write_bytes(data)
+    (repo / ".sdd" / "feature.json").write_bytes(data)
     result = invoke(repo, "--json")
 
     assert result.returncode == 1

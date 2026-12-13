@@ -146,19 +146,19 @@ One possible layout, using synchronized copies rather than packages:
 
 ```text
 inventory-repo/
-  .specify/
+  .sdd/
   contracts/inventory-api.yaml     # authoritative Inventory API contract
   specs/001-reserve-inventory/
 
 orders-repo/
-  .specify/
+  .sdd/
   contracts/orders-api.yaml        # authoritative Orders API contract
   contracts/inventory-api.yaml     # read-only copy pinned to Inventory API 1.0.0
   contracts/README.md              # source revision and sync procedure
   specs/001-place-order/
 
 website-repo/
-  .specify/
+  .sdd/
   contracts/orders-api.yaml        # read-only copy pinned to Orders API 1.0.0
   contracts/README.md              # source revision and sync procedure
   specs/001-checkout/

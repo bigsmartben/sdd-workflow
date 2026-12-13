@@ -15,13 +15,13 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Align applies only when explicitly invoked. Reply in the conversation; do
 not create an alignment report. The only file this command may create or
-update is `.specify/memory/domain.md`. You **MUST NOT** start a workflow,
+update is `.sdd/memory/domain.md`. You **MUST NOT** start a workflow,
 approve a gate, rewrite a specification, or implement the proposal.
 
 ## Outline
 
 1. **Load the project language and evidence**:
-   - Read `.specify/memory/domain.md` from the repository root. It is the
+   - Read `.sdd/memory/domain.md` from the repository root. It is the
      single source of truth for project terminology in replies. If it does
      not exist, continue without a glossary. If it exists but cannot be read,
      stop and report the error; do not create or update it.

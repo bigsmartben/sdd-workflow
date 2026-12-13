@@ -20,13 +20,13 @@ import yaml
 
 from ..file_helper import FileHelper
 
-SKILL_COMPATIBILITY = "Requires uv and a Spec Kit project with a .specify/ directory"
+SKILL_COMPATIBILITY = "Requires uv and a Spec Kit project with a .sdd/ directory"
 SKILL_AUTHOR = "github-spec-kit"
 ARG_PLACEHOLDER = "$ARGUMENTS"
 
 _COMMAND_REF = re.compile(r"__SPECKIT_COMMAND_([A-Z][A-Z0-9_-]*)__")
 _PROJECT_PATH = re.compile(
-    r"""(?:(?<![.\w])(?P<parent>(?:\.\./){2,})|(?P<boundary>^|[\s`"'(\[{<=])(?P<rel>\.specify/|(?:\.?/))?)(?P<target>scripts|memory|templates)/"""
+    r"""(?:(?<![.\w])(?P<parent>(?:\.\./){2,})|(?P<boundary>^|[\s`"'(\[{<=])(?P<rel>\.sdd/|(?:\.?/))?)(?P<target>scripts|memory|templates)/"""
 )
 
 
@@ -62,15 +62,15 @@ def resolve_command_refs(content: str) -> str:
 
 
 def rewrite_project_paths(text: str) -> str:
-    """Rewrite repository-relative asset paths to ``.specify/`` paths."""
+    """Rewrite repository-relative asset paths to ``.sdd/`` paths."""
 
     def _replace(m: re.Match[str]) -> str:
         target = m.group("target")
         if m.group("parent"):
-            return f".specify/{target}/"
-        if m.group("rel") == ".specify/":
+            return f".sdd/{target}/"
+        if m.group("rel") == ".sdd/":
             return m.group(0)
-        return f"{m.group('boundary')}.specify/{target}/"
+        return f"{m.group('boundary')}.sdd/{target}/"
 
     return _PROJECT_PATH.sub(_replace, text)
 

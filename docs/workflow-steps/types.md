@@ -111,7 +111,7 @@ available in `steps.<fan-out-id>.output.results`.
 
 ## Workflow composition
 
-A `workflow` step calls `.specify/workflows/<id>/workflow.yml` by its exact
+A `workflow` step calls `.sdd/workflows/<id>/workflow.yml` by its exact
 ID:
 
 ```yaml

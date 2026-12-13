@@ -47,8 +47,8 @@ def test_bootstrap_consumers_close_retained_helpers(
     tmp_path, monkeypatch, operation, failing_method, failure
 ):
     policy = policy_module()
-    (tmp_path / ".specify").mkdir()
-    (tmp_path / ".specify/init-options.json").write_text("{}")
+    (tmp_path / ".sdd").mkdir()
+    (tmp_path / ".sdd/init-options.json").write_text("{}")
     captured = []
 
     def owner(*args, **kwargs):
@@ -102,7 +102,7 @@ def test_policy_is_literal_and_fresh(tmp_path, options, allowed):
 
 @pytest.mark.parametrize("value", ["true", "false", 0, 1, None, [], {}])
 def test_invalid_policy_values(tmp_path, value):
-    path = tmp_path / ".specify"
+    path = tmp_path / ".sdd"
     path.mkdir()
     (path / "init-options.json").write_text(json.dumps({"allow_symlinks": value}))
     with pytest.raises(policy_module().ProjectPolicyError, match="boolean"):
@@ -114,7 +114,7 @@ def test_invalid_policy_values(tmp_path, value):
     '{"custom": NaN}', '{"custom": Infinity}', '{"custom": -Infinity}',
 ])
 def test_invalid_documents(tmp_path, document):
-    path = tmp_path / ".specify"
+    path = tmp_path / ".sdd"
     path.mkdir()
     (path / "init-options.json").write_bytes(document.encode("latin1"))
     with pytest.raises(policy_module().ProjectPolicyError, match="init-options.json"):
@@ -126,15 +126,15 @@ def test_bootstrap_links_always_denied(tmp_path, symlinks, leaf, dangling):
     policy = policy_module()
     target = tmp_path / "target"
     if leaf:
-        (tmp_path / ".specify").mkdir()
+        (tmp_path / ".sdd").mkdir()
         if not dangling:
             target.write_text('{"allow_symlinks": true}')
-        (tmp_path / ".specify/init-options.json").symlink_to(target)
+        (tmp_path / ".sdd/init-options.json").symlink_to(target)
     else:
         if not dangling:
             target.mkdir()
             (target / "init-options.json").write_text('{"allow_symlinks": true}')
-        (tmp_path / ".specify").symlink_to(target, target_is_directory=True)
+        (tmp_path / ".sdd").symlink_to(target, target_is_directory=True)
     with pytest.raises(policy.ProjectPolicyError, match="symlink"):
         policy.project_files(tmp_path)
     with pytest.raises(policy.ProjectPolicyError, match="symlink"):
@@ -151,7 +151,7 @@ def test_permission_failure_is_not_missing(tmp_path, monkeypatch):
 
 
 def test_configuration_directory_is_not_a_document(tmp_path):
-    (tmp_path / ".specify/init-options.json").mkdir(parents=True)
+    (tmp_path / ".sdd/init-options.json").mkdir(parents=True)
     with pytest.raises(policy_module().ProjectPolicyError):
         policy_module().project_files(tmp_path)
 
@@ -167,7 +167,7 @@ def test_policy_root_alias_is_trusted(tmp_path, symlinks):
 
 def test_project_commands_recheck_edits_and_render_json(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    config = tmp_path / ".specify/init-options.json"
+    config = tmp_path / ".sdd/init-options.json"
     config.parent.mkdir()
     runner = CliRunner()
     config.write_text('{"allow_symlinks": false}')
@@ -184,7 +184,7 @@ def test_project_commands_recheck_edits_and_render_json(tmp_path, monkeypatch):
 @pytest.mark.parametrize("args", [["--help"], ["--version"], ["version", "--json"], ["core", "--help"]])
 def test_projectless_commands_ignore_unrelated_invalid_policy(tmp_path, monkeypatch, args):
     monkeypatch.chdir(tmp_path)
-    config = tmp_path / ".specify/init-options.json"
+    config = tmp_path / ".sdd/init-options.json"
     config.parent.mkdir()
     config.write_text("{")
     result = CliRunner().invoke(app, args)
@@ -206,8 +206,8 @@ def test_option_is_init_only(args):
 ])
 def test_policy_failures_use_json_error_surfaces(tmp_path, monkeypatch, args):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".specify").mkdir()
-    (tmp_path / ".specify/init-options.json").write_text("{")
+    (tmp_path / ".sdd").mkdir()
+    (tmp_path / ".sdd/init-options.json").write_text("{")
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 1, result.exception
     assert result.stdout == ""
@@ -219,7 +219,7 @@ def test_override_checks_selected_project_only(tmp_path, monkeypatch):
     project.mkdir()
     policy_module().save_project_options(project, {"allow_symlinks": True})
     policy_module().save_project_options(tmp_path, {})
-    (tmp_path / ".specify/init-options.json").write_text("{")
+    (tmp_path / ".sdd/init-options.json").write_text("{")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SPECIFY_INIT_DIR", "member")
     from specify_cli._project import resolve_specify_project_files
@@ -227,7 +227,7 @@ def test_override_checks_selected_project_only(tmp_path, monkeypatch):
     assert resolve_specify_project_files().root == project.resolve()
     assert resolve_specify_project_files().allow_symlinks is True
     assert CliRunner().invoke(app, ["workflow", "status", "--json"]).exit_code == 0
-    (project / ".specify/init-options.json").write_text('{"allow_symlinks": null}')
+    (project / ".sdd/init-options.json").write_text('{"allow_symlinks": null}')
     result = CliRunner().invoke(app, ["workflow", "status", "--json"])
     assert result.exit_code == 1
     assert "boolean" in json.loads(result.stderr)["error"]
@@ -252,20 +252,20 @@ def test_direct_workflow_preflights_policy_without_requiring_project(tmp_path, m
         "steps:\n  - id: done\n    type: shell\n    run: echo done\n"
     )
     policy_module().save_project_options(tmp_path, {})
-    (tmp_path / ".specify/init-options.json").write_text("{")
+    (tmp_path / ".sdd/init-options.json").write_text("{")
     result = CliRunner().invoke(app, ["workflow", "run", str(workflow), "--json"])
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "init-options.json" in json.loads(result.stderr)["error"]
-    (tmp_path / ".specify/init-options.json").unlink()
-    (tmp_path / ".specify").rmdir()
+    (tmp_path / ".sdd/init-options.json").unlink()
+    (tmp_path / ".sdd").rmdir()
     result = CliRunner().invoke(app, ["workflow", "run", str(workflow), "--json"])
     assert result.exit_code == 0, result.output
 
 
 def test_configuration_write_preserves_permissions_inode_and_hardlinks(tmp_path):
     policy_module().save_project_options(tmp_path, {"custom": "caf\u00e9"})
-    config = tmp_path / ".specify/init-options.json"
+    config = tmp_path / ".sdd/init-options.json"
     before = config.stat().st_ino
     config.chmod(0o600)
     os.link(config, tmp_path / "hardlink")
@@ -292,25 +292,25 @@ def test_new_configuration_respects_umask(tmp_path):
     finally:
         os.umask(previous)
     if os.name != "nt":
-        assert (tmp_path / ".specify/init-options.json").stat().st_mode & 0o777 == 0o600
+        assert (tmp_path / ".sdd/init-options.json").stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize("value", ["false", 1, None])
 def test_invalid_write_policy_fails_before_creation(tmp_path, value):
     with pytest.raises(policy_module().ProjectPolicyError, match="boolean"):
         policy_module().save_project_options(tmp_path, {"allow_symlinks": value})
-    assert not (tmp_path / ".specify").exists()
+    assert not (tmp_path / ".sdd").exists()
 
 
 @pytest.mark.parametrize("value", [float("nan"), object()])
 def test_unserializable_options_fail_before_creation(tmp_path, value):
     with pytest.raises(policy_module().ProjectPolicyError, match="Cannot encode"):
         policy_module().save_project_options(tmp_path, {"custom": value})
-    assert not (tmp_path / ".specify").exists()
+    assert not (tmp_path / ".sdd").exists()
 
 
 def _configuration_case(root, case):
-    marker = root / ".specify"
+    marker = root / ".sdd"
     marker.mkdir()
     config = marker / "init-options.json"
     if case == "marker-link":
@@ -358,7 +358,7 @@ def test_configuration_observer_surrounds_actual_write(tmp_path):
         policy_module().save_project_options(tmp_path, replacement)
     finally:
         file_change_observer.reset(token)
-    destination = tmp_path / ".specify/init-options.json"
+    destination = tmp_path / ".sdd/init-options.json"
     assert seen == [(destination, True, original), (destination, False, replacement)]
 
 

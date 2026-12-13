@@ -1,6 +1,6 @@
 # Author a local workflow
 
-Create `.specify/workflows/<id>/workflow.yml` to run by ID, or pass a YAML path
+Create `.sdd/workflows/<id>/workflow.yml` to run by ID, or pass a YAML path
 to `workflow run`. An ID is lowercase letters, digits, and hyphens. ID-based
 workflows must use the same ID in their directory and YAML metadata.
 

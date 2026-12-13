@@ -6,7 +6,7 @@ project principles. Ask the Harness to start the `speckit` workflow with
 your feature description.
 
 The Harness starts the engine using the `source` value in
-`.specify/core.json`:
+`.sdd/core.json`:
 
 ```bash
 uvx --from '<pinned-source>' sdd workflow run speckit --input 'spec=Add a keyboard shortcut to save drafts' --json

@@ -31,7 +31,7 @@ def test_constitution_command_limits_architecture_to_system_boundaries():
 
     assert "high-level system/subsystem/component boundary" in content
     assert "Defer public contracts" in content
-    assert "Write only `.specify/memory/constitution.md`" in content
+    assert "Write only `.sdd/memory/constitution.md`" in content
     assert "architecture section contains no capability" in content
 
 

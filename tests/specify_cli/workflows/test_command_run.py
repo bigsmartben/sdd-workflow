@@ -90,7 +90,7 @@ class TestWorkflowStartupArtifacts:
         paused = json.loads(stdout)
         assert paused["status"] == "paused"
         assert paused["run_id"] == "reused-startup"
-        run_dir = project_dir / ".specify" / "workflows" / "runs" / paused["run_id"]
+        run_dir = project_dir / ".sdd" / "workflows" / "runs" / paused["run_id"]
         before = self._artifacts(run_dir)
         assert {"workflow.yml", "state.json", "inputs.json", "log.jsonl"} <= before.keys()
         input_definition, arguments, diagnostic = invalid_input
@@ -149,7 +149,7 @@ class TestWorkflowStartupArtifacts:
             assert "Status:" not in stdout
         assert "Traceback" not in stdout + stderr
         assert not (project_dir / "replacement.txt").exists()
-        assert not (project_dir / ".specify" / "workflows" / "runs").exists()
+        assert not (project_dir / ".sdd" / "workflows" / "runs").exists()
 
     @pytest.mark.parametrize("initial_status", ["paused", "completed"])
     def test_successful_startup_reuses_run_id(
@@ -162,7 +162,7 @@ class TestWorkflowStartupArtifacts:
         assert code == 0, (stdout, stderr)
         original = json.loads(stdout)
         assert original["status"] == initial_status
-        run_dir = project_dir / ".specify" / "workflows" / "runs" / original["run_id"]
+        run_dir = project_dir / ".sdd" / "workflows" / "runs" / original["run_id"]
         previous_log = (run_dir / "log.jsonl").read_bytes()
         replacement = self._replacement(project_dir, {"type": "number", "default": "7"})
 
@@ -237,7 +237,7 @@ class TestWorkflowRunNumberInputs:
         assert payload["status"] == "completed"
         assert (tmp_path / "record-id.txt").read_text().strip() == str(number)
         state_path = (
-            tmp_path / ".specify" / "workflows" / "runs" / payload["run_id"] / "state.json"
+            tmp_path / ".sdd" / "workflows" / "runs" / payload["run_id"] / "state.json"
         )
         state = json.loads(state_path.read_text())
         assert state["inputs"]["record_id"] == number
@@ -614,7 +614,7 @@ steps:
         assert payload["error"].startswith("from_json: invalid JSON")
         assert result.stderr == ""
         state_file = (
-            project_dir / ".specify" / "workflows" / "runs"
+            project_dir / ".sdd" / "workflows" / "runs"
             / payload["run_id"] / "state.json"
         )
         state = json.loads(state_file.read_text(encoding="utf-8"))
@@ -656,7 +656,7 @@ steps:
         assert result.exit_code == 1
         assert result.stdout == ""
         assert "Required input 'spec' not provided." in result.stderr
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         assert list(runs_dir.glob("*/state.json")) == []
 
     def test_run_json_completed_omits_error(self, project_dir):
@@ -1057,7 +1057,7 @@ steps:
         from specify_cli import app
 
         standalone_root = temp_dir / "standalone-project"
-        workflows_dir = standalone_root / ".specify" / "workflows"
+        workflows_dir = standalone_root / ".sdd" / "workflows"
         workflow_file = workflows_dir / "gated-wf" / "workflow.yml"
         workflow_file.parent.mkdir(parents=True)
         workflow_file.write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
@@ -1075,7 +1075,7 @@ steps:
         for run_id in run_ids:
             state_path = (
                 project_dir
-                / ".specify"
+                / ".sdd"
                 / "workflows"
                 / "runs"
                 / run_id
@@ -1115,10 +1115,10 @@ steps:
 
 
 class TestWorkflowRunWithoutProject:
-    """Tests that specify workflow run works with YAML files without .specify/ dir."""
+    """Tests that specify workflow run works with YAML files without .sdd/ dir."""
 
     def test_workflow_run_yaml_without_project(self, tmp_path):
-        """Running a .yml file should work without a .specify/ directory."""
+        """Running a .yml file should work without a .sdd/ directory."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1155,10 +1155,10 @@ class TestWorkflowRunWithoutProject:
         assert result.exit_code == 0, f"workflow run failed: {result.output}"
         assert "completed" in result.output
         assert (tmp_path / "marker.txt").exists()
-        assert (tmp_path / ".specify" / "workflows" / "runs").is_dir()
+        assert (tmp_path / ".sdd" / "workflows" / "runs").is_dir()
 
     def test_workflow_run_yaml_with_tilde_and_uppercase_suffix(self, tmp_path, monkeypatch):
-        """Running ~/file.YML should work without a .specify/ directory."""
+        """Running ~/file.YML should work without a .sdd/ directory."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1201,7 +1201,7 @@ class TestWorkflowRunWithoutProject:
         assert (tmp_path / "marker.txt").exists()
 
     def test_workflow_run_id_still_requires_project(self, tmp_path):
-        """Running a workflow by ID should still require a .specify/ directory."""
+        """Running a workflow by ID should still require a .sdd/ directory."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1276,7 +1276,7 @@ class TestWorkflowRunWithoutProject:
         assert "Status: failed" in result.output
 
     def test_workflow_run_yaml_rejects_symlinked_specify_dir(self, tmp_path):
-        """Running local YAML should fail when .specify is a symlink."""
+        """Running local YAML should fail when .sdd is a symlink."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1298,7 +1298,7 @@ class TestWorkflowRunWithoutProject:
         target_dir = tmp_path / "real-specify-dir"
         target_dir.mkdir()
         try:
-            (tmp_path / ".specify").symlink_to(target_dir, target_is_directory=True)
+            (tmp_path / ".sdd").symlink_to(target_dir, target_is_directory=True)
         except (OSError, NotImplementedError):
             pytest.skip("Symlinks are not available in this environment")
 
@@ -1312,10 +1312,10 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
 
         assert result.exit_code != 0
-        assert "Refusing to use symlinked .specify path" in result.output
+        assert "Refusing to use symlinked .sdd path" in result.output
 
     def test_workflow_run_yaml_rejects_symlinked_workflows_dir(self, tmp_path):
-        """Running local YAML should fail when .specify/workflows is a symlink."""
+        """Running local YAML should fail when .sdd/workflows is a symlink."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1334,11 +1334,11 @@ class TestWorkflowRunWithoutProject:
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
 
-        (tmp_path / ".specify").mkdir()
+        (tmp_path / ".sdd").mkdir()
         target_dir = tmp_path / "real-workflows-dir"
         target_dir.mkdir()
         try:
-            (tmp_path / ".specify" / "workflows").symlink_to(
+            (tmp_path / ".sdd" / "workflows").symlink_to(
                 target_dir, target_is_directory=True
             )
         except (OSError, NotImplementedError):
@@ -1354,10 +1354,10 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
 
         assert result.exit_code != 0
-        assert "Refusing to use symlinked .specify/workflows path" in result.output
+        assert "Refusing to use symlinked .sdd/workflows path" in result.output
 
     def test_workflow_run_yaml_rejects_symlinked_runs_dir(self, tmp_path):
-        """Running local YAML should fail when .specify/workflows/runs is a symlink."""
+        """Running local YAML should fail when .sdd/workflows/runs is a symlink."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1376,11 +1376,11 @@ class TestWorkflowRunWithoutProject:
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
 
-        (tmp_path / ".specify" / "workflows").mkdir(parents=True)
+        (tmp_path / ".sdd" / "workflows").mkdir(parents=True)
         target_dir = tmp_path / "real-runs-dir"
         target_dir.mkdir()
         try:
-            (tmp_path / ".specify" / "workflows" / "runs").symlink_to(
+            (tmp_path / ".sdd" / "workflows" / "runs").symlink_to(
                 target_dir, target_is_directory=True
             )
         except (OSError, NotImplementedError):
@@ -1396,10 +1396,10 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
 
         assert result.exit_code != 0
-        assert "Refusing to use symlinked .specify/workflows/runs path" in result.output
+        assert "Refusing to use symlinked .sdd/workflows/runs path" in result.output
 
     def test_workflow_run_yaml_rejects_non_directory_specify_path(self, tmp_path):
-        """Running local YAML should fail when .specify is not a directory."""
+        """Running local YAML should fail when .sdd is not a directory."""
         from typer.testing import CliRunner
         from specify_cli import app
 
@@ -1417,7 +1417,7 @@ class TestWorkflowRunWithoutProject:
             "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
-        (tmp_path / ".specify").write_text("not a directory", encoding="utf-8")
+        (tmp_path / ".sdd").write_text("not a directory", encoding="utf-8")
 
         old_cwd = os.getcwd()
         try:
@@ -1429,7 +1429,7 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
 
         assert result.exit_code != 0
-        assert ".specify path exists but is not a directory" in result.output
+        assert ".sdd path exists but is not a directory" in result.output
 
 
 
@@ -1549,7 +1549,7 @@ def test_run_short_circuits_optional_json(tmp_path, monkeypatch, condition, empt
     outcome = json.loads(result.stdout)
     assert outcome["status"] == "completed"
     state = json.loads((
-        tmp_path / ".specify" / "workflows" / "runs" / outcome["run_id"] / "state.json"
+        tmp_path / ".sdd" / "workflows" / "runs" / outcome["run_id"] / "state.json"
     ).read_text(encoding="utf-8"))
     branch = "provided" if payload else empty_branch
     assert state["step_results"][branch]["output"]["stdout"].strip() == branch

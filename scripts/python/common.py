@@ -20,7 +20,7 @@ def _trim_trailing_separators(value: Path) -> str:
 def find_specify_root(start_dir: Path | None = None) -> Path | None:
     current = (start_dir or Path.cwd()).resolve()
     while True:
-        if (current / ".specify").is_dir():
+        if (current / ".sdd").is_dir():
             return current
         parent = current.parent
         if parent == current:
@@ -47,10 +47,10 @@ def resolve_specify_init_dir() -> Path:
             file=sys.stderr,
         )
         raise SystemExit(1)
-    if not (init_root / ".specify").is_dir():
+    if not (init_root / ".sdd").is_dir():
         print(
             "ERROR: SPECIFY_INIT_DIR is not a Spec Kit project "
-            f"(no .specify/ directory): {init_root}",
+            f"(no .sdd/ directory): {init_root}",
             file=sys.stderr,
         )
         raise SystemExit(1)
@@ -70,7 +70,7 @@ def get_repo_root(script_file: Path | None = None) -> Path:
         if script_root is not None:
             return script_root
 
-        # Installed scripts live at .specify/scripts/python/<script>.py.
+        # Installed scripts live at .sdd/scripts/python/<script>.py.
         return script_file.resolve().parents[3]
     return Path.cwd().resolve()
 
@@ -80,7 +80,7 @@ def get_current_branch() -> str:
 
 
 def read_feature_json_feature_directory(repo_root: Path) -> str:
-    feature_json = repo_root / ".specify" / "feature.json"
+    feature_json = repo_root / ".sdd" / "feature.json"
     if not feature_json.is_file():
         return ""
     try:
@@ -110,9 +110,9 @@ def persist_feature_json(repo_root: Path, feature_dir_value: str) -> None:
     if current == value:
         return
 
-    specify_dir = repo_root / ".specify"
-    specify_dir.mkdir(parents=True, exist_ok=True)
-    (specify_dir / "feature.json").write_bytes(
+    sdd_dir = repo_root / ".sdd"
+    sdd_dir.mkdir(parents=True, exist_ok=True)
+    (sdd_dir / "feature.json").write_bytes(
         _json_dump({"feature_directory": value}).encode("utf-8")
     )
 
@@ -136,7 +136,7 @@ def get_feature_paths(
 
     # SPECIFY_FEATURE_NO_PERSIST is the environment-level equivalent of no_persist=True,
     # letting an orchestrator (multi-agent runner, CI matrix) guarantee that no
-    # script invocation in the process tree writes .specify/feature.json, even
+    # script invocation in the process tree writes .sdd/feature.json, even
     # scripts that don't pass no_persist themselves (#4128).
     no_persist = no_persist or os.environ.get("SPECIFY_FEATURE_NO_PERSIST", "") in ("1", "true")
 
@@ -147,12 +147,12 @@ def get_feature_paths(
             feature_dir = repo_root / feature_dir
         if not no_persist:
             persist_feature_json(repo_root, feature_dir_raw)
-    elif (repo_root / ".specify" / "feature.json").is_file():
+    elif (repo_root / ".sdd" / "feature.json").is_file():
         stored = read_feature_json_feature_directory(repo_root)
         if not stored:
             print(
                 "ERROR: Feature directory not found. Set SPECIFY_FEATURE_DIRECTORY "
-                "or ensure .specify/feature.json contains feature_directory.",
+                "or ensure .sdd/feature.json contains feature_directory.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -162,7 +162,7 @@ def get_feature_paths(
     else:
         print(
             "ERROR: Feature directory not found. Set SPECIFY_FEATURE_DIRECTORY "
-            "or run the specify command to create .specify/feature.json.",
+            "or run the specify command to create .sdd/feature.json.",
             file=sys.stderr,
         )
         raise SystemExit(1)
@@ -199,13 +199,13 @@ def resolve_template(template_name: str, repo_root: Path) -> Path | None:
     """Resolve a template name to a file path.
 
     Order:
-      1. .specify/templates/overrides/<name>.md (project override)
-      2. .specify/templates/<name>.md (core)
+      1. .sdd/templates/overrides/<name>.md (project override)
+      2. .sdd/templates/<name>.md (core)
     """
     if not _is_safe_component(template_name):
         return None
 
-    base = repo_root / ".specify" / "templates"
+    base = repo_root / ".sdd" / "templates"
     for candidate in (
         base / "overrides" / f"{template_name}.md",
         base / f"{template_name}.md",

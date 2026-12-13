@@ -28,7 +28,7 @@ def test_version_only_uses_reproducible_distribution_source(tmp_path, monkeypatc
 def test_version_reports_invalid_recorded_state(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(command_version, "read_direct_url", lambda: None)
-    state = tmp_path / ".specify" / "core.json"
+    state = tmp_path / ".sdd" / "core.json"
     state.parent.mkdir()
     state.write_text('{"source": null}', encoding="utf-8")
 
@@ -48,7 +48,7 @@ def test_version_refuses_core_state_outside_project(tmp_path, monkeypatch):
     external.mkdir()
     (external / "core.json").write_text("{}", encoding="utf-8")
     try:
-        (project / ".specify").symlink_to(external, target_is_directory=True)
+        (project / ".sdd").symlink_to(external, target_is_directory=True)
     except OSError as exc:
         if getattr(exc, "winerror", None) == 1314:
             pytest.skip("Windows symlink creation requires privileges")

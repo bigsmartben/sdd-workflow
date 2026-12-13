@@ -9,7 +9,7 @@ SDD Workflow 提供九个用于规格驱动开发的 Skill，以及可暂停和�
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.specify/`，
+在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.sdd/`，
 按当前 Harness 的约定注册这些 Skill，并验证工作流交接。不需要向 `PATH` 添加命令。
 
 主流程为 **Specify → 人工审核 → Task → Implement**。Specify 冻结需求、原型和验收契约；
@@ -17,7 +17,7 @@ Task 生成可追溯的工作包；Implement 自主选择技术方案，完成�
 
 需要对齐时，单独调用 `sdd-align`。谈需求时用用户看到的界面和用例，谈方案时用项目的组件、
 数据流和时序。对齐后，可将用户确认的用语，以及仓库已采纳的规格、原型或架构文档中已明确的术语，
-写入 `.specify/memory/domain.md`。来自文档的词义保留适用范围并注明出处；对齐不推进主流程。
+写入 `.sdd/memory/domain.md`。来自文档的词义保留适用范围并注明出处；对齐不推进主流程。
 
 参见[安装说明](docs/installation.md)、[快速上手](docs/quickstart.md)和[升级说明](docs/upgrade.md)。
 原项目署名见 [NOTICE.md](NOTICE.md)，许可证见 [LICENSE](LICENSE)。

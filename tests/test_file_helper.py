@@ -2575,9 +2575,9 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
     project = ancestor / "project"
     project.mkdir(parents=True)
     (project / "victim").write_text("keep")
-    (project / ".specify").mkdir()
-    (project / ".specify/init-options.json").write_text("{}")
-    (project / ".specify/core.json").write_text('{"script": "ps"}', encoding="utf-8")
+    (project / ".sdd").mkdir()
+    (project / ".sdd/init-options.json").write_text("{}")
+    (project / ".sdd/core.json").write_text('{"script": "ps"}', encoding="utf-8")
     user = subprocess.check_output(["whoami"], text=True).strip()
     subprocess.run(
         ["icacls", str(ancestor), "/deny", f"{user}:(RD)"],

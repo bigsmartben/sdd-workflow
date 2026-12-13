@@ -16,9 +16,9 @@ class WorkflowStorageError(ValueError):
 def _validate_directories(files: FileHelper) -> None:
     """Check storage without creating directories or following child symlinks."""
     for suffix in (
-        ".specify",
-        ".specify/workflows",
-        ".specify/workflows/runs",
+        ".sdd",
+        ".sdd/workflows",
+        ".sdd/workflows/runs",
     ):
         try:
             if not files.directory_exists(suffix):
@@ -46,7 +46,7 @@ def read_local_workflow(project_root: Path, workflow_id: str) -> tuple[Path, str
     """Read an exact local workflow ID without following project storage links."""
     if not is_workflow_id(workflow_id):
         raise WorkflowStorageError(f"Invalid workflow ID: {workflow_id!r}")
-    relative = Path(".specify", "workflows", workflow_id, "workflow.yml")
+    relative = Path(".sdd", "workflows", workflow_id, "workflow.yml")
     try:
         with FileHelper(project_root) as files:
             _validate_directories(files)
@@ -61,7 +61,7 @@ def local_workflow_ids(project_root: Path) -> list[str]:
     """Enumerate candidate workflow IDs without following storage links."""
     with FileHelper(project_root) as files:
         _validate_directories(files)
-        directory = ".specify/workflows"
+        directory = ".sdd/workflows"
         if not files.directory_exists(directory):
             return []
         return [entry.name for entry in files.iterdir(directory, select=is_workflow_id)]

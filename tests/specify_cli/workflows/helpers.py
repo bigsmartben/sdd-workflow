@@ -31,7 +31,7 @@ def force_gate_stdin(monkeypatch, *, tty: bool):
 
 
 def write_workflow(project_root: Path, workflow_id: str, data: dict) -> Path:
-    workflow_dir = project_root / ".specify" / "workflows" / workflow_id
+    workflow_dir = project_root / ".sdd" / "workflows" / workflow_id
     workflow_dir.mkdir(parents=True, exist_ok=True)
     workflow_path = workflow_dir / "workflow.yml"
     workflow_path.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -41,7 +41,7 @@ def write_workflow(project_root: Path, workflow_id: str, data: dict) -> Path:
 def write_overlay(
     project_root: Path, workflow_id: str, overlay_id: str, data: dict
 ) -> Path:
-    overlay_dir = project_root / ".specify" / "workflows" / "overlays" / workflow_id
+    overlay_dir = project_root / ".sdd" / "workflows" / "overlays" / workflow_id
     overlay_dir.mkdir(parents=True, exist_ok=True)
     overlay_path = overlay_dir / f"{overlay_id}.yml"
     overlay_path.write_text(yaml.safe_dump(data), encoding="utf-8")

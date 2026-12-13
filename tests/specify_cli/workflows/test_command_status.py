@@ -97,7 +97,7 @@ steps:
 
     def test_composed_gate_status_and_resume(self, project_dir):
 
-        child_dir = project_dir / ".specify" / "workflows" / "child"
+        child_dir = project_dir / ".sdd" / "workflows" / "child"
         child_dir.mkdir(parents=True)
         (child_dir / "workflow.yml").write_text(
             "workflow: {id: child, name: Child}\n"
@@ -143,7 +143,7 @@ steps:
                 raise failure("boom")
 
         monkeypatch.setitem(STEP_REGISTRY, "explode", Explode())
-        child_dir = project_dir / ".specify" / "workflows" / "child"
+        child_dir = project_dir / ".sdd" / "workflows" / "child"
         child_dir.mkdir(parents=True)
         (child_dir / "workflow.yml").write_text(
             "workflow: {id: child, name: Child}\n"
@@ -186,7 +186,7 @@ steps:
                 raise RuntimeError("boom")
 
         monkeypatch.setitem(STEP_REGISTRY, "explode", Explode())
-        child_dir = project_dir / ".specify" / "workflows" / "child"
+        child_dir = project_dir / ".sdd" / "workflows" / "child"
         child_dir.mkdir(parents=True)
         (child_dir / "workflow.yml").write_text(
             "workflow: {id: child, name: Child}\n"
@@ -237,7 +237,7 @@ steps:
         inputs = {"verdict": {"type": "string", "default": ""}}
         steps = [gate]
         if nested:
-            child_dir = project_dir / ".specify" / "workflows" / "child"
+            child_dir = project_dir / ".sdd" / "workflows" / "child"
             child_dir.mkdir(parents=True)
             (child_dir / "workflow.yml").write_text(
                 json.dumps({
@@ -306,7 +306,7 @@ steps:
         Returns the run_id. The gate step pauses without any interactive
         input, giving a resumable run tied to an installed workflow ID.
         """
-        src = project_dir / ".specify" / "workflows" / "gated-wf"
+        src = project_dir / ".sdd" / "workflows" / "gated-wf"
         src.mkdir(parents=True, exist_ok=True)
         (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
 
@@ -343,7 +343,7 @@ steps:
         run_id = self._install_and_run_gated(runner, app, project_dir)
 
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
         data = json.loads(state_path.read_text(encoding="utf-8"))
         data[field] = bad_value
@@ -361,7 +361,7 @@ steps:
         from specify_cli import app
 
         monkeypatch.chdir(project_dir)
-        (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
+        (project_dir / ".sdd" / "workflows").mkdir(parents=True, exist_ok=True)
         runner = CliRunner()
         result = runner.invoke(app, ["workflow", "status", "nonexistent-run"])
         assert result.exit_code != 0
@@ -377,7 +377,7 @@ steps:
         from specify_cli.workflows import _commands
         from specify_cli.workflows.command_status import workflow_status
 
-        (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
+        (project_dir / ".sdd" / "workflows").mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(
             _commands, "_require_specify_project", lambda: project_dir
         )
@@ -401,7 +401,7 @@ steps:
         from specify_cli.workflows.command_status import workflow_status
         from specify_cli.workflows.engine import RunState
 
-        (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
+        (project_dir / ".sdd" / "workflows").mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(
             _commands, "_require_specify_project", lambda: project_dir
         )
@@ -431,7 +431,7 @@ steps:
         from specify_cli import app
 
         monkeypatch.chdir(project_dir)
-        runs_dir = project_dir / ".specify" / "workflows" / "runs" / "abc123"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs" / "abc123"
         runs_dir.mkdir(parents=True, exist_ok=True)
         # A directory where state.json should be: exists() passes, open() fails.
         (runs_dir / "state.json").mkdir(exist_ok=True)
@@ -452,7 +452,7 @@ steps:
         from specify_cli.workflows.command_status import workflow_status
         from specify_cli.workflows.engine import RunState
 
-        (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
+        (project_dir / ".sdd" / "workflows").mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(
             _commands, "_require_specify_project", lambda: project_dir
         )
@@ -488,7 +488,7 @@ steps:
         monkeypatch.chdir(project_dir)
         runner = CliRunner()
         run_id = self._install_and_run_gated(runner, app, project_dir)
-        state = project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+        state = project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         state.write_text(state_text, encoding="utf-8")
 
         args = ["workflow", "status", run_id] + (["--json"] if json_output else [])
@@ -510,7 +510,7 @@ steps:
         from specify_cli import app
 
         monkeypatch.chdir(project_dir)
-        (project_dir / ".specify" / "workflows").mkdir(parents=True, exist_ok=True)
+        (project_dir / ".sdd" / "workflows").mkdir(parents=True, exist_ok=True)
         runner = CliRunner()
         result = runner.invoke(app, ["workflow", "status"])
         assert result.exit_code == 0, result.output

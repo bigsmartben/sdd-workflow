@@ -13,12 +13,12 @@ PY_DIR = PROJECT_ROOT / "scripts" / "python"
 
 def make_repo(tmp_path: Path, name: str = "proj") -> Path:
     repo = tmp_path / name
-    (repo / ".specify").mkdir(parents=True)
+    (repo / ".sdd").mkdir(parents=True)
     return repo
 
 
 def install_scripts(repo: Path, script: str) -> None:
-    path = repo / ".specify" / "scripts" / "python"
+    path = repo / ".sdd" / "scripts" / "python"
     path.mkdir(parents=True, exist_ok=True)
     for name in ("common.py", script.replace("-", "_") + ".py"):
         shutil.copy(PY_DIR / name, path / name)
@@ -34,7 +34,7 @@ def clean_env() -> dict[str, str]:
 def py_cmd(repo: Path, script: str, *args: str) -> list[str]:
     return [
         sys.executable, "-X", "utf8",
-        str(repo / ".specify" / "scripts" / "python" / (script.replace("-", "_") + ".py")),
+        str(repo / ".sdd" / "scripts" / "python" / (script.replace("-", "_") + ".py")),
         *args,
     ]
 
@@ -51,7 +51,7 @@ def json_stdout(result):
 
 
 def write_feature_json(repo: Path, feature_directory: str = "specs/001-my-feature") -> None:
-    (repo / ".specify" / "feature.json").write_text(
+    (repo / ".sdd" / "feature.json").write_text(
         json.dumps({"feature_directory": feature_directory}, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )

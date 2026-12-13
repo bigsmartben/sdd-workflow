@@ -49,7 +49,7 @@ def _resolve_init_dir_override_unrendered() -> Path | None:
     if not preflight_project_policy(init_root):
         raise ProjectResolutionError(
             "SPECIFY_INIT_DIR is not a Spec Kit project "
-            f"(no .specify/ directory): {init_root}"
+            f"(no .sdd/ directory): {init_root}"
         )
     return init_root
 
@@ -60,24 +60,24 @@ def preflight_project_policy(project_root: Path) -> bool:
         with project_files(project_root):
             pass
     except ProjectPolicyError as exc:
-        marker = project_root / ".specify"
+        marker = project_root / ".sdd"
         try:
             with FileHelper(project_root) as files:
-                files.directory_exists(".specify")
+                files.directory_exists(".sdd")
         except SymlinkDeniedError:
             raise ProjectResolutionError(
-                f"Refusing to use symlinked .specify path: {marker}. {exc}"
+                f"Refusing to use symlinked .sdd path: {marker}. {exc}"
             ) from exc
         except NotADirectoryError:
             raise ProjectResolutionError(
-                f"Not a Spec Kit project: .specify path exists but is not a directory: {marker}"
+                f"Not a Spec Kit project: .sdd path exists but is not a directory: {marker}"
             ) from exc
         except (OSError, FileHelperError, RuntimeError):
             pass  # Keep the original policy failure when the marker cannot be classified.
         raise ProjectResolutionError(str(exc)) from exc
     try:
         with FileHelper(project_root) as files:
-            return files.directory_exists(".specify")
+            return files.directory_exists(".sdd")
     except (OSError, FileHelperError, RuntimeError) as exc:
         raise ProjectResolutionError(str(exc)) from exc
 
@@ -86,9 +86,9 @@ def _resolve_init_dir_override() -> Path | None:
     """Resolve the ``SPECIFY_INIT_DIR`` project override for the Python CLI.
 
     Applies the same validation rules as the Python project scripts: the value names
-    the project root — the directory *containing* ``.specify/`` — and is strict.
+    the project root — the directory *containing* ``.sdd/`` — and is strict.
     Relative paths resolve against the current directory; the path must exist and
-    contain ``.specify/``, otherwise this hard-errors with no fallback to cwd
+    contain ``.sdd/``, otherwise this hard-errors with no fallback to cwd
     (which would silently operate on the wrong project's files). The error
     messages mirror the shell resolver's wording (rendered here as a Rich
     ``Error:`` line, plain ``ERROR:`` in the shell) so the two surfaces read
@@ -120,7 +120,7 @@ def resolve_specify_project_root() -> Path:
         return override
     project_root = Path.cwd()
     if not preflight_project_policy(project_root):
-        raise ProjectResolutionError("Not a Spec Kit project (no .specify/ directory)")
+        raise ProjectResolutionError("Not a Spec Kit project (no .sdd/ directory)")
     return project_root
 
 
