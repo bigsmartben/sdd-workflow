@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from specify_cli import app
 from specify_cli.core import source as source_module
+from tests.conftest import strip_ansi
 
 SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
 
@@ -90,5 +91,5 @@ def test_install_rejects_removed_script_option(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 2
-    assert "No such option: --script" in result.stderr
+    assert "No such option: --script" in strip_ansi(result.stderr)
     assert not (tmp_path / ".sdd").exists()
