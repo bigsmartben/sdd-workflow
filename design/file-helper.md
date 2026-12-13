@@ -1,13 +1,13 @@
 # Scoped FileHelper and project policy
 
 `specify_cli.file_helper.FileHelper` owns filesystem operations under an
-explicitly established root. The project resolver validates the `.specify`
+explicitly established root. The project resolver validates the `.sdd`
 marker and any legacy policy file at the selected cwd or `SPECIFY_INIT_DIR`
 boundary. It does not add ancestor discovery. Projectless invocations need
 no marker. Loading policy alone does not enforce it on unmigrated operations.
 
 Core does not expose an installation flag for symlinks. The compatibility
-reader still validates `.specify/init-options.json` when present. Its
+reader still validates `.sdd/init-options.json` when present. Its
 `allow_symlinks` key must be a literal JSON boolean; absence defaults to deny.
 Invalid configuration fails explicitly. Read and write configuration with a
 deny-mode helper even when operational policy allows contained links. Core
@@ -28,7 +28,7 @@ a later invocation resolves a new helper, so manual edits take effect. Use the
 returned owner as a context manager, or call `close()` in the owner's cleanup
 path, to release retained root handles at that operation boundary.
 
-The shared CLI resolver uses a deny-mode probe for `.specify`. Policy failures
+The shared CLI resolver uses a deny-mode probe for `.sdd`. Policy failures
 on JSON surfaces return an error on stderr and no success result on stdout.
 
 ```python

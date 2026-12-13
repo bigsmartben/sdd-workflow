@@ -1,9 +1,9 @@
 # Core assets
 
-Core includes nine rendered Skills under `.specify/skills/`, templates under
-`.specify/templates/`, Python project scripts under `.specify/scripts/python/`,
-and the canonical `.specify/workflows/speckit/workflow.yml`. Projects can
-provide template overrides under `.specify/templates/overrides/`. No other
+Core includes nine rendered Skills under `.sdd/skills/`, templates under
+`.sdd/templates/`, Python project scripts under `.sdd/scripts/python/`,
+and the canonical `.sdd/workflows/speckit/workflow.yml`. Projects can
+provide template overrides under `.sdd/templates/overrides/`. No other
 template layers are used.
 
 The installer tracks managed files by hash; use `core status --json` to

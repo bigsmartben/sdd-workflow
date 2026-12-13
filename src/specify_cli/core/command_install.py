@@ -19,14 +19,14 @@ def install(
     source: str | None = typer.Option(
         None,
         "--source",
-        help="Pinned engine source recorded in .specify/core.json (default: this engine's install source).",
+        help="Pinned engine source recorded in .sdd/core.json (default: this engine's install source).",
     ),
     force: bool = typer.Option(
         False, "--force", help="Overwrite user-modified or unmanaged files."
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit a JSON result."),
 ) -> None:
-    """Install or refresh Core assets and Skills under .specify/."""
+    """Install or refresh Core assets and Skills under .sdd/."""
     try:
         pinned = resolve_pinned_source(source)
         result = core_install(

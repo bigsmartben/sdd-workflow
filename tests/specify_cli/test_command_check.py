@@ -4,6 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from specify_cli import app, command_check
+from tests.conftest import strip_ansi
 
 
 @pytest.mark.parametrize("missing", [None, "uv", "uvx", "git"])
@@ -24,4 +25,4 @@ def test_check_rejects_removed_script_option():
     result = CliRunner().invoke(app, ["check", "--script", "sh"])
 
     assert result.exit_code == 2
-    assert "No such option: --script" in result.stderr
+    assert "No such option: --script" in strip_ansi(result.stderr)

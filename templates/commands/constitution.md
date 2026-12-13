@@ -17,7 +17,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Scope Guard
 
-This command maintains `.specify/memory/constitution.md`. The constitution contains governance
+This command maintains `.sdd/memory/constitution.md`. The constitution contains governance
 principles and, when the repository needs it, a high-level system/subsystem/component boundary
 map. It does not own product contracts, component interfaces, interaction sequences, compatibility
 rules, failure semantics, architectural invariants, or implementation design. Dependent templates,
@@ -45,7 +45,7 @@ feature artifacts, and downstream commands are not modified here.
 
 ## Outline
 
-You are updating `.specify/memory/constitution.md` as the repository governance authority. Its
+You are updating `.sdd/memory/constitution.md` as the repository governance authority. Its
 resolved constitution template owns the governance structure and optional system boundary map.
 The command controls the update flow; the template controls the output structure.
 
@@ -54,7 +54,7 @@ Follow this execution flow:
 1. Establish the repository scope and load evidence:
    - Work from the repository root. For a monorepo, identify the scope governed by this memory
      directory instead of treating one package, feature, or working branch as the whole repository.
-   - Read the existing `.specify/memory/constitution.md` when present. Preserve applicable
+   - Read the existing `.sdd/memory/constitution.md` when present. Preserve applicable
      principles, stable IDs, ratification dates, decisions, and compatible constraints.
    - Read relevant repository evidence such as README files, design and contribution docs,
      manifests, CI definitions, package boundaries, public interfaces, tests, and existing code.
@@ -108,7 +108,7 @@ Follow this execution flow:
      writing.
 
 5. Draft the constitution:
-   - Instantiate the complete `TEMPLATE_CONTENT` into `.specify/memory/constitution.md`.
+   - Instantiate the complete `TEMPLATE_CONTENT` into `.sdd/memory/constitution.md`.
    - Let the resolved template own all repeated-entry formatting. Do not reproduce the boundary
      layout or any contract schema inside this command.
    - Express boundary rules as stable IDs plus declarative responsibility and boundary statements.
@@ -146,7 +146,7 @@ Follow this execution flow:
    - If validation fails, report the exact failure and do not write the constitution.
 
 8. Write the completed constitution:
-   - Write only `.specify/memory/constitution.md`.
+   - Write only `.sdd/memory/constitution.md`.
    - Do not create or modify resolved templates, project overrides, feature artifacts, or
      application files.
 
@@ -172,4 +172,4 @@ perform validation and version decision steps for the complete constitution.
 If critical information is missing (e.g., a ratification date is truly unknown), insert
 `TODO(<FIELD_NAME>): explanation` and include it in the Sync Impact Report under deferred items.
 
-Write only `.specify/memory/constitution.md`; do not create or modify template source files.
+Write only `.sdd/memory/constitution.md`; do not create or modify template source files.

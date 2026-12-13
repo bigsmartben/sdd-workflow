@@ -1502,7 +1502,7 @@ def test_windows_reads_do_not_require_folder_listing(tmp_path, restricted, allow
     from specify_cli._file_policy import read_project_options
 
     root = tmp_path / "project"
-    directory = root / ".specify"
+    directory = root / ".sdd"
     directory.mkdir(parents=True)
     selected = directory / "init-options.json"
     payload = b'{"allow_symlinks": false}'

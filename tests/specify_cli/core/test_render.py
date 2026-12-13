@@ -64,7 +64,7 @@ def test_script_placeholder_runs_python_outside_the_user_project(tmp_path: Path)
 
     assert (
         'Run `uv run --no-project --python ">=3.11" python -X utf8 '
-        '.specify/scripts/python/run.py --json` with $ARGUMENTS.'
+        '.sdd/scripts/python/run.py --json` with $ARGUMENTS.'
         in render_skill(template).content
     )
 
@@ -100,9 +100,9 @@ def test_command_refs_and_paths_are_neutral() -> None:
         "run sdd-tasks then sdd-git-commit"
     )
     assert rewrite_project_paths("see scripts/python/x.py and ../../templates/t.md") == (
-        "see .specify/scripts/python/x.py and .specify/templates/t.md"
+        "see .sdd/scripts/python/x.py and .sdd/templates/t.md"
     )
-    assert rewrite_project_paths("keep .specify/memory/c.md") == "keep .specify/memory/c.md"
+    assert rewrite_project_paths("keep .sdd/memory/c.md") == "keep .sdd/memory/c.md"
 
 
 def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> None:

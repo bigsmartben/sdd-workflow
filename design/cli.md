@@ -16,7 +16,7 @@ See the [target design](core-workflow-only.md) for the public inventory.
 - The adapters own argument parsing, project selection, rendering and exit
   codes. Core installation, workflow/step logic, and data contracts live in
   [domain modules](shared.md).
-- Workflow YAML IDs resolve inside `.specify/workflows/`. Explicit YAML paths
+- Workflow YAML IDs resolve inside `.sdd/workflows/`. Explicit YAML paths
   use the selected run root, or the working directory when no project exists.
   Reads and writes must follow the [file policy](file-helper.md).
 

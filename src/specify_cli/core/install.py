@@ -1,11 +1,11 @@
 """Core installation operations: ``core install``, ``core status``, ``core uninstall``.
 
-Core materializes ``.specify/`` (templates, scripts, the ``speckit`` workflow,
-memory) and the rendered Harness-neutral Skill set under ``.specify/skills/``.
-Every managed file is hash-tracked in ``.specify/core.manifest.json`` so a
+Core materializes ``.sdd/`` (templates, scripts, the ``speckit`` workflow,
+memory) and the rendered Harness-neutral Skill set under ``.sdd/skills/``.
+Every managed file is hash-tracked in ``.sdd/core.manifest.json`` so a
 re-install refreshes unmodified files, preserves user edits, and removes
 files a newer Core no longer ships. The pinned engine source is recorded in
-``.specify/core.json``.
+``.sdd/core.json``.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ from .manifest import CoreManifest
 from .render import read_template_text, render_skills, resolve_command_refs
 from .source import engine_command, validate_source
 
-CORE_STATE_FILE = ".specify/core.json"
+CORE_STATE_FILE = ".sdd/core.json"
 CORE_STATE_SCHEMA = 1
 CORE_SCRIPT = "py"
-LOCK_FILE = ".specify/core.lock"
+LOCK_FILE = ".sdd/core.lock"
 SPECIFY_GITIGNORE = """\
 # Machine-local Spec Kit state - not meant to be shared.
 # Managed by Spec Kit Core; safe to edit (your changes are preserved on refresh).
@@ -133,28 +133,28 @@ def plan_core_files(
                 if not stat.S_ISREG(templates.stat(src).st_mode):
                     continue
                 text = resolve_command_refs(read_template_text(templates, src))
-                planned.append(PlannedFile(f".specify/templates/{src.name}", text.encode("utf-8")))
+                planned.append(PlannedFile(f".sdd/templates/{src.name}", text.encode("utf-8")))
 
         with FileHelper(assets.scripts) as scripts:
             for src in sorted(scripts.iterdir("python", select=lambda name: name.endswith(".py"))):
                 mode = scripts.stat(src).st_mode
                 if stat.S_ISREG(mode):
                     rel = src.relative_to(scripts.root).as_posix()
-                    planned.append(PlannedFile(f".specify/scripts/{rel}", scripts.read_bytes(src), mode & 0o777))
+                    planned.append(PlannedFile(f".sdd/scripts/{rel}", scripts.read_bytes(src), mode & 0o777))
 
         with FileHelper(assets.workflows) as workflows:
             workflow = "speckit/workflow.yml"
-            planned.append(PlannedFile(f".specify/workflows/{workflow}", workflows.read_bytes(workflow)))
+            planned.append(PlannedFile(f".sdd/workflows/{workflow}", workflows.read_bytes(workflow)))
 
         skills = render_skills(assets.commands, version=version)
     except (OSError, ValueError) as exc:
         raise CoreInstallError(str(exc)) from exc
     for skill in skills:
         planned.append(
-            PlannedFile(f".specify/skills/{skill.name}/SKILL.md", skill.content.encode("utf-8"))
+            PlannedFile(f".sdd/skills/{skill.name}/SKILL.md", skill.content.encode("utf-8"))
         )
 
-    planned.append(PlannedFile(".specify/.gitignore", SPECIFY_GITIGNORE.encode("utf-8")))
+    planned.append(PlannedFile(".sdd/.gitignore", SPECIFY_GITIGNORE.encode("utf-8")))
     return planned
 
 
@@ -172,7 +172,7 @@ def _project_files(project_root: Path) -> Iterator[FileHelper]:
 
 def _load_manifest(files: FileHelper) -> CoreManifest | None:
     try:
-        files.stat(".specify/core.manifest.json")
+        files.stat(".sdd/core.manifest.json")
         return CoreManifest.load_project(files.canonical_root)
     except FileNotFoundError:
         return None
@@ -181,7 +181,7 @@ def _load_manifest(files: FileHelper) -> CoreManifest | None:
 
 
 def read_core_state(project_root: Path) -> dict[str, Any] | None:
-    """Return ``.specify/core.json`` as a dict, or None when absent."""
+    """Return ``.sdd/core.json`` as a dict, or None when absent."""
     try:
         with FileHelper(project_root) as files:
             data = json.loads(files.read_text(CORE_STATE_FILE))
@@ -214,8 +214,8 @@ def _prune_empty_parents(files: FileHelper, directory: Path, stop: Path) -> None
 
 
 def _ensure_constitution(files: FileHelper) -> bool:
-    memory = Path(".specify/memory/constitution.md")
-    template = Path(".specify/templates/constitution-template.md")
+    memory = Path(".sdd/memory/constitution.md")
+    template = Path(".sdd/templates/constitution-template.md")
     try:
         files.stat(memory)
     except FileNotFoundError:
@@ -257,7 +257,7 @@ def core_install(
         with _project_files(project_root) as files:
             root = files.canonical_root
             result = CoreInstallResult(root, pinned, version)
-            files.mkdir(".specify", exist_ok=True)
+            files.mkdir(".sdd", exist_ok=True)
             with files.exclusive_lock(LOCK_FILE):
                 _install_files(files, planned, result, force=force)
     except (OSError, ValueError) as exc:
@@ -329,7 +329,7 @@ def _install_files(
             else:
                 files.delete(path, directory=False)
                 result.removed.append(rel)
-                _prune_empty_parents(files, path.parent, Path(".specify"))
+                _prune_empty_parents(files, path.parent, Path(".sdd"))
         except FileNotFoundError:
             pass
         except (OSError, FileHelperError):
@@ -389,13 +389,13 @@ def core_uninstall(project_root: Path, *, force: bool = False) -> CoreUninstallR
         with _project_files(project_root) as files:
             root = files.canonical_root
             result = CoreUninstallResult(root)
-            files.mkdir(".specify", exist_ok=True)
+            files.mkdir(".sdd", exist_ok=True)
             with files.exclusive_lock(LOCK_FILE):
                 manifest = _load_manifest(files)
                 if manifest is None:
                     raise CoreInstallError("Core is not installed in this project.")
                 removed, skipped = manifest.uninstall(
-                    root, force=force, stop_dirs=(root / ".specify",)
+                    root, force=force, stop_dirs=(root / ".sdd",)
                 )
                 result.removed = sorted(p.relative_to(root).as_posix() for p in removed)
                 result.preserved = sorted(p.relative_to(root).as_posix() for p in skipped)

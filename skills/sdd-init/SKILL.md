@@ -22,7 +22,7 @@ Every Core call in this Skill uses the pinned engine:
 ENGINE = uvx --from {{PINNED_SOURCE}} sdd
 ```
 
-If the project already has `.specify/core.json`, read its `source` field. If
+If the project already has `.sdd/core.json`, read its `source` field. If
 the pin cannot be determined, report the problem and stop. When the pin differs
 from the one above, tell the user which source each side uses and ask whether
 to upgrade the project in place. Without approval, use
@@ -49,7 +49,7 @@ Review locally modified Skills and any Harness copies before upgrading.
    missing, stop before changing Harness configuration. Never use `--force`
    without approval.
 3. **Expose only what the Harness needs.** If it already discovers
-   `.specify/skills/`, leave discovery alone. Otherwise prefer a native
+   `.sdd/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
    project Skill directory. Expose all nine Skills; `sdd-align` is
    explicitly invoked only, never a hook. Use the request's `skill` and

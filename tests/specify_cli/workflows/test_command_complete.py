@@ -24,7 +24,7 @@ def _json(result) -> dict:
 
 
 def _state_file(project_dir: Path, run_id: str) -> Path:
-    return project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+    return project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
 
 
 class FakeHarness:

@@ -48,7 +48,7 @@ After `sdd-init`, the Harness can invoke these Skills:
 Invoke Align directly; it needs no feature or active run. For example, ask
 “What will the applicant see after a return?” for a requirement, or “Which
 component records the return reason, and when does the applicant see it?”
-for a solution. Align reads `.specify/memory/domain.md` if present. It creates
+for a solution. Align reads `.sdd/memory/domain.md` if present. It creates
 or updates this project glossary after alignment, drawing reusable terms
 both from user input and from adopted repository documents relevant to the
 discussion. An explicit definition in a specification, prototype or architecture
@@ -58,7 +58,7 @@ Ordinary conversation and other Skills do not opt in or update it on Align's
 behalf. Alignment does not advance or approve the delivery workflow.
 `align-template.md` defines what the reply must explain for each view, not its
 layout. Projects can customize that reply template under
-`.specify/templates/overrides/`. In both views, `domain.md` itself is the
+`.sdd/templates/overrides/`. In both views, `domain.md` itself is the
 single source of truth for project terms in user-facing replies. Align
 creates it directly on the first glossary update; there is no second
 vocabulary or required glossary layout.

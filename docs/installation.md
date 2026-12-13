@@ -17,11 +17,11 @@ Only this Skill is installed globally. The installer embeds the Git URL and
 resolved commit so project commands remain tied to the intended engine.
 
 Open the target project in the Harness and run `sdd-init`. It installs
-Core and its nine project Skills under `.specify/` when Core is absent,
+Core and its nine project Skills under `.sdd/` when Core is absent,
 managed files are missing, or you approve a pin change. At the same pin,
 an installation with no missing managed files is reused without rerunning
 the installer; locally modified files are reported, not overwritten.
-If the Harness already discovers `.specify/skills/` and invokes Skills by
+If the Harness already discovers `.sdd/skills/` and invokes Skills by
 name, no duplicate Skills or dispatch mapping is needed. Otherwise,
 `sdd-init` uses the smallest native project configuration necessary.
 
@@ -30,7 +30,7 @@ loading, and Skill discovery are checked. A new or changed Harness connection
 also checks prerequisites and verifies [one handoff, a human gate decision,
 and checkpoint recovery](workflows/cli.md) in a separate scratch project.
 
-The project stores its pin and engine invocation in `.specify/core.json`.
+The project stores its pin and engine invocation in `.sdd/core.json`.
 For a new installation, the engine is `uvx --from <pinned-source> sdd`.
 `sdd check` checks for `uv`, `uvx`, and Git. Project Skills run Python 3.11
 or newer through `uv run --no-project`, without using or changing the host

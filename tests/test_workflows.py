@@ -40,8 +40,8 @@ def temp_dir():
 
 @pytest.fixture
 def project_dir(temp_dir):
-    """Create a mock spec-kit project with .specify/ directory."""
-    specify_dir = temp_dir / ".specify"
+    """Create a mock spec-kit project with .sdd/ directory."""
+    specify_dir = temp_dir / ".sdd"
     specify_dir.mkdir()
     (specify_dir / "workflows").mkdir()
     return temp_dir
@@ -82,7 +82,7 @@ steps:
 @pytest.fixture
 def sample_workflow_file(project_dir, sample_workflow_yaml):
     """Write a sample workflow YAML to a file and return its path."""
-    wf_dir = project_dir / ".specify" / "workflows" / "test-workflow"
+    wf_dir = project_dir / ".sdd" / "workflows" / "test-workflow"
     wf_dir.mkdir(parents=True, exist_ok=True)
     wf_path = wf_dir / "workflow.yml"
     wf_path.write_text(sample_workflow_yaml, encoding="utf-8")
@@ -2525,7 +2525,7 @@ steps:
 """
         wf_path = tmp_path / "wf.yml"
         wf_path.write_text(wf_yaml, encoding="utf-8")
-        (tmp_path / ".specify").mkdir()
+        (tmp_path / ".sdd").mkdir()
         engine = WorkflowEngine(tmp_path)
         definition = engine.load_workflow(str(wf_path))
         state = engine.execute(definition, {})
@@ -2801,7 +2801,7 @@ steps:
         import yaml
         from specify_cli.workflows.engine import WorkflowEngine, RunStatus
 
-        workflows = tmp_path / ".specify" / "workflows" / "demo"
+        workflows = tmp_path / ".sdd" / "workflows" / "demo"
         workflows.mkdir(parents=True)
         (workflows / "workflow.yml").write_text(
             yaml.safe_dump(
@@ -5267,7 +5267,7 @@ steps:
                 }
             ],
         }
-        wf_dir = tmp_path / ".specify" / "workflows" / "wf"
+        wf_dir = tmp_path / ".sdd" / "workflows" / "wf"
         wf_dir.mkdir(parents=True)
         (wf_dir / "workflow.yml").write_text(
             _yaml.safe_dump(definition_data), encoding="utf-8"
@@ -5479,7 +5479,7 @@ class TestWorkflowEngine:
         assert not (project_dir / "unexpected.txt").exists()
         assert definition.data == original_data
         assert provided == original_inputs
-        assert not (project_dir / ".specify" / "workflows" / "runs").exists()
+        assert not (project_dir / ".sdd" / "workflows" / "runs").exists()
 
     @pytest.mark.parametrize("env_id", [None, "   ", "  trimmed-id  "])
     def test_startup_run_id_environment_selection(self, project_dir, monkeypatch, env_id):
@@ -5544,7 +5544,7 @@ class TestWorkflowEngine:
         with pytest.raises(ValueError, match="[Rr]un.*ID|run_id"):
             WorkflowEngine(project_dir).execute(definition, run_id=run_id)
 
-        assert not (project_dir / ".specify" / "workflows" / "runs").exists()
+        assert not (project_dir / ".sdd" / "workflows" / "runs").exists()
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -5574,7 +5574,7 @@ class TestWorkflowEngine:
         with pytest.raises(ValueError, match=f"workflow.{field}"):
             WorkflowEngine(project_dir).execute(definition)
 
-        assert not (project_dir / ".specify" / "workflows" / "runs").exists()
+        assert not (project_dir / ".sdd" / "workflows" / "runs").exists()
 
     def test_load_from_file(self, sample_workflow_file, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine
@@ -5622,7 +5622,7 @@ steps: []
 
         run_dir = (
             project_dir
-            / ".specify"
+            / ".sdd"
             / "workflows"
             / "runs"
             / "invalid-origin"
@@ -6771,13 +6771,13 @@ steps:
 
     def test_installed_workflow_has_workflow_dir(self, project_dir):
         """Installed-by-ID workflows get workflow_dir pointing to the
-        installation directory (.specify/workflows/<id>/).
+        installation directory (.sdd/workflows/<id>/).
         """
         from specify_cli.workflows.engine import WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
         wf_id = "installed-wfdir"
-        install_dir = project_dir / ".specify" / "workflows" / wf_id
+        install_dir = project_dir / ".sdd" / "workflows" / wf_id
         install_dir.mkdir(parents=True)
         (install_dir / "workflow.yml").write_text("""
 schema_version: "1.0"
@@ -7415,7 +7415,7 @@ steps:
     def _gated_run(self, project_dir):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
-        wf_dir = project_dir / ".specify" / "workflows" / "gated"
+        wf_dir = project_dir / ".sdd" / "workflows" / "gated"
         wf_dir.mkdir(parents=True)
         wf_file = wf_dir / "workflow.yml"
         wf_file.write_text(self._GATED, encoding="utf-8")
@@ -7478,7 +7478,7 @@ steps:
         """``runs/<id>/workflow.yml`` is read by ``resume`` and ``workflow
         definition``: pin its location and persisted shape."""
         _, state = self._gated_run(project_dir)
-        path = project_dir / ".specify" / "workflows" / "runs" / state.run_id / "workflow.yml"
+        path = project_dir / ".sdd" / "workflows" / "runs" / state.run_id / "workflow.yml"
         assert state.definition_path == path
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert list(data) == ["schema_version", "workflow", "inputs", "steps"]
@@ -7489,7 +7489,7 @@ steps:
         from specify_cli.workflows.base import RunStatus
 
         engine, state = self._gated_run(project_dir)
-        (project_dir / ".specify" / "workflows" / "gated" / "workflow.yml").unlink()
+        (project_dir / ".sdd" / "workflows" / "gated" / "workflow.yml").unlink()
         resumed = engine.resume(state.run_id, {"verdict": "approve"})
         assert resumed.status == RunStatus.COMPLETED
 
@@ -7516,7 +7516,7 @@ steps:
             WorkflowEngine,
         )
 
-        child_dir = project_dir / ".specify" / "workflows" / "child"
+        child_dir = project_dir / ".sdd" / "workflows" / "child"
         child_dir.mkdir(parents=True)
         (child_dir / "workflow.yml").write_text(
             "workflow: {id: child, name: Child}\n"
@@ -7623,7 +7623,7 @@ steps:
 
         run_dir = (
             project_dir
-            / ".specify"
+            / ".sdd"
             / "workflows"
             / "runs"
             / "requested-run"
@@ -7660,7 +7660,7 @@ steps:
         from specify_cli.workflows.engine import RunState
 
         run_dir = (
-            project_dir / ".specify" / "workflows" / "runs" / "bad-index-run"
+            project_dir / ".sdd" / "workflows" / "runs" / "bad-index-run"
         )
         run_dir.mkdir(parents=True)
         (run_dir / "state.json").write_text(
@@ -7745,7 +7745,7 @@ steps:
         segments into the lookup path. ``state_path.exists()`` would
         probe arbitrary paths the process can read (a file-existence
         oracle) and ``json.load`` would happily parse attacker-planted
-        JSON from outside ``.specify/workflows/runs/``. The check must
+        JSON from outside ``.sdd/workflows/runs/``. The check must
         fire *before* the path is built — ``__init__``'s identical
         regex on ``state_data["run_id"]`` fires too late.
         """
@@ -7756,9 +7756,9 @@ steps:
         # guard would surface as a successful load rather than a
         # ``FileNotFoundError`` (which would be ambiguous with the
         # not-found case).
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         runs_dir.mkdir(parents=True, exist_ok=True)
-        attacker_dir = project_dir / ".specify" / "workflows" / "escape"
+        attacker_dir = project_dir / ".sdd" / "workflows" / "escape"
         attacker_dir.mkdir(exist_ok=True)
         (attacker_dir / "state.json").write_text(
             json.dumps(
@@ -7933,7 +7933,7 @@ steps:
     def test_list_skips_malformed_json(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
         (bad_dir / "state.json").write_text("{invalid json", encoding="utf-8")
@@ -7946,7 +7946,7 @@ steps:
         import subprocess
         from specify_cli.workflows.engine import WorkflowEngine
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
         state_file = bad_dir / "state.json"
@@ -7972,7 +7972,7 @@ steps:
     def test_list_skips_non_dict_payload(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
         (bad_dir / "state.json").write_text('["not", "a", "dict"]', encoding="utf-8")
@@ -7983,7 +7983,7 @@ steps:
     def test_list_skips_empty_dict_payload(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
         (bad_dir / "state.json").write_text('{}', encoding="utf-8")
@@ -7994,7 +7994,7 @@ steps:
     def test_list_skips_bad_file_with_valid_sibling(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
         (bad_dir / "state.json").write_text("{bad", encoding="utf-8")
@@ -8021,7 +8021,7 @@ steps:
     def test_list_skips_invalid_utf8_with_valid_sibling(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-utf8"
         bad_dir.mkdir(parents=True)
         (bad_dir / "state.json").write_bytes(b"\xff\xfe invalid utf8")
@@ -8049,7 +8049,7 @@ steps:
         import builtins
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
 
-        runs_dir = project_dir / ".specify" / "workflows" / "runs"
+        runs_dir = project_dir / ".sdd" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-oserror"
         bad_dir.mkdir(parents=True)
         state_file = bad_dir / "state.json"
@@ -8357,7 +8357,7 @@ steps:
         assert resumed.inputs["count"] == 5  # coerced string -> number
 
         inputs_file = (
-            project_dir / ".specify" / "workflows" / "runs" / state.run_id / "inputs.json"
+            project_dir / ".sdd" / "workflows" / "runs" / state.run_id / "inputs.json"
         )
         assert _json.loads(inputs_file.read_text())["inputs"]["count"] == 5
 
@@ -8384,7 +8384,7 @@ steps:
         assert state.inputs["spec_verdict"] == ""
 
         inputs_file = (
-            project_dir / ".specify" / "workflows" / "runs" / state.run_id / "inputs.json"
+            project_dir / ".sdd" / "workflows" / "runs" / state.run_id / "inputs.json"
         )
         assert _json.loads(inputs_file.read_text())["inputs"]["spec_verdict"] == ""
 

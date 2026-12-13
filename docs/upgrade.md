@@ -1,8 +1,11 @@
 # Upgrade Core
 
 Core uses `sdd-init` and a pinned engine. Existing specs, constitutions,
-and UAT evidence remain project files. Review `.specify/` and your Harness
+and UAT evidence remain project files. Review `.sdd/` and your Harness
 configuration before changing the pin.
+
+Core uses `.sdd/` as its only project directory. It does not discover,
+migrate, or remove a previous `.specify/` installation.
 
 To upgrade, follow [installation](installation.md) with the new commit or
 tag and approve the project upgrade when prompted. This updates the project
@@ -13,7 +16,7 @@ onboarding files separately.
 
 An approved upgrade refreshes unmodified managed files. Review anything
 reported as preserved or skipped instead of forcing replacement. Put
-template customizations in `.specify/templates/overrides/` and verify your
+template customizations in `.sdd/templates/overrides/` and verify your
 Harness discovers the updated Skills.
 
 The package exports only `sdd`. Run `uvx --from <new-source> sdd install`

@@ -2,7 +2,7 @@
 
 Scripts like setup-tasks call get_feature_paths() without
 --no-persist, so every invocation with SPECIFY_FEATURE_DIRECTORY set
-overwrites .specify/feature.json. In multi-agent setups where several
+overwrites .sdd/feature.json. In multi-agent setups where several
 processes each set their own SPECIFY_FEATURE_DIRECTORY, this creates a
 write-write race on the shared file. SPECIFY_FEATURE_NO_PERSIST lets an orchestrator
 suppress that write across every script invocation without having to patch
@@ -31,7 +31,7 @@ TASKS_TEMPLATE = PROJECT_ROOT / "templates" / "tasks-template.md"
 def _setup_repo(tmp_path: Path, name: str = "proj") -> Path:
     repo = make_repo(tmp_path, name)
     install_scripts(repo, SCRIPT)
-    templates = repo / ".specify" / "templates"
+    templates = repo / ".sdd" / "templates"
     templates.mkdir(parents=True, exist_ok=True)
     shutil.copy(TASKS_TEMPLATE, templates / "tasks-template.md")
     return repo
@@ -47,7 +47,7 @@ def _feature_dir(repo: Path, name: str) -> Path:
 
 
 def _feature_json(repo: Path) -> dict | None:
-    fj = repo / ".specify" / "feature.json"
+    fj = repo / ".sdd" / "feature.json"
     if not fj.is_file():
         return None
     return json.loads(fj.read_text(encoding="utf-8"))
@@ -96,7 +96,7 @@ def test_specify_no_persist_does_not_clobber_existing_pin(repo: Path) -> None:
     assert _feature_json(repo) == {"feature_directory": "specs/001-a"}
 
 
-# create-new-feature writes .specify/feature.json directly (not via
+# create-new-feature writes .sdd/feature.json directly (not via
 # get_feature_paths()), so it must honor SPECIFY_FEATURE_NO_PERSIST separately.
 
 CREATE_SCRIPT = "create-new-feature"
@@ -106,7 +106,7 @@ SPEC_TEMPLATE_BODY = "# Spec Template\n\nBody.\n"
 def _create_feature_repo(tmp_path: Path, name: str = "proj") -> Path:
     repo = make_repo(tmp_path, name)
     install_scripts(repo, CREATE_SCRIPT)
-    templates = repo / ".specify" / "templates"
+    templates = repo / ".sdd" / "templates"
     templates.mkdir(parents=True, exist_ok=True)
     (templates / "spec-template.md").write_text(SPEC_TEMPLATE_BODY, encoding="utf-8")
     return repo

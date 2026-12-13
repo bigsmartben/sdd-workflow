@@ -15,7 +15,7 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 Open the project in your Harness and invoke `sdd-init`. It installs the
-project's Core files under `.specify/`, exposes the Skills using the Harness's
+project's Core files under `.sdd/`, exposes the Skills using the Harness's
 own conventions, and verifies the handoff. Use `--dest <directory>` at
 bootstrap if your Harness does not read Skills from `~/.agents/skills/`.
 The installer does not add a command to `PATH`.
@@ -30,7 +30,7 @@ The installer does not add a command to `PATH`.
    and records evidence without rewriting the frozen contract.
 
 Invoke `sdd-align` separately to discuss a requirement or solution in the
-project's language and remember confirmed terms in `.specify/memory/domain.md`.
+project's language and remember confirmed terms in `.sdd/memory/domain.md`.
 `sdd-constitution`, `sdd-clarify`, `sdd-checklist`,
 `sdd-analyze`, and `sdd-converge` are also available as individual Skills.
 

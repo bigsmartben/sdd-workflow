@@ -532,7 +532,7 @@ class RunState:
     # by both ``save()`` and ``load()``. Constrain it to a charset that
     # cannot contain path separators (``/`` ``\``), parent-directory
     # segments (``..``), or NULs — anything that could escape the
-    # ``.specify/workflows/runs/`` directory or be mis-interpreted by the
+    # ``.sdd/workflows/runs/`` directory or be mis-interpreted by the
     # filesystem. The first-character anchor blocks IDs that start with
     # ``-`` (which would be mistaken for a CLI flag in error messages
     # and shell completions).
@@ -546,7 +546,7 @@ class RunState:
         ``run_id``. ``__init__`` calls it to reject malformed IDs at
         construction time; ``load`` calls it *before* interpolating the
         ID into a path so a malicious value cannot probe or read files
-        outside ``.specify/workflows/runs/<run_id>/``.
+        outside ``.sdd/workflows/runs/<run_id>/``.
         """
         if not isinstance(run_id, str) or not cls._RUN_ID_PATTERN.fullmatch(run_id):
             raise ValueError(
@@ -655,7 +655,7 @@ class RunState:
 
     @property
     def runs_dir(self) -> Path:
-        return self.project_root / ".specify" / "workflows" / "runs" / self.run_id
+        return self.project_root / ".sdd" / "workflows" / "runs" / self.run_id
 
     @property
     def definition_path(self) -> Path:
@@ -791,7 +791,7 @@ class RunState:
         Mirrors the precedent in ``agents._ensure_within_directory``.
         """
         cls._validate_run_id(run_id)
-        runs_dir = project_root / ".specify" / "workflows" / "runs" / run_id
+        runs_dir = project_root / ".sdd" / "workflows" / "runs" / run_id
         state_path = runs_dir / "state.json"
 
         try:
@@ -1370,7 +1370,7 @@ class WorkflowEngine:
 
     def list_runs(self) -> list[dict[str, Any]]:
         """List all workflow runs in the project."""
-        runs_dir = self.project_root / ".specify" / "workflows" / "runs"
+        runs_dir = self.project_root / ".sdd" / "workflows" / "runs"
         if not runs_dir.exists():
             return []
 

@@ -284,7 +284,7 @@ steps:
         from specify_cli import app
 
         monkeypatch.chdir(tmp_path)
-        (tmp_path / ".specify").mkdir()  # `workflow resume` requires a project
+        (tmp_path / ".sdd").mkdir()  # `workflow resume` requires a project
         runner = CliRunner()
         run = runner.invoke(
             app,
@@ -322,7 +322,7 @@ steps:
         Returns the run_id. The gate step pauses without any interactive
         input, giving a resumable run tied to an installed workflow ID.
         """
-        src = project_dir / ".specify" / "workflows" / "gated-wf"
+        src = project_dir / ".sdd" / "workflows" / "gated-wf"
         src.mkdir(parents=True, exist_ok=True)
         (src / "workflow.yml").write_text(self._GATED_WORKFLOW_YAML, encoding="utf-8")
 
@@ -364,7 +364,7 @@ steps:
         monkeypatch.chdir(project_dir)
         runner = CliRunner()
         run_id = self._install_and_run_gated(runner, app, project_dir)
-        state_path = project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+        state_path = project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         data = json.loads(state_path.read_text(encoding="utf-8"))
         data.pop("installed_workflow_id", None)
         data.pop("installed_registry_root", None)
@@ -389,7 +389,7 @@ steps:
         runner = CliRunner()
         run_id = self._install_and_run_gated(runner, app, project_dir)
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
 
         if malformation == "non-object":
@@ -423,7 +423,7 @@ steps:
         runner = CliRunner()
         run_id = self._install_and_run_gated(runner, app, project_dir)
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
         data = json.loads(state_path.read_text(encoding="utf-8"))
         data["current_step_index"] = 5
@@ -469,7 +469,7 @@ steps:
         run_id = self._install_and_run_gated(runner, app, project_dir)
 
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
         data = json.loads(state_path.read_text(encoding="utf-8"))
         data[field] = bad_value
@@ -492,7 +492,7 @@ steps:
         run_id = self._install_and_run_gated(runner, app, project_dir)
 
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
         data = json.loads(state_path.read_text(encoding="utf-8"))
         malicious_status = "[bold red]forged[/bold red]"
@@ -523,7 +523,7 @@ steps:
         run_id = self._install_and_run_gated(runner, app, project_dir)
 
         state_path = (
-            project_dir / ".specify" / "workflows" / "runs" / run_id / "state.json"
+            project_dir / ".sdd" / "workflows" / "runs" / run_id / "state.json"
         )
         data = json.loads(state_path.read_text(encoding="utf-8"))
         data["installed_workflow_id"] = installed_workflow_id

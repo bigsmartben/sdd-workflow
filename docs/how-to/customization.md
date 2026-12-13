@@ -2,7 +2,7 @@
 
 Record project-wide constraints in the constitution and describe the
 observable contract in the specification. To customize an artifact template,
-copy its Core version to `.specify/templates/overrides/` using the same
+copy its Core version to `.sdd/templates/overrides/` using the same
 file name. The runtime resolves this project override before the Core
 template. Keep artifact fields needed by downstream Skills and UAT.
 

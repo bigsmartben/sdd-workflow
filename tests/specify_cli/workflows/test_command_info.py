@@ -8,7 +8,7 @@ from specify_cli import app
 
 def test_info_renders_definition_and_step_graph(project_dir, monkeypatch):
     monkeypatch.chdir(project_dir)
-    directory = project_dir / ".specify" / "workflows" / "review"
+    directory = project_dir / ".sdd" / "workflows" / "review"
     directory.mkdir()
     (directory / "workflow.yml").write_text(
         "workflow:\n  id: review\n  name: 'My [workflow]'\n  version: 1.0.0\n"

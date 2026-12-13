@@ -1,7 +1,7 @@
 # Workflow CLI and Harness handoff
 
 Every command below runs through `uvx --from <pinned-source> sdd`, where
-`<pinned-source>` is the `source` stored in `.specify/core.json`.
+`<pinned-source>` is the `source` stored in `.sdd/core.json`.
 
 | Command after `sdd` | Purpose |
 | --- | --- |

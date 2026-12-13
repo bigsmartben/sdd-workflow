@@ -10,7 +10,7 @@ from typing import Any, NoReturn
 from .core.file_changes import after_file_change, before_file_change
 from .file_helper import FileHelper, FileHelperError
 
-INIT_OPTIONS_FILE = ".specify/init-options.json"
+INIT_OPTIONS_FILE = ".sdd/init-options.json"
 
 
 class ProjectPolicyError(ValueError):
@@ -78,14 +78,14 @@ def save_project_options(project_root: Path, options: dict[str, Any]) -> None:
         raise ProjectPolicyError(f"Cannot encode {INIT_OPTIONS_FILE} as JSON: {exc}") from exc
     try:
         with FileHelper(project_root) as files:
-            # Validate the entire destination before creating even .specify.
+            # Validate the entire destination before creating even .sdd.
             try:
                 files.read_text(INIT_OPTIONS_FILE)
             except FileNotFoundError:
                 pass
             destination = project_root / INIT_OPTIONS_FILE
             before_file_change(destination)
-            files.mkdir(".specify", exist_ok=True)
+            files.mkdir(".sdd", exist_ok=True)
             files.overwrite_text(INIT_OPTIONS_FILE, content)
             after_file_change(destination)
     except (OSError, UnicodeError, FileHelperError, RuntimeError) as exc:

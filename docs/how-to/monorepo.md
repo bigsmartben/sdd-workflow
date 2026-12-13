@@ -1,11 +1,11 @@
 # Use Core in a monorepo
 
 Run `sdd-init` separately in each member project that uses Core. Each
-member keeps its own `.specify/` directory, constitution, and engine pin.
+member keeps its own `.sdd/` directory, constitution, and engine pin.
 The Harness must expose the Skills in the scope that matches the member.
 
 To run workflow commands or scripts from elsewhere, set `SPECIFY_INIT_DIR`
-to the member directory containing `.specify/`:
+to the member directory containing `.sdd/`:
 
 ```bash
 SPECIFY_INIT_DIR=apps/web uvx --from '<web-project-pin>' sdd workflow list

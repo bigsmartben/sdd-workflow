@@ -147,7 +147,7 @@ short, descriptive, and kebab-case.
 
 Test substantial workflow changes through the Core Skills in a separate
 scratch project. Small fixes can use the normal issue, pull request, review,
-and test process. Keep generated local Harness configuration, `.specify/`,
+and test process. Keep generated local Harness configuration, `.sdd/`,
 and scratch `specs/` out of repository history.
 
 ### Workflow expectations

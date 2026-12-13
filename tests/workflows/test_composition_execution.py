@@ -25,7 +25,7 @@ def definition(name, steps, **fields):
 
 
 def install(root, child):
-    directory = root / ".specify" / "workflows" / child.id
+    directory = root / ".sdd" / "workflows" / child.id
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "workflow.yml").write_text(
         yaml.safe_dump(child.data), encoding="utf-8"
@@ -101,7 +101,7 @@ def test_declared_output_and_scope_isolation(tmp_path, probe):
     }
     assert state.step_results["consume"]["output"]["value"] == "mapped"
     assert "inspect" not in state.step_results
-    assert len(list((tmp_path / ".specify/workflows/runs").iterdir())) == 1
+    assert len(list((tmp_path / ".sdd/workflows/runs").iterdir())) == 1
 
 
 def test_called_workflow_dir_resolves_definition_symlink(tmp_path, monkeypatch, probe):
@@ -686,7 +686,7 @@ def test_checkpoint_failure_leaves_running_run_not_resumable(
             definition("parent", [{"id": "work", "type": "probe"}]), run_id="fault"
         )
     disk = json.loads(
-        (tmp_path / ".specify/workflows/runs/fault/state.json").read_text()
+        (tmp_path / ".sdd/workflows/runs/fault/state.json").read_text()
     )
     node = disk["execution"]["sequence"]["nodes"][0]
     assert node["phase"] == ("done" if failure_after_replace else "ready")
@@ -988,7 +988,7 @@ def test_checkpoint_failure_stops_concurrent_fan_out_logging(tmp_path, monkeypat
         )
 
     assert second_failed.is_set()
-    log = tmp_path / ".specify/workflows/runs/concurrent-fault/log.jsonl"
+    log = tmp_path / ".sdd/workflows/runs/concurrent-fault/log.jsonl"
     events = [json.loads(line) for line in log.read_text().splitlines()]
     item_events = [
         (entry["event"], entry["step_id"])
@@ -3246,7 +3246,7 @@ def test_resume_accepts_native_yaml_nan_in_snapshot(tmp_path, probe):
         WorkflowDefinition.from_string(NAN_SNAPSHOT), run_id="nan"
     )
     assert state.status == RunStatus.PAUSED
-    copy = tmp_path / ".specify/workflows/runs/nan/workflow.yml"
+    copy = tmp_path / ".sdd/workflows/runs/nan/workflow.yml"
     data = yaml.safe_load(copy.read_text(encoding="utf-8"))
     # Key order is not part of the snapshot identity.
     data["steps"][0] = dict(reversed(list(data["steps"][0].items())))
@@ -3266,7 +3266,7 @@ def test_resume_rejects_changed_workflow_snapshot(tmp_path, probe):
         WorkflowDefinition.from_string(NAN_SNAPSHOT), run_id="changed"
     )
     assert state.status == RunStatus.PAUSED
-    copy = tmp_path / ".specify/workflows/runs/changed/workflow.yml"
+    copy = tmp_path / ".sdd/workflows/runs/changed/workflow.yml"
     data = yaml.safe_load(copy.read_text(encoding="utf-8"))
     data["steps"][0]["items"] = [1, 2, 3]
     copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
@@ -3396,7 +3396,7 @@ def _record_persisted_step_on_start(engine, tmp_path, seen):
     """Record the persisted ``current_step_id`` whenever a step start is announced."""
 
     def on_step_start(step_id, label):
-        (path,) = (tmp_path / ".specify/workflows/runs").glob("*/state.json")
+        (path,) = (tmp_path / ".sdd/workflows/runs").glob("*/state.json")
         persisted = json.loads(path.read_text(encoding="utf-8"))["current_step_id"]
         seen.append((step_id, label, persisted))
 
@@ -3484,7 +3484,7 @@ def test_workflow_call_start_checkpoint_failure_logs_no_start(tmp_path, monkeypa
             run_id="fault",
         )
 
-    runs = tmp_path / ".specify/workflows/runs/fault"
+    runs = tmp_path / ".sdd/workflows/runs/fault"
     started = [
         entry["step_id"]
         for entry in map(json.loads, (runs / "log.jsonl").read_text().splitlines())

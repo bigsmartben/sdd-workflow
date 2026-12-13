@@ -134,11 +134,10 @@ Constitution-only works well when:
 - enduring requirements and decisions already have another maintained home
 - keeping generated feature artifacts out of repository history reduces noise
 
-Spec Kit's own repository illustrates this choice: it tracks
-`.specify/memory/constitution.md`, while `specs/` is gitignored and feature
-artifacts are not tracked. Enduring knowledge also lives in design documents,
-documentation, tests, and contributor guidance. Excluding feature artifacts
-from version control does not establish whether they are deleted or archived.
+For example, you can track `.sdd/memory/constitution.md` while ignoring
+`specs/`. Enduring knowledge also lives in design documents, documentation,
+tests, and contributor guidance. Excluding feature artifacts from version
+control does not establish whether they are deleted or archived.
 
 The main risk is losing intent and rationale that cannot be reliably recovered
 by regenerating artifacts. External archival and deletion are team-owned

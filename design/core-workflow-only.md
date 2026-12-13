@@ -76,7 +76,7 @@ instructions, including:
 ## Freeze Boundary
 
 Core also distributes `sdd-align` as a separately invoked
-conversation Skill. It maintains project-owned `.specify/memory/domain.md`
+conversation Skill. It maintains project-owned `.sdd/memory/domain.md`
 after confirmed alignment; it is not a workflow stage, gate, or automatic hook
 and does not change the eight baseline instructions or their handoffs.
 
@@ -100,12 +100,12 @@ Frozen:
 Removable, because they exist only to connect Core to removed subsystems:
 
 - the "Check for extension hooks" blocks (`before_*` and `after_*`) and every
-  `.specify/extensions.yml` reference in the command templates;
+  `.specify/extensions.yml` reference in the original command templates;
 - the note in `specify.md` that a `before_specify` hook from the git extension
   creates the feature branch;
-- the `.specify/presets/<id>/templates/` and
+- the legacy `.specify/presets/<id>/templates/` and
   `.specify/extensions/<id>/templates/` layers of template resolution. The
-  project-local `.specify/templates/overrides/` layer and the Core template
+  project-local `.sdd/templates/overrides/` layer and the Core template
   layer remain;
 - `requires.integrations`, `inputs.integration`, and per-step `integration:`
   fields in `workflows/speckit/workflow.yml`. Removing them bumps the workflow
@@ -262,7 +262,7 @@ Harness-neutral Skill set that follows the open Agent Skills layout:
   `uv run --no-project --python ">=3.11" python -X utf8` followed by the
   script and its arguments. The host project's dependencies and Python pin
   do not control this invocation.
-- `scripts/` and `templates/` paths are rewritten to `.specify/` paths.
+- `scripts/` and `templates/` paths are rewritten to `.sdd/` paths.
 - `$ARGUMENTS` stays as the generic argument placeholder.
 - `__SPECKIT_COMMAND_<NAME>__` references resolve to the neutral skill name
   `sdd-<name>`, without a Harness-specific invocation prefix.
@@ -270,7 +270,7 @@ Harness-neutral Skill set that follows the open Agent Skills layout:
   Command handoffs are preserved as Core-owned data and rendered into the
   Skill without a Harness-specific format.
 
-The rendered SDD Skills do not call the engine; they call only the `.specify/`
+The rendered SDD Skills do not call the engine; they call only the `.sdd/`
 scripts. `sdd-init` places the rendered Skills; it does not re-render or
 rewrite them. Rendering is covered by deterministic tests.
 
@@ -309,7 +309,7 @@ uvx --from <source> sdd install [--dest <dir>]
 | --- | --- |
 | `<engine> version` | Report the Core version and pinned source. |
 | `<engine> check` | Check Core prerequisites (`uv`, `git`, and a script runtime), without Agent CLIs. |
-| `<engine> core install` | Materialize `.specify/` (templates, scripts, workflow, memory) and the rendered Skill set into `.specify/skills/`, and record the pinned source in the Core manifest. |
+| `<engine> core install` | Materialize `.sdd/` (templates, scripts, workflow, memory) and the rendered Skill set into `.sdd/skills/`, and record the pinned source in the Core manifest. |
 | `<engine> core status` | Report installed, modified, and missing Core files against the manifest. |
 | `<engine> core uninstall` | Remove unmodified Core-managed files, keeping user-modified files unless forced. |
 | `<engine> workflow run / resume / status / list / info` | Existing engine commands, without integration options. |
@@ -318,7 +318,7 @@ uvx --from <source> sdd install [--dest <dir>]
 Version rules:
 
 - A project records its pinned source and engine invocation in
-  `.specify/core.json`. Until an upgrade is approved, use that source so
+  `.sdd/core.json`. Until an upgrade is approved, use that source so
   the engine matches the installed Core assets.
 - A newer global `sdd-init` upgrades a project only when the user runs it
   in that project and approves the upgrade, which re-runs `core install`.
@@ -328,8 +328,8 @@ Version rules:
 The current `specify` command and its `init`, `integration`, `extension`,
 `preset`, `bundle`, `workflow add/remove/update/search/enable/disable`,
 `workflow catalog`, `workflow step`, artifact inventory, events, `mcp`, and
-`self` commands are removed. The `.specify/` project directory name is an
-artifact path, not a command, and stays unchanged.
+`self` commands are removed. `.sdd/` is the project directory for Core
+assets and state, not a command.
 
 ## `sdd-init` Skill
 
@@ -345,7 +345,7 @@ An existing installation at the selected pin with no missing managed files
 is reused; report modified files rather than rewriting them. Only Core
 materializes the workflow, templates, Python scripts, and complete Skill set.
 
-If the Harness discovers `.specify/skills/` and dispatches requests by `skill`
+If the Harness discovers `.sdd/skills/` and dispatches requests by `skill`
 and `args`, no duplicate Skills or mapping are needed. Otherwise, prefer a
 native project search path, then a supported link, then unchanged copies.
 Generate project-local dispatch configuration only as needed, and reference
