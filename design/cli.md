@@ -6,9 +6,9 @@ See the [target design](core-workflow-only.md) for the public inventory.
 
 ## Ownership
 
-- `__init__.py` constructs the root Typer app and registers `check`, `version`,
-  `core`, and `workflow`. `core/installer_cli.py` owns the independent
-  global Skill installer.
+- `_cli.py` constructs the engine's Typer app and registers `check`, `version`,
+  `core`, and `workflow`. The one-shot `core/installer_cli.py` bootstrap uses
+  `argparse` and does not load the engine CLI or workflow registry.
 - Each registered command lives in `command_<name>.py` in its owning package.
   `core/_commands.py` and `workflows/_commands.py` register their groups and
   contain related CLI helpers. Avoid re-exporting individual commands.

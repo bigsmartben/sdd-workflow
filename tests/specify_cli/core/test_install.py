@@ -25,7 +25,7 @@ from specify_cli.core.manifest import CoreManifest
 from tests.script_helpers import clean_env, write_feature_json
 
 SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
-TASKS_SKILL = ".specify/skills/speckit-tasks/SKILL.md"
+TASKS_SKILL = ".specify/skills/sdd-tasks/SKILL.md"
 
 
 def _install(root: Path, **kwargs):
@@ -61,15 +61,15 @@ def test_install_materializes_core(tmp_path: Path) -> None:
 
     specify = tmp_path / ".specify"
     assert sorted(p.name for p in (specify / "skills").iterdir()) == [
-        "speckit-align",
-        "speckit-analyze",
-        "speckit-checklist",
-        "speckit-clarify",
-        "speckit-constitution",
-        "speckit-converge",
-        "speckit-implement",
-        "speckit-specify",
-        "speckit-tasks",
+        "sdd-align",
+        "sdd-analyze",
+        "sdd-checklist",
+        "sdd-clarify",
+        "sdd-constitution",
+        "sdd-converge",
+        "sdd-implement",
+        "sdd-specify",
+        "sdd-tasks",
     ]
     assert (specify / "templates" / "spec-template.md").is_file()
     assert not (specify / "templates" / "vscode-settings.json").exists()
@@ -106,7 +106,7 @@ def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path
         '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
         encoding="utf-8",
     )
-    skill = (tmp_path / ".specify" / "skills" / "speckit-align" / "SKILL.md").read_text(
+    skill = (tmp_path / ".specify" / "skills" / "sdd-align" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     command, = re.findall(r"`([^`\n]+align-template --json)`", skill)
@@ -126,7 +126,7 @@ def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -
     _install(tmp_path)
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
-    skill = (tmp_path / ".specify" / "skills" / "speckit-analyze" / "SKILL.md").read_text(encoding="utf-8")
+    skill = (tmp_path / ".specify" / "skills" / "sdd-analyze" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
@@ -204,6 +204,27 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
     assert status.source == SOURCE
     assert not status.modified
     assert not status.missing
+
+
+def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path) -> None:
+    _install(tmp_path)
+    old_tasks = ".specify/skills/speckit-tasks/SKILL.md"
+    old_align = ".specify/skills/speckit-align/SKILL.md"
+    _track_legacy_files(tmp_path, old_tasks, old_align)
+    (tmp_path / old_align).write_text("customized", encoding="utf-8")
+    untracked = tmp_path / ".specify/skills/speckit-custom/SKILL.md"
+    untracked.parent.mkdir(parents=True)
+    untracked.write_text("untracked", encoding="utf-8")
+
+    result = _install(tmp_path)
+
+    assert old_tasks in result.removed
+    assert old_align in result.stale_preserved
+    assert not (tmp_path / old_tasks).exists()
+    assert (tmp_path / old_align).read_text(encoding="utf-8") == "customized"
+    assert untracked.read_text(encoding="utf-8") == "untracked"
+    assert (tmp_path / ".specify/skills/sdd-tasks/SKILL.md").is_file()
+    assert (tmp_path / ".specify/skills/sdd-align/SKILL.md").is_file()
 
 
 def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:

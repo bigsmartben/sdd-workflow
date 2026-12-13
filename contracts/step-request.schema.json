@@ -24,7 +24,7 @@
     },
     "skill": {
       "type": "string",
-      "description": "Skill that performs the operation, such as `speckit-tasks`."
+      "description": "Skill that performs the operation, such as `sdd-tasks`."
     },
     "args": {"type": "string", "description": "Resolved command arguments."},
     "prompt": {"type": "string", "description": "Resolved prompt text."},

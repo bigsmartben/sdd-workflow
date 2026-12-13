@@ -63,7 +63,7 @@ from the validated `v<version>` tag:
 uvx --from "git+https://github.com/bigsmartben/sdd-workflow@v<version>" speckit-install
 ```
 
-Invoke `speckit-init` inside the Harness. Project engine calls use the
+Invoke `sdd-init` inside the Harness. Project engine calls use the
 resolved commit pin. This is a public repository; do not commit
 credentials or confidential team data.
 

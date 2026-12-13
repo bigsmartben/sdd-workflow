@@ -40,7 +40,7 @@ packages = ["src/specify_cli"]
 "templates/commands" = "specify_cli/core_pack/commands"
 "scripts/python" = "specify_cli/core_pack/scripts/python"
 # Global host bootstrap Skill written by `speckit-install`
-"skills/speckit-init" = "specify_cli/core_pack/skills/speckit-init"
+"skills/sdd-init" = "specify_cli/core_pack/skills/sdd-init"
 # Harness handoff contracts
 "contracts" = "specify_cli/core_pack/contracts"
 # Canonical Core workflow

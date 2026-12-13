@@ -3,19 +3,19 @@
 SDD Workflow 提供九个用于规格驱动开发的 Skill，以及可暂停和恢复的工作流。
 引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
-安装 `uv` 和 Git 后，从本仓库已验证的提交或标签安装全局引导 Skill：
+安装 `uv` 和 Git 后，只需一条 `uvx` 命令即可安装全局引导 Skill，无需先安装项目 CLI。请选择本仓库已验证的提交或标签：
 
 ```bash
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
 ```
 
-在 Harness 中打开项目并调用 `speckit-init`。它会将 Core 安装到 `.specify/`，
+在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.specify/`，
 按当前 Harness 的约定注册这些 Skill，并验证工作流交接。不需要向 `PATH` 添加命令。
 
 主流程为 **Specify → 人工审核 → Task → Implement**。Specify 冻结需求、原型和验收契约；
 Task 生成可追溯的工作包；Implement 自主选择技术方案，完成工作并记录验收证据。
 
-需要对齐时，单独调用 `speckit-align`。谈需求时用用户看到的界面和用例，谈方案时用项目的组件、
+需要对齐时，单独调用 `sdd-align`。谈需求时用用户看到的界面和用例，谈方案时用项目的组件、
 数据流和时序。对齐后，可将用户确认的用语，以及仓库已采纳的规格、原型或架构文档中已明确的术语，
 写入 `.specify/memory/domain.md`。来自文档的词义保留适用范围并注明出处；对齐不推进主流程。
 

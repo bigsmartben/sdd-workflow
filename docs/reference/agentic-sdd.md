@@ -4,10 +4,10 @@ The Core Skills support Spec-Driven Development (SDD). For a guided
 workflow run, see the [quickstart](../quickstart.md). For the philosophy, see
 [Understand Spec-Driven Development](../how-to/sdd.md).
 
-The core process has three delivery stages. `speckit-specify` freezes the
-product contract, `speckit-tasks` packages that contract without making
-technical decisions, and `speckit-implement` owns and delivers the
-implementation. `speckit-converge` then closes the loop by checking the
+The core process has three delivery stages. `sdd-specify` freezes the
+product contract, `sdd-tasks` packages that contract without making
+technical decisions, and `sdd-implement` owns and delivers the
+implementation. `sdd-converge` then closes the loop by checking the
 implementation against that contract, the existing tasks, and the Constitution
 principles and system boundary map. The clarify, checklist, and analyze
 commands are optional quality gates around those stages.
@@ -18,32 +18,32 @@ human review, then runs Tasks and Implement. The other Skills are invoked
 separately when needed.
 
 ```text
-speckit-specify -> review-spec -> speckit-tasks -> speckit-implement
+sdd-specify -> review-spec -> sdd-tasks -> sdd-implement
 ```
 
-Use `speckit-constitution` before this flow when the project has no agreed
-principles. Add `speckit-clarify` and `speckit-checklist` before Task, and
-`speckit-analyze` after Task and before Implement, when the added review is
-useful. Run `speckit-converge` after an implementation pass and return its
-newly appended `[BUILD]` tasks to `speckit-implement`.
+Use `sdd-constitution` before this flow when the project has no agreed
+principles. Add `sdd-clarify` and `sdd-checklist` before Task, and
+`sdd-analyze` after Task and before Implement, when the added review is
+useful. Run `sdd-converge` after an implementation pass and return its
+newly appended `[BUILD]` tasks to `sdd-implement`.
 
 ## Skill overview
 
-After `speckit-init`, the Harness can invoke these Skills:
+After `sdd-init`, the Harness can invoke these Skills:
 
 | Skill | Purpose |
 | --- | --- |
-| `speckit-align` | On explicit request, discuss requirements or solutions using the project's terms |
-| `speckit-constitution` | Establish or update project principles and the system boundary map |
-| `speckit-specify` | Define requirements, construction prototype, and pending UAT baseline |
-| `speckit-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
-| `speckit-implement` | Make technical decisions, execute the work, and persist UAT results |
-| `speckit-converge` | Check implemented behavior and architecture, then append only uncovered `[BUILD]` work |
-| `speckit-clarify` | Resolve ambiguity before task generation |
-| `speckit-analyze` | Check artifact consistency after tasks and before implementation |
-| `speckit-checklist` | Generate requirements-quality checklists |
+| `sdd-align` | On explicit request, discuss requirements or solutions using the project's terms |
+| `sdd-constitution` | Establish or update project principles and the system boundary map |
+| `sdd-specify` | Define requirements, construction prototype, and pending UAT baseline |
+| `sdd-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
+| `sdd-implement` | Make technical decisions, execute the work, and persist UAT results |
+| `sdd-converge` | Check implemented behavior and architecture, then append only uncovered `[BUILD]` work |
+| `sdd-clarify` | Resolve ambiguity before task generation |
+| `sdd-analyze` | Check artifact consistency after tasks and before implementation |
+| `sdd-checklist` | Generate requirements-quality checklists |
 
-## `speckit-align`
+## `sdd-align`
 
 Invoke Align directly; it needs no feature or active run. For example, ask
 “What will the applicant see after a return?” for a requirement, or “Which
@@ -78,7 +78,7 @@ service** as the owner of the return reason:
    and when the result becomes visible. Without a new shared definition the
    glossary should not change. Neither invocation should create a feature.
 
-## `speckit-constitution`
+## `sdd-constitution`
 
 Creates or updates the project **constitution** — the guiding principles and
 optional repository-wide architecture boundary map that later phases honor. Its
@@ -90,16 +90,16 @@ Run it once up front and amend it through Constitution when principles or
 system boundaries change.
 
 ```text
-speckit-constitution This project follows a "Library-First" approach. All features must be implemented as standalone libraries first. We use TDD strictly. We prefer functional programming patterns.
+sdd-constitution This project follows a "Library-First" approach. All features must be implemented as standalone libraries first. We use TDD strictly. We prefer functional programming patterns.
 ```
 
 For a more general starting point:
 
 ```text
-speckit-constitution Create principles focused on code quality, testing standards, user experience consistency, and performance requirements.
+sdd-constitution Create principles focused on code quality, testing standards, user experience consistency, and performance requirements.
 ```
 
-## `speckit-specify`
+## `sdd-specify`
 
 Creates or updates the feature specification contract from a natural-language
 description. The command writes `spec.md`, `prototype.html`, and
@@ -110,13 +110,13 @@ the implementation-independent `UAT-*` baseline. Every UAT starts as `PENDING`;
 Specify does not execute acceptance or record evidence. Together, these three
 files are the frozen contract consumed by Task.
 
-This workflow may also maintain `checklists/requirements.md`, the built-in spec-quality checklist that `speckit-specify` creates and `speckit-clarify` re-evaluates. That lifecycle is separate from custom checklists generated by `speckit-checklist`.
+This workflow may also maintain `checklists/requirements.md`, the built-in spec-quality checklist that `sdd-specify` creates and `sdd-clarify` re-evaluates. That lifecycle is separate from custom checklists generated by `sdd-checklist`.
 
 ```text
-speckit-specify Build an application that can help me organize my photos in separate photo albums. Albums are grouped by date and can be re-organized by dragging and dropping on the main page. Albums are never in other nested albums. Within each album, photos are previewed in a tile-like interface.
+sdd-specify Build an application that can help me organize my photos in separate photo albums. Albums are grouped by date and can be re-organized by dragging and dropping on the main page. Albums are never in other nested albums. Within each album, photos are previewed in a tile-like interface.
 ```
 
-## `speckit-clarify`
+## `sdd-clarify`
 
 Asks up to five targeted questions about underspecified areas of the current
 contract and encodes the answers into `spec.md`, `prototype.html`, and
@@ -125,16 +125,16 @@ before task generation, each time tackling a different area. Optionally pass a
 focus area as an argument.
 
 ```text
-speckit-clarify Focus on the task card behavior: status changes, comment limits, and who can be assigned.
+sdd-clarify Focus on the task card behavior: status changes, comment limits, and who can be assigned.
 ```
 
 Clarifying before Task keeps implementation choices from masking requirement
-gaps. If `speckit-analyze` later surfaces contract gaps, come back and run
-`speckit-clarify` or `speckit-specify` again.
+gaps. If `sdd-analyze` later surfaces contract gaps, come back and run
+`sdd-clarify` or `sdd-specify` again.
 
-When `checklists/requirements.md` exists, `speckit-clarify` may update its evaluated state as part of tightening the spec. This exception applies only to the built-in requirements checklist, not to custom review checklists.
+When `checklists/requirements.md` exists, `sdd-clarify` may update its evaluated state as part of tightening the spec. This exception applies only to the built-in requirements checklist, not to custom review checklists.
 
-## `speckit-checklist`
+## `sdd-checklist`
 
 Generates a quality checklist for the feature — think of it as **"unit tests for your requirements."** Rather than testing code, it checks whether the spec itself is complete, clear, unambiguous, and consistent (for example: "Are the drag-and-drop rules defined for every column?", "Is behavior specified for a deleted assigned user?").
 
@@ -143,16 +143,16 @@ Custom checklists generated by this command are reviewer-owned requirements-qual
 Run it with no arguments for a broad pass, or pass a focus area to target one aspect:
 
 ```text
-speckit-checklist
+sdd-checklist
 ```
 
 ```text
-speckit-checklist Focus on the Kanban board interactions and comment permissions.
+sdd-checklist Focus on the Kanban board interactions and comment permissions.
 ```
 
-Review the generated checklist. If it surfaces gaps, loop back to `speckit-clarify` or `speckit-specify` to tighten the spec before breaking the work down, then mark each custom checklist item `[x]` only after the requirements-quality criterion has been reviewed and satisfied.
+Review the generated checklist. If it surfaces gaps, loop back to `sdd-clarify` or `sdd-specify` to tighten the spec before breaking the work down, then mark each custom checklist item `[x]` only after the requirements-quality criterion has been reviewed and satisfied.
 
-## `speckit-tasks`
+## `sdd-tasks`
 
 Reads only `spec.md`, `prototype.html`, `quickstart.md`, and the project
 constitution. It does not inspect the source tree, an existing `plan.md`, or
@@ -177,15 +177,15 @@ to make the scenario observable.
 
 When the frozen contract contains a conflict or cannot supply one of those
 mappings, Task blocks. It reports the problem and returns it to
-`speckit-specify` or `speckit-clarify`; it does not invent a requirement,
+`sdd-specify` or `sdd-clarify`; it does not invent a requirement,
 prototype reference, UAT case, or technical design. After the contract is
 corrected, rerun Task.
 
 ```text
-speckit-tasks
+sdd-tasks
 ```
 
-## `speckit-analyze`
+## `sdd-analyze`
 
 Performs a **read-only** consistency and quality analysis across `spec.md`,
 `prototype.html`, `quickstart.md`, and `tasks.md`. It reports contract
@@ -194,33 +194,33 @@ delivered independently, and task packages that prematurely lock technical
 choices. It never edits files.
 
 ```text
-speckit-analyze
+sdd-analyze
 ```
 
 Run it before implementing. Return requirement, prototype, expected-result, and
-UAT-reference problems to `speckit-specify` or `speckit-clarify`; return
+UAT-reference problems to `sdd-specify` or `sdd-clarify`; return
 coverage, dependency, independence, or technology-neutrality problems to
-`speckit-tasks`. Rerun analysis after correcting the owning stage.
+`sdd-tasks`. Rerun analysis after correcting the owning stage.
 
-## `speckit-implement`
+## `sdd-implement`
 
 Makes the technical decisions Task intentionally leaves open, including the
 stack, architecture, libraries, file structure, interfaces, and implementation
 paths. It executes `tasks.md` in dependency order and runs the UAT scenarios
 mapped to those work packages.
 
-Before executing tasks, it reads checklist checkbox state as a gate. Checklist markers are read-only for this command: `speckit-implement` counts checked and unchecked items and asks before proceeding when any are unchecked, but it must not change checklist markers. For custom checklists, checked items mean reviewer approval of requirements quality, not completed implementation work.
+Before executing tasks, it reads checklist checkbox state as a gate. Checklist markers are read-only for this command: `sdd-implement` counts checked and unchecked items and asks before proceeding when any are unchecked, but it must not change checklist markers. For custom checklists, checked items mean reviewer approval of requirements quality, not completed implementation work.
 
 For a small feature, run it once to build and verify everything:
 
 ```text
-speckit-implement
+sdd-implement
 ```
 
 For a large feature, work in stages to avoid overwhelming the agent's context — scope each run with an argument, validate the result, then continue:
 
 ```text
-speckit-implement Implement work packages T001-T005, including their mapped UAT scenarios, and stop.
+sdd-implement Implement work packages T001-T005, including their mapped UAT scenarios, and stop.
 ```
 
 For every UAT scenario it executes, Implement updates only these fields in the
@@ -239,7 +239,7 @@ Do not use implementation discoveries to silently rewrite the frozen contract.
 If the implementation shows that the intended behavior must change, return to
 Specify or Clarify and then regenerate the dependent tasks.
 
-## `speckit-converge`
+## `sdd-converge`
 
 Runs after Implement to compare the present codebase with the frozen product
 contract, the existing work packages, and the Constitution's governance and
@@ -266,7 +266,7 @@ the `[BUILD]` remediation needed by the underlying implementation defect, but it
 must reuse and rerun the original `[UAT]` task rather than create another one.
 
 ```text
-speckit-converge
+sdd-converge
 ```
 
 The possible outcomes are:

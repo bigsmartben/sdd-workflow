@@ -1,14 +1,14 @@
 ---
-name: speckit-init
+name: sdd-init
 description: "Onboard the current project to Spec Kit Core: install the Core Workflow and Skills with the pinned engine, expose them in this Harness, and verify the workflow handoff protocol."
 compatibility: "Requires uv (uvx), git, and the ability to run shell commands in the project."
 metadata:
   author: "github-spec-kit"
-  source: "skills/speckit-init/SKILL.md"
+  source: "skills/sdd-init/SKILL.md"
   pinned-source: "{{PINNED_SOURCE}}"
 ---
 
-# speckit-init
+# sdd-init
 
 Onboard the current project to Spec Kit Core inside this Harness. Core owns the
 Workflow definition, templates, scripts, and the rendered Skill set. This Skill
@@ -30,6 +30,10 @@ as `ENGINE` and keep its existing runtime
 requirements; do not run `core install`. Before upgrading a legacy project,
 review modified Skills and any Harness copies that still call the old scripts.
 Ask how to migrate those customizations before removing their dependencies.
+Before upgrading from `speckit-` Skill names, finish active runs with their
+existing engine: pending requests retain their original Skill names. Review
+preserved or untracked project Skills and any old global or Harness-side
+copies separately; Core does not remove those copies.
 
 ## Onboard
 
@@ -53,7 +57,7 @@ Ask how to migrate those customizations before removing their dependencies.
 3. **Expose only what the Harness needs.** If it already discovers
    `.specify/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
-   project Skill directory. Expose all nine Skills; `speckit-align` is
+   project Skill directory. Expose all nine Skills; `sdd-align` is
    explicitly invoked only, never a hook. Use the request's `skill` and
    `args` directly when possible; add a project-local mapping only if native
    dispatch requires one. If persistent instructions are needed, add a

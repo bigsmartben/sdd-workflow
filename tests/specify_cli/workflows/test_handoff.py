@@ -58,6 +58,47 @@ def _state_file(project_dir: Path, run_id: str) -> Path:
 
 
 class TestHandoffStep:
+    def test_skill_names_preserve_other_command_namespaces(self):
+        context = StepContext(run_id="r1")
+        core = handoff_step(
+            {"id": "t"}, context, kind="command", base_output={},
+            operation="speckit.tasks",
+        )
+        other = handoff_step(
+            {"id": "t"}, context, kind="command", base_output={},
+            operation="custom.tasks",
+        )
+        assert core.output["request"]["operation"] == "speckit.tasks"
+        assert core.output["request"]["skill"] == "sdd-tasks"
+        assert other.output["request"]["skill"] == "custom-tasks"
+
+    def test_existing_pending_request_survives_skill_rename(self):
+        context = StepContext(run_id="r1")
+        previous = {
+            "request_id": "original",
+            "run_id": "r1",
+            "step_id": "t",
+            "kind": "command",
+            "operation": "speckit.tasks",
+            "skill": "speckit-tasks",
+            "args": "a",
+            "attempt": 1,
+        }
+        again = handoff_step(
+            {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
+            context, kind="command", base_output={},
+            operation="speckit.tasks", args="a",
+        )
+        assert again.output["request"] == previous
+
+        changed = handoff_step(
+            {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
+            context, kind="command", base_output={},
+            operation="speckit.tasks", args="changed",
+        )
+        assert changed.output["request"]["request_id"] != previous["request_id"]
+        assert changed.output["request"]["skill"] == "sdd-tasks"
+
     def test_fan_out_cannot_hand_off(self):
         result = handoff_step(
             {"id": "x"},
@@ -169,7 +210,7 @@ class TestEngineHandoff:
         request = pending_request(state)
         assert request["kind"] == "command"
         assert request["operation"] == "speckit.specify"
-        assert request["skill"] == "speckit-specify"
+        assert request["skill"] == "sdd-specify"
         assert request["args"] == "build it"
         assert request["attempt"] == 1
         assert request["run_id"] == state.run_id

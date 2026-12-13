@@ -16,7 +16,7 @@ def workflow_list():
     for warning in warnings:
         cli.err_console.print(f"[yellow]Warning:[/yellow] {cli._escape_markup(warning)}")
     if not definitions:
-        cli.console.print("[yellow]No local workflows. Run speckit-init to install Core.[/yellow]")
+        cli.console.print("[yellow]No local workflows. Run sdd-init to install Core.[/yellow]")
         return
     cli.console.print("[bold cyan]Local Workflows:[/bold cyan]")
     for definition in definitions:

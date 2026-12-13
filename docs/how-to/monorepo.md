@@ -1,6 +1,6 @@
 # Use Core in a monorepo
 
-Run `speckit-init` separately in each member project that uses Core. Each
+Run `sdd-init` separately in each member project that uses Core. Each
 member keeps its own `.specify/` directory, constitution, and engine pin.
 The Harness must expose the Skills in the scope that matches the member.
 

@@ -8,13 +8,13 @@ and reports their results. Core does not install or start an agent.
 ## Get started
 
 With `uv` and Git available, install the global onboarding Skill from a
-tested commit or release tag in this repository:
+tested commit or release tag in this repository. No global CLI install is needed:
 
 ```bash
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
 ```
 
-Open the project in your Harness and invoke `speckit-init`. It installs the
+Open the project in your Harness and invoke `sdd-init`. It installs the
 project's Core files under `.specify/`, exposes the Skills using the Harness's
 own conventions, and verifies the handoff. Use `--dest <directory>` at
 bootstrap if your Harness does not read Skills from `~/.agents/skills/`.
@@ -29,10 +29,10 @@ The installer does not add a command to `PATH`.
 3. **Implement** chooses the technical approach, executes the work and UAT,
    and records evidence without rewriting the frozen contract.
 
-Invoke `speckit-align` separately to discuss a requirement or solution in the
+Invoke `sdd-align` separately to discuss a requirement or solution in the
 project's language and remember confirmed terms in `.specify/memory/domain.md`.
-`speckit-constitution`, `speckit-clarify`, `speckit-checklist`,
-`speckit-analyze`, and `speckit-converge` are also available as individual Skills.
+`sdd-constitution`, `sdd-clarify`, `sdd-checklist`,
+`sdd-analyze`, and `sdd-converge` are also available as individual Skills.
 
 See the [documentation index](docs/README.md) for installation, the quickstart,
 the workflow CLI, and upgrades.

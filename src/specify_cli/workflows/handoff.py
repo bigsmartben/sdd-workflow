@@ -46,6 +46,8 @@ def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
 
 def skill_name(command: str) -> str:
     """Harness-neutral Skill name for a Spec Kit command (``speckit.tasks``)."""
+    if command.startswith("speckit."):
+        return "sdd-" + command.removeprefix("speckit.").replace(".", "-")
     return command.replace(".", "-")
 
 
@@ -134,7 +136,16 @@ def handoff_step(
 
 
 def _same_work(previous: dict[str, Any], request: dict[str, Any]) -> bool:
-    return all(previous.get(key) == value for key, value in request.items())
+    operation = request.get("operation")
+    legacy_skill = (
+        isinstance(operation, str)
+        and operation.startswith("speckit.")
+        and previous.get("skill") == operation.replace(".", "-")
+    )
+    return all(
+        (key == "skill" and legacy_skill) or previous.get(key) == value
+        for key, value in request.items()
+    )
 
 
 def handoff_state(

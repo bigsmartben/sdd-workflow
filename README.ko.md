@@ -9,7 +9,7 @@ SDD Workflow는 명세 기반 개발을 위한 Skill 9개와 재개 가능한 �
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
 ```
 
-Harness에서 프로젝트를 열고 `speckit-init`을 실행합니다. Core 파일은 `.specify/`에
+Harness에서 프로젝트를 열고 `sdd-init`을 실행합니다. Core 파일은 `.specify/`에
 설치되고 Skill은 Harness의 규칙에 따라 등록됩니다. `PATH`에 명령을 추가할 필요가 없습니다.
 
 [빠른 시작](docs/quickstart.md) · [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)

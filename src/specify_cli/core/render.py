@@ -1,6 +1,6 @@
 """Deterministic, Harness-neutral rendering of Core command templates.
 
-Each ``templates/commands/<name>.md`` renders to ``speckit-<name>/SKILL.md``
+Each ``templates/commands/<name>.md`` renders to ``sdd-<name>/SKILL.md``
 following the open Agent Skills layout. Rendering never depends on a
 Harness: command references resolve to neutral Skill names, ``$ARGUMENTS``
 stays the generic argument placeholder, and handoffs are rendered as plain
@@ -49,14 +49,14 @@ def yaml_quote(value: Any) -> str:
 
 
 def skill_name(command: str) -> str:
-    """Return the neutral Skill name for a command (``tasks`` → ``speckit-tasks``)."""
-    return "speckit-" + command.replace(".", "-").replace("_", "-").lower()
+    """Return the neutral Skill name for a command (``tasks`` → ``sdd-tasks``)."""
+    return "sdd-" + command.replace(".", "-").replace("_", "-").lower()
 
 
 def resolve_command_refs(content: str) -> str:
     """Replace ``__SPECKIT_COMMAND_<NAME>__`` with neutral Skill names."""
     return _COMMAND_REF.sub(
-        lambda m: "speckit-" + m.group(1).lower().replace("_", "-"),
+        lambda m: "sdd-" + m.group(1).lower().replace("_", "-"),
         content,
     )
 

@@ -10,19 +10,20 @@ unqualified PyPI package belongs to a different repository.
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' speckit-install
 ```
 
-The installer writes `speckit-init/SKILL.md` to `~/.agents/skills/`. Supply
+This one `uvx` command writes `sdd-init/SKILL.md` to `~/.agents/skills/`;
+you do not need to install a global CLI first. Supply
 `--dest <directory>` to choose the global Skills location for your Harness.
 Only this Skill is installed globally. The installer embeds the Git URL and
 resolved commit so project commands remain tied to the intended engine.
 
-Open the target project in the Harness and run `speckit-init`. It installs
+Open the target project in the Harness and run `sdd-init`. It installs
 Core and its nine project Skills under `.specify/` when Core is absent,
 managed files are missing, or you approve a pin change. At the same pin,
 an installation with no missing managed files is reused without rerunning
 the installer; locally modified files are reported, not overwritten.
 If the Harness already discovers `.specify/skills/` and invokes Skills by
 name, no duplicate Skills or dispatch mapping is needed. Otherwise,
-`speckit-init` uses the smallest native project configuration necessary.
+`sdd-init` uses the smallest native project configuration necessary.
 
 For an unchanged, previously verified setup, only Core status, workflow
 loading, and Skill discovery are checked. A new or changed Harness connection

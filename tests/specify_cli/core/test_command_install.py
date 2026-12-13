@@ -24,7 +24,7 @@ def test_install_json_result(tmp_path: Path) -> None:
     assert payload["ok"] is True
     assert payload["source"] == SOURCE
     assert payload["script"] == "py"
-    assert ".specify/skills/speckit-tasks/SKILL.md" in payload["written"]
+    assert ".specify/skills/sdd-tasks/SKILL.md" in payload["written"]
 
 
 def test_install_defaults_to_current_directory(

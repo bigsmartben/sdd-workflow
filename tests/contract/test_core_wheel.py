@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 PREFIX = "specify_cli/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 SKILLS = {
-    f"speckit-{name}" for name in (
+    f"sdd-{name}" for name in (
         "align", "analyze", "checklist", "clarify", "constitution", "converge",
         "implement", "specify", "tasks",
     )
@@ -62,7 +62,7 @@ def test_wheel_contains_only_core(wheel):
     }
     modules = {p.removeprefix(PREFIX).split("/", 1)[0] for p in paths if p.startswith(PREFIX)}
     assert modules == {
-        "__init__.py", "_assets.py", "_console.py", "_file_handles.py", "_file_policy.py",
+        "__init__.py", "_assets.py", "_cli.py", "_console.py", "_file_handles.py", "_file_policy.py",
         "_json_cli.py", "_project.py", "_windows_abi.py", "command_check.py",
         "command_version.py", "core", "core_pack", "file_helper.py", "workflows",
     }
@@ -80,9 +80,9 @@ def test_wheel_contains_only_core(wheel):
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
-        f"commands/{name.removeprefix('speckit-')}.md" for name in SKILLS
+        f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
     }
-    assert "skills/speckit-init/SKILL.md" in assets
+    assert "skills/sdd-init/SKILL.md" in assets
     for package in ("catalog", "function", "overlay", "step/catalog", "step/github", "step/init", "step/slot"):
         assert not any(p.startswith(f"{PREFIX}workflows/{package}/") for p in paths)
 
@@ -106,7 +106,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     run("uvx", "--from", str(wheel), "speckit-install", "--dest", str(global_skills),
         "--source", PIN, cwd=project, env=env)
     assert f"uvx --from {PIN} speckit" in (
-        global_skills / "speckit-init" / "SKILL.md"
+        global_skills / "sdd-init" / "SKILL.md"
     ).read_text(encoding="utf-8")
 
     def engine(*args, expected=0):
@@ -114,7 +114,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                               cwd=project, env=env, expected=expected))
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
-    align = (project / ".specify" / "skills" / "speckit-align" / "SKILL.md").read_text(encoding="utf-8")
+    align = (project / ".specify" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
     assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "align-template.md").read_text(encoding="utf-8")
@@ -137,11 +137,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                       "--status", status, *args, expected=expected)
 
     assert next_action()["request"] == start["request"]
-    first_gate = complete("speckit-specify")
+    first_gate = complete("sdd-specify")
     assert first_gate["gate"]["step_id"] == "review-spec"
     assert next_action()["type"] == "gate"
     engine("workflow", "resume", run_id, "--input", "speckit_review_spec_verdict=approve")
-    assert next_action()["request"]["skill"] == "speckit-tasks"
+    assert next_action()["request"]["skill"] == "sdd-tasks"
     state = project / ".specify" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
     run("uvx", "--from", str(wheel), "speckit", "workflow", "complete", run_id,
@@ -149,7 +149,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
     task_request = next_action()["request"]
-    failure = complete("speckit-tasks", "--error", "Harness interrupted",
+    failure = complete("sdd-tasks", "--error", "Harness interrupted",
                        status="failed", expected=1)
     assert failure["status"] == "failed"
     assert next_action()["type"] == "resume"
@@ -158,17 +158,17 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["attempt"] == task_request["attempt"] + 1
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
-    complete("speckit-tasks", "--output-file", str(evidence), "--evidence", evidence.name)
+    complete("sdd-tasks", "--output-file", str(evidence), "--evidence", evidence.name)
     tasks = json.loads(state.read_text(encoding="utf-8"))["step_results"]["tasks"]["output"]
     assert tasks["output"] == "Work packages verified."
     assert tasks["evidence"] == [evidence.name]
-    assert complete("speckit-implement")["status"] == "completed"
+    assert complete("sdd-implement")["status"] == "completed"
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "speckit"
 
     declined = engine("workflow", "run", "speckit", "--input", "spec=Decline this feature")
     run_id = declined["run_id"]
-    complete("speckit-specify")
+    complete("sdd-specify")
     rejected = engine("workflow", "resume", run_id, "--input",
                       "speckit_review_spec_verdict=reject", expected=1)
     assert rejected["status"] == "aborted"

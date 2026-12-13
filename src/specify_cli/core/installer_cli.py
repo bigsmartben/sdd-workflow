@@ -1,46 +1,32 @@
-"""``speckit-install``: write the global ``speckit-init`` Skill for a host.
+"""``speckit-install``: write the global ``sdd-init`` Skill for a host.
 
 This is the only host bootstrap step::
 
     uvx --from <source> speckit-install [--dest <dir>] [--source <spec>]
 
-It writes ``<dest>/speckit-init/SKILL.md`` with the pinned engine source baked
+It writes ``<dest>/sdd-init/SKILL.md`` with the pinned engine source baked
 in and never touches any project.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
-
-import typer
 
 from .._assets import _locate_core_pack, _repo_root
 from .._file_policy import prepare_init_root
 from ..file_helper import FileHelper, FileHelperError
 from .render import read_template_text
-from .source import SourceResolutionError, resolve_pinned_source
+from .source import SourceResolutionError, engine_command, resolve_pinned_source
 
-SKILL_NAME = "speckit-init"
+SKILL_NAME = "sdd-init"
 PLACEHOLDER = "{{PINNED_SOURCE}}"
 
 
 class InstallerError(Exception):
     """Expected failure while writing the global Skill."""
-
-
-@dataclass(frozen=True)
-class InstallerResult:
-    path: Path
-    source: str
-    updated: bool
-
-
-def default_skills_dir() -> Path:
-    """Return the open Agent Skills user location, ``~/.agents/skills``."""
-    return Path.home() / ".agents" / "skills"
 
 
 def skill_template_path() -> Path:
@@ -58,14 +44,14 @@ def render_init_skill(source: str, template: Path | None = None) -> str:
         with FileHelper(path.parent) as files:
             text = read_template_text(files, path.name)
     except (OSError, FileHelperError) as exc:
-        raise InstallerError(f"speckit-init Skill source not found: {path}") from exc
+        raise InstallerError(f"sdd-init Skill source not found: {path}") from exc
     if PLACEHOLDER not in text:
-        raise InstallerError(f"speckit-init Skill source has no {PLACEHOLDER} placeholder")
+        raise InstallerError(f"sdd-init Skill source has no {PLACEHOLDER} placeholder")
     return text.replace(PLACEHOLDER, source)
 
 
-def install_init_skill(dest: Path, source: str) -> InstallerResult:
-    """Write ``<dest>/speckit-init/SKILL.md`` for *source*."""
+def install_init_skill(dest: Path, source: str) -> Path:
+    """Write ``<dest>/sdd-init/SKILL.md`` for *source*."""
     content = render_init_skill(source).encode("utf-8")
     target = dest / SKILL_NAME / "SKILL.md"
     destination = target.absolute()
@@ -76,50 +62,35 @@ def install_init_skill(dest: Path, source: str) -> InstallerResult:
             except FileNotFoundError:
                 previous = None
             if previous == content:
-                return InstallerResult(target, source, updated=False)
+                return target
             files.mkdir(destination.parent, parents=True, exist_ok=True)
             files.write_bytes(destination, content, respect_umask=True)
     except (OSError, FileHelperError) as exc:
         raise InstallerError(f"Cannot write {target}: {exc}") from exc
-    return InstallerResult(target, source, updated=previous is not None)
+    return target
 
 
-app = typer.Typer(add_completion=False)
-
-
-@app.command()
-def speckit_install(
-    dest: Path | None = typer.Option(
-        None,
-        "--dest",
-        help="Global Skill directory (default: ~/.agents/skills).",
-    ),
-    source: str | None = typer.Option(
-        None,
-        "--source",
-        help="Pinned engine source, e.g. git+https://github.com/<owner>/spec-kit@<commit>. "
-        "Required when the install source cannot be resolved.",
-    ),
-) -> None:
-    """Write the global speckit-init Skill. Never touches any project."""
-    try:
-        pinned = resolve_pinned_source(source)
-        result = install_init_skill((dest or default_skills_dir()).expanduser(), pinned)
-    except (SourceResolutionError, InstallerError) as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(1) from None
-    typer.echo(f"speckit-init Skill written to {result.path}")
-    typer.echo(f"Pinned engine: uvx --from {result.source} speckit")
-
-
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     if os.name == "nt":
         for stream in (sys.stdout, sys.stderr):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
             except (AttributeError, ValueError, OSError):
                 pass
-    app()
+    parser = argparse.ArgumentParser(
+        prog="speckit-install", description="Write the global sdd-init Skill.", allow_abbrev=False,
+    )
+    parser.add_argument("--dest", type=Path, help="Global Skill directory (default: ~/.agents/skills).")
+    parser.add_argument("--source", help="Pinned engine source, if not discoverable from the installed package.")
+    args = parser.parse_args(argv)
+    try:
+        pinned = resolve_pinned_source(args.source)
+        dest = args.dest.expanduser() if args.dest else Path.home() / ".agents" / "skills"
+        target = install_init_skill(dest, pinned)
+    except (SourceResolutionError, InstallerError) as exc:
+        parser.exit(1, f"Error: {exc}\n")
+    print(f"sdd-init Skill written to {target}")
+    print(f"Pinned engine: {engine_command(pinned)}")
 
 
 if __name__ == "__main__":

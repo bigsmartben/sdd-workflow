@@ -44,6 +44,7 @@ env/
 .genreleases/
 *.zip
 sdd-*/
+!/skills/sdd-init/
 docs/dev
 
 # Extension system

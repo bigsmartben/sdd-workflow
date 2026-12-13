@@ -84,14 +84,14 @@ def _start(project_dir: Path) -> dict:
 def test_speckit_workflow_completes_without_integration(project_dir):
     first = _start(project_dir)
     assert first["status"] == "paused"
-    assert first["request"]["skill"] == "speckit-specify"
+    assert first["request"]["skill"] == "sdd-specify"
     harness = FakeHarness(project_dir)
     final = harness.drive(first)
     assert final["status"] == "completed"
-    assert harness.executed == ["speckit-specify", "speckit-tasks", "speckit-implement"]
+    assert harness.executed == ["sdd-specify", "sdd-tasks", "sdd-implement"]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))
     tasks = state["step_results"]["tasks"]["output"]
-    assert tasks["output"] == "speckit-tasks done"
+    assert tasks["output"] == "sdd-tasks done"
     assert tasks["evidence"] == ["specs/tasks.md"]
 
 
@@ -105,7 +105,7 @@ def test_failed_outcome_fails_run(project_dir):
     first = _start(project_dir)
     payload = FakeHarness(project_dir).complete(first, status="failed")
     assert payload["status"] == "failed"
-    assert "speckit-specify" not in json.dumps(payload.get("request", {}))
+    assert "sdd-specify" not in json.dumps(payload.get("request", {}))
     retry = _json(_invoke(project_dir, ["workflow", "resume", first["run_id"], "--json"]))
     assert retry["request"]["attempt"] == 2
 

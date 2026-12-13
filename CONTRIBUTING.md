@@ -259,7 +259,7 @@ check until a follow-up cleanup tightens the threshold.
 
 Build and test the current checkout's wheel first. For end-to-end onboarding
 use [the install guide](docs/installation.md) in a separate project, with a
-Git source pinned to the revision under test. `speckit-init` discovers the
+Git source pinned to the revision under test. `sdd-init` discovers the
 Harness's local paths; do not substitute another checkout's editable install.
 
 #### Manual testing process
@@ -289,7 +289,7 @@ Paste this into your PR:
 
 | Skill or workflow | Result and evidence |
 |----------------|-------|
-| `speckit-specify` | |
+| `sdd-specify` | |
 ```
 
 #### Determining which tests to run
@@ -298,7 +298,7 @@ Paste this into your PR:
 | --- | --- |
 | Command or artifact templates | Render and run each Skill that owns or consumes them, including prerequisites |
 | Python project scripts | Test affected script contracts and every direct or transitive Skill caller |
-| Installer, renderer, packaging | Check the built wheel and run `speckit-init` in a clean project |
+| Installer, renderer, packaging | Check the built wheel and run `sdd-init` in a clean project |
 | Workflow engine or handoff | Test affected commands, pauses and resumes, and the full `speckit` workflow |
 
 ## AI contributions in Spec Kit

@@ -23,13 +23,13 @@ SDD Workflow provides a Core workflow:
 - ship no user-facing system command: there is no `specify` command on `PATH`,
   and the Core engine runs on demand through `uvx`, as described in
   [Distribution and Invocation](#distribution-and-invocation);
-- use a global `speckit-init` Skill, executed inside the target Harness, to
+- use a global `sdd-init` Skill, executed inside the target Harness, to
   perform project onboarding and generate any Harness-local connection needed.
 
 In short:
 
 > Core defines and executes the existing Spec Kit workflow. A Harness executes
-> the Skills and supplies the tools. `speckit-init` connects them.
+> the Skills and supplies the tools. `sdd-init` connects them.
 
 ## Non-goals
 
@@ -75,7 +75,7 @@ instructions, including:
 
 ## Freeze Boundary
 
-Core also distributes `speckit-align` as a separately invoked
+Core also distributes `sdd-align` as a separately invoked
 conversation Skill. It maintains project-owned `.specify/memory/domain.md`
 after confirmed alignment; it is not a workflow stage, gate, or automatic hook
 and does not change the eight baseline instructions or their handoffs.
@@ -112,7 +112,7 @@ Removable, because they exist only to connect Core to removed subsystems:
   `version`; its `id`, steps, and usage stay the same;
 - recovery hints in script error messages that name removed commands or
   layers, such as `run 'specify init'` and the presets/extensions locations in
-  the `setup-tasks` scripts. They point to `speckit-init` instead. Exit codes
+  the `setup-tasks` scripts. They point to `sdd-init` instead. Exit codes
   and JSON output stay unchanged.
 
 Older pins keep their original runtimes. On upgrade, the installer removes
@@ -216,7 +216,7 @@ pinned engine invocation `uvx --from <source> speckit` defined in
      "step_id": "tasks",
      "kind": "command",
      "operation": "speckit.tasks",
-     "skill": "speckit-tasks",
+     "skill": "sdd-tasks",
      "args": "<resolved args>",
      "attempt": 1
    }
@@ -256,7 +256,7 @@ Protocol rules:
 
 Core renders the command templates deterministically into one
 Harness-neutral Skill set that follows the open Agent Skills layout:
-`speckit-<name>/SKILL.md`.
+`sdd-<name>/SKILL.md`.
 
 - `{SCRIPT}` resolves the single `script` in template frontmatter to
   `uv run --no-project --python ">=3.11" python -X utf8` followed by the
@@ -265,13 +265,13 @@ Harness-neutral Skill set that follows the open Agent Skills layout:
 - `scripts/` and `templates/` paths are rewritten to `.specify/` paths.
 - `$ARGUMENTS` stays as the generic argument placeholder.
 - `__SPECKIT_COMMAND_<NAME>__` references resolve to the neutral skill name
-  `speckit-<name>`, without a Harness-specific invocation prefix.
+  `sdd-<name>`, without a Harness-specific invocation prefix.
 - Frontmatter contains `name`, `description`, and Core provenance metadata.
   Command handoffs are preserved as Core-owned data and rendered into the
   Skill without a Harness-specific format.
 
 The rendered SDD Skills do not call the engine; they call only the `.specify/`
-scripts. `speckit-init` places the rendered Skills; it does not re-render or
+scripts. `sdd-init` places the rendered Skills; it does not re-render or
 rewrite them. Rendering is covered by deterministic tests.
 
 ## Distribution and Invocation
@@ -284,8 +284,8 @@ The package still declares two console scripts, used only through `uvx`:
 
 | Entry point | Purpose |
 | --- | --- |
-| `speckit-install` | Host bootstrap: write the global `speckit-init` Skill. |
-| `speckit` | Core engine and Core operations, called by `speckit-init` and by the Harness during a workflow run. |
+| `speckit-install` | Host bootstrap: write the global `sdd-init` Skill. |
+| `speckit` | Core engine and Core operations, called by `sdd-init` and by the Harness during a workflow run. |
 
 **Host bootstrap.** The only manual step on a host machine is:
 
@@ -299,7 +299,7 @@ uvx --from <source> speckit-install [--dest <dir>]
 - `--dest` defaults to `~/.agents/skills/`, the open Agent Skills user
   location. Users whose Harness reads another global Skill directory pass it
   with `--dest`. Core does not know any Harness-specific directory.
-- `speckit-install` writes `<dest>/speckit-init/SKILL.md` and bakes in a
+- `speckit-install` writes `<dest>/sdd-init/SKILL.md` and bakes in a
   **pinned source**: the Git URL and resolved commit from the package's PEP 610
   `direct_url.json`. If the source cannot be resolved, for example from a
   local wheel, `--source <spec>` is required.
@@ -327,7 +327,7 @@ Version rules:
 - A project records its pinned source in `.specify/core.json`. All engine calls
   for that project use the recorded source, so the engine version always
   matches the installed Core assets.
-- A newer global `speckit-init` upgrades a project only when the user runs it
+- A newer global `sdd-init` upgrades a project only when the user runs it
   in that project and approves the upgrade, which re-runs `core install`.
 - Pins use the resolved commit, so `uvx` can reuse its cache without network
   access after the first run.
@@ -338,12 +338,12 @@ The current `specify` command and its `init`, `integration`, `extension`,
 `self` commands are removed. The `.specify/` project directory name is an
 artifact path, not a command, and stays unchanged.
 
-## `speckit-init` Skill
+## `sdd-init` Skill
 
-Harness onboarding is performed by the global `speckit-init` Skill inside the
+Harness onboarding is performed by the global `sdd-init` Skill inside the
 target Harness. It is the only Harness-facing onboarding mechanism.
 
-`speckit-init` checks native discovery, invocation, permissions, and project
+`sdd-init` checks native discovery, invocation, permissions, and project
 instructions. It reads `<engine> core status --json` before deciding to
 install. It runs `<engine> check` and `<engine> core install` for a first
 install, missing managed files, or an approved pin change. If the user
@@ -370,7 +370,7 @@ behavior, and how to remove only the onboarding changes.
 The Skill may generate a local connection configuration, but that configuration
 must not become a Core-owned integration registry or adapter framework.
 
-The `speckit-init` Skill source lives in the Core package. Users obtain it
+The `sdd-init` Skill source lives in the Core package. Users obtain it
 only through the host bootstrap in
 [Distribution and Invocation](#distribution-and-invocation).
 
@@ -407,11 +407,11 @@ spec-kit-core/
   contracts/
 ```
 
-The `speckit-init` Skill is retained as the generic onboarding entry point:
+The `sdd-init` Skill is retained as the generic onboarding entry point:
 
 ```text
 skills/
-  speckit-init/
+  sdd-init/
     SKILL.md
 ```
 
@@ -423,7 +423,7 @@ They map to repository paths as follows:
 | `speckit` and `speckit-install` entry points, Core operations | `src/specify_cli/` (`command_check.py`, `command_version.py`, new `core/`) |
 | `workflows/speckit/` | `workflows/speckit/` |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
-| `skills/speckit-init/` | `skills/speckit-init/SKILL.md` |
+| `skills/sdd-init/` | `skills/sdd-init/SKILL.md` |
 | `templates/` | `templates/*-template.md` |
 | `scripts/` | `scripts/python/` |
 | `contracts/` | Step request and outcome schemas, Core manifest format |
@@ -485,7 +485,7 @@ Every restructuring change must preserve these invariants:
 2. The existing main workflow and command names remain unchanged.
 3. The workflow engine remains responsible for state transitions and resume;
    the Harness never advances a run except through the handoff protocol.
-4. `speckit-init` is the only generic Harness onboarding mechanism, and no
+4. `sdd-init` is the only generic Harness onboarding mechanism, and no
    Spec Kit command is installed on `PATH`.
 5. Core contains no Harness-specific adapter implementation.
 6. Core contains no community extension, preset, bundle, or integration
@@ -493,7 +493,7 @@ Every restructuring change must preserve these invariants:
 7. A core command retains every template, script, and contract required for its
    existing behavior.
 8. Removing Harness and community code does not change Core SDD semantics.
-9. An installation completed by `speckit-init` can run every core instruction.
+9. An installation completed by `sdd-init` can run every core instruction.
 10. The user-facing Specify review gate remains the human governance boundary.
 
 ## Acceptance Criteria
@@ -501,9 +501,9 @@ Every restructuring change must preserve these invariants:
 The restructuring is complete only when:
 
 - the current Core Workflow runs without any Agent/Harness integration package;
-- the current core instruction set is fully available after `speckit-init`;
+- the current core instruction set is fully available after `sdd-init`;
 - on a host with `uv` and `git`,
-  `uvx --from <source> speckit-install` followed by `speckit-init` onboards a
+  `uvx --from <source> speckit-install` followed by `sdd-init` onboards a
   project, and no Spec Kit command is added to `PATH`;
 - `workflow.yml` retains its workflow content and usage within the
   [Freeze Boundary](#freeze-boundary);
@@ -516,7 +516,7 @@ The restructuring is complete only when:
 - all current core templates and required scripts are available;
 - Core import and packaging succeed without extension, preset, bundle,
   integration, catalog, authentication, MCP, or self-upgrade modules;
-- a target Harness can install the package through `speckit-init` without
+- a target Harness can install the package through `sdd-init` without
   requiring Spec Kit to contain Harness-specific Python code;
 - onboarding never requires modifying or overwriting unrelated user
   configuration silently;
@@ -529,8 +529,8 @@ The restructuring is complete only when:
 | --- | --- | --- |
 | D1 | Harness drives execution through the handoff protocol; Core never launches agent processes. | *confirmed* |
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
-| D3 | Core renders one Harness-neutral Skill set; `speckit-init` only places it. | *confirmed* |
-| D4 | No system command. `uvx --from <source> speckit-install` writes the global `speckit-init` Skill (default `~/.agents/skills/`); the engine runs on demand as `uvx --from <pinned source> speckit` with `version`, `check`, `core`, and the run-time `workflow` commands. | *confirmed* |
+| D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
+| D4 | No system command. `uvx --from <source> speckit-install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the engine runs on demand as `uvx --from <pinned source> speckit` with `version`, `check`, `core`, and the run-time `workflow` commands. | *confirmed* |
 | D5 | Only the `speckit` workflow and the general built-in step types listed above are retained. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 
@@ -554,5 +554,5 @@ they describe.
 
 > Preserve the complete current Core Workflow and its engine. Remove all
 > community distribution and Harness integration subsystems. Install no system
-> command. Use the global `speckit-init` Skill, executed by the target Harness,
+> command. Use the global `sdd-init` Skill, executed by the target Harness,
 > to perform onboarding and generate only the minimum project-local connection.

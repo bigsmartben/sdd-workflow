@@ -15,7 +15,7 @@ SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
 
 def test_status_reports_installed_core(tmp_path: Path) -> None:
     core_install(tmp_path, source=SOURCE)
-    (tmp_path / ".specify" / "skills" / "speckit-tasks" / "SKILL.md").write_text("x")
+    (tmp_path / ".specify" / "skills" / "sdd-tasks" / "SKILL.md").write_text("x")
 
     result = CliRunner().invoke(app, ["core", "status", str(tmp_path), "--json"])
 
@@ -23,7 +23,7 @@ def test_status_reports_installed_core(tmp_path: Path) -> None:
     payload = json.loads(result.stdout)
     assert payload["installed"] is True
     assert payload["source"] == SOURCE
-    assert payload["modified"] == [".specify/skills/speckit-tasks/SKILL.md"]
+    assert payload["modified"] == [".specify/skills/sdd-tasks/SKILL.md"]
 
 
 def test_status_fails_when_not_installed(tmp_path: Path) -> None:

@@ -19,15 +19,15 @@ from specify_cli.core.render import (
 
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_SKILLS = {
-    "speckit-align",
-    "speckit-analyze",
-    "speckit-checklist",
-    "speckit-clarify",
-    "speckit-constitution",
-    "speckit-converge",
-    "speckit-implement",
-    "speckit-specify",
-    "speckit-tasks",
+    "sdd-align",
+    "sdd-analyze",
+    "sdd-checklist",
+    "sdd-clarify",
+    "sdd-constitution",
+    "sdd-converge",
+    "sdd-implement",
+    "sdd-specify",
+    "sdd-tasks",
 }
 
 
@@ -89,15 +89,15 @@ def test_handoffs_render_as_neutral_markdown() -> None:
     )
 
     assert section.startswith("## Handoffs\n")
-    assert '- **Build tasks**: `speckit-tasks` with prompt "Go" (may run without further confirmation)' in section
-    assert "- **Clarify**: `speckit-clarify`\n" in section
+    assert '- **Build tasks**: `sdd-tasks` with prompt "Go" (may run without further confirmation)' in section
+    assert "- **Clarify**: `sdd-clarify`\n" in section
     assert "Ignored" not in section
     assert render_handoffs({}) == ""
 
 
 def test_command_refs_and_paths_are_neutral() -> None:
     assert resolve_command_refs("run __SPECKIT_COMMAND_TASKS__ then __SPECKIT_COMMAND_GIT_COMMIT__") == (
-        "run speckit-tasks then speckit-git-commit"
+        "run sdd-tasks then sdd-git-commit"
     )
     assert rewrite_project_paths("see scripts/python/x.py and ../../templates/t.md") == (
         "see .specify/scripts/python/x.py and .specify/templates/t.md"
