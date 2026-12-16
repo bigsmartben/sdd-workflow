@@ -10,12 +10,19 @@
 
 ## Prototype Contract *(mandatory)*
 
+<!-- Keep the heading and field labels exactly as written. Choose one value.
+     For NOT_APPLICABLE, give the concrete reason on one line and remove the
+     remaining UI fields, prototype link and table. For REQUIRED, remove Reason. -->
+- **Applicability**: [REQUIRED or NOT_APPLICABLE]
+- **Reason**: [Why the interface and interactions remain unchanged]
+- **Design basis**: [Existing product or new UI, applicable design inputs and their scope]
+- **Scope**: [What stays and which requirements change the UI]
 - **Prototype**: [prototype.html](./prototype.html)
-- **Construction authority**: The prototype is the binding source for visible
+- **Construction authority**: The prototype is the binding source for visual styling,
   layout, information hierarchy, component structure, interaction order,
   responsive behavior, and applicable UI states. Implementation must reproduce
   those behaviors rather than reinterpret the prototype as visual inspiration.
-- **Traceability**: List each material user story and requirement with the
+- **Traceability**: List each UI change and its requirement with the
   `data-spec-ref` values it constrains.
 
 | Requirement | Prototype Reference | Covered Behavior / State |
@@ -26,8 +33,8 @@
 
 - **Acceptance baseline**: [quickstart.md](./quickstart.md)
 - The baseline defines stable `UAT-*` scenarios before implementation.
-- Every UAT must map to one or more requirements and to one or more existing
-  `data-spec-ref` values in the prototype.
+- Every UAT must map to one or more requirements. Scenarios exercising the UI
+  contract must cite exact `data-spec-ref` values. Others use `N/A` for prototype refs.
 - UAT scenarios are initially `PENDING`; this specification phase does not
   execute or record acceptance results.
 

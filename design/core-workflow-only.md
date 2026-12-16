@@ -116,6 +116,39 @@ A conclusive negative finding completes research. Without a viable alternative,
 dependent delivery remains unchecked and blocked. Independent work can continue.
 No research result changes a requirement, a review decision or a UAT baseline.
 
+## Prototype delivery contract
+
+Specify completes the business requirements, entities and success criteria
+before designing the UI. Every feature has `spec.md` and a pending
+`quickstart.md` baseline. The mandatory `## Prototype Contract` section of
+the specification declares exactly one applicability value.
+
+- `- **Applicability**: REQUIRED` covers any added or changed interface or
+  interaction, including a single changed state. A mixed feature requires
+  the prototype for its UI scope. The approved standalone `prototype.html`
+  binds Implement to its styling, layout, interactions and states.
+- `- **Applicability**: NOT_APPLICABLE` requires a single-line
+  `- **Reason**: ...` explaining why UI and interaction remain unchanged.
+  There is no HTML, prototype link or anchor inventory for that feature.
+
+Inspect the target UI before generation. Reuse existing screens and components
+for an established product. For a new UI, use the requirements and project
+guidance. In either case apply supplied designs within their intended scope
+and clarify material conflicts. These sources inform the prototype. Once
+approved, only a reviewed contract change may alter the UI obligations.
+
+Backfill exact anchors into the specification after generating HTML. Derive
+UAT last. Every scenario requires requirement references. Only scenarios
+outside the UI contract use `N/A` for prototype references, even in mixed
+features. The existing review gate covers the entire applicable contract.
+
+Task setup and contract checks share file validation. Legacy specifications
+without an applicability declaration still require HTML. Reject invalid
+values, duplicate declarations, missing reasons and stale HTML. Keep the
+`PROTOTYPE` path in path-bearing JSON, and list only actual files in
+`AVAILABLE_DOCS`. Semantic review of applicability belongs to the Skills
+and the human reviewer. No new workflow step or engine state is needed.
+
 ## Freeze Boundary
 
 Core also distributes `sdd-align` and `sdd-research` as separately invoked
@@ -145,9 +178,9 @@ Frozen:
 - the `speckit` workflow's step ids, order, command references, gate message,
   gate options, `verdict_input`, and `on_reject` behavior;
 - every instruction in the eight command templates, subject to the research task
-  contract above and the removable blocks listed below;
+  and prototype delivery contracts above and the removable blocks listed below;
 - the `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, constitution,
-  and checklist artifact templates;
+  and checklist artifact templates under those contracts;
 - the arguments, environment variables, exit codes, and JSON output of the
   Python core scripts;
 - the handoff relationships declared in command frontmatter.

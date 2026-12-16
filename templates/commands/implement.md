@@ -66,7 +66,14 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 3. Load and analyze the implementation context:
    - **REQUIRED**: Read tasks.md for the complete task list and execution plan
    - **REQUIRED**: Read spec.md for requirements, stories, and success criteria
-   - **REQUIRED**: Read prototype.html for visible behavior and state contracts
+   - **When REQUIRED** (including legacy specs): Read prototype.html and
+     reproduce its visual styling, layout, component hierarchy, interactions,
+     responsive behavior and states. Verify the result against the approved
+     HTML. Do not redesign from source references or substitute a design link.
+   - For justified `NOT_APPLICABLE`, skip HTML and verify preserved behavior.
+     Check `AVAILABLE_DOCS` against the spec. If an exemption contradicts a UI
+     change or a UI scenario lacks anchors, stop and return the contract to
+     `__SPECKIT_COMMAND_SPECIFY__`. Preserve `N/A` for non-UI scenarios.
    - **REQUIRED**: Read quickstart.md for UAT scenarios and expected results
    - **IF EXISTS**: Read .sdd/memory/constitution.md for governance constraints
    - Do not use `plan.md`, data-model, research, or API-contract artifacts as
@@ -225,7 +232,7 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - If selected work is incomplete, failed, or blocked, report the invocation
      as `PARTIAL` or `BLOCKED`; this is not full feature completion.
    - Leave out-of-scope tasks and UAT entries unchanged.
-   - Check that implemented features match `spec.md`, `prototype.html`, and
+   - Check that implemented features match `spec.md`, the required UI contract (if applicable), and
      the frozen UAT expectations in `quickstart.md`
    - Validate that tests pass and coverage meets requirements
    - Confirm every executed UAT has a recorded outcome and every modified

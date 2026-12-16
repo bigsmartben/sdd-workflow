@@ -19,6 +19,30 @@ def test_prototype_template_omits_internal_explanatory_copy():
     assert "[PRIMARY USER TASK]" not in text
 
 
+def test_specify_grounds_prototype_in_current_repository():
+    text = SPECIFY_COMMAND.read_text(encoding="utf-8")
+    template = PROTOTYPE_TEMPLATE.read_text(encoding="utf-8")
+
+    assert text.index("Inspect the current repository") < text.index("Make informed guesses")
+    assert "Do not invent existing screens, fields, actions, or workflows" in text
+    before_html, generation = text.split("Generate the executable delivery prototype")
+    assert before_html.index("Success Criteria") < before_html.index("Decide prototype applicability")
+    assert "prototype-template" not in before_html
+    assert "- **Applicability**: REQUIRED" in before_html
+    assert "- **Applicability**: NOT_APPLICABLE" in before_html
+    assert "Skip to step 10" in before_html
+    _, prerequisite = before_html.split("**Required before drafting any prototype HTML**")
+    assert "If no relevant UI exists" in prerequisite
+    assert "stop before generating HTML" in prerequisite
+    for context in ("Greenfield", "Brownfield"):
+        for reference in ("with", "without"):
+            assert f"{context} {reference} a reference" in prerequisite
+    assert generation.index("Backfill the link") < generation.index("Generate the UAT baseline")
+    assert "Copy the pre-generation design decisions" not in generation
+    assert "Record repository-relative paths and observations in working context only" in prerequisite
+    assert "The sample styles and layout are fallbacks" in template
+
+
 def test_specify_keeps_traceability_nonvisual():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
 
@@ -40,7 +64,7 @@ def test_specify_keeps_traceability_nonvisual():
 
     for traceability_clause in (
         "stable, unique `data-spec-ref`",
-        "Every UAT resolves to both requirement and prototype references",
+        "Every UAT maps to at least one requirement and cites exact anchors",
     ):
         assert traceability_clause in text, (
             f"Missing downstream traceability contract: {traceability_clause}"
@@ -53,5 +77,5 @@ def test_specify_completion_report_stays_user_focused():
 
     assert "Cross-artifact mapping summary" not in completion
     assert "Checklist results summary" not in completion
-    assert "prototype preview path" in completion
+    assert "binding prototype path" in completion
     assert "Report validation failures in detail" in completion

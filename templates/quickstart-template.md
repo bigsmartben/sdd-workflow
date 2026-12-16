@@ -8,6 +8,7 @@ baseline_status: "PENDING"
 
 **Feature**: [Link to spec.md]
 
+<!-- Omit this link for NOT_APPLICABLE. -->
 **Prototype**: [Link to prototype.html]
 
 **Created**: [DATE]
@@ -35,7 +36,7 @@ Remove this sample item rather than leaving it as an unfilled artifact.
   - [Technology-agnostic, directly observable result]
   - [Visible state or business outcome]
 - **Requirement Refs**: [US1, FR-###, SC-###]
-- **Prototype Refs**: [Exact `data-spec-ref` values]
+- **Prototype Refs**: [Exact `data-spec-ref` values for UI contract scenarios, otherwise N/A]
 - **Status**: PENDING
 - **Actual Result**: Not executed
 - **Evidence**: Not provided
@@ -45,14 +46,14 @@ Remove this sample item rather than leaving it as an unfilled artifact.
 
 | UAT ID | Requirement Refs | Prototype Refs | Status |
 |--------|------------------|----------------|--------|
-| UAT-001 | [US1 / FR-### / SC-###] | [data-spec-ref] | PENDING |
+| UAT-001 | [US1 / FR-### / SC-###] | [data-spec-ref or N/A] | PENDING |
 
 ## Baseline Validation
 
 - [ ] Every UAT ID is unique and follows `UAT-###` format
 - [ ] Every user story with user-visible behavior has at least one UAT
-- [ ] Every UAT maps to at least one requirement and one existing prototype reference
-- [ ] Every prototype reference resolves exactly to a `data-spec-ref`
+- [ ] Every UAT maps to a requirement and uses the same prototype refs in both places
+- [ ] UI contract scenarios cite exact `data-spec-ref` values. Only scenarios outside the UI contract use `N/A`, including all scenarios for NOT_APPLICABLE
 - [ ] Expected results are observable and do not assume a specific implementation
 - [ ] Every status is `PENDING`
 - [ ] Actual result, evidence, and deviation contain no execution claim

@@ -93,10 +93,17 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     core_install(tmp_path, source="git+https://github.com/bigsmartben/sdd-workflow@2.0.0")
     created = run(py_cmd(tmp_path, "create-new-feature", "--json", "User authentication"), tmp_path)
     assert created.returncode == 0, created.stderr
-    feature = Path(json_stdout(created)["SPEC_FILE"]).parent
+    spec = Path(json_stdout(created)["SPEC_FILE"])
+    feature = spec.parent
     (feature / "prototype.html").write_text("<!doctype html>\n", encoding="utf-8")
     (feature / "quickstart.md").write_text("# UAT\n", encoding="utf-8")
 
+    # create-new-feature copies the template. Specify must make the decision.
+    pending = invoke(tmp_path, "--json")
+    assert pending.returncode == 1
+    assert "Applicability" in pending.stderr
+    template = spec.read_text(encoding="utf-8")
+    spec.write_text(template.replace("[REQUIRED or NOT_APPLICABLE]", "REQUIRED"), encoding="utf-8")
     result = invoke(tmp_path, "--json")
 
     assert result.returncode == 0, result.stderr

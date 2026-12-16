@@ -9,22 +9,22 @@ from pathlib import Path
 
 try:
     from common import (
-        FeaturePaths,
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
         resolve_template,
         resolve_template_content,
+        validate_contract,
     )
 except ImportError:  # pragma: no cover - direct execution from unusual cwd
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from common import (
-        FeaturePaths,
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
         resolve_template,
         resolve_template_content,
+        validate_contract,
     )
 
 
@@ -38,10 +38,6 @@ def _help_text(argv0: str) -> str:
   --json    Output results in JSON format
   --help    Show this help message
 """
-
-
-def _available_docs(paths: FeaturePaths) -> list[str]:
-    return ["spec.md", "prototype.html", "quickstart.md"]
 
 
 def _status_marker(ok: bool) -> str:
@@ -65,26 +61,6 @@ def _check_file(path: Path, description: str) -> None:
     print(f"  {_status_marker(path.is_file())} {description}")
 
 
-def _require_nonempty(path: Path, description: str, paths: FeaturePaths) -> bool:
-    if not path.is_file():
-        print(f"ERROR: {description} not found in {paths.feature_dir}", file=sys.stderr)
-        print(
-            f"Run {format_speckit_command('specify', paths.repo_root)} first "
-            "to create the frozen requirement contract.",
-            file=sys.stderr,
-        )
-        return False
-    if path.stat().st_size == 0:
-        print(f"ERROR: {description} is empty in {paths.feature_dir}", file=sys.stderr)
-        print(
-            f"Rerun {format_speckit_command('specify', paths.repo_root)} "
-            f"to regenerate {description}.",
-            file=sys.stderr,
-        )
-        return False
-    return True
-
-
 def main(argv: list[str] | None = None) -> int:
     json_mode = False
     for arg in list(argv if argv is not None else sys.argv[1:]):
@@ -105,15 +81,12 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Failed to resolve feature paths", file=sys.stderr)
         return int(exc.code) if isinstance(exc.code, int) else 1
 
-    required = (
-        (paths.feature_spec, "spec.md"),
-        (paths.prototype, "prototype.html"),
-        (paths.quickstart, "quickstart.md"),
-    )
-    if not all(_require_nonempty(path, name, paths) for path, name in required):
+    try:
+        contract = validate_contract(paths)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"Run {format_speckit_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
         return 1
-
-    docs = _available_docs(paths)
 
     try:
         tasks_template_content = resolve_template_content(
@@ -146,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
                     "FEATURE_SPEC": str(paths.feature_spec),
                     "PROTOTYPE": str(paths.prototype),
                     "QUICKSTART": str(paths.quickstart),
-                    "AVAILABLE_DOCS": docs,
+                    "AVAILABLE_DOCS": [path.name for path in contract],
                     "TASKS_TEMPLATE": str(tasks_template) if tasks_template else "",
                     "TASKS_TEMPLATE_CONTENT": tasks_template_content,
                 }
@@ -157,9 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FEATURE_DIR: {paths.feature_dir}")
         print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
         print("AVAILABLE_DOCS:")
-        _check_file(paths.feature_spec, "spec.md")
-        _check_file(paths.prototype, "prototype.html")
-        _check_file(paths.quickstart, "quickstart.md")
+        for path in contract:
+            _check_file(path, path.name)
     return 0
 
 

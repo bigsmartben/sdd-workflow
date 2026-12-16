@@ -33,11 +33,15 @@ Execution steps:
 
 2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
 
-3. Load and scan `spec.md`, `prototype.html`, and `quickstart.md` as one
-   frozen contract. A clarification may change only user-observable requirements
+3. Load and scan `spec.md` and `quickstart.md` as one frozen contract.
+   Include `prototype.html` when REQUIRED (also the legacy default). For a
+   justified `NOT_APPLICABLE`, skip HTML and anchor checks. If a clarification
+   would change applicability, stop before writing and return the decision
+   to `__SPECKIT_COMMAND_SPECIFY__` for a revised contract and review.
+   A clarification may change only user-observable requirements
    and their exact mappings; it must not invent technical design. Compare
    requirement IDs, prototype `data-spec-ref` values, and `UAT-*` references
-   across all three. For each category, mark status: Clear / Partial / Missing.
+   across applicable artifacts. For each category, mark status: Clear / Partial / Missing.
    Produce an internal coverage map used for prioritization (do not output raw
    map unless no questions will be asked).
 
@@ -149,7 +153,7 @@ Execution steps:
     - If no valid questions exist at start, immediately report no critical ambiguities.
 
 6. Integration after EACH accepted answer (incremental update approach):
-    - Maintain in-memory representations of all three frozen artifacts plus
+    - Maintain in-memory representations of all applicable frozen artifacts plus
       their raw file contents, loaded together at the start.
     - For the first integrated answer in this session:
        - Ensure a `## Clarifications` section exists (create it just after the highest-level contextual/overview section per the spec template if missing).
@@ -165,17 +169,18 @@ Execution steps:
          artifacts; retain an original only if necessary with a single note.
     - Apply the same requirement decision everywhere it is observable:
       - Update `spec.md` for requirement/story semantics.
-      - Update `prototype.html` only for the exact visible/interaction/state
+      - For REQUIRED, recheck the affected screens and scoped design inputs
+        before updating `prototype.html` for the exact visible/interaction/state
         behavior fixed by that clarification, preserving or deliberately
         adding stable `data-spec-ref` anchors and updating affected mappings.
       - Update `quickstart.md` for user-observable actions, expected results,
-        requirement references, and exact prototype references. Reset no UAT
+        requirement references, and applicable prototype references. Reset no UAT
         execution fields except when this invocation is changing the frozen
         expectation before implementation.
     - If the clarification invalidates an earlier ambiguous statement, replace
       that statement in every affected artifact instead of duplicating it.
       Leave no obsolete contradictory text.
-    - Write the three-artifact update as one validation transaction: stage all
+    - Write the contract update as one validation transaction: stage all
       changed contents, validate their internal references, then save the
       affected files. Never save only `spec.md` while leaving a dependent
       prototype or UAT stale.
@@ -188,18 +193,17 @@ Execution steps:
      in `spec.md` (no duplicates).
    - Total asked (accepted) questions ≤ 5.
    - Updated sections contain no lingering vague placeholders the new answer was meant to resolve.
-   - No contradictory earlier statement remains across the three artifacts.
+   - No contradictory earlier statement remains across the applicable artifacts.
    - Every changed or newly referenced `data-spec-ref` resolves exactly once in
      `prototype.html`.
-   - Every changed UAT resolves to an existing requirement and exact prototype
-     reference; UAT IDs remain unique.
+   - Every changed UAT resolves to an existing requirement. Require exact prototype
+     references for UI contract scenarios and `N/A` otherwise. UAT IDs remain unique.
    - All UAT execution fields retain a valid baseline state; no PASS/FAIL claim
      is fabricated by Clarify.
    - Markdown structure valid; only allowed new headings: `## Clarifications`, `### Session YYYY-MM-DD`.
    - Terminology consistency: same canonical term used across all updated sections.
 
-8. Write all affected contract artifacts (`spec.md`, `prototype.html`, and
-   `quickstart.md`) as the single aligned update. If one cannot be validated or
+8. Write all affected contract artifacts as the single aligned update. If one cannot be validated or
    written, stop, preserve/report what remains unmodified, and do not claim
    clarification is complete.
 
@@ -210,8 +214,7 @@ Execution steps:
      1. Read the checklist file.
      2. Identify all GitHub task-list checkbox lines — lines matching `- [ ]`, `- [x]`, or `- [X]` (case-insensitive, tolerant of leading whitespace for nested items) outside of code fences. Ignore all other content (headings, notes, non-checkbox bullets, metadata).
      3. For each checkbox line, record its current marker state (checked or unchecked) and item text into a before-snapshot list.
-     4. Re-evaluate each checkbox item against the **updated three-artifact
-        contract**.
+     4. Re-evaluate each checkbox item against the **updated contract**.
      5. For each checkbox item, update only if the checked/unchecked state actually changes:
         - If the item now passes and was unchecked: change `[ ]` to `[x]`.
         - If the item now fails and was checked: change `[x]`/`[X]` to `[ ]`.

@@ -92,8 +92,8 @@ agreement; it does not guarantee that the deployed provider still supports it.
    authoritative contract's exact version and accessible content along with the
    relevant product contract. Do not assume that a link makes another
    repository's files available. Each project owns its local `spec.md`,
-   `prototype.html`, `quickstart.md`, and `tasks.md`; reference the external
-   agreement instead of copying another project's technical records.
+   `quickstart.md`, `tasks.md` and, for UI changes, `prototype.html`. Reference
+   the external agreement instead of copying another project's technical records.
 4. **Agree on and verify the technical contract during Implement.** The
    provider-side Implement phase drafts or updates the authoritative technical
    contract and reviews it with consumers. Include provider, consumer,

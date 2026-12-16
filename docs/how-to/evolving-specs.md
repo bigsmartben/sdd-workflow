@@ -31,7 +31,8 @@ decision records to establish context rather than assuming the constitution
 alone specifies the feature.
 
 1. Use `sdd-specify` to create a new feature directory under `specs/`, or
-   revise the frozen `spec.md`, `prototype.html`, and `quickstart.md` together.
+   revise `spec.md` and `quickstart.md` together. Reassess whether the change
+   requires `prototype.html` and update the UI contract accordingly.
 2. Run `sdd-tasks` to regenerate the independently deliverable
    requirement-level work packages from that contract.
 3. Run `sdd-analyze` to report cross-artifact inconsistencies before

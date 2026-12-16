@@ -70,7 +70,7 @@ boundary decision as an approved rule.
 Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
 
 - SPEC = FEATURE_DIR/spec.md
-- PROTOTYPE = FEATURE_DIR/prototype.html
+- PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
 - QUICKSTART = FEATURE_DIR/quickstart.md
 - TASKS = FEATURE_DIR/tasks.md
 - CONSTITUTION = `/memory/constitution.md` (if present)
@@ -90,8 +90,12 @@ Load only the minimal necessary context from each artifact:
 - Success Criteria (SC-###), including outcome and measurement-readiness work
 - User Stories and their Acceptance Scenarios
 - Edge Cases (if present)
+- Under justified `NOT_APPLICABLE`, skip HTML and anchor checks. Keep full
+  FR, SC and UAT coverage. Ignore `N/A` as a prototype ref only for scenarios
+  outside the UI contract. Return conflicting UI changes or stale references
+  to `__SPECKIT_COMMAND_SPECIFY__` instead of inventing UI work.
 
-**From prototype.html:**
+**From prototype.html (REQUIRED only):**
 
 - Exact `data-spec-ref` anchors and visible/state behavior
 

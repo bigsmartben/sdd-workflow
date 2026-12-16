@@ -5,6 +5,8 @@ description: "Traceable work-package template for the frozen Specify contract"
 # Tasks: [FEATURE NAME]
 
 **Input contract**:
+<!-- For NOT_APPLICABLE, omit the prototype link and coverage row. Omit
+     proto: references for any task outside the UI contract. Never use N/A as an ID. -->
 - [spec.md](./spec.md)
 - [prototype.html](./prototype.html)
 - [quickstart.md](./quickstart.md)
@@ -106,7 +108,7 @@ Research never counts as delivery coverage.
 | Prototype | [data-spec-ref] | T001 | [Behavior/state covered] |
 | UAT | UAT-001 | T001, T00X | [BUILD and UAT execution coverage] |
 
-Every source item in `spec.md`, `prototype.html`, and `quickstart.md` must have
+Every source item in the applicable contract artifacts must have
 at least one task mapping. Every UAT must have exactly one `[UAT]` task.
 
 ---

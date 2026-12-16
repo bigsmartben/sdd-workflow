@@ -11,6 +11,12 @@ a reviewed feature, or `sdd-wf-refactor` to migrate against a measured
 baseline. `sdd-wf-speckit` starts the original cycle. All ten atomic Skills
 remain available on their own. See [client setup, review and recovery](docs/workflows/scenarios.md).
 
+Every feature needs a specification and acceptance scenarios. Any UI or
+interaction change also requires a standalone `prototype.html`. Review it
+as the exact UI to deliver. For work that preserves the interface and
+interactions, such as an internal refactor, Specify records
+`NOT_APPLICABLE` and the reason in `spec.md` and omits HTML.
+
 ## Run the full workflow
 
 Send this prompt to your coding agent to run the Skills in sequence.

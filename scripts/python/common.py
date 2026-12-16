@@ -181,6 +181,70 @@ def get_feature_paths(
     )
 
 
+def _prototype_required(spec: str) -> bool:
+    """Only an explicit, justified declaration can change the legacy default."""
+    # Ignore template notes and fenced examples. Only top-level fields in
+    # the Prototype Contract section belong to the machine-readable contract.
+    in_contract = False
+    seen_contract = False
+    fence = ""
+    fields: dict[str, str] = {}
+    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", spec, flags=re.S).splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
+                fence = ""
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
+        if re.match(r"^#{1,6}\s", line):
+            in_contract = line.rstrip() in (
+                "## Prototype Contract", "## Prototype Contract *(mandatory)*",
+            )
+            if in_contract:
+                if seen_contract:
+                    raise ValueError("duplicate Prototype Contract in spec.md")
+                seen_contract = True
+        if in_contract:
+            field = re.fullmatch(r"- \*\*(Applicability|Reason)\*\*:\s*(.*)", line)
+            if field:
+                if field[1] in fields:
+                    raise ValueError(f"duplicate prototype {field[1]} in spec.md")
+                fields[field[1]] = field[2].strip()
+
+    applicability = fields.get("Applicability", "REQUIRED")
+    if applicability == "REQUIRED":
+        return True
+    if applicability != "NOT_APPLICABLE":
+        raise ValueError("prototype Applicability in spec.md must be REQUIRED or NOT_APPLICABLE")
+    reason = fields.get("Reason", "")
+    if not reason or reason.upper() in {"N/A", "TBD", "TODO"} or re.fullmatch(r"\[.*\]", reason):
+        raise ValueError("NOT_APPLICABLE requires a concrete prototype Reason in spec.md")
+    return False
+
+
+def validate_contract(paths: FeaturePaths) -> list[Path]:
+    """Validate frozen inputs for both task setup and downstream checks."""
+
+    def require(path: Path) -> None:
+        if not path.is_file():
+            raise ValueError(f"{path.name} not found in {paths.feature_dir}")
+        if path.stat().st_size == 0:
+            raise ValueError(f"{path.name} is empty in {paths.feature_dir}")
+
+    require(paths.feature_spec)
+    files = [paths.feature_spec]
+    if _prototype_required(paths.feature_spec.read_text(encoding="utf-8-sig")):
+        require(paths.prototype)
+        files.append(paths.prototype)
+    elif paths.prototype.exists():
+        raise ValueError("prototype.html conflicts with NOT_APPLICABLE in spec.md")
+    require(paths.quickstart)
+    files.append(paths.quickstart)
+    return files
+
+
 _SAFE_COMPONENT_PATTERN = re.compile(r"[a-z0-9-]+")
 
 

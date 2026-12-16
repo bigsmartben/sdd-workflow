@@ -1,9 +1,9 @@
 ---
-description: Create the feature specification, executable prototype, and pending UAT baseline from a natural language feature description.
+description: Create a specification and pending UAT baseline, including a binding HTML prototype for every UI or interaction change.
 handoffs:
   - label: Build Task Work Packages
     agent: speckit.tasks
-    prompt: Translate the frozen specification, prototype, and UAT contract into work packages
+    prompt: Translate the frozen specification, applicable prototype, and UAT contract into work packages
   - label: Clarify Spec Requirements
     agent: speckit.clarify
     prompt: Clarify specification requirements
@@ -37,7 +37,7 @@ Given that feature description, do this:
         - "Create a dashboard for analytics" → "analytics-dashboard"
         - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Create the feature directory and resolve all Specify templates**:
+2. **Create the feature directory and resolve the specification and UAT templates**:
 
    Specs live under the default `specs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
 
@@ -53,14 +53,12 @@ Given that feature description, do this:
 
    **Create the directory and resolve the artifacts**:
     - Run `{SCRIPT}` from the repository root and parse `TEMPLATE_CONTENT` as `SPEC_TEMPLATE_CONTENT`, the active `spec-template`.
-    - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `prototype-template`, and parse `TEMPLATE_CONTENT` as `PROTOTYPE_TEMPLATE_CONTENT`.
     - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `quickstart-template`, and parse `TEMPLATE_CONTENT` as `QUICKSTART_TEMPLATE_CONTENT`.
     - The shared resolver selects the project override if present, otherwise the Core template. If any call fails, stop and report the resolution error. Do not bypass the resolver or copy a template file directly from disk.
     - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
     - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
-    - Set `PROTOTYPE_FILE` to `SPECIFY_FEATURE_DIRECTORY/prototype.html`
     - Set `QUICKSTART_FILE` to `SPECIFY_FEATURE_DIRECTORY/quickstart.md`
-    - Treat `SPEC_TEMPLATE_CONTENT`, `PROTOTYPE_TEMPLATE_CONTENT`, and `QUICKSTART_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
+    - Treat `SPEC_TEMPLATE_CONTENT` and `QUICKSTART_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
     - Persist the resolved path to `.sdd/feature.json`:
      ```json
      {
@@ -75,9 +73,8 @@ Given that feature description, do this:
    **IMPORTANT**:
     - You must only create one feature per `__SPECKIT_COMMAND_SPECIFY__` invocation
     - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
-    - The feature directory and all three Specify artifacts are always created by this command
 
-3. Use all three resolved template contents to understand the required sections, prototype contract, and UAT baseline schema.
+3. Read the resolved templates. Always produce `spec.md` and `quickstart.md`. Defer HTML template resolution until the business scope is complete.
 
 4. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
 
@@ -85,7 +82,9 @@ Given that feature description, do this:
     1. Parse user description from arguments
        If empty: ERROR "No feature description provided"
     2. Extract key concepts from description
-       Identify: actors, actions, data, constraints
+        - Identify actors, actions, data and constraints.
+        - Inspect the current repository to understand the target product, existing behavior, constraints, and affected users before inferring UI details. Distinguish requested changes from behavior that must be preserved.
+        - Do not invent existing screens, fields, actions, or workflows. Never use generic defaults to infer what the current app does.
     3. For unclear aspects:
         - Make informed guesses based on context and industry standards
         - Only mark with [NEEDS CLARIFICATION: specific question] if:
@@ -95,11 +94,29 @@ Given that feature description, do this:
         - **LIMIT: Maximum 3 [NEEDS CLARIFICATION] markers total**
         - Prioritize clarifications by impact: scope > security/privacy > user experience > technical details
     4. Fill User Scenarios & Testing section
-       If no clear user flow: ERROR "Cannot determine user scenarios"
+       For internal changes, describe an observable compatibility scenario for a caller or operator. If no clear scenario exists: ERROR "Cannot determine user scenarios"
     5. Generate Functional Requirements
        Each requirement must be testable
        Use reasonable defaults for unspecified details (document assumptions in Assumptions section)
-    6. Generate the executable medium-fidelity prototype
+    6. Complete the business specification before designing UI
+        - Identify key entities and business rules where data is involved. Define edge cases and measurable, technology-agnostic Success Criteria (`SC-###`) with quantitative and qualitative outcomes verifiable without implementation details.
+        - Draft the business requirements, scenarios and success criteria using `SPEC_TEMPLATE_CONTENT`. The business scope must stand on its own. Defer actual prototype links and anchor mappings until the HTML exists.
+    7. Decide prototype applicability and write `SPEC_FILE` with the business specification and mandatory `## Prototype Contract` section. Keep this heading, field labels and status values in English even with an override. Use exactly one declaration:
+        - `- **Applicability**: REQUIRED` for any new or changed user interface or interaction, including a single control, layout, feedback or state change. A refactor with UI changes still requires a prototype. Mixed features require it for the affected UI.
+        - `- **Applicability**: NOT_APPLICABLE` only when there is no such change (for example, behavior-preserving refactoring or an internal data migration). Include `- **Reason**: <specific justification>` on one line. Omit HTML, prototype links and anchor tables. If an old prototype remains, stop and report the conflict without deleting it. Skip to step 10.
+        - If the scope is unclear, clarify before proceeding. Missing designs, missing access or time pressure cannot justify an exemption.
+    8. **Required before drafting any prototype HTML** (REQUIRED only)
+        - Locate the target screen or closest comparable flow. Inspect its components, tokens, typography, spacing, colors, terminology, responsive layout and interaction states. Record repository-relative paths and observations in working context only. If no relevant UI exists after inspection, identify any reusable design system. Classify the target UI independently of repository age. A reusable UI baseline makes it Brownfield, even for a new screen. Without one it is Greenfield, even in an existing backend repository.
+        - Inspect supplied design inputs (Figma, screenshots, wireframes). Establish what they constrain (exact reproduction, local redesign, layout, style or interaction) and which screens and states they cover. Resolve material conflicts with the user. If the target repository or a necessary design is inaccessible, stop before generating HTML and report what is missing.
+        - Choose the design basis for each affected surface:
+          - **Greenfield without a reference**: design from the specification, constitution and user preferences. Use conventional defaults for gaps without adding business features.
+          - **Greenfield with a reference**: reproduce the specified aspects of the supplied design and extend its conventions to required uncovered states.
+          - **Brownfield without a reference**: preserve the existing product and apply only the specified changes using nearby flows and shared components.
+          - **Brownfield with a reference**: apply the supplied design within its intended scope. Preserve the existing UI elsewhere and use local patterns for uncovered details.
+        - In `spec.md`, summarize the design basis, scope, preserved behavior and changes in product terms. Map each change to a requirement. If design exposes a missing business decision, resolve it in the specification first. Repeat this step before revising affected UI.
+    9. Generate the executable delivery prototype (REQUIRED only)
+        - Run the resolver again, replacing the literal `spec-template` argument in `{SCRIPT}` with `prototype-template`. Parse `TEMPLATE_CONTENT` as `PROTOTYPE_TEMPLATE_CONTENT` and set `PROTOTYPE_FILE` to `SPECIFY_FEATURE_DIRECTORY/prototype.html`. Stop on resolution failure.
+        - Follow the design basis above. Use generic presentation guidance only for gaps. Preserve the existing context needed to deliver the specified change.
         - Express the visible layout, information hierarchy, component relationships, interaction order, responsive behavior, and applicable normal, empty, loading, error, validation, disabled, and success states
         - Use the resolved prototype structure and keep the result self-contained: inline CSS and only the small inline JavaScript needed to demonstrate behavior
         - Do not depend on a production framework, external design tool, network resource, font CDN, image CDN, or real backend service
@@ -122,27 +139,19 @@ Given that feature description, do this:
         - Show privacy and data-use explanations only for the current action and the exact data it handles. Do not combine unrelated future-step data flows or cross-feature permissions into the current screen
         - Make the page credible as production UI: every visible control must represent a real user action with a clear reason to be there
         - Treat the prototype as a construction contract. Do not soften the command with "for reference", "inspiration", or discretionary redesign language
-    7. Generate the UAT baseline
-        - Derive acceptance scenarios only from `spec.md` and `prototype.html`; do not infer acceptance from an implementation that already exists
+        - Write raw standalone HTML to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT`. Remove placeholders, sample guidance and template comments. Never substitute a code fence or external link. Backfill the link and exact requirement-to-anchor mappings in `SPEC_FILE`.
+    10. Generate the UAT baseline last
+        - Derive observable acceptance from `spec.md` and, for changed UI, `prototype.html`. Never infer expectations from an existing implementation. Include preserved behavior for refactors.
         - Assign unique, stable `UAT-###` identifiers
-        - For every UAT, record the user/role, preconditions, ordered actions, observable expected result, requirement references, and exact prototype `data-spec-ref` values
+        - For every UAT, record the user/role, preconditions, ordered actions, observable expected result, and requirement references. Use exact `data-spec-ref` values for scenarios exercising the UI contract. Use `N/A` for scenarios outside it, even in a mixed feature
         - Set every initial status to `PENDING`
         - Leave actual results and evidence unexecuted and do not produce `PASS` or `FAIL` conclusions
         - Ensure every user story with user-visible behavior has at least one UAT
-        - Every UAT resolves to both requirement and prototype references
-    8. Define Success Criteria
-       Create measurable, technology-agnostic outcomes
-       Include both quantitative metrics (time, performance, volume) and qualitative measures (user satisfaction, task completion)
-       Each criterion must be verifiable without implementation details
-    9. Identify Key Entities (if data involved)
-    10. Return: SUCCESS only when the specification, prototype, and UAT baseline are complete and internally consistent
+        - Write the pending baseline to `QUICKSTART_FILE` using `QUICKSTART_TEMPLATE_CONTENT`. Replace placeholders and the sample UAT. Omit the prototype link for NOT_APPLICABLE.
 
-6. Write all three artifacts:
-    - Write the specification to `SPEC_FILE` using `SPEC_TEMPLATE_CONTENT`, replacing placeholders with concrete details from the feature description while preserving section order and required headings.
-    - Write `prototype.html` to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT` as the starting structure. The file MUST contain raw standalone HTML, not a Markdown code fence or a link to an external prototype. Replace every bracketed placeholder and remove sample-only guidance, template comments, and all internal explanatory copy from the rendered page.
-    - Write the UAT baseline to `QUICKSTART_FILE` using `QUICKSTART_TEMPLATE_CONTENT`. Replace every bracketed placeholder and remove the sample UAT instead of leaving generic acceptance content.
+6. Before reporting success, check that all applicable artifacts are complete and internally consistent. Preserve required headings and remove all template placeholders.
 
-7. **Specification Quality Validation**: After writing the three initial artifacts, validate them together:
+7. **Specification Quality Validation**: Validate the written artifacts together. For NOT_APPLICABLE omit prototype-only and UI-only checklist items. Keep the business and acceptance checks.
 
    a. **Create Spec Quality Checklist**: Generate a checklist file at `SPECIFY_FEATURE_DIRECTORY/checklists/requirements.md` using the checklist template structure with these validation items:
 
@@ -178,10 +187,10 @@ Given that feature description, do this:
       - [ ] Edge cases are identified
       - [ ] Scope is clearly bounded
       - [ ] Dependencies and assumptions identified
-      - [ ] Every material user-visible requirement maps to a prototype reference
+      - [ ] Every changed UI requirement maps to a prototype reference
       - [ ] Every prototype reference is unique and resolves to an exact data-spec-ref
       - [ ] Every user-visible user story has at least one UAT
-      - [ ] Every UAT maps to at least one requirement and one prototype reference
+      - [ ] Every UAT maps to at least one requirement and cites exact anchors for any UI contract it exercises
       - [ ] All applicable normal, empty, loading, error, validation, disabled, and success states are represented in the prototype and UAT
 
       ## Feature Readiness
@@ -200,10 +209,10 @@ Given that feature description, do this:
       - Items marked incomplete require contract updates before `__SPECKIT_COMMAND_CLARIFY__` or `__SPECKIT_COMMAND_TASKS__`
       ```
 
-   b. **Run Validation Check**: Review `spec.md`, `prototype.html`, and `quickstart.md` together against every checklist item:
+   b. **Run Validation Check**: Review `spec.md`, `quickstart.md` and, when required, `prototype.html` together against every checklist item:
     - For each item, determine if it passes or fails
     - Document specific issues found (quote the relevant artifact section or `data-spec-ref`)
-    - Confirm every prototype reference used in `quickstart.md` exists exactly once in `prototype.html`
+    - For UI scenarios, confirm every prototype reference used in `quickstart.md` exists exactly once in `prototype.html`
     - Confirm every `UAT-###` appears once in the acceptance baseline and traceability summary
 
    c. **Handle Validation Results**:
@@ -248,7 +257,7 @@ Given that feature description, do this:
         5. Number questions sequentially (Q1, Q2, Q3 - max 3 total)
         6. Present all questions together before waiting for responses
         7. Wait for user to respond with their choices for all questions (e.g., "Q1: A, Q2: Custom - [details], Q3: B")
-        8. Update the spec by replacing each [NEEDS CLARIFICATION] marker with the user's selected or provided answer, then update affected prototype content and UAT mappings
+        8. Update the spec by replacing each [NEEDS CLARIFICATION] marker with the user's selected or provided answer, then reassess applicability and update affected prototype content and UAT mappings in generation order
         9. Re-run cross-artifact validation after all clarifications are resolved
 
    d. **Update Checklist**: After each validation iteration, update the checklist file with current pass/fail status
@@ -258,19 +267,17 @@ Given that feature description, do this:
 Report completion to the user with:
 - `SPECIFY_FEATURE_DIRECTORY` — the feature directory path
 - `SPEC_FILE` — the spec file path
-- `PROTOTYPE_FILE` — the prototype preview path
+- `PROTOTYPE_FILE` — the binding prototype path when REQUIRED. Otherwise report NOT_APPLICABLE and its reason
 - `QUICKSTART_FILE` — the pending UAT baseline path
 - Readiness for the next phase (`__SPECKIT_COMMAND_CLARIFY__` or `__SPECKIT_COMMAND_TASKS__`)
 
 Keep the completion message concise and user-facing. Report validation failures in detail only when the generated contract does not pass validation. Do not reproduce requirement mappings, prototype-anchor inventories, UAT matrices, or checklist contents after a successful validation; keep them in the artifacts.
 
-**NOTE:** Feature directory creation and all three Specify artifacts are always handled by this core command.
-
 ## Quick Guidelines
 
 - Focus on **WHAT** users need and **WHY** in `spec.md`.
 - Avoid HOW to implement in `spec.md` (no production tech stack, APIs, or code structure).
-- Use `prototype.html` to define visible UX and interaction behavior exactly enough to implement, but do not turn it into production application code.
+- For REQUIRED, use `prototype.html` to define visible UX and interaction behavior exactly enough to implement, but do not turn it into production application code.
 - Keep `prototype.html` visually indistinguishable from a product preview: traceability belongs in nonvisual attributes and the other contract artifacts, not in explanatory UI.
 - Do not convert specification journeys, user stories, UAT action order, or downstream workflow stages into visible app navigation.
 - Treat every visible element as production UI. Remove demo/sample affordances, technical service controls, and unrelated data-flow explanations unless the user-facing requirements explicitly make them part of the product.
@@ -278,18 +285,18 @@ Keep the completion message concise and user-facing. Report validation failures 
 - Use concise, realistic end-user copy and progressive disclosure. Do not write a feature tour into the screen.
 - Use `quickstart.md` to freeze observable acceptance expectations before implementation; this command does not execute UAT.
 - Written for business stakeholders, not developers.
-- DO NOT create any checklists that are embedded in the spec. That will be a separate command.
+- Keep the built-in quality checklist separate from the spec. Custom reviews belong to `__SPECKIT_COMMAND_CHECKLIST__`.
 
 ### Section Requirements
 
 - **Mandatory sections**: Must be completed for every feature
 - **Optional sections**: Include only when relevant to the feature
-- When a section doesn't apply, remove it entirely (don't leave as "N/A")
+- Remove inapplicable optional sections. Always keep the Prototype Contract declaration and the UAT reference fields.
 
-### Prototype Guidelines
+### Prototype Guidelines (REQUIRED only)
 
 - The prototype is part of the requirement, not a design suggestion
-- Use medium fidelity: clear layout, hierarchy, spacing, component behavior, state transitions, and responsive behavior
+- Specify layout, hierarchy, spacing, component behavior, state transitions and responsive behavior precisely enough to reproduce them
 - Start with one coherent production screen for the current task; express other states as alternatives reached through real product interactions
 - Show only product UI and user-facing copy; do not present requirement IDs, anchor names, UAT metadata, validation notes, or design rationale in the page
 - Make the hierarchy legible: task context, content/input, primary action, contextual secondary actions, then feedback
@@ -302,7 +309,7 @@ Keep the completion message concise and user-facing. Report validation failures 
 
 - Use stable `UAT-###` identifiers
 - Each UAT describes a user-observable journey, not an implementation or unit test
-- Include exact prototype references and requirement IDs
+- Include requirement IDs for every scenario. Prototype refs must be exact anchors for UI contract scenarios and `N/A` otherwise
 - Keep every status as `PENDING`
 - Do not record actual results, evidence, deviations, or pass/fail decisions during Specify
 
@@ -356,8 +363,8 @@ Success criteria must be:
 
 ## Done When
 
-- [ ] `SPEC_FILE`, `PROTOTYPE_FILE`, and `QUICKSTART_FILE` written from all three resolved templates
-- [ ] Prototype is executable, self-contained, and authoritative for visible behavior
+- [ ] Specification and pending UAT baseline written from the resolved templates
+- [ ] REQUIRED has an executable, self-contained, authoritative prototype. NOT_APPLICABLE has a concrete reason and no HTML or dangling links
 - [ ] UAT baseline is complete, mapped, and entirely pending
-- [ ] All three artifacts pass the cross-artifact quality checklist
-- [ ] Completion reported to user with all three paths, mapping summary, and checklist results
+- [ ] All applicable artifacts pass the cross-artifact quality checklist
+- [ ] Completion reported to user with applicable paths and review readiness

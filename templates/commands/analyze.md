@@ -35,7 +35,7 @@ silently ignore a principle.
 Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
 
 - SPEC = FEATURE_DIR/spec.md
-- PROTOTYPE = FEATURE_DIR/prototype.html
+- PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
 - QUICKSTART = FEATURE_DIR/quickstart.md
 - TASKS = FEATURE_DIR/tasks.md
 
@@ -53,8 +53,13 @@ Load only the minimal necessary context from each artifact:
 - Success Criteria (measurable outcomes — e.g., performance, security, availability, user success, business impact)
 - User Stories
 - Edge Cases (if present)
+- Prototype applicability and justification. Flag NOT_APPLICABLE with any UI
+  change, stale links or anchors as a contract conflict. For a valid exemption
+  skip HTML and anchor coverage. Require requirement refs for every UAT and
+  exact anchors for UI contract scenarios. Only other scenarios may use
+  `N/A` for prototype refs. Exclude that marker from anchor counts.
 
-**From prototype.html:**
+**From prototype.html (REQUIRED only):**
 
 - Every `data-spec-ref`
 - Visible layout, component/state behavior, interaction order, and responsive
@@ -90,7 +95,7 @@ Create internal representations (do not include raw artifacts in output):
 - **Prototype-anchor inventory**: Every unique `data-spec-ref` and source
   location
 - **UAT inventory**: Every `UAT-*`, its expected result, source references, and
-  exact prototype references
+  applicable prototype references
 - **Task coverage mapping**: Use explicit IDs and anchors, never keyword
   inference, to map tasks to source obligations
 - **Task-shape mapping**: One type per task; `[UAT]` tasks reference exactly one

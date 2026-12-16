@@ -31,8 +31,11 @@ You **MUST** consider the user input before proceeding (if not empty).
 2. **Load the frozen Specify contract**:
    - **Required**: `spec.md` for user stories, priorities, `FR-*`, `SC-*`,
      acceptance scenarios, scope boundaries, and assumptions
-   - **Required**: `prototype.html` for exact `data-spec-ref` anchors and the
-     visible behavior/state contract
+   - **REQUIRED** (also the legacy default): read `prototype.html` for its exact
+     `data-spec-ref` anchors and binding UI contract. For a justified
+     `NOT_APPLICABLE`, omit the prototype link, inventory, coverage rows and
+     `proto:` references. The `PROTOTYPE` path alone does not indicate existence.
+     Check `AVAILABLE_DOCS` against the specification.
    - **Required**: `quickstart.md` for `UAT-*`, ordered user actions, expected
      results, requirement references, prototype references, and pending state
    - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints
@@ -47,13 +50,17 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Build source inventories for every user story, `FR-*`, `SC-*`, unique
      `data-spec-ref`, and `UAT-*`.
    - Reject duplicate or malformed source IDs/anchors.
+   - Reject NOT_APPLICABLE if any requirement changes UI or interaction.
+     Require at least one requirement per UAT and exact anchors for each
+     scenario exercising the UI contract. Only other scenarios use `N/A`
+     for prototype refs, including in mixed features. Never treat it as an ID.
    - Resolve every prototype and requirement reference used by a UAT to an
      exact source item.
    - Detect contradictions among a UAT's expected result, referenced
      requirement(s), and referenced prototype behavior. Report exact source
      locations.
-   - Confirm every user-visible story has at least one UAT and every material
-     visible contract item has a stable prototype anchor.
+   - Confirm every user-visible story has at least one UAT and every changed
+     UI contract item has a stable prototype anchor.
    - If any source is missing, empty, contradictory, unresolved, or cannot be
      translated into an independently verifiable obligation, **STOP**. Do not
      invent or repair requirements, do not reinterpret the prototype/UAT, and
@@ -109,7 +116,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 7. **Write `tasks.md`**: Use `TASKS_TEMPLATE_CONTENT` as the structure. For
    compatibility with older setup scripts that omit that field, read
    `TASKS_TEMPLATE` instead. The generated file must contain:
-   - A frozen-contract summary identifying all three inputs
+   - A frozen-contract summary identifying applicable inputs and prototype applicability
    - One delivery phase per priority-ordered user story
    - Cross-story requirement/completion phases when required
    - A UAT execution phase with one task per `UAT-*`
@@ -260,7 +267,7 @@ exists. Follow the Research evidence format in the template.
    - Do not convert a user/business outcome into an assumed implementation
      architecture or monitoring system
 
-3. **From the Prototype (`data-spec-ref`)**:
+3. **From the Prototype (`data-spec-ref`, REQUIRED only)**:
    - Map every stable anchor to at least one `[BUILD]` task
    - Group anchors only when they form one observable contract outcome
    - Never soften the prototype as inspiration or redesign a state in Task
