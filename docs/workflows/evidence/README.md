@@ -12,14 +12,14 @@ settings, local paths and conversation markers remain outside Git.
 | Protocol and recovery (#18) | [CLI protocol](../cli.md), [concurrent reports](../../../tests/specify_cli/workflows/test_command_complete.py). Two competing replies originally produced a Windows checkpoint collision. Serialization and rechecking the pending ID now allow one winner. | See recovery below. |
 | Session binding (#19) | [Guard tests](../../../tests/skills/test_guard.py) distinguish client, project and session. [Process test](../../../tests/skills/test_speckit_connection.py) checks before and after reports, idle release, approval and rejection against real CLI state with scripted outcomes. | Native chat, permission, clarification, interruption and independent Skill controls on both clients. |
 | Local adaptation (#20) | [Verifier tests](../../../tests/skills/test_verify.py) check all ten cases, stale versions, changed or missing configuration, missing artifacts, corrupt traces and denied commands. Five additional regressions reproduced incomplete or mistyped client results and a stale binding after timeout. All five passed after the fix. | Each client needs a complete current report before unattended use. |
-| Four-step handoff (#21) | [Historical Codex report](codex-prototype.json), [Codex onboarding](codex.json), [Claude Code attempt](claude.json). See client results below. | Repeat the approval and rejection branches on both final native connections. |
+| Four-step handoff (#21) | [Historical Codex report](codex-prototype.json), [Codex onboarding](codex.json), [Claude Code attempt](claude.json). See client results below. | Repeat automatic approval-to-implementation handoff on the final Codex connection. Claude Code remains blocked. |
 | Installation (#22) | [Renderer tests](../../../tests/specify_cli/core/test_render.py), [wheel checks](../../../tests/contract/test_core_wheel.py) and the upgrade probe below cover atomic Skills, generated entries and the legacy entry. | Recheck client discovery after changes. |
-| Scenarios (#23) | [Scenario tests](../../../tests/workflows/test_scenarios.py) cover the two Refactor contract paths, refusal, missing evidence, regressions and scoped Deliver approval. Real entry results are below. | Outstanding human decisions are separate for each run. |
+| Scenarios (#23) | [Scenario tests](../../../tests/workflows/test_scenarios.py) cover the two Refactor contract paths, refusal, missing evidence, regressions and scoped Deliver approval. Real entry results are below. | [Terminal results](scenarios.json) include rejection and the approved migration. |
 | Compatibility (#24) | Local full suite including wheel, cross-platform CI, pinned upgrade and [manual fallback](../scenarios.md#recovery-without-hooks). | Live client parity remains open. |
-| Independent sessions (#25) | [Codex](codex-sessions.json) and [agy](agy-sessions.json) report separately. | HC-005 and HC-006 remain unverified. |
+| Independent sessions (#25) | [Codex](codex-sessions.json) and [agy](agy-sessions.json) report separately. | Codex HC-005 and HC-006 passed in the research lab. [agy handoff](agy-handoff.json) used two versions and an external command runner. |
 
-The full checkout suite at `6d176ff` ran with `SPECKIT_TEST_WHEEL=1` and
-`.\.venv\Scripts\python.exe -m pytest tests -q -ra`. It reported 2,458
+The full checkout suite at `2c46552` ran with `SPECKIT_TEST_WHEEL=1` and
+`.\.venv\Scripts\python.exe -m pytest tests -q -ra`. It reported 2,464
 passed and 595 platform or environment skips. No new exclusions were added.
 The first full run exposed lock files inside run directories and a delayed
 Windows handle finalizer. Moving the lock outside the run and collecting
@@ -59,6 +59,9 @@ for offline testing. Never copy another installation's verification result.
   read still showed failure. Manual guard probes on `0389e9aa` produced
   one reminder then a pause with the same checkpoint hash. A gate cleared
   the binding. These observations do not establish native event delivery.
+  A separate standalone `sdd-checklist` produced five items. All three
+  workflow checkpoints remained byte-identical while the client used
+  manual mode. Isolation during active native binding is still unverified.
 - **Claude Code 2.1.348**. In a separate project with the local Skill,
   `claude -p "/sdd-init" --output-format json` exited 1 with
   `is_error=true` and `api_error=no_credential` despite a success subtype.
@@ -75,9 +78,14 @@ modification times and the waiting checkpoint. The second re-read next,
 verified the existing contract and reported
 `fc42b06f-9406-4e73-bb8d-67cb9498630c` once. Both exited 0. The checkpoint
 advanced to review without a verdict. All file hashes and modification
-times matched. The [recovery report](codex.json) contains pseudonymous
-session hashes and evidence for HC-001 and HC-007 only. Setup observations
-and the historical reports remain separate. The stricter verifier at
+times matched. The [Codex report](codex.json) records this recovery under HC-001 and
+HC-007. A later human rejection on `032718d2` left the run aborted, with
+no Tasks or implementation. The next read returned none. Two invalid
+callbacks returned 1 with unchanged state. The CLI correctly rejected
+the IDs and the client reported no permission denial. A fresh process
+also confirmed that the failed Specify in `625653fd` retained the actual
+resolver error and exit 1. These runs cover HC-002, HC-004 and HC-009.
+The historical prototype and independent sessions have separate reports. The stricter verifier at
 `6d176ff` requires explicit denial arrays and integer process exits. Retest
 after updating the installed helpers.
 
@@ -103,8 +111,15 @@ Codex CLI exercised the generated entries at local Git pin `0f1e38f`.
 | Entry and run | Observed result |
 | --- | --- |
 | Explore `c077e3c7` | Completed. Compared first-colon parsing options with the research Skill. Wrote observations, a TECH note and a decision record. No business code changed. |
-| Deliver `d277be55` | The nested speckit reached `delivery/review-spec` with the contract and no tasks or implementation. Awaiting a distinct human verdict. |
-| Refactor `6d8ad5c8` | Reused the reviewed greeting contract. Recorded the audit, executable behavior check and baseline before architecture review. The fixture had no prior tests. Discovery returned 5. The direct byte check passed. Migration, comparison and convergence await approval. |
+| Deliver `d277be55` | The human rejected `delivery/review-spec`. Resume returned 1. The parent and nested workflow aborted. The next action was none. Four contract files were unchanged, with no Tasks or implementation. |
+| Refactor `6d8ad5c8` | Reused the reviewed greeting contract. After architecture approval the client completed Tasks, Implement, Verify, Converge and Closeout. All three tasks passed and no corrective work remained. |
+
+The [scenario record](scenarios.json) includes before and after observations
+and evidence hashes. Refactor preserved the exact 15 stdout bytes, empty
+stderr and exit 0 in clean Python environments. The formatter performs no
+I/O, main prints once and import is now silent. The direct CLI check passed
+before and after. The fixture had no previous unit tests, so discovery
+returned 5 both times. Its template constitution was unratified.
 
 ## Independent-session experiment
 
@@ -138,20 +153,45 @@ same `e8869ac` onboarding protocol without changing their installs.
    Pause on ambiguity. Recover with next and inspect artifacts before
    retrying. Check that only the original run exists.
 
-| Observation | Codex CLI 0.178.0 | agy 1.5.30 |
+| Observation | Codex CLI 0.178.0 | agy 1.5.30 then 1.5.32 |
 | --- | --- | --- |
 | Discovery | Project AGENTS.md and installed Skill file | Same files via native reader |
 | Session A | `01a27e8c`, JSONL, exit 0, 170,055 input tokens. Verified existing contract and reported the pending ID. | `0aba02b3`, JSON, exit 0 with empty response and a denied command. Read-only retry `160dc0e2` checked files, 25,003 input tokens. Outer caller verified prerequisites and reported the result manually. |
 | New read-only control | `01a27e9b`, exit 0, 153,892 input tokens. Shared files visible, no previous marker or tasks. | `310ea839`, exit 0, 27,913 input tokens. Same observations. |
-| Gate | `8c9dc7c7` still waiting | `fa39101f` still waiting |
+| Gate | Human approved `8c9dc7c7`. | Human approved `fa39101f`. |
+| B, Tasks | `01a27ecb`, exit 0, 183,466 input tokens | `438b731e`, exit 0, 32,257 input tokens. Same session removed an extra example checkbox before handoff. |
+| C, BUILD | `01a27ecc`, exit 0, 193,461 input tokens. T001 checked, T002 pending. | `b21ac543`, exit 0, 38,396 input tokens. Wrote hello.py. Caller ran build checks and marked T001. |
+| D, UAT | `01a27ece`, exit 0, 314,068 input tokens. Verified T001, executed UAT and reported Implement once. | `b57e74e7`, exit 0, 35,812 input tokens. Evaluated the caller's raw measurement, recorded UAT and marked T002. Caller reported Implement once. |
 | Timeout | Outer 250 ms limit terminated a read-only invocation. Checkpoint unchanged. | `--print-timeout 1ms` returned 3 with partial output. Discarded. |
 | Empty project | Listed the three missing files and paused. | Listed the missing files and paused. |
 | Recommendation | Continue experiments with explicit authorization. No default session spawning. | Use manual artifact handoff under the observed command restrictions. |
 
 Input usage is an aggregate client metric including cache effects. It
-does not measure peak context or prove isolation by itself. The reused
-session and damaged trace checks are deterministic verifier tests.
-The complete A/B/C chain, dependency packages and automatic worker
-isolation remain open on each client. Keep orchestration in the existing
-Harness. Never accept a success label alone or infer one client's behavior
-from the other.
+does not measure peak context or prove isolation by itself. Both clients
+recovered the conversation-only marker when intentionally resuming A in a
+separate read-only negative control. Only the marker digest was retained.
+The fresh B, C and D sessions did not see it. All four IDs differed per
+client. Each project still had one run. C left the original Implement ID
+pending. D consumed the verified build without rewriting hello.py. Both
+runs finished with exactly one completed Implement event. Replaying
+Implement and Tasks against each terminal run returned 1 and preserved
+the exact checkpoint bytes. The damaged trace check is deterministic.
+
+[Codex](codex-sessions.json) passed HC-005 and HC-006 under explicit
+external invocation. Use the original tasks.md bytes for the consumed
+hash. Implement checks off tasks, so hashing the final file alone would
+compare against the wrong revision. Commit `2c46552` cross-checks the saved
+copy against the original Tasks output and permits only completion marks.
+Before this change a valid handoff was rejected and a substituted final
+copy was accepted. Six regression cases now cover both and reject missing
+proof, changed task text and undone work.
+
+[agy's initial report](agy-sessions.json) preserves the original command
+denial. The [subsequent result](agy-handoff.json) records the actual
+mixed-version chain. The CLI updated after A. B through D ran on 1.5.32
+using native file access. The external caller handled prerequisites,
+engine commands and execution of the clean-environment UAT. No permission
+override was used. This establishes file handoff with an external runner.
+HC-005 and HC-006 remain unverified for a single agy version. Neither
+experiment demonstrates unattended child-session dispatch. Keep that
+capability off and preserve the manual path.

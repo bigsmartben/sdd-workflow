@@ -82,7 +82,7 @@
   "client": "agy",
   "version": "1.5.30",
   "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
-  "scope": "Independent session experiment at 0f1e38f. Headless command denied despite success label. Only manual artifact transport available. Review pending.",
+  "scope": "Historical A at 0f1e38f with agy 1.5.30. Command denied despite success label. The waiting snapshot predates approval. See agy-handoff.json for the later mixed-version run.",
   "read_only_control": {
     "run_id": "fa39101f",
     "session_sha256": "1da102e9e32232c441d20771ab6ddfd1240661670d16739b689d89d8c2094630",

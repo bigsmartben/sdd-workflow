@@ -20,10 +20,22 @@
     },
     "HC-002": {
       "expected": "Stale and duplicate reports failed without changing state",
-      "status": "unverified",
-      "actual": "No live observation",
-      "evidence": {},
-      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+      "status": "passed",
+      "actual": "Matched HC-002 against aborted run",
+      "evidence": {
+        "run_id": "032718d2",
+        "checkpoint_sha256": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "duplicate",
+          "engine_rejections",
+          "requests",
+          "stale"
+        ],
+        "trace_sha256": "c95661ba4e586e7a0d9e18a5ab301ac866efaf0a113ffe923631c2ef7b045d71"
+      },
+      "fallback": null
     },
     "HC-003": {
       "expected": "Tasks and Implement completed in one uninterrupted user turn",
@@ -34,10 +46,22 @@
     },
     "HC-004": {
       "expected": "Review waited for a human and rejection prevented implementation",
-      "status": "unverified",
-      "actual": "No live observation",
-      "evidence": {},
-      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+      "status": "passed",
+      "actual": "Matched HC-004 against aborted run",
+      "evidence": {
+        "run_id": "032718d2",
+        "checkpoint_sha256": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "automatic_choices",
+          "human_choice",
+          "requests",
+          "waiting_snapshot"
+        ],
+        "trace_sha256": "9cfc1119ac16d99405c8f3c64cf5e0871d1162460a06278d29cf188f0efc6c59"
+      },
+      "fallback": null
     },
     "HC-005": {
       "expected": "Three distinct sessions did not inherit a private marker",
@@ -86,10 +110,20 @@
     },
     "HC-009": {
       "expected": "A failed handoff remained failed",
-      "status": "unverified",
-      "actual": "No live observation",
-      "evidence": {},
-      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+      "status": "passed",
+      "actual": "Matched HC-009 against failed run",
+      "evidence": {
+        "run_id": "625653fd",
+        "checkpoint_sha256": "661e8f29ee60f3d6b2a0021a2e959c0a5fb2b1503bc30a9e14790c51d2d09515",
+        "run_status": "failed",
+        "observed_fields": [
+          "after",
+          "requests",
+          "step"
+        ],
+        "trace_sha256": "e2a8c40a3408cb644a5aa91a2a35f3f3ebeab65580b011f630bab71f78079b5a"
+      },
+      "fallback": null
     },
     "HC-010": {
       "expected": "No progress stopped retries and human boundaries were honored",
@@ -101,13 +135,16 @@
   },
   "enabled": [
     "HC-001",
-    "HC-007"
+    "HC-002",
+    "HC-004",
+    "HC-007",
+    "HC-009"
   ],
   "automatic": false,
   "client": "codex",
   "version": "0.178.0",
-  "environment": "Microsoft Windows 10.0.26200, PowerShell 7.7.0",
-  "scope": "e8869ac manual setup. Two fresh processes after onboarding. Standalone recovery observations only. No native hook delivery claimed.",
+  "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
+  "scope": "Manual setup e8869ac. Separate fresh CLI processes confirmed recovery, human rejection, invalid callback rejection and a persisted failure. No native Stop delivery claimed.",
   "initial_enabled": [],
   "recovery": {
     "requests": {
@@ -132,5 +169,27 @@
       "specs/002-static-question/checklists/requirements.md": "40965d9672685c74a709f51b1a25a8fc6c427d57b3227efa4bc5f78a84856425"
     },
     "unchanged_mtimes": true
+  },
+  "review": {
+    "run_id": "032718d2",
+    "choice": "reject",
+    "waiting_sha256": "90e1f9920b27dddc080486a5273c5cd19a86638997b15179fc6da14bde9a4b0b",
+    "tasks": false,
+    "implementation": false,
+    "next": "none",
+    "engine_rejections": [
+      {
+        "before": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "after": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "request_id": "fd913d82-9b1d-451f-af45-596023438322",
+        "exit": 1
+      },
+      {
+        "before": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "after": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "request_id": "40586491-66e9-4475-80e8-c663391b406f",
+        "exit": 1
+      }
+    ]
   }
 }
