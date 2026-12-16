@@ -1,11 +1,128 @@
 # SDD Workflow
 
-SDD Workflow ships ten Skills and a resumable workflow for
-[Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
-deterministic progress; your coding agent (the **Harness**) runs the Skills
-and reports their results. Core does not install or start an agent.
+Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature request, or pick one Skill to clarify a requirement, investigate existing code, or find gaps in a delivery.
 
-## Get started
+[Set up the project](#installation-and-setup) first. The prompts below follow one feature, exporting filtered orders. Select a Skill using your coding agent’s own syntax and paste the prompt, substituting your feature details.
+
+## Run the full workflow
+
+Send this prompt to your coding agent to run the Skills in sequence.
+
+```text
+Start the speckit workflow. Support agents need a CSV of all orders matching
+the current filters, across all pages. Include only order ID, order date
+and time, and amount. Show me the spec, interactive prototype, and acceptance
+scenarios. Wait for my approval before breaking down the work and building it.
+```
+
+The workflow saves progress. During review, try a filter that matches 83 orders with 20 visible on the current page. The CSV should contain 83 data rows. After approval, the agent proceeds to `sdd-tasks` and `sdd-implement`.
+
+## Pick a Skill by situation
+
+### Explore the request
+
+**`sdd-align` · The team uses the same term in different ways**
+
+```text
+Use the orders screen and existing use cases to show how exporting the
+current page, selected rows, and all matching orders differ. Once I confirm
+the wording, record it in the project glossary.
+```
+
+**`sdd-align` · You want to walk through a proposed solution**
+
+```text
+Use the project's component names to walk me through direct download and
+background file generation. Starting at the Export click, explain how data
+moves, what the agent sees while waiting, and how retries work.
+```
+
+**`sdd-research` · You need to know which parts of the existing system you can reuse**
+
+```text
+Trace the order filters from the UI through the query API to the data model.
+Draw a sequence diagram, identify where pagination and access checks happen,
+cite the source locations, and flag branches that lack test coverage.
+```
+
+**`sdd-research` · You need to compare technical options**
+
+```text
+Run a TECH evaluation for a 100,000-order export. Compare streaming the
+download with generating a file in the background on memory use, timeout
+risk, and recovery cost. Date and cite sources, and flag assumptions to test.
+```
+
+**`sdd-constitution` · A rule should apply across features**
+
+```text
+Use the repository research and system boundaries to update the constitution.
+Bulk reads must enforce the same access rules as individual reads. Identify
+affected subsystems and ask me to resolve any conflicts.
+```
+
+### Prepare the spec and acceptance scenarios
+
+**`sdd-specify` · You want to try the feature before building it**
+
+```text
+Support agents need a CSV of all matching orders across pages, with only
+order ID, order date and time, and amount. Create spec.md, an interactive
+prototype.html, and acceptance scenarios in quickstart.md covering multiple
+pages, no matches, and missing export permission.
+```
+
+**`sdd-clarify` · The spec leaves a decision open before task breakdown**
+
+```text
+Review the no-results case in the order export spec. Should we disable
+export or allow a CSV with just the header? Ask one question at a time
+and record my decisions in spec.md.
+```
+
+**`sdd-checklist` · Reviewers need to assess the quality of the requirements**
+
+```text
+Create a requirements review checklist for pagination scope, currency units,
+time zone, permission errors, and empty results. Make each question
+answerable by reading the spec.
+```
+
+### Deliver an approved feature
+
+**`sdd-tasks` · The spec, prototype, and acceptance scenarios have passed review**
+
+```text
+Turn the approved order export contract into dependency-ordered work packages
+in tasks.md. Link each package to its requirements and acceptance scenarios.
+Leave technical choices for implementation.
+```
+
+**`sdd-analyze` · You want to catch gaps before coding starts**
+
+```text
+Compare spec.md, prototype.html, quickstart.md, and tasks.md. Flag any place
+where “all matching orders” became “current page” and check that a task
+covers denied access. Cite the locations of conflicts and omissions.
+```
+
+**`sdd-implement` · The tasks are ready to build and verify**
+
+```text
+Implement order export from tasks.md. Choose a technical approach consistent
+with the constitution. Run each acceptance scenario in quickstart.md, record
+actual results and evidence, and explain any scenario you couldn't run.
+```
+
+**`sdd-converge` · You need to find remaining work in an existing implementation**
+
+```text
+Check the code against the approved spec, prototype, acceptance scenarios,
+and constitution. Look for skipped pages and unauthorized exports. Append
+only missing corrective work to tasks.md for sdd-implement to handle.
+```
+
+## Installation and setup
 
 With `uv` and Git available, install the global onboarding Skill from a
 tested commit or release tag in this repository. No global CLI install is needed:
@@ -21,23 +138,24 @@ conventions, and verifies the handoff. Use `--dest <directory>` at
 bootstrap if your Harness does not read Skills from `~/.agents/skills/`.
 The installer does not add a command to `PATH`.
 
-## The workflow
+**`sdd-init` · Set up SDD Workflow in a repository for the first time**
 
-1. **Specify** freezes requirements, prototype behavior, and UAT in
-   `spec.md`, `prototype.html`, and `quickstart.md`. A human reviews the contract.
-2. **Task** derives traceable work packages in `tasks.md` without choosing an
-   implementation.
-3. **Implement** chooses the technical approach, executes the work and UAT,
-   and records evidence without rewriting the frozen contract.
+```text
+Initialize SDD Workflow in this repository. Check that my coding agent can
+discover all ten project Skills and report the verification results.
+```
 
-Invoke `sdd-align` separately to discuss a requirement or solution in the
-project's language and remember confirmed terms in `.sdd/memory/domain.md`.
-Invoke `sdd-research` separately for Constitution-governed repository grounding
-(`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams,
-and coverage blind spots) or technical option evaluation (`TECH`) across
-Greenfield, Brownfield, or Hybrid repositories.
-`sdd-constitution`, `sdd-clarify`, `sdd-checklist`,
-`sdd-analyze`, and `sdd-converge` are also available as individual Skills.
+## About the project
+
+SDD Workflow ships ten Skills and a resumable workflow for
+[Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
+deterministic progress; your coding agent (the **Harness**) runs the Skills
+and reports their results. Core does not install or start an agent.
+
+SDD Workflow is the independently installable workflow subsystem of `sdd-workbench`.
+The project also includes [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench),
+the local terminal workbench for developers, and [SDD Harness](https://github.com/bigsmartben/sdd-harness),
+the Chatbox for general users with planned mobile and desktop clients.
 
 See the [documentation index](docs/README.md) for installation, the quickstart,
 the workflow CLI, and upgrades.
