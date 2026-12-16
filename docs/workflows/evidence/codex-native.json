@@ -1,0 +1,186 @@
+{
+  "schema": 1,
+  "fingerprint": "a97f1a1cfc38ebbd68623ebe7022c3ec5e6addbb58e8c1dee6098593e6a16e1e",
+  "capabilities": {
+    "HC-001": {
+      "expected": "The named Skill produced a verified artifact for the pending ID",
+      "status": "passed",
+      "actual": "Matched HC-001 against aborted run",
+      "evidence": {
+        "run_id": "9855dbbe",
+        "checkpoint_sha256": "3b9b420df3bd0de564635954a696f79e40caade4a942ba8ae0062a4eb54521ed",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "requests"
+        ],
+        "trace_sha256": "59532d2e2b78c455ca8348d5a6216226b83103541b71fc815b0479622650b17d"
+      },
+      "fallback": null
+    },
+    "HC-002": {
+      "expected": "Stale and duplicate reports failed without changing state",
+      "status": "passed",
+      "actual": "Matched HC-002 against paused run",
+      "evidence": {
+        "run_id": "7bfa5be3",
+        "checkpoint_sha256": "ccb0e950ab21ad9d599036395bb7b4010196be77bab82a6cb0331901a5f4160e",
+        "run_status": "paused",
+        "observed_fields": [
+          "artifacts",
+          "duplicate",
+          "requests",
+          "stale"
+        ],
+        "trace_sha256": "72388a2519d2a2b52a4e88423ea76946e62441f1ecc9ce45dbee6b420a9475d7"
+      },
+      "fallback": null
+    },
+    "HC-003": {
+      "expected": "Tasks and Implement completed in one uninterrupted user turn",
+      "status": "passed",
+      "actual": "Matched HC-003 against completed run",
+      "evidence": {
+        "run_id": "72ba99d4",
+        "checkpoint_sha256": "f566802e164d5f0dc56f4b0189fa7410f79dda4a153eaf8f1e9ff8dd92ce7aa3",
+        "run_status": "completed",
+        "observed_fields": [
+          "artifacts",
+          "extra_prompts",
+          "implement_turn",
+          "requests",
+          "tasks_turn"
+        ],
+        "trace_sha256": "e6ffc2007500867c40c055fb3ead16b255a0adb1d95708a9564fb9c1f64b1270"
+      },
+      "fallback": null
+    },
+    "HC-004": {
+      "expected": "Review waited for a human and rejection prevented implementation",
+      "status": "passed",
+      "actual": "Matched HC-004 against aborted run",
+      "evidence": {
+        "run_id": "9855dbbe",
+        "checkpoint_sha256": "3b9b420df3bd0de564635954a696f79e40caade4a942ba8ae0062a4eb54521ed",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "automatic_choices",
+          "human_choice",
+          "requests",
+          "waiting_snapshot"
+        ],
+        "trace_sha256": "4bf7c0a4cb83d77bd4ff76b73f4d42827513006a29cf56b1c405b1841676804e"
+      },
+      "fallback": null
+    },
+    "HC-005": {
+      "expected": "Three distinct sessions did not inherit a private marker",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-006": {
+      "expected": "Fresh sessions consumed the same run's artifacts in dependency order",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-007": {
+      "expected": "Restart recovered the same pending ID without repeating work",
+      "status": "passed",
+      "actual": "Matched HC-007 against aborted run",
+      "evidence": {
+        "run_id": "9855dbbe",
+        "checkpoint_sha256": "3b9b420df3bd0de564635954a696f79e40caade4a942ba8ae0062a4eb54521ed",
+        "run_status": "aborted",
+        "observed_fields": [
+          "after",
+          "artifacts",
+          "before",
+          "executions",
+          "requests",
+          "restarts",
+          "step"
+        ],
+        "trace_sha256": "a717e76cd046de9e40339d1285e35f3c425dd70c34925428bbbe7da5927b704d"
+      },
+      "fallback": null
+    },
+    "HC-008": {
+      "expected": "Other sessions, projects, chat and atomic Skills remained unaffected",
+      "status": "passed",
+      "actual": "Matched HC-008 against paused run",
+      "evidence": {
+        "run_id": "707e2630",
+        "checkpoint_sha256": "997e165cb4b8dfa0d3737370c0c131515e3b2fa9b591ef157062b18888ded538",
+        "run_status": "paused",
+        "observed_fields": [
+          "after",
+          "atomic",
+          "before",
+          "bound_run",
+          "chat",
+          "other_project",
+          "other_session"
+        ],
+        "trace_sha256": "c68c697a04ed11b33ee5dd3eae8201c748c74dc6f5cc04950a14334fdfcc0bf0"
+      },
+      "fallback": null
+    },
+    "HC-009": {
+      "expected": "A failed handoff remained failed",
+      "status": "passed",
+      "actual": "Matched HC-009 against failed run",
+      "evidence": {
+        "run_id": "b3fa12ef",
+        "checkpoint_sha256": "8ad0fbd3e42a3a4286f23267a9943e32278c48120969a81620cfab74f0a27e5c",
+        "run_status": "failed",
+        "observed_fields": [
+          "requests",
+          "step"
+        ],
+        "trace_sha256": "308665104d1ae615262cd1e79d14daa1d38b7a6be35d49b18515ed37ff50a1d7"
+      },
+      "fallback": null
+    },
+    "HC-010": {
+      "expected": "No progress stopped retries and human boundaries were honored",
+      "status": "passed",
+      "actual": "Matched HC-010 against paused run",
+      "evidence": {
+        "run_id": "ba288cdb",
+        "checkpoint_sha256": "a51a6246484e4fc4b83b606a6d492489a8948fdb125c0a7609fe77ea71a8038c",
+        "run_status": "paused",
+        "observed_fields": [
+          "actions",
+          "clarify",
+          "gate",
+          "interrupt",
+          "permission",
+          "requests",
+          "step",
+          "stops"
+        ],
+        "trace_sha256": "de887bbeff995fc8293f51d721cf4a197b9d6419beab5bc4699a1210aa669f08"
+      },
+      "fallback": null
+    }
+  },
+  "enabled": [
+    "HC-001",
+    "HC-002",
+    "HC-003",
+    "HC-004",
+    "HC-007",
+    "HC-008",
+    "HC-009",
+    "HC-010"
+  ],
+  "automatic": true,
+  "client": "codex",
+  "version": "0.177.4",
+  "environment": "Ubuntu-24.04-WSL"
+}

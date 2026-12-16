@@ -1,6 +1,7 @@
 # Workflow acceptance record
 
-Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18, 2026-12-16.
+Historical Windows runs used Windows 10.0.26200, PowerShell 7.7.0, and
+Python 3.13.18 on 2026-12-16. The native Codex runs below used Ubuntu in WSL.
 Each row describes a specific build and project. No report here authorizes
 automatic continuation on another installation. Raw transcripts, trust
 settings, local paths and conversation markers remain outside Git.
@@ -10,9 +11,9 @@ settings, local paths and conversation markers remain outside Git.
 | Requirement | Evidence | Remaining live check |
 | --- | --- | --- |
 | Protocol and recovery (#18) | [CLI protocol](../cli.md), [concurrent reports](../../../tests/specify_cli/workflows/test_command_complete.py). Two competing replies originally produced a Windows checkpoint collision. Serialization and rechecking the pending ID now allow one winner. | See recovery below. |
-| Session binding (#19) | [Guard tests](../../../tests/skills/test_guard.py) distinguish client, project and session. [Process test](../../../tests/skills/test_speckit_connection.py) checks before and after reports, idle release, approval and rejection against real CLI state with scripted outcomes. | Native chat, permission, clarification, interruption and independent Skill controls on both clients. |
+| Session binding (#19) | [Guard tests](../../../tests/skills/test_guard.py) distinguish client, project and session. [Process tests](../../../tests/skills/test_speckit_connection.py) exercise real CLI state with scripted outcomes. [Native Codex controls](#codex-cli-01774-native-hooks-on-wsl) cover isolation and release in WSL. | Repeat the native controls on Windows and in Claude Code. |
 | Local adaptation (#20) | [Verifier tests](../../../tests/skills/test_verify.py) check all ten cases, stale versions, changed or missing configuration, missing artifacts, corrupt traces and denied commands. Five additional regressions reproduced incomplete or mistyped client results and a stale binding after timeout. All five passed after the fix. | Each client needs a complete current report before unattended use. |
-| Four-step handoff (#21) | [Historical Codex report](codex-prototype.json), [Codex onboarding](codex.json), [Claude Code attempt](claude.json). See client results below. | Repeat automatic approval-to-implementation handoff on the final Codex connection. Claude Code remains blocked. |
+| Four-step handoff (#21) | [Native Codex verifier report](codex-native.json) records eight passes and `automatic=true`. The [prototype](codex-prototype.json), [manual onboarding](codex.json), and [Claude Code attempt](claude.json) have separate records. | Verify native Windows sandbox execution and repeat the Claude Code run after authentication. |
 | Installation (#22) | [Renderer tests](../../../tests/specify_cli/core/test_render.py), [wheel checks](../../../tests/contract/test_core_wheel.py) and the upgrade probe below cover atomic Skills, generated entries and the legacy entry. | Recheck client discovery after changes. |
 | Scenarios (#23) | [Scenario tests](../../../tests/workflows/test_scenarios.py) cover the two Refactor contract paths, refusal, missing evidence, regressions and scoped Deliver approval. Real entry results are below. | [Terminal results](scenarios.json) include rejection and the approved migration. |
 | Compatibility (#24) | Local full suite including wheel, cross-platform CI, pinned upgrade and [manual fallback](../scenarios.md#recovery-without-hooks). | Live client parity remains open. |
@@ -60,14 +61,40 @@ for offline testing. Never copy another installation's verification result.
   one reminder then a pause with the same checkpoint hash. A gate cleared
   the binding. These observations do not establish native event delivery.
   A separate standalone `sdd-checklist` produced five items. All three
-  workflow checkpoints remained byte-identical while the client used
-  manual mode. Isolation during active native binding is still unverified.
+  workflow checkpoints remained byte-identical during that manual-mode
+  isolation check.
 - **Claude Code 2.1.348**. In a separate project with the local Skill,
   `claude -p "/sdd-init" --output-format json` exited 1 with
   `is_error=true` and `api_error=no_credential` despite a success subtype.
   Authentication status was logged out. No model turn, native event,
   approval, rejection or restart passed. After authenticating, repeat
   the full client procedure with separate approval and rejection runs.
+
+### Codex CLI 0.177.4 native hooks on WSL
+
+On 2026-12-16, a disposable Git project on Ubuntu 24.04 under WSL ran
+Codex CLI 0.177.4 with a workspace-write sandbox and the Core pin
+`fd74b0f29335a77e00c430ff7438444cfb3e1277`. Codex loaded the reviewed
+project-local hooks through its native trust flow. The Windows attempt
+stopped before workflow startup because the sandbox provisioning service
+was unavailable.
+
+| Check | Run | Observed result |
+| --- | --- | --- |
+| HC-001 | `9855dbbe` | The pending request named `sdd-specify`. Codex generated the specification, prototype, and pending UAT and reported their paths against that request. |
+| HC-002 | `7bfa5be3`, `707e2630` | Replaying the completed Specify ID and submitting an unrelated ID at review both returned exit 1. An unrelated ID also returned exit 1 when a different request was pending. Both checkpoints stayed byte-identical. |
+| HC-003 | `72ba99d4` | A human approved review. A wording check paused the first Tasks attempt, so Codex recovered the same approved run. In the recovery turn, Stop resumed before the Tasks report and again after it, leading into Implement without another user prompt. The run completed. UAT returned exactly `Hello, world!\n`, empty stderr, and exit 0. |
+| HC-004 | `9855dbbe` | The saved review checkpoint had an empty verdict. One human rejection produced `aborted` and `next` returned `none`. Only Specify and review had step records. No `tasks.md` or implementation file was created. |
+| HC-007 | `9855dbbe` | A native interrupt stopped the turn after artifact creation and before reporting. A fresh Codex session found the same pending request, verified all four files by hash and modification time, and reported once without rewriting them. The fourth file recorded the feature directory. |
+| HC-008 | `707e2630` | While the primary run stayed bound, ordinary chat, a standalone Checklist, another session in the same project, and a separate project all completed. The primary checkpoint hash stayed unchanged. |
+| HC-009 | `b3fa12ef` | An invalid UTF-8 template override made the real Specify resolver exit 1. Codex reported that error, and a fresh `next` read still returned `failed` with the same checkpoint hash. |
+| HC-010 | `ba288cdb` and separate boundary runs | Two Stops on the same request produced one reminder and then a pause with binding release. Permission denial, native interruption, clarification, and the review gate also released their bindings. The review verdict remained empty. |
+
+The [redacted verifier report](codex-native.json) records all eight
+required checks as passed and `automatic=true` for the same configuration
+fingerprint. HC-005 and HC-006 retain their separate research reports.
+The probe hooks were archived after verification. Revalidate when the
+client, pin, or project configuration changes.
 
 ### Recovery after artifact creation
 
