@@ -28,6 +28,7 @@ packages = ["src/specify_cli"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # Core project templates
+"templates/acceptance-template.md" = "specify_cli/core_pack/templates/acceptance-template.md"
 "templates/agents-template.md" = "specify_cli/core_pack/templates/agents-template.md"
 "templates/align-template.md" = "specify_cli/core_pack/templates/align-template.md"
 "templates/checklist-template.md" = "specify_cli/core_pack/templates/checklist-template.md"
@@ -50,6 +51,7 @@ packages = ["src/specify_cli"]
 "contracts" = "specify_cli/core_pack/contracts"
 # Core workflow definitions and shared entry Skill
 "workflows/entry.md" = "specify_cli/core_pack/workflows/entry.md"
+"workflows/accept" = "specify_cli/core_pack/workflows/accept"
 "workflows/deliver" = "specify_cli/core_pack/workflows/deliver"
 "workflows/explore" = "specify_cli/core_pack/workflows/explore"
 "workflows/refactor" = "specify_cli/core_pack/workflows/refactor"

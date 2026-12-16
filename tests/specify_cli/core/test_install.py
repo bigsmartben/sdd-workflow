@@ -71,6 +71,8 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-research",
         "sdd-specify",
         "sdd-tasks",
+        "sdd-triage",
+        "sdd-wf-accept",
         "sdd-wf-deliver",
         "sdd-wf-explore",
         "sdd-wf-refactor",
@@ -283,6 +285,42 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
     )
     assert invalid.returncode == 1
     assert not invalid.stdout
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_triage_skill_requires_tasks_and_resolves_acceptance_template(tmp_path: Path) -> None:
+    _install(tmp_path)
+    feature = tmp_path / "specs" / "001-accept"
+    feature.mkdir(parents=True)
+    write_feature_json(tmp_path, "specs/001-accept")
+    for name in ("spec.md", "prototype.html", "quickstart.md"):
+        (feature / name).write_text("Content", encoding="utf-8")
+    skill = (tmp_path / ".sdd" / "skills" / "sdd-triage" / "SKILL.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+--template acceptance-template)`", skill)
+
+    def invoke():
+        return subprocess.run(
+            shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+            env=clean_env(), timeout=30, check=False,
+        )
+
+    missing = invoke()
+    assert missing.returncode == 1
+    assert not missing.stdout
+    assert "tasks.md" in missing.stderr
+    assert not (feature / "acceptance.md").exists()
+
+    (feature / "tasks.md").write_text("- [x] T001 [BUILD] Content", encoding="utf-8")
+    resolved = invoke()
+    assert resolved.returncode == 0, resolved.stderr
+    payload = json.loads(resolved.stdout)
+    assert Path(payload["FEATURE_DIR"]) == feature
+    assert "tasks.md" in payload["AVAILABLE_DOCS"]
+    assert payload["TEMPLATE_CONTENT"] == (
+        tmp_path / ".sdd" / "templates" / "acceptance-template.md"
+    ).read_text(encoding="utf-8")
+    assert "sdd-triage" in payload["TEMPLATE_CONTENT"]
+    assert not (feature / "acceptance.md").exists()
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
