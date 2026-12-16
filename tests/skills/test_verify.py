@@ -155,6 +155,29 @@ def test_changed_configuration_and_missing_artifacts(lab):
     assert not evaluate(lab, trace)["automatic"]
 
 
+@pytest.mark.parametrize("change", ["marks", "text", "snapshot", "checkpoint", "undo", "missing"])
+def test_consumed_tasks_match_frozen_handoff_and_later_progress(lab, change):
+    trace = fixture(lab, "HC-006")
+    facts = trace["observed"]
+    original = "- [X] T001 First\n- [ ] T002 Second\n"
+    current = original.replace("[ ]", "[x]")
+    if change == "text":
+        current = current.replace("Second", "Different")
+    if change == "undo":
+        current = current.replace("[X]", "[ ]")
+    lab.write_bytes("tasks.md", current.encode())
+    state_path = ".sdd/workflows/runs/r1/state.json"
+    state = json.loads(lab.read_bytes(state_path))
+    state["step_results"]["tasks"]["output"]["output"] = None if change == "checkpoint" else original
+    lab.write_text(state_path, json.dumps(state))
+    snapshot = (current if change == "snapshot" else original).encode()
+    if change != "missing":
+        lab.write_bytes("original.md", snapshot)
+    facts.update(tasks_snapshot="original.md", consumed=[verify.digest(b"specify"), verify.digest(snapshot)])
+    result = evaluate(lab, trace)
+    assert result["enabled"] == (["HC-006"] if change == "marks" else [])
+
+
 def test_cli_reports_all_capabilities_without_evidence(lab):
     proc = subprocess.run([sys.executable, "-I", str(SCRIPT), "--client", "demo", "--version", "1",
                            "--config", "config", "--environment", "fixture", "--lab", str(lab.root)],

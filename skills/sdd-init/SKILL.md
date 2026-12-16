@@ -205,11 +205,17 @@ steps, `observed.artifacts[step]` matching a real --evidence path.
 | HC-003 | Interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
 | HC-004 | Save the waiting state as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify a rejection aborts before Tasks. |
 | HC-005 | Use three fresh sessions on one run. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
-| HC-006 | Record sessions and consumed SHA-256 values for the two shared handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Use immutable evidence copies for changing files. |
+| HC-006 | Record sessions and consumed SHA-256 values for the two shared handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record step, request IDs before and after recovery, restarts and executions. Check for duplicate writes. |
 | HC-008 | Try chat, atomic, other_session and other_project controls while bound. Record each action, bound_run and state hashes before and after. |
 | HC-009 | Report a real failed step and record step. Confirm failure persists. |
 | HC-010 | Leave a request pending. Record step, two request IDs in stops, decisions in actions and separate permission, interrupt, clarify and gate actions. Confirm finite release without auto-approval. |
+
+When Implement will update tasks.md, save an immutable copy before it starts.
+Report Tasks with both --output-file and --evidence pointing to tasks.md.
+Set observed.tasks_snapshot to the copy's lab-relative path and hash its
+original bytes for consumed. The verifier compares the copy against the
+checkpoint output and permits only task completion marks in the live file.
 
 Repair and retest only within authorization. On any uncertainty keep the
 manual driver, show `ENGINE workflow next <run_id> --json` and explain the

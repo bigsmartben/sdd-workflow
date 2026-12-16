@@ -50,6 +50,20 @@ def run_state(files, run):
     return state, digest(raw)
 
 
+def consumed_tasks(files, facts, output):
+    """Verify the exact handoff even when Implement has checked off tasks."""
+    current = files.read_bytes(facts["artifacts"]["tasks"])
+    if "tasks_snapshot" not in facts:
+        return digest(current)
+    original = files.read_bytes(facts["tasks_snapshot"])
+    require(original.strip() and original.decode("utf-8").replace("\r\n", "\n") == output["output"])
+    for before, after in zip(original.splitlines(keepends=True), current.splitlines(keepends=True), strict=True):
+        if before != after:
+            require(re.match(rb"^- \[ \] T\d+ ", before)
+                    and after[3:4] in (b"x", b"X") and after[:3] + b" " + after[4:] == before)
+    return digest(original)
+
+
 def check_case(files, case, sample):
     """Use recorded outcomes, never a submitted pass flag. No client processes."""
     run = sample["run_id"]
@@ -113,8 +127,8 @@ def check_case(files, case, sample):
                     and facts["marker_visible"] == [True, False, False]
                     and all(isinstance(x, bool) for x in facts["marker_visible"]))
         else:
-            require(facts["consumed"] == [digest(files.read_bytes(facts["artifacts"][s]))
-                                          for s in ("specify", "tasks")])
+            require(facts["consumed"] == [digest(files.read_bytes(facts["artifacts"]["specify"])),
+                                          consumed_tasks(files, facts, steps["tasks"]["output"])])
             require(facts["missing_artifact_action"] == "pause")
     elif case == "HC-007":
         rid = request(facts["step"])
