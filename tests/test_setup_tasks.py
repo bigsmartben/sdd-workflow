@@ -5,7 +5,15 @@ from pathlib import Path
 import pytest
 
 from specify_cli.core.install import core_install
-from tests.script_helpers import clean_env, install_scripts, json_stdout, make_repo, py_cmd, run, write_feature_json
+from tests.script_helpers import (
+    clean_env,
+    install_scripts,
+    json_stdout,
+    make_repo,
+    py_cmd,
+    run,
+    write_feature_json,
+)
 
 SCRIPT = "setup-tasks"
 
@@ -43,7 +51,7 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
     if use_override:
         directory /= "overrides"
         directory.mkdir()
-        (directory / "tasks-template.md").write_bytes("# 任务\r\n".encode("utf-8"))
+        (directory / "tasks-template.md").write_bytes("# 任务\r\n".encode())
     env = {**clean_env(), "PYTHONIOENCODING": "cp1252"}
     if feature_env:
         (repo / ".sdd" / "feature.json").unlink()
@@ -61,6 +69,26 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
     assert {path: path.read_bytes() for path in feature.iterdir()} == before
 
 
+def test_replanning_setup_preserves_existing_research_and_selection(repo):
+    feature = repo / "specs" / "001-my-feature"
+    research = feature / "research"
+    research.mkdir()
+    (research / "cmp-export.md").write_text("T008: limit exceeded", encoding="utf-8")
+    (feature / "tasks.md").write_text(
+        "- [ ] T003 [BUILD] Export | Refs: FR-001 | Depends: T009 | Done when: export succeeds\n"
+        "- [X] T008 [RESEARCH] Check limit | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
+        "- [ ] T009 [RESEARCH] Compare options | Mode: TECH | Refs: FR-001 | Depends: T008 | Done when: compared\n"
+        "## Research evidence\nOriginal selection: T003. T008: research/cmp-export.md\n",
+        encoding="utf-8",
+    )
+    before = {p: p.read_bytes() for p in feature.rglob("*") if p.is_file()}
+    for _ in range(2):
+        result = invoke(repo, "--json")
+        assert result.returncode == 0, result.stderr
+        assert json_stdout(result)["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "quickstart.md"]
+        assert {p: p.read_bytes() for p in feature.rglob("*") if p.is_file()} == before
+
+
 def test_installed_script_emits_stock_template_including_uat(tmp_path):
     core_install(tmp_path, source="git+https://github.com/bigsmartben/sdd-workflow@2.0.0")
     created = run(py_cmd(tmp_path, "create-new-feature", "--json", "User authentication"), tmp_path)
@@ -74,6 +102,8 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     assert result.returncode == 0, result.stderr
     expected = (tmp_path / ".sdd" / "templates" / "tasks-template.md").read_bytes().decode("utf-8")
     assert "[UAT]" in expected
+    assert "[BUILD]" in expected and "[RESEARCH]" in expected
+    assert "## Research evidence" in expected
     assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected
 
 

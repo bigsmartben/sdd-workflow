@@ -14,6 +14,7 @@ frozen contract into independently deliverable, verifiable work. Implement
 chooses the technical approach, repository paths, and testing mechanisms.
 
 **Task types**:
+- `[RESEARCH]`: evidence needed to resolve a material question (optional)
 - `[BUILD]`: a requirement-level delivery or verification-enabling obligation
 - `[UAT]`: execution of one frozen `UAT-*` scenario by Implement
 
@@ -28,6 +29,12 @@ chooses the technical approach, repository paths, and testing mechanisms.
   Do not create work for technology choices that the frozen contract does not
   make. Do not name frameworks, architectures, libraries, APIs, component
   classes, or file paths. Keep stable IDs and prototype anchors exact.
+-->
+
+<!-- Optional prerequisite in its owning phase. Remove this example.
+- [ ] T008 [US1] [RESEARCH] Can export meet the memory limit? | Mode: CMP | Refs: FR-001, SC-003 | Depends: none | Done when: a cited baseline establishes whether the limit is met
+Use Mode only for research: SYS, SUB, CMP, MOD or TECH. A consuming BUILD
+lists T008 in Depends. Research may depend only on other research.
 -->
 
 ## Phase 1: User Story 1 - [TITLE] (Priority: P1)
@@ -80,7 +87,17 @@ Implement MUST leave a failed or blocked UAT task unchecked.
 
 ---
 
+## Research evidence
+
+<!-- Omit when unused. Keep citations outside task descriptions. Use one row
+per question and consumer set. Preserve prior evidence on refresh. -->
+| Consumers | Research ID or reuse | Subject and refs | Snapshot, anchor and version/date | Finding and decision |
+|-----------|----------------------|------------------|----------------------------------|----------------------|
+| [consumer IDs] | [ID or reuse] | [question and refs] | [source and scope] | [pending or evidenced conclusion, chosen approach or blocker] |
+
 ## Contract Coverage
+
+Research never counts as delivery coverage.
 
 | Source Kind | Source ID | Task IDs | Coverage Note |
 |-------------|-----------|----------|---------------|
@@ -106,10 +123,10 @@ at least one task mapping. Every UAT must have exactly one `[UAT]` task.
 ### Within Each Phase
 
 - List task-ID dependencies explicitly.
-- Keep `Depends:` minimal (direct contract prerequisites only; use `none` for
-  independent work packages).
-- Order task IDs so every dependency references only an earlier task ID (no
-  forward dependencies or cycles).
+- Keep `Depends:` minimal (direct prerequisites only). Assign new IDs from
+  the maximum existing ID plus one. Preserve IDs and completed evidence.
+- Follow dependencies even for higher-numbered prerequisites. Reject duplicate
+  IDs, missing references, self-dependencies and cycles.
 - Respect the frozen acceptance scenarios and requirement boundaries.
 - Complete observable delivery before its dependent UAT task.
 
@@ -128,7 +145,7 @@ references.
 
 ## Notes
 
-- `Depends:` expresses minimal direct contract prerequisites; independent work
+- `Depends:` expresses minimal direct prerequisites; independent work
   packages use `Depends: none`.
 - `[BUILD]` does not prescribe a technical design.
 - `[UAT]` executes the exact frozen scenario and updates only its execution

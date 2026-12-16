@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -21,7 +22,7 @@ def _section(path: Path, start: str, end: str | None = None) -> str:
     return " ".join(tail.split())
 
 
-def test_task_generation_uses_only_the_frozen_specify_contract():
+def test_task_generation_preserves_frozen_authority():
     outline = _section(TASKS_COMMAND, "## Outline", "## Mandatory Post-Execution Hooks")
     for clause in (
         "`spec.md`",
@@ -186,24 +187,46 @@ def test_task_and_downstream_commands_omit_parallel_marker():
             assert forbidden not in text, f"Unexpected parallel marker {forbidden!r} in {path}"
 
 
-def test_task_generation_enforces_dependency_order_without_parallel_markers():
-    tasks_command_text = " ".join(TASKS_COMMAND.read_text(encoding="utf-8").split())
-    for clause in (
-        "5. **Generate dependencies and execution order**:",
-        "minimal direct contract prerequisites",
-        "valid topological execution order",
-        "references only an earlier task ID",
-        "no forward dependencies or cycles",
-    ):
-        assert clause in tasks_command_text, f"Missing Task dependency-order rule: {clause}"
+def test_task_dependencies_are_independent_of_id_order():
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE, IMPLEMENT_COMMAND, ANALYZE_COMMAND):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "higher-numbered" in text
+        assert "cycles" in text
+        assert "only an earlier task ID" not in text
+        assert "task-ID order by default" not in text
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "maximum existing ID" in text
+        assert "minimal direct" in text
 
-    tasks_template_text = " ".join(TASKS_TEMPLATE.read_text(encoding="utf-8").split())
-    for clause in (
-        "Keep `Depends:` minimal",
-        "references only an earlier task ID",
-        "`Depends:` expresses minimal direct contract prerequisites",
-    ):
-        assert clause in tasks_template_text, f"Missing Task template dependency rule: {clause}"
+
+def test_research_checklist_examples_share_the_task_contract():
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE):
+        examples = re.findall(r"^- \[ \] T\d+ .*?\[RESEARCH\].*$", path.read_text(encoding="utf-8"), re.MULTILINE)
+        assert examples
+        for example in examples:
+            assert re.fullmatch(
+                r"- \[ \] T\d{3,} (?:\[US\d+\] )?\[RESEARCH\] [^|]+"
+                r" \| Mode: (SYS|SUB|CMP|MOD|TECH) \| Refs: [^|]+"
+                r" \| Depends: (none|T\d+(?:, T\d+)*) \| Done when: .+",
+                example,
+            )
+
+
+def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE, ANALYZE_COMMAND):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "Research never counts as delivery coverage" in text
+    analyze = _section(ANALYZE_COMMAND, "### 4.")
+    assert "duplicate IDs, missing dependencies, self-dependencies and cycles" in analyze
+    assert "only directly on `[BUILD]`" in analyze
+    assert "without a supported alternative" in analyze
+    implement = _section(IMPLEMENT_COMMAND, "## Outline")
+    assert "INFEASIBLE" in implement and "UNRESOLVED" in implement
+    assert "leave dependent delivery unchecked" in implement
+    assert "allows dependent TECH evaluation" in implement
+    assert "Decide autonomously even for high-impact or irreversible choices" in implement
+    assert "Only Task may add tasks or change edges" in implement
 
 
 def test_implement_isolates_failures_by_dependency_instead_of_parallel_marker():

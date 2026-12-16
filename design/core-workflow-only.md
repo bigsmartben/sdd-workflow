@@ -39,7 +39,8 @@ The refactor must not:
   main workflow;
 - remove or merge any current core instruction;
 - change current command names or handoff relationships;
-- redesign the Specify, Task, or Implement responsibilities;
+- change Specify authority or extend Task and Implement beyond the
+  [research task contract](#research-task-contract) approved below;
 - replace the Spec Kit workflow engine with Harness-owned orchestration;
 - move Harness-specific adapter code into Core;
 - reinterpret an extension, preset, bundle, integration, or community package
@@ -73,6 +74,34 @@ instructions, including:
 - the implementation and UAT evidence expected by the current instructions;
 - every core command-to-template-to-script dependency.
 
+## Research task contract
+
+This Skill-level amendment supersedes the original two-type checklist,
+earlier-ID restriction and blanket ban on reading research in Task. It applies
+to Tasks, Analyze, Implement, Research and their artifact templates. Existing
+BUILD/UAT lists remain valid. The engine, CLI, JSON contracts and frozen
+Specify inputs stay unchanged.
+
+Task alone plans work. It matches feature and repository evidence by subject,
+source refs and constraints, cites reusable findings, and schedules only
+material gaps. A research question has a mode (SYS/SUB/CMP/MOD or TECH),
+source refs and an observable answer condition. Evidence can satisfy several
+consumers but cannot fulfill BUILD or UAT coverage. Analyze validates this
+distinction and the entire dependency graph.
+
+For example, with T007 as the highest ID, a selected T003 BUILD may require
+T008 CMP and then T009 TECH. Task adds edges so T003 depends on T009 and
+T009 on T008. IDs remain stable. The Harness dispatches these prerequisites
+in dependency order inside the open Implement request. No other delivery or
+acceptance task enters scope. Task owns the graph, Research owns its snapshot,
+and Implement records execution and citations in `tasks.md`. Resume from that
+record and the original selection, checking saved evidence before dispatch.
+
+Implement decides within Constitution, frozen outcomes and Harness permissions.
+A conclusive negative finding completes research. Without a viable alternative,
+dependent delivery remains unchecked and blocked. Independent work can continue.
+No research result changes a requirement, a review decision or a UAT baseline.
+
 ## Freeze Boundary
 
 Core also distributes `sdd-align` and `sdd-research` as separately invoked
@@ -101,8 +130,8 @@ Frozen:
 - the eight command names and their `speckit.<name>` operation names;
 - the `speckit` workflow's step ids, order, command references, gate message,
   gate options, `verdict_input`, and `on_reject` behavior;
-- every instruction in the eight command templates, other than the removable
-  blocks listed below;
+- every instruction in the eight command templates, subject to the research task
+  contract above and the removable blocks listed below;
 - the `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, constitution,
   and checklist artifact templates;
 - the arguments, environment variables, exit codes, and JSON output of the

@@ -51,6 +51,27 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   recommendations. Leave reversible internal code design (private classes,
   internal helpers, file-by-file patches) to `__SPECKIT_COMMAND_IMPLEMENT__`.
 
+## Task handoff
+
+For an explicit `[RESEARCH]` request from Implement via the Harness, match
+the feature and task ID in `tasks.md`. Verify question, Mode, refs and
+`Done when` against the request. Mode takes precedence over the task ID
+and other inference below. Report mismatches as `UNRESOLVED` without writing.
+Use the feature research directory and a stable subject slug. Reuse matching
+repository evidence by citation, leaving repository snapshots untouched.
+
+Read the prior snapshot before refreshing. Verify relevant anchors, versions
+and constraints. Preserve valid findings and their original verification dates,
+refresh only missing or disputed facts and identify superseded claims. Do not
+overwrite unrelated subjects. Include a Task evidence section with the task
+ID, question, refs, scope, dated sources, conclusion and remaining gaps.
+Return the snapshot path and section, decisive evidence and outcome to
+Implement via the Harness. Use `FEASIBLE` for a supported viable path,
+`INFEASIBLE` for a supported negative answer and `UNRESOLVED` when evidence
+is insufficient. State what was ruled out. Only Implement records task
+completion. Do not dispatch follow-up work. Standalone and constitution-sync
+requests retain their own routing.
+
 ## Constitution sync
 
 Use this profile for repository governance requests, including first adoption.
@@ -321,19 +342,22 @@ Harness with results or gaps. Never invoke Constitution recursively.
         Check`, or `Standard`) with exact versions and verification dates;
         explicitly flag any unverified assumptions instead of relying silently
         on stale memory.
-     3. Evaluate at least two viable options (including "keep existing / build
-        minimal native solution" where applicable) across fit, Constitution
+     3. Compare at least two candidates when available. Document evidence
+        for exclusions or a lack of viable options. Evaluate candidates
+        (including keeping the current approach or a minimal native solution
+        where applicable) across fit, Constitution
         alignment, maturity/license/security, integration/migration impact,
         reversibility/exit cost, and risks.
      4. Document Data Model, API Contract, and Mermaid `sequenceDiagram`
         boundary impact when options differ across boundaries.
-     5. Emit a **non-authoritative recommendation**, explicitly listing what
-        requires human/governance confirmation and what reversible details stay
-        open for `__SPECKIT_COMMAND_IMPLEMENT__`.
+     5. Emit a **non-authoritative recommendation**. Cite only explicit
+        governance requirements for approval. Implementation choices belong
+        to `__SPECKIT_COMMAND_IMPLEMENT__` regardless of risk.
 
 6. **Validate and Write the Research Snapshot**:
-   - Instantiate `TEMPLATE_CONTENT` at the resolved output path (creating the
-     target `research/` directory if needed).
+   - Use `TEMPLATE_CONTENT` for a new snapshot. For a refresh, merge verified
+     changes into the existing snapshot and retain unaffected evidence.
+     Create the target `research/` directory if needed.
    - Remove authoring comments and resolve every `[ALL_CAPS_PLACEHOLDER]`. Omit
      inapplicable optional sections cleanly rather than leaving placeholders.
    - Verify before writing:
@@ -360,7 +384,7 @@ Harness with results or gaps. Never invoke Constitution recursively.
      - High-signal summary of key findings (Data Models, API Contracts,
        sequence insights, coverage blind spots, Constitution drift, or `TECH`
        recommendation & open decisions).
-     - Recommended next action based on scenario (without auto-invoking it):
+     - For standalone requests, recommended next action based on scenario (without auto-invoking it):
        - Repository/boundary research -> `__SPECKIT_COMMAND_CONSTITUTION__`
        - Feature component/subsystem research -> `__SPECKIT_COMMAND_TASKS__`
        - Pre-implementation module research -> `__SPECKIT_COMMAND_IMPLEMENT__`

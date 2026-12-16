@@ -22,7 +22,7 @@ has successfully produced a complete `tasks.md`.
 
 **STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
 
-**Constitution Authority**: The project constitution (`/memory/constitution.md`)
+**Constitution Authority**: The project constitution (`.sdd/memory/constitution.md`)
 is **non-negotiable** within this analysis scope. Constitution conflicts are
 automatically CRITICAL and require adjustment at the owner phase: Specify for
 contract conflicts or Task for work-package gaps. Never dilute, reinterpret, or
@@ -69,7 +69,7 @@ Load only the minimal necessary context from each artifact:
 **From tasks.md:**
 
 - Task IDs
-- Task type (`[BUILD]` or `[UAT]`)
+- Task type (`[RESEARCH]`, `[BUILD]` or `[UAT]`), research mode and evidence links
 - Descriptions
 - Phase grouping
 - Exact source references, dependencies, completion conditions, and coverage
@@ -77,7 +77,7 @@ Load only the minimal necessary context from each artifact:
 
 **From constitution:**
 
-- Load `/memory/constitution.md` for principle validation
+- Load `.sdd/memory/constitution.md` for principle validation
 
 ### 3. Build Semantic Models
 
@@ -101,6 +101,21 @@ Create internal representations (do not include raw artifacts in output):
 ### 4. Detection Passes (Token-Efficient Analysis)
 
 Focus on high-signal findings. Limit to 50 findings total; aggregate remainder in overflow summary.
+
+#### Task graph and research evidence
+
+- Build the entire ID map before resolving edges. Report duplicate IDs,
+  missing dependencies, self-dependencies and cycles as CRITICAL. Accept
+  higher-numbered prerequisites. Check actual dependency order, never ID order.
+- UAT must depend only directly on `[BUILD]` tasks needed by its scenario.
+  Research may depend only on research. Flag illegal edges, missing consumers
+  and unknown types. Existing BUILD/UAT lists require no research fields.
+- Require one Mode (SYS, SUB, CMP, MOD, TECH) only for research, a question,
+  exact refs and a verifiable answer condition. Flag duplicate investigations.
+  Inspect only referenced snapshots for reused or completed answers. Report
+  missing, stale or contradictory evidence and delivery relying on unresolved
+  or infeasible findings without a supported alternative. Pending questions
+  need no completed snapshot. Evidence citations are not implementation mandates.
 
 #### A. Duplication Detection
 
@@ -127,7 +142,8 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 #### E. Coverage Gaps
 
-- Every FR or SC with zero associated tasks
+- Research never counts as delivery coverage. Exclude research from totals.
+- Every FR without BUILD coverage or SC without observable delivery or UAT coverage
 - Every prototype anchor with zero associated `[BUILD]` task
 - Every UAT with no `[BUILD]` coverage or without exactly one `[UAT]` task
 - Tasks with no explicit source mapping

@@ -132,3 +132,20 @@ def test_research_skill_renders_granularity_templates_and_neutral_refs() -> None
         assert target_skill in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content
     assert "/speckit." not in rendered.content
+
+
+def test_rendered_research_handoff_preserves_scope_and_evidence():
+    def skill(name):
+        return " ".join(render_skill(COMMANDS_DIR / f"{name}.md").content.split())
+
+    tasks = skill("tasks")
+    assert ".sdd/memory/research/" in tasks and "<FEATURE_DIR>/research/" in tasks
+    assert "reuse the existing ID" in tasks
+    implement = skill("implement")
+    assert "sdd-tasks" in implement and "sdd-research" in implement
+    assert "never auto-select a BUILD or UAT" in implement
+    assert "original selection" in implement and "resume" in implement
+    research = skill("research")
+    assert "Mode takes precedence over the task ID" in research
+    assert "`FEASIBLE`" in research and "`UNRESOLVED`" in research
+    assert "STRICTLY READ-ONLY elsewhere" in research

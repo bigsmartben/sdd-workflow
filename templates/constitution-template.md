@@ -20,14 +20,25 @@
 <!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args -> stdout, errors -> stderr; Support JSON + human-readable formats -->
 
 ### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
+<!-- Example: III. Evidence-Based Verification -->
 [PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written -> User approved -> Tests fail -> Then implement; Red-Green-Refactor cycle strictly enforced -->
+<!-- Example:
+  Changes to deterministic behavior MUST have reproducible evidence covering
+  intended outcomes and relevant failure cases. For bug fixes, demonstrate
+  the failure before the fix and the expected outcome afterward. When automated
+  checks are infeasible, document the limitation and reproducible alternative
+  evidence. Completion reports MUST distinguish verified outcomes from assumptions.
+-->
 
 ### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
+<!-- Example: IV. Behavioral Compatibility -->
 [PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+<!-- Example:
+  Changes MUST preserve observable behavior outside the approved change scope.
+  Refactoring MUST preserve externally observable contracts. Intentional
+  compatibility changes require explicit support in the approved requirements.
+  Verification MUST cover the behavior at risk.
+-->
 
 ### [PRINCIPLE_5_NAME]
 <!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
