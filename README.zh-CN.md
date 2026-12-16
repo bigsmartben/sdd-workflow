@@ -18,6 +18,8 @@
 Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`，先核对已有证据。
 参见[客户端配置、人工审核和恢复](docs/workflows/scenarios.md)。
 
+每个需求都要交付 `spec.md` 和验收基线 `quickstart.md`。只要新增或改变界面、交互或反馈状态，就必须生成 `prototype.html`，审核通过后按原型还原。保持界面和交互不变的内部重构等需求，在规格中声明 `NOT_APPLICABLE` 并说明原因，无需生成 HTML。
+
 ## 从需求到验收
 
 想让助手按顺序调用技能，直接发送这段话：

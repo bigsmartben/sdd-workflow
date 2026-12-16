@@ -7,7 +7,7 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 | Entry | Example request | What to review |
 | --- | --- | --- |
 | `sdd-wf-explore` | Compare two ways to parse a first-colon key and value. | Source observations, dated options, tradeoffs, confirmed decisions and open questions in research notes. Business code stays unchanged. |
-| `sdd-wf-deliver` | Add CSV export for the filtered order list. | Review the spec, prototype and pending UAT before task generation. Approval permits Tasks and Implement. Rejection aborts. |
+| `sdd-wf-deliver` | Add CSV export for the filtered order list. | Review the spec, applicable prototype and pending UAT before task generation. Approval permits Tasks and Implement. Rejection aborts. |
 | `sdd-wf-refactor` | Separate parsing from storage while preserving public behavior. | Verify prior contract approval or review a new contract. Review the target boundaries, phases, rollback plan and measured baseline before migration. |
 | `sdd-wf-speckit` | Add a keyboard shortcut to save a draft. | Direct entry to the original four-step cycle used by Deliver. The existing `workflow run speckit` command also works. |
 

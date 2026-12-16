@@ -114,7 +114,8 @@ def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
 def test_implement_executes_uat_and_updates_only_result_fields():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "**REQUIRED**: Read prototype.html",
+        "**When REQUIRED** (including legacy specs): Read prototype.html",
+        "Verify the result against the approved HTML",
         "**REQUIRED**: Read quickstart.md",
         "**Choose the technical approach**",
         "**Execute `[UAT]` tasks**",
@@ -154,17 +155,25 @@ def test_converge_uses_contract_and_uat_state_without_plan():
     assert "spec, plan, and tasks" not in text
 
 
-def test_clarify_updates_and_validates_the_three_artifact_contract():
+def test_clarify_updates_and_validates_the_applicable_contract():
     text = " ".join(CLARIFY_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "Load and scan `spec.md`, `prototype.html`, and `quickstart.md`",
-        "Write the three-artifact update as one validation transaction",
+        "Load and scan `spec.md` and `quickstart.md`",
+        "Write the contract update as one validation transaction",
         "Every changed or newly referenced `data-spec-ref` resolves exactly once",
-        "Every changed UAT resolves to an existing requirement and exact prototype reference",
+        "Every changed UAT resolves to an existing requirement",
         "Paths to all updated contract artifacts",
     ):
         assert clause in text, f"Missing Clarify contract rule: {clause}"
     assert "--require-contract" in text
+
+
+def test_prototype_exemption_is_understood_by_all_contract_consumers():
+    for path in (TASKS_COMMAND, ANALYZE_COMMAND, IMPLEMENT_COMMAND, CONVERGE_COMMAND, CLARIFY_COMMAND):
+        text = path.read_text(encoding="utf-8")
+        assert "NOT_APPLICABLE" in text, path
+        assert "N/A" in text, path
+        assert "legacy" in text, path
 
 
 def test_task_and_downstream_commands_omit_parallel_marker():

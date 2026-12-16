@@ -15,7 +15,7 @@ stages:
 
 **Specify → Task → Implement**
 
-Specify freezes `spec.md`, `prototype.html`, and the pending UAT baseline in
+Specify freezes `spec.md`, the applicable `prototype.html`, and the pending UAT baseline in
 `quickstart.md`. Task converts that frozen contract into independently
 deliverable, requirement-level work packages. Implement chooses the technology
 and architecture, executes the work, and records UAT results.
@@ -39,7 +39,10 @@ It does not select a production stack, component structure, or source layout.
 
 ### Specify: Freeze the observable contract
 
-Specify creates and validates three artifacts together:
+Specify completes business requirements first, produces the UI contract
+when required, then derives acceptance. The [applicability declaration](docs/reference/agentic-sdd.md#sdd-specify)
+is mandatory. Any UI or interaction change requires HTML. Only a justified
+`NOT_APPLICABLE` permits its absence.
 
 - `spec.md` defines user stories, functional requirements, edge cases, and
   measurable success criteria.
@@ -57,12 +60,13 @@ Specify creates and validates three artifacts together:
   actions, and state feedback. Advanced options and explanations are revealed
   progressively rather than presented as a feature tour.
 - `quickstart.md` defines pending `UAT-*` scenarios, expected observable
-  results, and exact requirement and prototype references.
+  results and exact requirement references. UI contract scenarios also cite
+  exact prototype anchors. Other scenarios use `N/A` for those references.
 
 Every UAT begins as `PENDING`. Specify does not execute the scenario, claim a
 result, or supply implementation evidence. Clarification is part of this stage:
 when an important behavior is ambiguous, `sdd-clarify` resolves it and
-keeps all three artifacts aligned.
+keeps all applicable artifacts aligned.
 
 ### Task: Package the contract without designing the implementation
 
@@ -134,7 +138,7 @@ intent stay implementation decisions. Product discoveries return to Specify.
 
 ### Frozen contract
 
-`spec.md`, `prototype.html`, and `quickstart.md` are one traceable product
+`spec.md`, `quickstart.md` and the applicable `prototype.html` are one traceable product
 contract. They are frozen as Task's input so missing information cannot be
 silently replaced with assumptions about the implementation.
 
@@ -198,8 +202,8 @@ Specify turns a natural-language feature request into the frozen contract:
 
 1. Creates the feature directory and records the active feature.
 2. Writes `spec.md` with testable requirements and measurable success criteria.
-3. Writes a self-contained `prototype.html` with stable
-   `data-spec-ref` anchors.
+3. For UI changes, inspects the product and design inputs, writes a self-contained
+   `prototype.html` and maps its `data-spec-ref` anchors back to the spec.
 4. Writes `quickstart.md` with complete, pending UAT cases.
 5. Validates that requirements, prototype anchors, and UAT references agree.
 
@@ -244,7 +248,7 @@ Specify creates the following contract:
 ```text
 specs/003-chat-system/
 ├── spec.md
-├── prototype.html
+├── prototype.html    (required for UI or interaction changes)
 └── quickstart.md
 ```
 
@@ -279,7 +283,7 @@ contract can be reviewed before production code exists.
 ### Freeze acceptance before execution
 
 Every UAT captures role, preconditions, ordered actions, expected result,
-requirement references, prototype references, and a pending status. Actual
+requirement references, applicable prototype references and a pending status. Actual
 results and evidence are not filled during Specify.
 
 ### Reject Task invention

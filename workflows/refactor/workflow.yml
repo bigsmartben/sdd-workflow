@@ -17,7 +17,10 @@ steps:
     require_evidence: true
     prompt: >-
       Locate the feature for {{ inputs.spec }} without changing implementation.
-      Verify spec.md, prototype.html and quickstart.md apply and have human review evidence.
+      Verify human review evidence for spec.md, quickstart.md and the applicable UI contract.
+      Require prototype.html for any UI or interaction change and for legacy specs.
+      Accept its absence only when spec.md explicitly declares NOT_APPLICABLE with a
+      reason consistent with unchanged UI and interactions. Reject stale HTML or anchors.
       Check the active feature path and record the audit with citations. Return exactly
       reviewed via --output-file only for a complete, applicable, approved contract.
       Otherwise return missing. Pause for ambiguous scope.
@@ -33,7 +36,7 @@ steps:
       - id: review-contract
         type: gate
         verdict_input: contract_verdict
-        message: "Review the specification, prototype and UAT baseline before refactoring."
+        message: "Review the specification, UAT baseline and any required UI prototype before refactoring."
         options: [approve, reject]
         on_reject: abort
   - id: baseline

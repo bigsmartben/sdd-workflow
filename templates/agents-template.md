@@ -28,7 +28,7 @@
 - **Engine vs. Harness**: The Core workflow engine owns deterministic state transitions, checkpoints, and gates. Agents execute requested Skills, perform repository work, run verification, and report actual outcomes through the handoff protocol (`workflow run` / `next` / `complete` / `resume`; see `docs/workflows/cli.md` at the pinned source in `.sdd/core.json`).
 - **Human governance gate**: Present gate prompts (`review-spec`) and options verbatim to the user and submit only the user's explicit decision. Never approve, reject, or resolve ambiguous requirements on the user's behalf.
 - **SDD phase ownership**:
-  - `__SPECKIT_COMMAND_SPECIFY__` freezes requirements, prototype behavior, and UAT contracts (`spec.md`, `prototype.html`, `quickstart.md`).
+  - `__SPECKIT_COMMAND_SPECIFY__` freezes requirements and UAT (`spec.md`, `quickstart.md`). Any UI or interaction change also requires a binding `prototype.html`. Only a justified `NOT_APPLICABLE` permits its absence.
   - `__SPECKIT_COMMAND_TASKS__` derives traceable work packages (`tasks.md`) without prescribing implementation design.
   - `__SPECKIT_COMMAND_IMPLEMENT__` chooses the technical approach, executes work and UAT, and records verifiable evidence without rewriting the frozen contract.
   - `__SPECKIT_COMMAND_RESEARCH__` is invoked on demand for Constitution-governed repository grounding (`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams, coverage blind spots) and technical option evaluation (`TECH`) as non-authoritative snapshots without advancing the workflow.

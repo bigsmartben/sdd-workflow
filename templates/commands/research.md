@@ -185,7 +185,7 @@ Harness with results or gaps. Never invoke Constitution recursively.
    - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
      `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
      directory exists, read only the relevant parts of `spec.md`,
-     `prototype.html`, `quickstart.md`, and (if present) `tasks.md`. If no
+     `quickstart.md`, the applicable `prototype.html`, and (if present) `tasks.md`. If no
      feature context exists, continue normally in repository-level scope.
 
 2. **Select Mode / Granularity, Scenario, and Output Path**:

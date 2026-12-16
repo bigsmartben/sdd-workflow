@@ -8,7 +8,7 @@ workflow:
   description: "Runs specify → tasks → implement with a specification review gate"
 
 requires:
-  # The frozen three-artifact contract and Task workflow ship together.
+  # The frozen Specify contract and Task workflow ship together.
   speckit_version: ">=1.4.4.dev0"
 
 inputs:

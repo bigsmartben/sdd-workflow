@@ -15,6 +15,7 @@ try:
         format_speckit_command,
         get_feature_paths,
         resolve_template_content,
+        validate_contract,
     )
 except ImportError:  # pragma: no cover - direct execution from unusual cwd
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -24,6 +25,7 @@ except ImportError:  # pragma: no cover - direct execution from unusual cwd
         format_speckit_command,
         get_feature_paths,
         resolve_template_content,
+        validate_contract,
     )
 
 
@@ -39,7 +41,7 @@ Consolidated prerequisite checking for Spec-Driven Development workflow.
 OPTIONS:
   --json              Output in JSON format
   --require-spec      Require spec.md to exist (for analysis phase)
-  --require-contract  Require spec.md, prototype.html, and quickstart.md
+  --require-contract  Require spec.md, quickstart.md and applicable prototype.html
   --require-tasks     Require tasks.md to exist (for implementation phase)
   --include-tasks     Include tasks.md in AVAILABLE_DOCS list
   --paths-only        Only output path variables (no prerequisite validation)
@@ -185,11 +187,12 @@ def _check_file(path: Path, description: str) -> None:
     print(f"  {_status_marker(path.is_file())} {description}")
 
 
-def _print_text_results(paths: FeaturePaths, include_tasks: bool) -> None:
+def _print_text_results(paths: FeaturePaths, include_tasks: bool, include_prototype: bool) -> None:
     print(f"FEATURE_DIR:{paths.feature_dir}")
     print("AVAILABLE_DOCS:")
     _check_file(paths.feature_spec, "spec.md")
-    _check_file(paths.prototype, "prototype.html")
+    if include_prototype:
+        _check_file(paths.prototype, "prototype.html")
     _check_file(paths.quickstart, "quickstart.md")
     if include_tasks:
         _check_file(paths.tasks, "tasks.md")
@@ -230,28 +233,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.require_contract:
-        required = (
-            (paths.feature_spec, "spec.md"),
-            (paths.prototype, "prototype.html"),
-            (paths.quickstart, "quickstart.md"),
-        )
-        for path, name in required:
-            if not path.is_file():
-                print(f"ERROR: {name} not found in {paths.feature_dir}", file=sys.stderr)
-                print(
-                    f"Run {format_speckit_command('specify', paths.repo_root)} "
-                    "first to create the frozen requirement contract.",
-                    file=sys.stderr,
-                )
-                return 1
-            if path.stat().st_size == 0:
-                print(f"ERROR: {name} is empty in {paths.feature_dir}", file=sys.stderr)
-                print(
-                    f"Rerun {format_speckit_command('specify', paths.repo_root)} "
-                    f"to regenerate {name}.",
-                    file=sys.stderr,
-                )
-                return 1
+        try:
+            validate_contract(paths)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            print(f"Run {format_speckit_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
+            return 1
 
     if args.require_tasks and not paths.tasks.is_file():
         print(f"ERROR: tasks.md not found in {paths.feature_dir}", file=sys.stderr)
@@ -290,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             _json_line(payload)
         )
     else:
-        _print_text_results(paths, args.include_tasks)
+        _print_text_results(paths, args.include_tasks, not args.require_contract or "prototype.html" in docs)
     return 0
 
 

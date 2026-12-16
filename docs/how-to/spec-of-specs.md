@@ -85,8 +85,8 @@ Spec Kit flow — nothing new to learn:
 4. Mark the roadmap entry `done` and move to the next one.
 
 Each slice is a complete, independent Spec Kit feature with its own
-`spec.md`/`prototype.html`/`quickstart.md`/`tasks.md`. The roadmap is what
-ties them together.
+`spec.md`, `quickstart.md` and `tasks.md`. Slices with UI or interaction
+changes also require `prototype.html`. The roadmap ties them together.
 
 ## Linking sub-specs to the roadmap
 
