@@ -71,6 +71,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-research",
         "sdd-specify",
         "sdd-tasks",
+        "sdd-wf-speckit",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
     for research_template in (

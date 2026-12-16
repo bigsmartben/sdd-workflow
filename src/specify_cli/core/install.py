@@ -1,6 +1,6 @@
 """Core installation operations: ``core install``, ``core status``, ``core uninstall``.
 
-Core materializes ``.sdd/`` (templates, scripts, the ``speckit`` workflow,
+Core materializes ``.sdd/`` (templates, scripts, bundled workflows,
 memory) and the rendered Harness-neutral Skill set under ``.sdd/skills/``.
 Every managed file is hash-tracked in ``.sdd/core.manifest.json`` so a
 re-install refreshes unmodified files, preserves user edits, and removes
@@ -23,7 +23,7 @@ from typing import Any
 from .._assets import _locate_core_pack, _repo_root, get_speckit_version
 from ..file_helper import FileHelper, FileHelperError
 from .manifest import CoreManifest
-from .render import read_template_text, render_skills, resolve_command_refs
+from .render import read_template_text, render_skills, render_workflow_entry, resolve_command_refs
 from .source import engine_command, validate_source
 
 CORE_STATE_FILE = ".sdd/core.json"
@@ -142,11 +142,24 @@ def plan_core_files(
                     rel = src.relative_to(scripts.root).as_posix()
                     planned.append(PlannedFile(f".sdd/scripts/{rel}", scripts.read_bytes(src), mode & 0o777))
 
-        with FileHelper(assets.workflows) as workflows:
-            workflow = "speckit/workflow.yml"
-            planned.append(PlannedFile(f".sdd/workflows/{workflow}", workflows.read_bytes(workflow)))
-
         skills = render_skills(assets.commands, version=version)
+        names = {skill.name for skill in skills}
+        with FileHelper(assets.workflows) as workflows:
+            template = read_template_text(workflows, "entry.md")
+            directories = workflows.iterdir(".", select=lambda name: not name.startswith("."))
+            for directory in sorted(directories):
+                if not stat.S_ISDIR(workflows.stat(directory).st_mode):
+                    continue
+                workflow = f"{directory.name}/workflow.yml"
+                data = workflows.read_bytes(workflow)
+                entry = render_workflow_entry(directory.name, data.decode("utf-8"), template, version)
+                if entry.name in names:
+                    raise ValueError(f"Duplicate Skill name: {entry.name}")
+                names.add(entry.name)
+                skills.append(entry)
+                planned.append(PlannedFile(f".sdd/workflows/{workflow}", data))
+            if "sdd-wf-speckit" not in names:
+                raise ValueError("Missing bundled speckit workflow")
     except (OSError, ValueError) as exc:
         raise CoreInstallError(str(exc)) from exc
     for skill in skills:

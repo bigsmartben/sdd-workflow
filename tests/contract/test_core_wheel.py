@@ -70,7 +70,9 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("contracts/")} == {
         "contracts/step-outcome.schema.json", "contracts/step-request.schema.json",
     }
-    assert {p for p in assets if p.startswith("workflows/")} == {"workflows/speckit/workflow.yml"}
+    assert {p for p in assets if p.startswith("workflows/")} == {
+        "workflows/entry.md", "workflows/speckit/workflow.yml",
+    }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
@@ -144,7 +146,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
             project / ".sdd" / "templates" / f"{template_name}.md"
         ).read_text(encoding="utf-8")
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
-    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS
+    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
+        "sdd-wf-speckit",
+    }
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
     start = engine("workflow", "run", "speckit", "--input", "spec=Verify a local delivery")
