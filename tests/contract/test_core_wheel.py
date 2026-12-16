@@ -73,7 +73,7 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("workflows/")} == {"workflows/speckit/workflow.yml"}
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
-            "check_prerequisites", "common", "create_new_feature", "resolve_template", "setup_tasks"
+            "check_prerequisites", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {

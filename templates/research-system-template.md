@@ -25,6 +25,20 @@
 - **As Of**: `[YYYY-MM-DD] | [GIT_SHORT_SHA or unversioned]`
 - **Authority**: Non-authoritative evidence snapshot (governed by `.sdd/memory/constitution.md` and frozen feature contracts)
 
+<!-- Include only for constitution-sync. Keep the applicable boundary and drift
+     sections below. Omit unrelated technical detail. -->
+## Source Inspection
+
+- **Record**: `[EVIDENCE_PATH]` at `[RECORD_SHA256]`
+- **Mandate**: [MODE_ROOTS_EXCLUSIONS_AND_GATE_REFS]
+- **Primary files and entrypoints**: [EXACT_COUNTS_OR_GREENFIELD_BASIS]
+- **Reused / refreshed / pending paths**: [INSPECTION_DELTA]
+- **Unresolved gaps**: [GAPS_OR_NONE]
+
+| Finding or candidate | Production or executable config anchor | Dependencies | Drift / open decision |
+| --- | --- | --- | --- |
+| [OBSERVATION] | `[PATH_AND_SYMBOL]` | [DEPENDENCIES] | [ASSESSMENT] |
+
 ## Repository Profile & Mode
 
 - **Repository Topology**: `[single-package | monorepo | multi-service | empty-greenfield]`

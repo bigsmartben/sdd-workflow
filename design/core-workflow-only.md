@@ -82,8 +82,15 @@ non-authoritative research snapshots across four architectural granularities
 (`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams,
 and test/coverage blind spots) plus orthogonal technical option evaluation
 (`TECH`) for Greenfield, Brownfield, or Hybrid repositories. Neither is a
-workflow stage, gate, or automatic hook, and neither changes the eight baseline
-instructions or their handoffs.
+workflow stage, gate, or automatic hook.
+
+For `constitution-sync`, Constitution sets scope and evidence gates and owns
+ratification. The Harness dispatches Research to maintain the repository
+snapshot and a project-owned inspection record per scope. The read-only
+`research_evidence.py` compares recorded anchors and digests with the working
+tree, propagates invalidations and computes coverage. Research performs the
+semantic review. Constitution checks provenance and decisive source anchors.
+Only production code and executable configuration establish observed facts.
 
 "Unchanged" means unchanged SDD semantics, not byte-identical files. Core
 removes community hooks and ships one Python implementation of its project

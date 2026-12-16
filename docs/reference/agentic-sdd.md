@@ -133,8 +133,33 @@ supporting context and prose docs excluded as fact evidence), and writing is
 blocked unless in-scope source-code inspection coverage meets the required
 threshold (`>= 80%` main source plus `100%` top-level entrypoints for full runs;
 `100%` affected main source and boundary interfaces for incremental runs).
-Run it once up front and amend it through Constitution when principles or
-system boundaries change.
+For a first adoption, Constitution supplies the minimum inspection policy.
+For amendments, ratified constraints also apply. Constitution specifies the
+scope and accepts evidence. The Harness dispatches `sdd-research` with the
+`constitution-sync` scenario when evidence is missing or stale. Research
+can also prepare evidence before Constitution runs:
+
+```text
+sdd-research constitution-sync SYS full for the repository
+sdd-constitution Review the observed system boundaries and flag drift
+```
+
+Research pairs `.sdd/memory/research/sys-repository.md` with
+`.sdd/memory/research/evidence/sys-repository.json`. Use matching `sub-*` or
+`cmp-*` names for a narrower scope. This profile focuses on responsibilities,
+enforced constraints and drift. The read-only project script checks the
+working tree, including uncommitted edits:
+
+```sh
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/research_evidence.py sys-repository --json
+```
+
+A successful command returns a comparison even when `meets_minimum` is false.
+Research classifies new paths, retires deleted anchors and rechecks changed
+files and their affected callers. Only verified inspections count. Old Markdown
+alone cannot establish coverage. Constitution checks the scope, record digest,
+stricter gates and decisive source anchors before ratifying a boundary.
+Test coverage is measured separately.
 
 ```text
 sdd-constitution This project follows a "Library-First" approach. All features must be implemented as standalone libraries first. We use TDD strictly. We prefer functional programming patterns.

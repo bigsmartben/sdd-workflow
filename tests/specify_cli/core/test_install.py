@@ -184,6 +184,44 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Path) -> None:
+    _install(tmp_path)
+    commands = []
+    for skill in ("sdd-research", "sdd-constitution"):
+        text = (tmp_path / ".sdd/skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        command, = re.findall(r"`([^`\n]+research_evidence.py sys-repository --json)`", text)
+        commands.append(shlex.split(command))
+    assert commands[0] == commands[1]
+
+    def compare():
+        result = subprocess.run(
+            commands[0], cwd=tmp_path, capture_output=True, encoding="utf-8",
+            timeout=30, check=True,
+        )
+        return json.loads(result.stdout)
+
+    source = tmp_path / "main.py"
+    source.write_text("def run(): pass", encoding="utf-8")
+    evidence = tmp_path / ".sdd/memory/research/evidence/sys-repository.json"
+    evidence.parent.mkdir(parents=True)
+    record = {
+        "policy": "source-ssot-v1", "mode": "full", "roots": ["."], "exclude": {},
+        "entrypoints": ["main.py"], "files": {"main.py": {"kind": "source"}},
+    }
+    evidence.write_text(json.dumps(record), encoding="utf-8")
+    first = compare()
+    assert not first["meets_minimum"]
+    record["files"]["main.py"].update(sha256=first["hashes"]["main.py"], anchor="def run(")
+    evidence.write_text(json.dumps(record), encoding="utf-8")
+    accepted = compare()
+    assert accepted["meets_minimum"] and compare() == accepted
+    source.write_text("def run(): return 1", encoding="utf-8")
+    changed = compare()
+    assert changed["record_sha256"] == accepted["record_sha256"]
+    assert changed["stale"] == ["main.py"] and not changed["meets_minimum"]
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
 def test_installed_research_templates_resolve_and_support_override(tmp_path: Path) -> None:
     _install(tmp_path)
     skill = (tmp_path / ".sdd" / "skills" / "sdd-research" / "SKILL.md").read_text(
