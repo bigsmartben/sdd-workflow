@@ -79,7 +79,8 @@ def fixture(files, case):
         facts.update(bound_run="r1", before=stamp, after=stamp, chat="allow", atomic="allow",
                      other_project="allow", other_session="allow")
     return {"mode": "live", "run_id": "r1", "case": case, "observed": facts,
-            "exit": 0, "session": "fixture", "fingerprint": verify.fingerprint(files, "demo", "1", ["config"])}
+            "exit": 0, "denied_actions": [], "session": "fixture",
+            "fingerprint": verify.fingerprint(files, "demo", "1", ["config"])}
 
 
 def evaluate(files, trace):
@@ -128,6 +129,18 @@ def test_unexecuted_or_denied(lab, change):
     trace = fixture(lab, "HC-001")
     trace.update(change)
     assert not evaluate(lab, trace)["enabled"]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("denied_actions", None), ("denied_actions", False), ("exit", False), ("exit", 0.0),
+])
+def test_incomplete_client_result(lab, field, value):
+    trace = fixture(lab, "HC-001")
+    if value is None:
+        del trace[field]
+    else:
+        trace[field] = value
+    assert evaluate(lab, trace)["capabilities"]["HC-001"]["status"] == "failed"
 
 
 def test_changed_configuration_and_missing_artifacts(lab):

@@ -191,7 +191,8 @@ of that file's actual bytes. Use mode `unsupported` with a reason for a
 confirmed missing capability. Omit unexecuted cases. Keep raw logs private.
 Normalize each actual client trace to JSON containing the same fingerprint,
 run_id, mode, case ID in `case`, pseudonymous `session`, client `exit`,
-`denied_actions` and `observed`. Never invent observations. Preserve
+`denied_actions` and `observed`. Use an integer exit code and an explicit
+empty array only when no actions were denied. Never invent observations. Preserve
 denials even if the client printed SUCCESS. Use separate runs as needed.
 All traced runs use speckit. Compare against the engine's state.json.
 For each tested step include `observed.requests[step]` and, for completed

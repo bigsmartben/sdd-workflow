@@ -73,7 +73,13 @@ def advise(state, root):
     run = state.get("run")
     if not isinstance(run, str) or not IDENTIFIER.fullmatch(run):
         return pause(state)
-    action = inspect(root, run)
+    try:
+        action = inspect(root, run)
+        if not isinstance(action, dict):
+            raise ValueError("Invalid next response")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pause(state)
+        return {"action": "pause", "reason": f"Inspection failed. Check workflow next {run} --json."}
     if (action.get("type") != "request" or action.get("status") != "paused"
             or action.get("run_id") != run):
         return pause(state)

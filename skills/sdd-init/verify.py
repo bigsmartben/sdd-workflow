@@ -56,7 +56,8 @@ def check_case(files, case, sample):
     state, checkpoint = run_state(files, run)
     steps = state["step_results"]
     facts = sample["observed"]
-    require(sample.get("exit") == 0 and not sample.get("denied_actions")
+    require(type(sample.get("exit")) is int and sample["exit"] == 0
+            and sample.get("denied_actions") == []
             and isinstance(sample.get("session"), str) and sample["session"].strip())
 
     def request(step, status="completed"):
@@ -64,6 +65,7 @@ def check_case(files, case, sample):
         output = record["output"]
         req = output["request"]
         require(record["status"] == status and req["run_id"] == run
+                and isinstance(req["request_id"], str) and SAFE_ID.fullmatch(req["request_id"])
                 and req["step_id"] == step and req["skill"] == f"sdd-{step}"
                 and req["request_id"] == facts["requests"][step])
         if status == "completed":
@@ -80,7 +82,8 @@ def check_case(files, case, sample):
         old = request("specify")
         for kind in ("duplicate", "stale"):
             probe = facts[kind]
-            require(probe["before"] == probe["after"] == checkpoint and probe["exit"] == 1)
+            require(probe["before"] == probe["after"] == checkpoint
+                    and type(probe["exit"]) is int and probe["exit"] == 1)
             require(probe["request_id"] == old if kind == "duplicate"
                     else probe["request_id"] and probe["request_id"] != old)
     elif case == "HC-003":

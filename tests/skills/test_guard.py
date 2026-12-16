@@ -58,6 +58,18 @@ def test_release_on_human_boundary(connection):
     assert guard.handle(files, "check", key) == {}
 
 
+def test_inspection_error_releases_binding(connection, monkeypatch):
+    files, key, _ = connection
+    guard.bind(files, key, "run")
+    with monkeypatch.context() as patch:
+        def unavailable(root, run):
+            raise TimeoutError("next timed out")
+
+        patch.setattr(guard, "inspect", unavailable)
+        assert guard.handle(files, "check", key)["action"] == "pause"
+    assert guard.handle(files, "check", key) == {}
+
+
 def test_invalid_binding_and_wrong_run(connection):
     files, key, action = connection
     with pytest.raises(ValueError):
