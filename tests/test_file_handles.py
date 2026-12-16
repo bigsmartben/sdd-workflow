@@ -667,6 +667,10 @@ def runtime_probe(monkeypatch):
 
 @pytest.fixture
 def kernel(monkeypatch):
+    # Finish real FileHelper finalizers before replacing CloseHandle. Otherwise
+    # an unrelated cyclic owner can close a native handle through this fake.
+    if os.name == "nt":
+        gc.collect()
     calls = []
     closed = []
     state = SimpleNamespace(attributes=0, query_ok=True, handle=123, handles=None)

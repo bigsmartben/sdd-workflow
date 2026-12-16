@@ -1116,11 +1116,13 @@ class WorkflowEngine:
 
         self._execution_state.set(None)
         RunState._validate_run_id(run_id)
-        # Lock a stable sibling, since each checkpoint replaces state.json.
-        # Always validate the pending id again *inside* the process lock.
-        lock = Path(".sdd", "workflows", "runs", run_id, ".resume.lock")
-        with FileHelper(self.project_root) as files, files.exclusive_lock(lock):
-            return self._resume_locked(run_id, inputs, outcome)
+        # Keep locks outside checkpoint directories. A rejected resume must
+        # leave every run artifact untouched, including on older installs.
+        storage = Path(".sdd", "workflows")
+        with FileHelper(self.project_root) as files:
+            files.stat(storage / "runs" / run_id / "state.json")
+            with files.exclusive_lock(storage / f".{run_id}.lock"):
+                return self._resume_locked(run_id, inputs, outcome)
 
     def _resume_locked(
         self, run_id: str, inputs: dict[str, Any] | None, outcome: dict[str, Any] | None,
