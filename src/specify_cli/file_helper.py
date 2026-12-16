@@ -658,8 +658,12 @@ class FileHelper:
             else:
                 import fcntl
 
-                flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-                fd = os.open(destination.name, flags, 0o600, dir_fd=parent)
+                flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+                # macOS can return ENOENT if two create-or-open calls race on an absent file.
+                try:
+                    fd = os.open(destination.name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                except FileExistsError:
+                    fd = os.open(destination.name, flags, dir_fd=parent)
                 stack.callback(os.close, fd)
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise UnsupportedPathError(f"Expected a regular lock file: {destination}")

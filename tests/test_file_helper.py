@@ -72,6 +72,32 @@ def test_exclusive_lock_blocks_a_second_open_until_release(root):
     assert not worker.is_alive()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX descriptor-relative lock open")
+@pytest.mark.parametrize("contender_entry", ["file", "directory"])
+def test_exclusive_lock_handles_a_contender_creating_the_entry(root, monkeypatch, contender_entry):
+    lock = root / "core.lock"
+    original_open = os.open
+
+    def open_with_contender(path, flags, *args, **kwargs):
+        if path == lock.name and flags & os.O_CREAT:
+            assert kwargs["dir_fd"] is not None
+            if contender_entry == "file":
+                lock.write_bytes(b"existing lock")
+            else:
+                lock.mkdir()
+            if not flags & os.O_EXCL:
+                # macOS can return ENOENT when create-or-open loses the race.
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(
+        file_helper, "os", SimpleNamespace(**{**vars(os), "open": open_with_contender})
+    )
+    expected = nullcontext() if contender_entry == "file" else pytest.raises(IsADirectoryError)
+    with FileHelper(root) as files, expected, files.exclusive_lock(lock):
+        assert lock.read_bytes() == b"existing lock"
+
+
 @pytest.fixture
 def windows_delete_model(monkeypatch):
     locations = {}
