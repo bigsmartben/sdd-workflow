@@ -10,7 +10,8 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.sdd/`，
-按当前 Harness 的约定注册这些 Skill，并验证工作流交接。不需要向 `PATH` 添加命令。
+初始化或更新仓库根目录的 `AGENTS.md`，按当前 Harness 的约定注册这些 Skill，
+并验证工作流交接。不需要向 `PATH` 添加命令。
 
 主流程为 **Specify → 人工审核 → Task → Implement**。Specify 冻结需求、原型和验收契约；
 Task 生成可追溯的工作包；Implement 自主选择技术方案，完成工作并记录验收证据。

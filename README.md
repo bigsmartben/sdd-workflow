@@ -15,8 +15,9 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 Open the project in your Harness and invoke `sdd-init`. It installs the
-project's Core files under `.sdd/`, exposes the Skills using the Harness's
-own conventions, and verifies the handoff. Use `--dest <directory>` at
+project's Core files under `.sdd/`, initializes or updates the repository's
+top-level `AGENTS.md`, exposes the Skills using the Harness's own
+conventions, and verifies the handoff. Use `--dest <directory>` at
 bootstrap if your Harness does not read Skills from `~/.agents/skills/`.
 The installer does not add a command to `PATH`.
 

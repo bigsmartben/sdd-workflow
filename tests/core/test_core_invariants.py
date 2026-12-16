@@ -51,6 +51,7 @@ EXPECTED_HANDOFFS = {
 }
 
 ARTIFACT_TEMPLATES = (
+    "agents-template.md",
     "align-template.md",
     "checklist-template.md",
     "constitution-template.md",
@@ -150,6 +151,16 @@ def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
 def test_core_artifact_templates_exist() -> None:
     for name in ARTIFACT_TEMPLATES:
         assert (REPO_ROOT / "templates" / name).is_file(), name
+
+
+def test_core_artifact_templates_are_packaged_in_wheel() -> None:
+    import tomllib
+
+    with (REPO_ROOT / "pyproject.toml").open("rb") as stream:
+        config = tomllib.load(stream)
+    force_include = config["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    for name in ARTIFACT_TEMPLATES:
+        assert force_include.get(f"templates/{name}") == f"specify_cli/core_pack/templates/{name}"
 
 
 def test_core_script_sources_only_ship_python() -> None:

@@ -10,6 +10,7 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 Harness에서 프로젝트를 열고 `sdd-init`을 실행합니다. Core 파일은 `.sdd/`에
-설치되고 Skill은 Harness의 규칙에 따라 등록됩니다. `PATH`에 명령을 추가할 필요가 없습니다.
+설치되고 저장소 루트의 `AGENTS.md`가 초기화되거나 업데이트되며, Skill은
+Harness의 규칙에 따라 등록됩니다. `PATH`에 명령을 추가할 필요가 없습니다.
 
 [빠른 시작](docs/quickstart.md) · [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)

@@ -71,7 +71,9 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-specify",
         "sdd-tasks",
     ]
+    assert (specify / "templates" / "agents-template.md").is_file()
     assert (specify / "templates" / "spec-template.md").is_file()
+    assert not (tmp_path / "AGENTS.md").exists()
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
     assert (specify / "scripts" / "python" / "common.py").is_file()
@@ -119,6 +121,50 @@ def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path
         tmp_path / ".sdd" / "templates" / "align-template.md"
     ).read_text(encoding="utf-8")
     assert not (tmp_path / ".venv").exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path) -> None:
+    _install(tmp_path)
+    init_skill = (
+        Path(__file__).resolve().parents[3] / "skills" / "sdd-init" / "SKILL.md"
+    ).read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)
+
+    resolved = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert resolved.returncode == 0, resolved.stderr
+    payload = json.loads(resolved.stdout)
+    installed_template = (
+        tmp_path / ".sdd" / "templates" / "agents-template.md"
+    ).read_text(encoding="utf-8")
+    assert payload["TEMPLATE_NAME"] == "agents-template"
+    assert payload["TEMPLATE_CONTENT"] == installed_template
+    assert "__SPECKIT_COMMAND_" not in payload["TEMPLATE_CONTENT"]
+    for skill_name in ("sdd-constitution", "sdd-align", "sdd-specify", "sdd-tasks", "sdd-implement"):
+        assert skill_name in payload["TEMPLATE_CONTENT"]
+
+    override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("# Custom AGENTS.md\n", encoding="utf-8", newline="\n")
+    overridden = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert overridden.returncode == 0, overridden.stderr
+    assert json.loads(overridden.stdout)["TEMPLATE_CONTENT"] == "# Custom AGENTS.md\n"
+
+    override.unlink()
+    (tmp_path / ".sdd" / "templates" / "agents-template.md").unlink()
+    missing = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert missing.returncode == 1
+    assert not missing.stdout
+    assert "agents-template" in missing.stderr
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")

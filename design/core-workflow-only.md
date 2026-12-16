@@ -343,22 +343,36 @@ install, missing managed files, or an approved pin change. If the user
 declines a pin change, it keeps the recorded engine and never installs.
 An existing installation at the selected pin with no missing managed files
 is reused; report modified files rather than rewriting them. Only Core
-materializes the workflow, templates, Python scripts, and complete Skill set.
+materializes the workflow, templates (including `agents-template.md`), Python
+scripts, and complete Skill set.
+
+After Core is installed, `sdd-init` resolves `agents-template` through
+`.sdd/scripts/python/resolve_template.py` (honoring `.sdd/templates/overrides/`)
+and initializes or updates the repository root `AGENTS.md` as the global,
+supreme repository governance entrypoint and document index. When `AGENTS.md`
+is absent, it creates a concise entrypoint from verified repository facts
+without hard-coding a commit pin or copying downstream specs, constitution
+prose, or glossary entries. When `AGENTS.md` already exists, it preserves
+unrelated content, merges only missing governance and SDD boundaries, and asks
+before replacing conflicting guidance.
 
 If the Harness discovers `.sdd/skills/` and dispatches requests by `skill`
 and `args`, no duplicate Skills or mapping are needed. Otherwise, prefer a
 native project search path, then a supported link, then unchanged copies.
-Generate project-local dispatch configuration only as needed, and reference
-the shared [handoff guide](../docs/workflows/cli.md) at the pinned source
-instead of duplicating it. Preserve unrelated instructions and obtain
-approval before replacing existing customizations.
+Generate project-local dispatch configuration only as needed. Keep `AGENTS.md`
+as the single top-level instruction source: do not duplicate it into
+Harness-specific instruction files, and add only a minimal bridge pointing to
+`AGENTS.md` if the Harness does not read `AGENTS.md` automatically. Preserve
+unrelated instructions and obtain approval before replacing existing
+customizations.
 
-Every onboarding checks Skill visibility, Core file status, and workflow
-loading. An unchanged, previously verified setup needs only these checks.
-For a new or changed setup, also check prerequisites and use a separate
-scratch project to exercise request completion, a human gate decision, and
-checkpoint recovery. Report what was verified, any conflicts or unverified
-behavior, and how to remove only the onboarding changes.
+Every onboarding checks Skill visibility, Core file status, workflow loading,
+and `AGENTS.md` validity. An unchanged, previously verified setup needs only
+these checks. For a new or changed setup, also check prerequisites and use a
+separate scratch project to exercise request completion, a human gate decision,
+and checkpoint recovery. Report what was verified, the `AGENTS.md` outcome, any
+conflicts or unverified behavior, and how to remove only the onboarding
+changes.
 
 The Skill may generate a local connection configuration, but that configuration
 must not become a Core-owned integration registry or adapter framework.
