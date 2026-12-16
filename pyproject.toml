@@ -5,8 +5,8 @@ description = "SDD Workflow Skills, installer, and resumable workflow engine."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "typer>=0.24.0",
-    "click>=8.2.1",
+    "typer>=0.29.3",
+    "click>=8.5.1",
     "rich",
     "pyyaml>=6.0",
     "lark>=1.3.1,<2.0.0",
@@ -48,9 +48,9 @@ packages = ["src/specify_cli"]
 
 [project.optional-dependencies]
 test = [
-    "pytest>=7.0",
-    "pytest-cov>=4.0",
-    "pytest-xdist>=3.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 [tool.pytest.ini_options]
