@@ -57,14 +57,18 @@ def install_init_skill(dest: Path, source: str) -> Path:
     destination = target.absolute()
     try:
         with FileHelper(prepare_init_root(dest.absolute().parent)) as files:
-            try:
-                previous = files.read_bytes(destination)
-            except FileNotFoundError:
-                previous = None
-            if previous == content:
-                return target
+            with FileHelper(skill_template_path().parent) as templates:
+                assets = {name: templates.read_bytes(name) for name in ("guard.py", "connect.py")}
+            assets["SKILL.md"] = content
             files.mkdir(destination.parent, parents=True, exist_ok=True)
-            files.write_bytes(destination, content, respect_umask=True)
+            for name, data in assets.items():
+                path = destination.with_name(name)
+                try:
+                    if files.read_bytes(path) == data:
+                        continue
+                except FileNotFoundError:
+                    pass
+                files.write_bytes(path, data, respect_umask=True)
     except (OSError, FileHelperError) as exc:
         raise InstallerError(f"Cannot write {target}: {exc}") from exc
     return target

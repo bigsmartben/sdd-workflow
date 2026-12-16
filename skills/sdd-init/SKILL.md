@@ -94,7 +94,10 @@ Review locally modified Skills and any Harness copies before upgrading.
    instruction file pointing to `AGENTS.md` (plus any native invocation
    details if required). Preserve unrelated content and ask before replacing
    any differing existing Skill or local guidance.
-5. **Verify and report.** Confirm all ten Skills are discoverable,
+5. **Connect optional continuation hooks.** Follow the project connection
+   instructions below for this Harness. Skip connection changes on a declined
+   pin change. A missing or untrusted Hook leaves the manual protocol usable.
+6. **Verify and report.** Confirm all ten Skills are discoverable,
    `ENGINE workflow info speckit` loads, and `AGENTS.md` is valid (present,
    concise, no leftover template placeholders, indexes `.sdd/core.json`,
    `.sdd/memory/constitution.md`, and `.sdd/memory/domain.md`, plus any
@@ -126,3 +129,26 @@ At the gate, show its message and options and pass only the user's choice via
 Confirm the resulting state matches that choice and report the test run ID.
 If a scratch project or a human decision is unavailable, report the
 unverified portion; do not use a live project or choose the verdict yourself.
+
+
+## Project connection
+
+For Codex CLI use host `codex`, for Claude Code use `claude`. Work at the
+trusted project root. Inspect existing project and user hooks first. Never
+override policy, auto-trust a hook or duplicate an equivalent inline handler.
+Use the reviewed pin from this Skill and its adjacent `connect.py` and
+`guard.py`. Run the following with real arguments, quoting paths as data.
+
+```text
+uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skill-dir>/connect.py" <host> check "<pin>"
+```
+
+For a new or approved changed connection replace `check` with `install`,
+then repeat `check`. It merges only SDD entries in `.codex/hooks.json` or
+`.claude/settings.local.json`. Keep `.sdd/connection/` private and ignored.
+Review conflicts with the user. Reload and ask the user to review/trust
+the commands in `/hooks`. Check registration and a real Stop in a scratch
+project. A configuration check alone cannot verify trust or event delivery.
+When disabled, unsupported, untrusted or failing, report the limitation
+and use the manual next loop. To disconnect, run `remove` before uninstall.
+Keep shared connection files while another client uses them.
