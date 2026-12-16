@@ -27,3 +27,24 @@ For `review-spec`, ask the user for their decision and resume with
 `--input speckit_review_spec_verdict=reject`. Never substitute a Harness
 decision for the user. If the Harness restarts, read `next` for the same run
 instead of starting over.
+
+## Driver protocol
+
+Keep the run ID and project pin. Read `next --json` immediately after each
+transition and on restart. The checkpoint resolves a lost reply. Never
+resubmit a result just because the last command timed out.
+
+| Action | Harness responsibility |
+| --- | --- |
+| `request` | Compare the ID and work with saved artifacts, logs and task evidence. Reconcile an unreported result first. Execute only remaining authorized work and report its real outcome once. Immediately inspect the next action, even after Tasks. |
+| `gate` | Show the message, artifacts and every option. Wait for an explicit human choice. Find the matching step's `verdict_input` in the saved `workflow definition` (respect scope). Pass only that answer to `resume`. Never preload verdicts. |
+| `resume` | Explain failure or interruption, correct the cause and resume deliberately. A failed attempt can produce a new request ID. |
+| `done` | Summarize verified results and remaining limitations. Stop. |
+| `none` | Stop. Inspect status and error, including rejection or another active writer. |
+
+Permission denial, clarification, cancellation and missing evidence are
+reasons to pause. Preserve the pending ID when the outcome is unknown.
+For a known failure, report `--status failed --error <reason>` and inspect
+the checkpoint even on nonzero exit. Core stores supplied paths without
+certifying their contents. The Harness must verify them before reporting
+success. Concurrent writers serialize by run and recheck the pending ID.

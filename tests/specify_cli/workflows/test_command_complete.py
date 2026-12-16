@@ -174,3 +174,39 @@ def test_human_output_explains_how_to_complete(project_dir):
     assert result.exit_code == 0
     assert "workflow complete" in result.output
     assert "--request" in result.output
+
+
+def test_racing_completions_settle_only_once(project_dir, monkeypatch):
+    """Two independent engines read the same request before either can save."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, BrokenBarrierError
+
+    from specify_cli.workflows.engine import RunState, WorkflowEngine
+    from specify_cli.workflows.handoff import HandoffError, build_outcome
+
+    first = _start(project_dir)
+    outcome = build_outcome(first["request"]["request_id"], "completed")
+    rendezvous = Barrier(2)
+    original = RunState.load
+
+    def load(*args):
+        state = original(*args)
+        try:
+            rendezvous.wait(timeout=1)
+        except BrokenBarrierError:
+            pass  # Serialized readers cannot reach this barrier together.
+        return state
+
+    monkeypatch.setattr(RunState, "load", staticmethod(load))
+
+    def settle(_):
+        try:
+            WorkflowEngine(project_dir, allow_gate_prompt=False).resume(
+                first["run_id"], outcome=outcome,
+            )
+            return "accepted"
+        except HandoffError:
+            return "stale"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(settle, range(2))) == ["accepted", "stale"]
