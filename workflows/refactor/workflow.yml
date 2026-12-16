@@ -1,0 +1,90 @@
+schema_version: "1.0"
+workflow:
+  id: refactor
+  name: Refactor with a behavior baseline
+  version: "1.0.0"
+  description: "Refactor in stages against an approved contract, baseline and target architecture, then verify compatibility."
+  entry_input: spec
+
+inputs:
+  spec: {type: string, required: true}
+  contract_verdict: {type: string, default: ""}
+  architecture_verdict: {type: string, default: ""}
+
+steps:
+  - id: audit
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Locate the feature for {{ inputs.spec }} without changing implementation.
+      Verify spec.md, prototype.html and quickstart.md apply and have human review evidence.
+      Check the active feature path and record the audit with citations. Return exactly
+      reviewed via --output-file only for a complete, applicable, approved contract.
+      Otherwise return missing. Pause for ambiguous scope.
+  - id: contract
+    type: if
+    condition: "{{ steps.audit.output.output != 'reviewed' }}"
+    then:
+      - id: specify
+        command: speckit.specify
+        require_evidence: true
+        input:
+          args: "Freeze the missing behavior contract for {{ inputs.spec }}. Preserve existing behavior."
+      - id: review-contract
+        type: gate
+        verdict_input: contract_verdict
+        message: "Review the specification, prototype and UAT baseline before refactoring."
+        options: [approve, reject]
+        on_reject: abort
+  - id: baseline
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Before any implementation change for {{ inputs.spec }}, run the current behavior and
+      regression suite. Record commands, versions, inputs and actual outputs, public API
+      observations, architecture responsibilities, target boundaries, migration phases
+      and rollback checks. Attach the baseline report. Fail if a usable baseline is unavailable.
+  - id: review-architecture
+    type: gate
+    verdict_input: architecture_verdict
+    message: "Review target boundaries, migration phases and verified baseline in {{ steps.baseline.output.evidence | join(', ') }}."
+    options: [approve, reject]
+    on_reject: abort
+  - id: tasks
+    command: speckit.tasks
+    require_evidence: true
+    input:
+      args: >-
+        Plan dependency-ordered migration phases for {{ inputs.spec }} against the reviewed
+        contract and {{ steps.baseline.output.evidence | join(', ') }}. Cover rollback,
+        behavior equivalence and responsibility checks in each phase.
+  - id: implement
+    command: speckit.implement
+    require_evidence: true
+    input:
+      args: >-
+        Execute the reviewed migration for {{ inputs.spec }} phase by phase.
+        Verify compatibility and boundaries after each phase, record UAT evidence,
+        and stop on regressions. Preserve the frozen contract.
+  - id: verify
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Check that Tasks produced complete tasks.md and Implement ran against that same list
+      with evidence. Re-run the baseline commands from {{ steps.baseline.output.evidence | join(', ') }}.
+      Attach before/after results, compatibility differences and architecture checks against
+      approved responsibility boundaries. Fail on missing prerequisites or regression.
+  - id: converge
+    command: speckit.converge
+    require_evidence: true
+    input:
+      args: >-
+        Assess {{ inputs.spec }} against the reviewed contract and verification report
+        {{ steps.verify.output.evidence | join(', ') }}. Report outstanding work explicitly.
+  - id: closeout
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Inspect tasks.md and the convergence result. If corrective tasks remain, report failed
+      and identify them for a separate authorized Implement pass. Otherwise cite the before/after
+      and boundary reports, confirm no unchecked migration tasks remain and summarize evidence.

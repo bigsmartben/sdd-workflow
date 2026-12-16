@@ -11,7 +11,8 @@ arguments, never evaluate a string as a shell command.
    use the original ID and verify the workflow ID with
    `ENGINE workflow definition <run_id> --json`. Never restart to recover.
 2. If this Harness supplied an SDD session key and a verified connection,
-   use its reviewed guard command with `bind <key> <run_id>`. Rebind after
+   read the reviewed command prefix from the current host record in
+   `.sdd/connection/<host>.json` and use it with `bind <key> <run_id>`. Rebind after
    an explicit restart or human answer. Never infer a key from another session.
    Without a connection report that premature stops need manual recovery.
    The same driver loop works with or without hooks.
@@ -25,7 +26,7 @@ arguments, never evaluate a string as a shell command.
      Skill with its args, for prompt requests follow the resolved prompt.
      Stay within this request even if a Skill suggests another handoff.
      Verify actual outcomes. Supply requested textual results via UTF-8
-     `--output-file <file>` and repeat `--evidence <path>` for artifacts.
+     `--output-file <file>` and repeat `--evidence <path>` for artifacts. Attach evidence on every successful scenario request.
      Run `ENGINE workflow complete <run_id> --request <request_id> --status completed --json`
      only on verified success. On known failure report `--status failed --error "<reason>"`.
      Read next even on nonzero exit or lost reply. Never replay a stale ID.
