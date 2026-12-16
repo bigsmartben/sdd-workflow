@@ -80,6 +80,7 @@ def test_wheel_contains_only_core(wheel):
         f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
     }
     assert "skills/sdd-init/SKILL.md" in assets
+    assert "templates/agents-template.md" in assets
     for package in ("catalog", "function", "overlay", "step/catalog", "step/github", "step/init", "step/slot"):
         assert not any(p.startswith(f"{PREFIX}workflows/{package}/") for p in paths)
 
@@ -104,17 +105,24 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     run("uvx", "--from", str(wheel), "sdd", "install", "--dest", str(global_skills),
         "--source", PIN, cwd=project, env=env)
     assert list(project.iterdir()) == []
-    assert f"ENGINE = uvx --from {PIN} sdd\n" in (
-        global_skills / "sdd-init" / "SKILL.md"
-    ).read_text(encoding="utf-8")
+    init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
 
     def engine(*args, expected=0):
         return json.loads(run("uvx", "--from", str(wheel), "sdd", *args, "--json",
                               cwd=project, env=env, expected=expected))
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
+    assert not (project / "AGENTS.md").exists()
     core_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert core_state["engine"] == f"uvx --from {PIN} sdd"
+    agents_cmd, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)
+    agents_result = json.loads(run(*shlex.split(agents_cmd), cwd=project, env=env))
+    assert agents_result["TEMPLATE_CONTENT"] == (
+        project / ".sdd" / "templates" / "agents-template.md"
+    ).read_text(encoding="utf-8")
+    assert "__SPECKIT_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
+    assert "sdd-constitution" in agents_result["TEMPLATE_CONTENT"]
     align = (project / ".sdd" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))

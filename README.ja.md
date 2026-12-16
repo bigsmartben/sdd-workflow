@@ -10,7 +10,8 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 Harness でプロジェクトを開き、`sdd-init` を実行します。
-Core は `.sdd/` に配置され、Harness の規約に従って Skill が公開されます。
+Core は `.sdd/` に配置され、リポジトリルートの `AGENTS.md` が初期化または更新され、
+Harness の規約に従って Skill が公開されます。
 コマンドを `PATH` に追加する必要はありません。
 
 [クイックスタート](docs/quickstart.md) · [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)

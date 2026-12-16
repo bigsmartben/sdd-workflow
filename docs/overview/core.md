@@ -8,5 +8,7 @@ template layers are used.
 
 The installer tracks managed files by hash; use `core status --json` to
 inspect modified or missing files. Install and uninstall preserve modified
-files by default. The Harness owns its own copies or links, onboarding guide,
-and permissions; Core does not manage them.
+files by default. The project owns its root `AGENTS.md` (initialized or
+merged by `sdd-init` from `agents-template.md`), and the Harness owns its
+own copies or links, bridge configuration, and permissions; Core does not
+manage them.

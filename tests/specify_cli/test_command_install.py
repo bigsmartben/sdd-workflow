@@ -42,6 +42,8 @@ def test_writes_skill_to_default_location(tmp_path: Path, monkeypatch: pytest.Mo
     content = _skill(tmp_path / ".agents" / "skills")
     assert PLACEHOLDER not in content
     assert f"ENGINE = uvx --from {SOURCE} sdd\n" in content
+    assert "resolve_template.py agents-template --json" in content
+    assert "AGENTS.md" in content
     meta = yaml.safe_load(content.split("---")[1])
     assert meta["name"] == "sdd-init"
     assert meta["metadata"]["pinned-source"] == SOURCE
