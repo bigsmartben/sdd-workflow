@@ -82,12 +82,7 @@ jobs:
 
           # Get commits since previous tag
           if [ -z "$PREVIOUS_TAG" ]; then
-            COMMIT_COUNT=$(git rev-list --count HEAD)
-            if [ "$COMMIT_COUNT" -gt 20 ]; then
-              COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges HEAD~20..HEAD)
-            else
-              COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges)
-            fi
+            COMMITS=$(git log -n 20 --pretty=format:"- %s" --no-merges)
           else
             COMMITS=$(git log --oneline --pretty=format:"- %s" --no-merges "$PREVIOUS_TAG"..HEAD)
           fi

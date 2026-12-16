@@ -242,18 +242,19 @@ git() {
 
 
 @requires_bash
-@pytest.mark.parametrize(("tag", "previous_tag", "commit_count", "release_exists"), [
-    ("v0.1.11", True, 2, False),
-    ("v0.2.0", True, 2, False),
-    ("v1.0.0", True, 2, False),
-    ("v1.2.3", False, 2, False),
-    ("v1.2.3", False, 22, False),
-    ("v1.2.3", True, 2, True),
-    ("v1.2", True, 2, False),
-    ("v1.2.3$(touch${IFS}injected)", True, 2, False),
-    ("v1.2.3`touch${IFS}injected`", True, 2, False),
+@pytest.mark.parametrize(("tag", "previous_tag", "commit_count", "release_exists", "merge_history"), [
+    ("v0.1.11", True, 2, False, False),
+    ("v0.2.0", True, 2, False, False),
+    ("v1.0.0", True, 2, False, False),
+    ("v1.2.3", False, 2, False, False),
+    ("v1.2.3", False, 22, False, False),
+    pytest.param("v1.2.3", False, 22, False, True, id="first-release-with-merged-history"),
+    ("v1.2.3", True, 2, True, False),
+    ("v1.2", True, 2, False, False),
+    ("v1.2.3$(touch${IFS}injected)", True, 2, False, False),
+    ("v1.2.3`touch${IFS}injected`", True, 2, False, False),
     pytest.param(
-        'v1.2.3";touch${IFS}injected;#', True, 2, False,
+        'v1.2.3";touch${IFS}injected;#', True, 2, False, False,
         marks=pytest.mark.skipif(
             sys.platform == "win32",
             reason="Windows disallows double quotes in loose-ref filenames",
@@ -261,7 +262,7 @@ git() {
     ),
 ])
 def test_release_workflow_simulation(
-    tmp_path, tag, previous_tag, commit_count, release_exists
+    tmp_path, tag, previous_tag, commit_count, release_exists, merge_history
 ):
     env = {
         **os.environ,
@@ -281,9 +282,19 @@ def test_release_workflow_simulation(
 
     git("init", "--quiet")
     for index in range(commit_count):
+        # Keep git log ordering stable when multiple commits land in one second.
+        env["GIT_COMMITTER_DATE"] = f"2000-01-01T00:00:{index:02d}+00:00"
         git("commit", "--quiet", "--allow-empty", "-m", f"Release change {index}")
         if previous_tag and index == 0:
             git("tag", "v0.1.0")
+        if merge_history and index == 0:
+            base = git("rev-parse", "HEAD").stdout.strip()
+            git("switch", "--quiet", "-c", "release-topic")
+    if merge_history:
+        # More than 20 reachable commits, but only two on the first-parent path.
+        git("checkout", "--quiet", "--detach", base)
+        env["GIT_COMMITTER_DATE"] = "2000-01-01T00:01:00+00:00"
+        git("merge", "--quiet", "--no-ff", "-m", "Merge release topic", "release-topic")
     git("tag", tag)
     git("checkout", "--quiet", "--detach", f"refs/tags/{tag}")
     _write_project_version(tmp_path, tag[1:])
@@ -362,9 +373,11 @@ gh() {
         notes = notes_path.read_text()
         assert f"github.com/bigsmartben/sdd-workflow@{tag}" in notes
         assert "## What's Changed" in notes
-        assert f"- Release change {commit_count - 1}" in notes
-        expected_count = min(commit_count, 20) if not previous_tag else commit_count - 1
-        assert notes.count("- Release change ") == expected_count
+        first_change = 1 if previous_tag else max(0, commit_count - 20)
+        changes = notes.split("## What's Changed\n\n", 1)[1].splitlines()
+        assert changes == [
+            f"- Release change {index}" for index in range(commit_count - 1, first_change - 1, -1)
+        ]
 
 
 def test_pinned_action_ref_accepts_uppercase_hex_sha():
