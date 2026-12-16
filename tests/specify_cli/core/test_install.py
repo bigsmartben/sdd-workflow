@@ -148,7 +148,7 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
 
     override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
     override.parent.mkdir(parents=True)
-    override.write_text("# Custom AGENTS.md\n", encoding="utf-8")
+    override.write_text("# Custom AGENTS.md\n", encoding="utf-8", newline="\n")
     overridden = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
