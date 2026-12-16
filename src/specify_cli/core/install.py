@@ -39,6 +39,10 @@ feature.json
 
 # Core install lock.
 core.lock
+
+# Local Harness identity and continuation state.
+connection/
+workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
 

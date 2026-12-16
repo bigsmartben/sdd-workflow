@@ -70,13 +70,19 @@ def configure(files, host, mode, pin, payload):
         old = entry(previous.get("prefix"), host, event) if previous else None
         desired = entry(prefix, host, event)
         kept = []
+        found = False
         for item in group:
+            if not isinstance(item, dict):
+                raise ValueError(f"Invalid {event} group")
             if item == old or item == desired:
+                if mode != "remove" and not found:
+                    kept.append(desired)
+                found = True
                 continue
             if "guard.py" in json.dumps(item) and f"hook {host}" in json.dumps(item):
                 raise ValueError(f"Modified SDD handler for {event}. Review manually.")
             kept.append(item)
-        if mode != "remove":
+        if mode != "remove" and not found:
             kept.append(desired)
         if kept:
             hooks[event] = kept

@@ -35,6 +35,13 @@ def test_merge_upgrade_remove(tmp_path, host):
             assert set(hooks) == set(events)
             assert len(hooks["Stop"]) == 2
             assert pin in hooks["Stop"][1]["hooks"][0]["command"]
+        # A user can add another handler after ours without changing its order.
+        changed = json.loads(config.read_bytes())
+        extra = {"hooks": [{"type": "command", "command": "later"}]}
+        changed["hooks"]["Stop"].append(extra)
+        config.write_text(json.dumps(changed))
+        user["hooks"]["Stop"].append(extra)
+        assert not connect.configure(files, host, "check", pin, pin.encode())["config_changed"]
         (tmp_path / connect.GUARD).write_bytes(b"custom")
         with pytest.raises(ValueError, match="edited"):
             connect.configure(files, host, "install", pin, b"new")

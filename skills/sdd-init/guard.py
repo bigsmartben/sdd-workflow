@@ -121,7 +121,8 @@ def handle(files, host, event):
         # A fresh human turn must never inherit automatic continuation.
         if bound:
             change(files, token, pause)
-        if re.search(r"\bsdd-wf-[a-z0-9-]+\b|\bworkflow run\b", event.get("prompt", "")):
+        if re.search(r"\bsdd-wf-[a-z0-9-]+\b|\bworkflow run\b|\bspeckit workflow\b",
+                     event.get("prompt", ""), re.IGNORECASE):
             return {"hookSpecificOutput": {
                 "hookEventName": kind,
                 "additionalContext": f"SDD session key for explicit workflow binding only: {token}",
