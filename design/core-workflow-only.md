@@ -74,6 +74,20 @@ instructions, including:
 - the implementation and UAT evidence expected by the current instructions;
 - every core command-to-template-to-script dependency.
 
+## Scenario entry points
+
+The frozen workflow remains available as `speckit`. Deliver calls it as
+a bound child. Explore explicitly requests Research. Refactor uses the same
+contract, Tasks and Implement responsibilities. Each bundled definition
+declares its entry input. The shared launcher reads engine actions and
+never duplicates the YAML graph. The ten atomic Skills remain independent.
+
+The global `sdd-init` Skill distributes optional client connection helpers.
+Only the Harness invokes them to manage its local configuration and
+session reminders. These live outside Core installation and orchestration.
+Core never interprets client events. [Scenarios](../docs/workflows/scenarios.md)
+describes the user-facing protocol, trust and manual fallback.
+
 ## Research task contract
 
 This Skill-level amendment supersedes the original two-type checklist,
@@ -110,8 +124,8 @@ confirmed alignment; `sdd-research` produces Constitution-governed,
 non-authoritative research snapshots across four architectural granularities
 (`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams,
 and test/coverage blind spots) plus orthogonal technical option evaluation
-(`TECH`) for Greenfield, Brownfield, or Hybrid repositories. Neither is a
-workflow stage, gate, or automatic hook.
+(`TECH`) for Greenfield, Brownfield, or Hybrid repositories. Neither is a stage of the frozen
+`speckit` cycle, gate, or automatic hook.
 
 For `constitution-sync`, Constitution sets scope and evidence gates and owns
 ratification. The Harness dispatches Research to maintain the repository
@@ -311,7 +325,7 @@ Harness-neutral Skill set that follows the open Agent Skills layout:
   Command handoffs are preserved as Core-owned data and rendered into the
   Skill without a Harness-specific format.
 
-The rendered SDD Skills do not call the engine; they call only the `.sdd/`
+The rendered atomic SDD Skills do not call the engine; they call only the `.sdd/`
 scripts. `sdd-init` places the rendered Skills; it does not re-render or
 rewrite them. Rendering is covered by deterministic tests.
 

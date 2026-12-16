@@ -23,3 +23,8 @@ If interrupted, use `workflow next <run-id> --json` with the same pin.
 The [CLI reference](workflows/cli.md) shows how the Harness reports each result
 and resumes a gate. The Skills can also be invoked individually using the
 Harness's native Skill invocation syntax.
+
+## Other entry points
+
+See [scenario workflows](workflows/scenarios.md) for exploration, delivery,
+refactoring, human decisions, interruption and manual recovery.

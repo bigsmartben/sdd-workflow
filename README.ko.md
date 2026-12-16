@@ -1,6 +1,6 @@
 # SDD Workflow
 
-SDD Workflow는 명세 기반 개발을 위한 Skill 10개와 재개 가능한 워크플로를 제공합니다.
+SDD Workflow는 명세 기반 개발을 위한 독립적인 Skill 10개와 [재개 가능한 워크플로 4개](docs/workflows/scenarios.md)를 제공합니다.
 엔진은 진행 상태를 저장하며, 코딩 에이전트(Harness)가 Skill을 실행하고 결과를 반환합니다.
 
 `uv`와 Git을 준비하고, 이 저장소에서 검증된 커밋 또는 태그를 사용하여 설치합니다.

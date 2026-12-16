@@ -38,3 +38,17 @@ Use [built-in steps](../workflow-steps/types.md) and their
 [expression syntax](expressions.md). There is no publishing, overlay,
 or plugin discovery step. Test branch and gate choices and resume behavior
 with a small run before using a new workflow on project work.
+
+## Bundled entries
+
+The package includes a shared `workflows/entry.md` and one directory per
+bundled workflow. Set `workflow.entry_input` to the name of a required
+string input. The directory and `workflow.id` must match. Supply a concise
+`workflow.description`. Include the directory in the wheel. Core validates
+the YAML before writing files and generates `sdd-wf-<id>` from the shared
+template. Local YAML files can still run directly without an entry.
+
+Command and prompt steps may opt into `require_evidence: true`. Successful
+reports then need at least one nonempty evidence path. The engine leaves
+the request pending on omission. Failure reports remain possible without
+an artifact. The Harness verifies contents and records actual outcomes.

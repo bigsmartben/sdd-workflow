@@ -386,3 +386,12 @@ The resulting feedback loop is deliberate:
 
 That boundary is what turns fast generation into a reviewable, evolvable
 development process.
+
+## Scenario entry points
+
+[Workflow Skills](docs/workflows/scenarios.md) coordinate existing roles.
+Explore records evidence without committing to a design. Deliver calls the
+original reviewed cycle. Refactor verifies an applicable reviewed contract
+or obtains one, records current behavior and asks for architecture approval
+before migration. Tasks owns planning and Implement owns execution and UAT.
+The Harness checks the results and evidence before reporting completion.
