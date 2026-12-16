@@ -18,7 +18,7 @@ PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234
 SKILLS = {
     f"sdd-{name}" for name in (
         "align", "analyze", "checklist", "clarify", "constitution", "converge",
-        "implement", "specify", "tasks",
+        "implement", "research", "specify", "tasks",
     )
 }
 
@@ -81,6 +81,14 @@ def test_wheel_contains_only_core(wheel):
     }
     assert "skills/sdd-init/SKILL.md" in assets
     assert "templates/agents-template.md" in assets
+    for research_template in (
+        "templates/research-system-template.md",
+        "templates/research-subsystem-template.md",
+        "templates/research-component-template.md",
+        "templates/research-module-template.md",
+        "templates/research-tech-template.md",
+    ):
+        assert research_template in assets
     for package in ("catalog", "function", "overlay", "step/catalog", "step/github", "step/init", "step/slot"):
         assert not any(p.startswith(f"{PREFIX}workflows/{package}/") for p in paths)
 
@@ -127,6 +135,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
     assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "align-template.md").read_text(encoding="utf-8")
+    research = (project / ".sdd" / "skills" / "sdd-research" / "SKILL.md").read_text(encoding="utf-8")
+    research_cmd, = re.findall(r"`([^`\n]+research-system-template --json)`", research)
+    for template_name in ("research-system-template", "research-module-template", "research-tech-template"):
+        cmd = research_cmd.replace("research-system-template", template_name)
+        resolved = json.loads(run(*shlex.split(cmd), cwd=project, env=env))
+        assert resolved["TEMPLATE_CONTENT"] == (
+            project / ".sdd" / "templates" / f"{template_name}.md"
+        ).read_text(encoding="utf-8")
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
     assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS
     assert engine("core", "status")["missing"] == []

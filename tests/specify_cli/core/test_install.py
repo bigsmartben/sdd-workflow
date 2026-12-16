@@ -68,10 +68,19 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-constitution",
         "sdd-converge",
         "sdd-implement",
+        "sdd-research",
         "sdd-specify",
         "sdd-tasks",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
+    for research_template in (
+        "research-system-template.md",
+        "research-subsystem-template.md",
+        "research-component-template.md",
+        "research-module-template.md",
+        "research-tech-template.md",
+    ):
+        assert (specify / "templates" / research_template).is_file()
     assert (specify / "templates" / "spec-template.md").is_file()
     assert not (tmp_path / "AGENTS.md").exists()
     assert not (specify / "templates" / "vscode-settings.json").exists()
@@ -143,7 +152,14 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
     assert payload["TEMPLATE_NAME"] == "agents-template"
     assert payload["TEMPLATE_CONTENT"] == installed_template
     assert "__SPECKIT_COMMAND_" not in payload["TEMPLATE_CONTENT"]
-    for skill_name in ("sdd-constitution", "sdd-align", "sdd-specify", "sdd-tasks", "sdd-implement"):
+    for skill_name in (
+        "sdd-constitution",
+        "sdd-align",
+        "sdd-research",
+        "sdd-specify",
+        "sdd-tasks",
+        "sdd-implement",
+    ):
         assert skill_name in payload["TEMPLATE_CONTENT"]
 
     override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
@@ -165,6 +181,66 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
     assert missing.returncode == 1
     assert not missing.stdout
     assert "agents-template" in missing.stderr
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_research_templates_resolve_and_support_override(tmp_path: Path) -> None:
+    _install(tmp_path)
+    skill = (tmp_path / ".sdd" / "skills" / "sdd-research" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    base_command, = re.findall(r"`([^`\n]+research-system-template --json)`", skill)
+
+    for template_name in (
+        "research-system-template",
+        "research-subsystem-template",
+        "research-component-template",
+        "research-module-template",
+        "research-tech-template",
+    ):
+        cmd = base_command.replace("research-system-template", template_name)
+        resolved = subprocess.run(
+            shlex.split(cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+            timeout=30, check=False,
+        )
+        assert resolved.returncode == 0, resolved.stderr
+        payload = json.loads(resolved.stdout)
+        installed_template = (
+            tmp_path / ".sdd" / "templates" / f"{template_name}.md"
+        ).read_text(encoding="utf-8")
+        assert payload["TEMPLATE_NAME"] == template_name
+        assert payload["TEMPLATE_CONTENT"] == installed_template
+        assert "__SPECKIT_COMMAND_" not in payload["TEMPLATE_CONTENT"]
+        assert "sequenceDiagram" in payload["TEMPLATE_CONTENT"]
+
+    override = tmp_path / ".sdd" / "templates" / "overrides" / "research-component-template.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("# Custom Component Research\n", encoding="utf-8", newline="\n")
+    cmp_cmd = base_command.replace("research-system-template", "research-component-template")
+    overridden = subprocess.run(
+        shlex.split(cmp_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert overridden.returncode == 0, overridden.stderr
+    assert json.loads(overridden.stdout)["TEMPLATE_CONTENT"] == "# Custom Component Research\n"
+
+    override.unlink()
+    (tmp_path / ".sdd" / "templates" / "research-component-template.md").unlink()
+    missing = subprocess.run(
+        shlex.split(cmp_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert missing.returncode == 1
+    assert not missing.stdout
+    assert "research-component-template" in missing.stderr
+
+    invalid_cmd = base_command.replace("research-system-template", "../research-system-template")
+    invalid = subprocess.run(
+        shlex.split(invalid_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        timeout=30, check=False,
+    )
+    assert invalid.returncode == 1
+    assert not invalid.stdout
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")

@@ -1,6 +1,6 @@
 # Core assets
 
-Core includes nine rendered Skills under `.sdd/skills/`, templates under
+Core includes ten rendered Skills under `.sdd/skills/`, templates under
 `.sdd/templates/`, Python project scripts under `.sdd/scripts/python/`,
 and the canonical `.sdd/workflows/speckit/workflow.yml`. Projects can
 provide template overrides under `.sdd/templates/overrides/`. No other

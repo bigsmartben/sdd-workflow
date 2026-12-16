@@ -84,8 +84,8 @@ Review locally modified Skills and any Harness copies before upgrading.
 4. **Expose only what the Harness needs.** If it already discovers
    `.sdd/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
-   project Skill directory. Expose all nine Skills; `sdd-align` is
-   explicitly invoked only, never a hook. Use the request's `skill` and
+   project Skill directory. Expose all ten Skills; `sdd-align` and
+   `sdd-research` are separately invoked Skills, never automatic hooks. Use the request's `skill` and
    `args` directly when possible; add a project-local mapping only if native
    dispatch requires one. Keep `AGENTS.md` as the single top-level instruction
    source; do not duplicate `AGENTS.md` or SDD workflow rules into
@@ -94,7 +94,7 @@ Review locally modified Skills and any Harness copies before upgrading.
    instruction file pointing to `AGENTS.md` (plus any native invocation
    details if required). Preserve unrelated content and ask before replacing
    any differing existing Skill or local guidance.
-5. **Verify and report.** Confirm all nine Skills are discoverable,
+5. **Verify and report.** Confirm all ten Skills are discoverable,
    `ENGINE workflow info speckit` loads, and `AGENTS.md` is valid (present,
    concise, no leftover template placeholders, indexes `.sdd/core.json`,
    `.sdd/memory/constitution.md`, and `.sdd/memory/domain.md`, plus any

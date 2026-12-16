@@ -75,10 +75,15 @@ instructions, including:
 
 ## Freeze Boundary
 
-Core also distributes `sdd-align` as a separately invoked
-conversation Skill. It maintains project-owned `.sdd/memory/domain.md`
-after confirmed alignment; it is not a workflow stage, gate, or automatic hook
-and does not change the eight baseline instructions or their handoffs.
+Core also distributes `sdd-align` and `sdd-research` as separately invoked
+Skills. `sdd-align` maintains project-owned `.sdd/memory/domain.md` after
+confirmed alignment; `sdd-research` produces Constitution-governed,
+non-authoritative research snapshots across four architectural granularities
+(`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams,
+and test/coverage blind spots) plus orthogonal technical option evaluation
+(`TECH`) for Greenfield, Brownfield, or Hybrid repositories. Neither is a
+workflow stage, gate, or automatic hook, and neither changes the eight baseline
+instructions or their handoffs.
 
 "Unchanged" means unchanged SDD semantics, not byte-identical files. Core
 removes community hooks and ships one Python implementation of its project

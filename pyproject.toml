@@ -34,6 +34,11 @@ packages = ["src/specify_cli"]
 "templates/constitution-template.md" = "specify_cli/core_pack/templates/constitution-template.md"
 "templates/prototype-template.md" = "specify_cli/core_pack/templates/prototype-template.md"
 "templates/quickstart-template.md" = "specify_cli/core_pack/templates/quickstart-template.md"
+"templates/research-component-template.md" = "specify_cli/core_pack/templates/research-component-template.md"
+"templates/research-module-template.md" = "specify_cli/core_pack/templates/research-module-template.md"
+"templates/research-subsystem-template.md" = "specify_cli/core_pack/templates/research-subsystem-template.md"
+"templates/research-system-template.md" = "specify_cli/core_pack/templates/research-system-template.md"
+"templates/research-tech-template.md" = "specify_cli/core_pack/templates/research-tech-template.md"
 "templates/spec-template.md" = "specify_cli/core_pack/templates/spec-template.md"
 "templates/tasks-template.md" = "specify_cli/core_pack/templates/tasks-template.md"
 # Command templates

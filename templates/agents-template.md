@@ -31,6 +31,7 @@
   - `__SPECKIT_COMMAND_SPECIFY__` freezes requirements, prototype behavior, and UAT contracts (`spec.md`, `prototype.html`, `quickstart.md`).
   - `__SPECKIT_COMMAND_TASKS__` derives traceable work packages (`tasks.md`) without prescribing implementation design.
   - `__SPECKIT_COMMAND_IMPLEMENT__` chooses the technical approach, executes work and UAT, and records verifiable evidence without rewriting the frozen contract.
+  - `__SPECKIT_COMMAND_RESEARCH__` is invoked on demand for Constitution-governed repository grounding (`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams, coverage blind spots) and technical option evaluation (`TECH`) as non-authoritative snapshots without advancing the workflow.
   - `__SPECKIT_COMMAND_ALIGN__` is opt-in only (explicit user invocation, never a hook) and never advances the workflow.
 - **Managed assets & overrides**: Never hand-edit Core-managed files under `.sdd/` (`core status --json` tracks them). Put project template overrides under `.sdd/templates/overrides/`.
 - **Agent & Harness rules**: [AGENT_COLLABORATION_AND_HARNESS_NOTES]

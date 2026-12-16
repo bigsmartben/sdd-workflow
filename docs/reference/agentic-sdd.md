@@ -34,6 +34,7 @@ After `sdd-init`, the Harness can invoke these Skills:
 | Skill | Purpose |
 | --- | --- |
 | `sdd-align` | On explicit request, discuss requirements or solutions using the project's terms |
+| `sdd-research` | On demand, produce Constitution-governed grounding (`SYS/SUB/CMP/MOD`) and technical evaluation (`TECH`) snapshots |
 | `sdd-constitution` | Establish or update project principles and the system boundary map |
 | `sdd-specify` | Define requirements, construction prototype, and pending UAT baseline |
 | `sdd-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
@@ -77,6 +78,45 @@ service** as the owner of the return reason:
    applicant. Expect the saved meaning, the named service, what it receives
    and when the result becomes visible. Without a new shared definition the
    glossary should not change. Neither invocation should create a feature.
+
+## `sdd-research`
+
+Invoke Research directly whenever you need factual repository grounding or
+cross-boundary technical evaluation before updating the constitution, planning
+tasks, or changing existing code. It is governed by `.sdd/memory/constitution.md`
+(citing ratified principles, evidence gates, and `SYS/SUB/CMP` IDs by reference
+without duplicating Constitution prose), separates research-phase verified
+facts from downstream implementation/UAT evidence obligations, and supports
+**Brownfield**, **Greenfield**, and **Hybrid** repositories. Research selects
+one of five templates through `resolve_template.py` (honoring
+`.sdd/templates/overrides/`):
+
+- **L1 (`SYS-*`)** — `research-system-template.md`: repository profile,
+  observed system mapping, domain data ownership, external API surfaces,
+  cross-system sequence diagrams, global verification/coverage gate inventory,
+  and constitution drift.
+- **L2 (`SUB-*`)** — `research-subsystem-template.md`: component topology,
+  cross-subsystem shared data models, sub-to-sub contracts, collaboration
+  sequence diagrams, coupling hotspots, and subsystem verification/coverage
+  configuration.
+- **L3 (`CMP-*`)** — `research-component-template.md`: fourth-level `MOD-*`
+  breakdown, component Data Model, Component API Contracts, feature/component
+  sequence diagrams, Requirement-to-Code Delta, reusable modules, and component
+  test/coverage baselines and blind spots.
+- **L4 (`MOD-*`)** — `research-module-template.md`: source-level verified data
+  structures, exact module signatures and side effects, call-chain sequence
+  diagrams, reusable helpers, guardrails, and observed pre-change test and
+  scoped coverage baselines with untested branch blind spots.
+- **`TECH`** — `research-tech-template.md`: orthogonal technical evaluation and
+  feasibility research against cited Constitution and hard constraints, with
+  dated evidence sources, candidate comparison matrix, reversibility/exit cost,
+  and a non-authoritative recommendation.
+
+Research snapshots are non-authoritative evidence written to
+`.sdd/memory/research/` (repository-level) or `<FEATURE_DIR>/research/`
+(feature-level). Research never modifies source code, tests, dependencies,
+`.sdd/memory/constitution.md`, or frozen feature contracts, and never advances
+the workflow.
 
 ## `sdd-constitution`
 
