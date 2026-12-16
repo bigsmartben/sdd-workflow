@@ -78,8 +78,8 @@ sequenceDiagram
 
 - **Recommended Direction**: `[Preferred option and concise rationale grounded in verified facts]`
 - **Disqualified / Deferred Options**: `[Options ruled out and exact blocking constraint]`
-- **Needs Human / Governance Decision**: `[Any Constitution amendment, license approval, new external dependency, or trade-off requiring explicit user confirmation]`
-- **Left Open for `__SPECKIT_COMMAND_IMPLEMENT__`**: `[Reversible internal design and implementation details deliberately not locked here]`
+- **Required approvals**: `[Cite an explicit governing rule or permission, or none. Risk alone creates no approval gate.]`
+- **Left Open for `__SPECKIT_COMMAND_IMPLEMENT__`**: `[Final selection and implementation details within the frozen contract and Constitution]`
 
 ## Downstream Evidence Obligations
 

@@ -35,12 +35,12 @@ You **MUST** consider the user input before proceeding (if not empty).
      visible behavior/state contract
    - **Required**: `quickstart.md` for `UAT-*`, ordered user actions, expected
      results, requirement references, prototype references, and pending state
-   - **IF EXISTS**: `/memory/constitution.md` for governing constraints
+   - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints
    - Treat `spec.md`, `prototype.html`, and `quickstart.md` as read-only
      authority. Task may create or replace only `tasks.md`; it must never
      "repair" the source contract or alter UAT expectations.
    - Do not read or infer a technical plan from `plan.md`, data-model documents,
-     API contracts, research files, the current implementation, or unstated
+     API contracts, the current implementation, or unstated
      repository conventions. Implement owns those decisions.
 
 3. **Validate before generation**:
@@ -61,6 +61,10 @@ You **MUST** consider the user input before proceeding (if not empty).
      `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
 
 4. **Derive work packages**:
+   - Apply Research planning below after source validation. Read existing
+     `tasks.md` before assigning IDs. On reruns match unchanged obligations
+     by exact refs and outcome, retaining IDs, completion and evidence. For an Implement handoff use incremental
+     planning only, even when the original template predates research.
    - Translate user stories and requirements into independently deliverable
      outcomes in priority order.
    - Use `[BUILD]` tasks for delivery obligations and `[UAT]` tasks for one
@@ -70,21 +74,24 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Never choose or imply a language, framework, library, database, protocol,
      architecture, class/component boundary, API shape, test framework, or
      repository file path.
-   - Use only the frozen contract's terminology. Do not copy long source
+   - Use frozen terminology for delivery outcomes. Do not copy long source
      passages when a stable ID or exact prototype anchor is sufficient.
 
 5. **Generate dependencies and execution order**:
-   - Express dependencies by task ID using minimal direct contract
-     prerequisites (`none` when a work package has no prerequisite).
-   - Order task IDs (`T001`, `T002`, ...) in a valid topological execution
-     order so every dependency references only an earlier task ID (no forward
-     dependencies or cycles).
+   - Use minimal direct prerequisites (`none` for roots). Assign new IDs
+     from the maximum existing ID plus one (start at `T001`). Never renumber
+     or recycle IDs. A higher-numbered prerequisite is valid.
+   - Validate the complete graph before writing. Reject duplicate IDs,
+     missing dependencies, self-dependencies and cycles. Derive a topological
+     execution order from `Depends`, using priority then ID among ready peers.
    - Group shared obligations only when one deliverable can satisfy multiple
      stories without changing the priority/delivery boundary.
    - Every `[UAT]` task must depend only on the `[BUILD]` tasks needed to make
      its scenario observable and must identify the matching `UAT-*`.
 
 6. **Prove complete coverage before writing**:
+   - Research never counts as delivery coverage. Exclude it from all
+     fulfillment totals, including SC, while validating its source refs.
    - Every `FR-*` maps to at least one `[BUILD]` task.
    - Every `SC-*` maps to at least one task with an observable completion
      condition. When an outcome cannot be fully observed until operation,
@@ -111,11 +118,52 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Dependencies and execution order expressed at work-package level
    - An incremental delivery strategy based on completed observable outcomes
 
+For incremental requests, apply steps 4-7 to the affected work only and
+validate the combined result. Do not regenerate unrelated phases.
+
+## Research planning
+
+1. Match each material unknown to frozen refs and a stable subject (boundary,
+   module or decision question). Inspect relevant snapshots in
+   `.sdd/memory/research/` and `<FEATURE_DIR>/research/` even if absent from
+   `AVAILABLE_DOCS`. Treat them as evidence only. Verify cited anchors,
+   versions, applicable constraints and scope against current sources. Read
+   only what is needed for verification. Never derive requirements or
+   prescribe implementation from these sources.
+2. Record sufficient evidence in the Research evidence section of `tasks.md`
+   against its consumers. For partial, stale or conflicting evidence isolate
+   the disputed or missing facts. A missing snapshot alone does not justify
+   new work. Leave routine local checks to Implement.
+3. For a material gap add a `[RESEARCH]` prerequisite in the owning story
+   or shared phase. Choose the narrowest sufficient mode (SYS system, SUB
+   subsystem, CMP component, MOD module). Use TECH when alternatives materially
+   affect feasibility, boundaries or migration cost and current evidence
+   cannot decide. State a neutral question and the evidence needed to answer
+   it. Share one prerequisite across consumers with the same question and
+   constraints. Link BUILD to it via `Depends`. Research may depend on prior
+   research, never on delivery. Keep UAT dependencies BUILD-only.
+
+### Incremental planning
+
+On a request from `__SPECKIT_COMMAND_IMPLEMENT__`, check the original selection,
+affected IDs, refs, observed blocker and evidence against the current file.
+For a matching pending question reuse the existing ID. For a completed answer
+that has gone stale, retain its history and add one refresh linked to its
+prior evidence. When a finding leads to TECH, make the evaluation depend on
+the investigation and the affected BUILD depend on the evaluation.
+Replace only affected pending dependency edges, updating
+their evidence links and order notes. If fresh evidence resolves the gap,
+return its citation without adding work. Preserve all other tasks, IDs,
+checkboxes, UAT records and evidence. Revalidate the whole graph and coverage
+before applying the delta. On conflict leave the file intact and report the
+blocker. Return changed IDs, prerequisite edges and citations to the Harness
+for the same invocation. Do not start another workflow or fan out handoffs.
+
 ## Completion Report
 
 Output path to generated tasks.md and summary:
 - Total task count
-- Task count by `[BUILD]` and `[UAT]`
+- Task count by `[RESEARCH]`, `[BUILD]` and `[UAT]`, with reused evidence and gaps
 - Task count per user story and cross-story work
 - Dependency overview (independent root tasks with `Depends: none` and cross-phase dependencies)
 - Coverage totals for FR, SC, prototype anchors, and UAT
@@ -151,18 +199,18 @@ Every task MUST strictly follow this format:
 **Format Components**:
 
 1. **Checkbox**: ALWAYS start with `- [ ]` (markdown checkbox)
-2. **Task ID**: Sequential number (T001, T002, T003...) in valid dependency
-   execution order (dependencies must reference only earlier task IDs; no
-   forward references or cycles)
+2. **Task ID**: Stable numeric ID (`T001`, `T002`, ...) independent of execution order.
 3. **[Story] label**: REQUIRED for user story phase tasks only
    - Format: [US1], [US2], [US3], etc. (maps to user stories from spec.md)
    - User Story phases: MUST have story label
    - Cross-story requirements: NO story label unless one story owns the work
    - UAT tasks: include the story label when the UAT belongs to one story
 4. **Type**: Exactly one of:
+   - `[RESEARCH]` for an evidence question. Insert `Mode: <value>` before
+     `Refs` only for this type. Choose one of SYS, SUB, CMP, MOD or TECH.
    - `[BUILD]` for a deliverable or verification-enabling obligation
    - `[UAT]` for executing one frozen `UAT-*` scenario
-5. **Description**: Clear requirement-level deliverable without implementation
+5. **Description**: Evidence question or clear requirement-level deliverable without implementation
    choices.
 6. **Refs**: One or more exact IDs/anchors, such as `FR-001`, `SC-002`,
    `US1`, `proto:<data-spec-ref>`, or `UAT-003`.
@@ -178,6 +226,16 @@ No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
 describe the outcome and leave the technical decision to Implement. Implement
 owns the paths and all other realization choices.
+
+**Research example** (omit when evidence suffices):
+
+```text
+- [ ] T008 [US1] [RESEARCH] Can export meet the memory limit? | Mode: CMP | Refs: FR-001, SC-003 | Depends: none | Done when: a cited baseline establishes whether the limit is met
+```
+
+Record citations separately from checklist lines. A conclusive negative
+answer satisfies the question but blocks delivery until a compliant approach
+exists. Follow the Research evidence format in the template.
 
 **Examples**:
 
