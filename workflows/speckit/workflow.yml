@@ -1,6 +1,7 @@
 schema_version: "1.0"
 workflow:
   id: "speckit"
+  entry_input: spec
   name: "Full SDD Cycle"
   version: "2.0.0"
   author: "GitHub"

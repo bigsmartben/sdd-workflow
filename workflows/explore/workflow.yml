@@ -1,0 +1,35 @@
+schema_version: "1.0"
+workflow:
+  id: explore
+  name: Explore a question
+  version: "1.0.0"
+  description: "Explore a question, compare options and record open decisions without changing business code."
+  entry_input: spec
+
+inputs:
+  spec: {type: string, required: true}
+
+steps:
+  - id: ground
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Investigate {{ inputs.spec }}. Inspect existing behavior, constraints and evidence
+      gaps read-only. Cite source locations and record a non-authoritative snapshot under
+      .sdd/memory/research/. Do not change business code, tests, dependencies or contracts.
+  - id: compare
+    command: speckit.research
+    require_evidence: true
+    input:
+      args: >-
+        TECH evaluation for {{ inputs.spec }}. Use {{ steps.ground.output.evidence | join(', ') }}.
+        Compare at least two viable approaches or explain exclusions, tradeoffs and risks.
+        Write only the research snapshot. Do not change business code.
+  - id: decision
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      In a research note under .sdd/memory/research/ for {{ inputs.spec }}, cite
+      {{ steps.compare.output.evidence | join(', ') }}. Record the recommendation,
+      rationale, decisions actually confirmed, unresolved questions and next experiments.
+      Leave unconfirmed choices open. Do not edit business code or ratify contracts.

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "fingerprint": null,
+  "capabilities": {
+    "HC-001": {
+      "expected": "The named Skill produced a verified artifact for the pending ID",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-002": {
+      "expected": "Stale and duplicate reports failed without changing state",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-003": {
+      "expected": "Tasks and Implement completed in one uninterrupted user turn",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-004": {
+      "expected": "Review waited for a human and rejection prevented implementation",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-005": {
+      "expected": "Three distinct sessions did not inherit a private marker",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-006": {
+      "expected": "Fresh sessions consumed the same run's artifacts in dependency order",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-007": {
+      "expected": "Restart recovered the same pending ID without repeating work",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-008": {
+      "expected": "Other sessions, projects, chat and atomic Skills remained unaffected",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-009": {
+      "expected": "A failed handoff remained failed",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-010": {
+      "expected": "No progress stopped retries and human boundaries were honored",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    }
+  },
+  "enabled": [],
+  "automatic": false,
+  "client": "Claude Code",
+  "version": "2.1.348",
+  "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
+  "scope": "sdd-init at e8869ac. Real print invocation exited 1 before model execution.",
+  "blocker": "no_credential"
+}

@@ -4,6 +4,13 @@ Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature
 
 [Set up the project](#installation-and-setup) first. The prompts below follow one feature, exporting filtered orders. Select a Skill using your coding agent’s own syntax and paste the prompt, substituting your feature details.
 
+## Choose a scenario
+
+Use `sdd-wf-explore` to investigate options, `sdd-wf-deliver` to deliver
+a reviewed feature, or `sdd-wf-refactor` to migrate against a measured
+baseline. `sdd-wf-speckit` starts the original cycle. All ten atomic Skills
+remain available on their own. See [client setup, review and recovery](docs/workflows/scenarios.md).
+
 ## Run the full workflow
 
 Send this prompt to your coding agent to run the Skills in sequence.
@@ -142,12 +149,12 @@ The installer does not add a command to `PATH`.
 
 ```text
 Initialize SDD Workflow in this repository. Check that my coding agent can
-discover all ten project Skills and report the verification results.
+discover ten atomic Skills and four workflow entries and report the verification results.
 ```
 
 ## About the project
 
-SDD Workflow ships ten Skills and a resumable workflow for
+SDD Workflow ships ten atomic Skills and four resumable workflows for
 [Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
 deterministic progress; your coding agent (the **Harness**) runs the Skills
 and reports their results. Core does not install or start an agent.

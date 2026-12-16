@@ -206,3 +206,30 @@ def render_skills(
             for path in files.iterdir(".", select=lambda name: Path(name).match("*.md"))
             if stat.S_ISREG(files.stat(path).st_mode)
         ]
+
+
+def render_workflow_entry(
+    workflow_id: str, content: str, template: str, version: str | None,
+) -> RenderedSkill:
+    """Derive a launcher from validated YAML metadata, never from step order."""
+    from ..workflows._storage import is_workflow_id
+    from ..workflows.engine import WorkflowDefinition, validate_workflow
+
+    definition = WorkflowDefinition.from_string(content)
+    errors = validate_workflow(definition)
+    if errors:
+        raise ValueError(f"{workflow_id}: {' '.join(errors)}")
+    if definition.id != workflow_id or not is_workflow_id(workflow_id):
+        raise ValueError(f"Invalid or mismatched workflow ID: {workflow_id}")
+    key = definition.data["workflow"].get("entry_input")
+    if (not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key)
+            or key not in definition.inputs or definition.inputs[key].get("type") != "string"
+            or definition.inputs[key].get("required") is not True):
+        raise ValueError(f"{workflow_id}: entry_input must name a required string input")
+    name = f"sdd-wf-{workflow_id}"
+    description = definition.description
+    if len(name) > 64 or not isinstance(description, str) or not 1 <= len(description.strip()) <= 1024:
+        raise ValueError(f"{workflow_id}: invalid Skill name or description")
+    header = render_frontmatter(name, description, f"workflows/{workflow_id}/workflow.yml", version)
+    body = template.replace("{{NAME}}", name).replace("{{ID}}", workflow_id).replace("{{INPUT}}", key)
+    return RenderedSkill(name, f"---\n{header}\n---\n\n{body}")

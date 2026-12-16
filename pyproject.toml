@@ -48,7 +48,11 @@ packages = ["src/specify_cli"]
 "skills/sdd-init" = "specify_cli/core_pack/skills/sdd-init"
 # Harness handoff contracts
 "contracts" = "specify_cli/core_pack/contracts"
-# Canonical Core workflow
+# Core workflow definitions and shared entry Skill
+"workflows/entry.md" = "specify_cli/core_pack/workflows/entry.md"
+"workflows/deliver" = "specify_cli/core_pack/workflows/deliver"
+"workflows/explore" = "specify_cli/core_pack/workflows/explore"
+"workflows/refactor" = "specify_cli/core_pack/workflows/refactor"
 "workflows/speckit" = "specify_cli/core_pack/workflows/speckit"
 
 [project.optional-dependencies]

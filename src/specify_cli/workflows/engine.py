@@ -1112,7 +1112,21 @@ class WorkflowEngine:
         the run's pending step request; otherwise ``HandoffError`` is raised
         before the run state changes.
         """
+        from ..file_helper import FileHelper
+
         self._execution_state.set(None)
+        RunState._validate_run_id(run_id)
+        # Keep locks outside checkpoint directories. A rejected resume must
+        # leave every run artifact untouched, including on older installs.
+        storage = Path(".sdd", "workflows")
+        with FileHelper(self.project_root) as files:
+            files.stat(storage / "runs" / run_id / "state.json")
+            with files.exclusive_lock(storage / f".{run_id}.lock"):
+                return self._resume_locked(run_id, inputs, outcome)
+
+    def _resume_locked(
+        self, run_id: str, inputs: dict[str, Any] | None, outcome: dict[str, Any] | None,
+    ) -> RunState:
         state = RunState.load(run_id, self.project_root)
         self._execution_state.set(state)
         if outcome is not None:

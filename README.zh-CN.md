@@ -4,6 +4,20 @@
 
 下面以「导出筛选后的订单」为例。首次使用请先看[安装与初始化](#安装与初始化)。在编码助手中按它支持的方式选择技能，再粘贴提示词。把示例中的订单场景换成你的需求即可。
 
+## 选择场景
+
+| 入口 | 适用场景 |
+| --- | --- |
+| `sdd-wf-explore` | 比较方案，记录已有决策和未决问题，默认不改业务代码 |
+| `sdd-wf-deliver` | 审核规格后自动拆解任务、实现并验证 |
+| `sdd-wf-refactor` | 复用已审核契约，确认架构和基线后分阶段迁移，比较回归结果 |
+| `sdd-wf-speckit` | 启动原有 `speckit` 流程 |
+
+在 Codex CLI 输入 `$sdd-wf-deliver`，在 Claude Code 输入 `/sdd-wf-deliver`，后面写上需求。
+审核时选择 `approve` 或 `reject`。中断后把原运行 ID 交给同一入口恢复。
+Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`，先核对已有证据。
+参见[客户端配置、人工审核和恢复](docs/workflows/scenarios.md)。
+
 ## 从需求到验收
 
 想让助手按顺序调用技能，直接发送这段话：
@@ -125,12 +139,12 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 **`sdd-init` · 首次在仓库中使用 SDD Workflow**
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现全部 10 个项目技能，并报告验证结果。
+请在当前仓库初始化 SDD Workflow，检查编码助手能否发现10 个原子技能和 4 个工作流入口，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十个用于规格驱动开发的 Skill，以及可暂停和恢复的工作流。
+SDD Workflow 提供十个可独立调用的原子 Skill 和四个可暂停、恢复的工作流入口。
 引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
 本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。

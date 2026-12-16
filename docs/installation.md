@@ -10,14 +10,14 @@ unqualified PyPI package belongs to a different repository.
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-This one `uvx` command writes `sdd-init/SKILL.md` to `~/.agents/skills/`;
+This one `uvx` command writes `sdd-init/SKILL.md` and its Python connection helpers to `~/.agents/skills/`;
 you do not need to install a global CLI first. Supply
 `--dest <directory>` to choose the global Skills location for your Harness.
 Only this Skill is installed globally. The installer embeds the Git URL and
 resolved commit so project commands remain tied to the intended engine.
 
 Open the target project in the Harness and run `sdd-init`. It installs
-Core and its ten project Skills under `.sdd/` when Core is absent,
+Core, ten atomic Skills and four generated workflow entries under `.sdd/` when Core is absent,
 managed files are missing, or you approve a pin change. At the same pin,
 an installation with no missing managed files is reused without rerunning
 the installer; locally modified files are reported, not overwritten.
@@ -44,3 +44,13 @@ or newer through `uv run --no-project`, without using or changing the host
 project's Python environment. Core does not require Bash or PowerShell.
 The first invocation may download an interpreter or tool environment;
 Spec Kit does not install a command on `PATH`.
+
+## Client setup
+
+Use the default global Skill directory for Codex or pass
+`--dest ~/.claude/skills` for Claude Code. On Windows use the expanded
+absolute directory for the selected client. Run `sdd-init` separately in
+each client. Verify all four workflows with `workflow list` and
+`workflow info <id>`. Check the ten standalone Skills independently.
+The optional [project connection](workflows/scenarios.md#connect-the-client)
+covers registration, approval, a real Stop test and the manual fallback.

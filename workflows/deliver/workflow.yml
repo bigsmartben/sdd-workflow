@@ -1,0 +1,19 @@
+schema_version: "1.0"
+workflow:
+  id: deliver
+  name: Deliver a feature
+  version: "1.0.0"
+  description: "Deliver a feature through human specification review, task planning, implementation and UAT."
+  entry_input: spec
+
+inputs:
+  spec: {type: string, required: true}
+  speckit_review_spec_verdict: {type: string, default: ""}
+
+steps:
+  - id: delivery
+    type: workflow
+    workflow: speckit
+    input:
+      spec: "{{ inputs.spec }}"
+      speckit_review_spec_verdict: "{{ inputs.speckit_review_spec_verdict }}"

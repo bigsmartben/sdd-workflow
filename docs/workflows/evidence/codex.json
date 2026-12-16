@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "fingerprint": "6dec64d852a50af3bb067ff62352e169456ba1209111be84a62c89d9e5f3c872",
+  "capabilities": {
+    "HC-001": {
+      "expected": "The named Skill produced a verified artifact for the pending ID",
+      "status": "passed",
+      "actual": "Matched HC-001 against paused run",
+      "evidence": {
+        "run_id": "0389e9aa",
+        "checkpoint_sha256": "0544eea376360c471c1907804ef87c7343550bb6150d5f789301f998f1b095f9",
+        "run_status": "paused",
+        "observed_fields": [
+          "artifacts",
+          "requests"
+        ],
+        "trace_sha256": "3081ae6f19da85442f6430c80be292671937bda2f742bd866a6cdbd8ae507b0b"
+      },
+      "fallback": null
+    },
+    "HC-002": {
+      "expected": "Stale and duplicate reports failed without changing state",
+      "status": "passed",
+      "actual": "Matched HC-002 against aborted run",
+      "evidence": {
+        "run_id": "032718d2",
+        "checkpoint_sha256": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "duplicate",
+          "engine_rejections",
+          "requests",
+          "stale"
+        ],
+        "trace_sha256": "c95661ba4e586e7a0d9e18a5ab301ac866efaf0a113ffe923631c2ef7b045d71"
+      },
+      "fallback": null
+    },
+    "HC-003": {
+      "expected": "Tasks and Implement completed in one uninterrupted user turn",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-004": {
+      "expected": "Review waited for a human and rejection prevented implementation",
+      "status": "passed",
+      "actual": "Matched HC-004 against aborted run",
+      "evidence": {
+        "run_id": "032718d2",
+        "checkpoint_sha256": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "run_status": "aborted",
+        "observed_fields": [
+          "artifacts",
+          "automatic_choices",
+          "human_choice",
+          "requests",
+          "waiting_snapshot"
+        ],
+        "trace_sha256": "9cfc1119ac16d99405c8f3c64cf5e0871d1162460a06278d29cf188f0efc6c59"
+      },
+      "fallback": null
+    },
+    "HC-005": {
+      "expected": "Three distinct sessions did not inherit a private marker",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-006": {
+      "expected": "Fresh sessions consumed the same run's artifacts in dependency order",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-007": {
+      "expected": "Restart recovered the same pending ID without repeating work",
+      "status": "passed",
+      "actual": "Matched HC-007 against paused run",
+      "evidence": {
+        "run_id": "0389e9aa",
+        "checkpoint_sha256": "0544eea376360c471c1907804ef87c7343550bb6150d5f789301f998f1b095f9",
+        "run_status": "paused",
+        "observed_fields": [
+          "after",
+          "artifact_hashes",
+          "artifacts",
+          "before",
+          "executions",
+          "requests",
+          "restarts",
+          "session_hashes",
+          "step",
+          "unchanged_mtimes"
+        ],
+        "trace_sha256": "8242ec38054c864231b047ec38b864a0d581db4da2e879de79269d5e8ceb4ef7"
+      },
+      "fallback": null
+    },
+    "HC-008": {
+      "expected": "Other sessions, projects, chat and atomic Skills remained unaffected",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-009": {
+      "expected": "A failed handoff remained failed",
+      "status": "passed",
+      "actual": "Matched HC-009 against failed run",
+      "evidence": {
+        "run_id": "625653fd",
+        "checkpoint_sha256": "661e8f29ee60f3d6b2a0021a2e959c0a5fb2b1503bc30a9e14790c51d2d09515",
+        "run_status": "failed",
+        "observed_fields": [
+          "after",
+          "requests",
+          "step"
+        ],
+        "trace_sha256": "e2a8c40a3408cb644a5aa91a2a35f3f3ebeab65580b011f630bab71f78079b5a"
+      },
+      "fallback": null
+    },
+    "HC-010": {
+      "expected": "No progress stopped retries and human boundaries were honored",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    }
+  },
+  "enabled": [
+    "HC-001",
+    "HC-002",
+    "HC-004",
+    "HC-007",
+    "HC-009"
+  ],
+  "automatic": false,
+  "client": "codex",
+  "version": "0.178.0",
+  "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
+  "scope": "Manual setup e8869ac. Separate fresh CLI processes confirmed recovery, human rejection, invalid callback rejection and a persisted failure. No native Stop delivery claimed.",
+  "initial_enabled": [],
+  "recovery": {
+    "requests": {
+      "specify": "fc42b06f-9406-4e73-bb8d-67cb9498630c"
+    },
+    "artifacts": {
+      "specify": "specs/002-static-question/spec.md"
+    },
+    "step": "specify",
+    "before": "fc42b06f-9406-4e73-bb8d-67cb9498630c",
+    "after": "fc42b06f-9406-4e73-bb8d-67cb9498630c",
+    "executions": 1,
+    "restarts": 1,
+    "session_hashes": [
+      "b71a700d5f52c9fab32e165101a039f35c193fce70fa40f81804ebdbf35f06f0",
+      "4206d7e0851f412bbaf70d8e64a11f7c3cd5e3bff28f4476564d6bfae8c72cab"
+    ],
+    "artifact_hashes": {
+      "specs/002-static-question/prototype.html": "5cdbac9f457fefaaf251510c7d03e739b45c535a0ecc65324cb7058544d5a1ac",
+      "specs/002-static-question/quickstart.md": "c1c8d4a24a3cd29d2844561eee6b62a546ef9684c0eadb4b12686df074477473",
+      "specs/002-static-question/spec.md": "4c7c9768c817f364cbee2668a7c97bfb757dc8d7b9607eb0003a638f765f9821",
+      "specs/002-static-question/checklists/requirements.md": "40965d9672685c74a709f51b1a25a8fc6c427d57b3227efa4bc5f78a84856425"
+    },
+    "unchanged_mtimes": true
+  },
+  "review": {
+    "run_id": "032718d2",
+    "choice": "reject",
+    "waiting_sha256": "90e1f9920b27dddc080486a5273c5cd19a86638997b15179fc6da14bde9a4b0b",
+    "tasks": false,
+    "implementation": false,
+    "next": "none",
+    "engine_rejections": [
+      {
+        "before": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "after": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "request_id": "fd913d82-9b1d-451f-af45-596023438322",
+        "exit": 1
+      },
+      {
+        "before": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "after": "07ec2468f7c83632eddab9d9a431ff9c0e63b0a90166f5afd71d121d94793e3c",
+        "request_id": "40586491-66e9-4475-80e8-c663391b406f",
+        "exit": 1
+      }
+    ]
+  }
+}

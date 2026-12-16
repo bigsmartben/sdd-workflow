@@ -70,7 +70,10 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("contracts/")} == {
         "contracts/step-outcome.schema.json", "contracts/step-request.schema.json",
     }
-    assert {p for p in assets if p.startswith("workflows/")} == {"workflows/speckit/workflow.yml"}
+    assert {p for p in assets if p.startswith("workflows/")} == {
+        "workflows/entry.md", "workflows/speckit/workflow.yml",
+        "workflows/deliver/workflow.yml", "workflows/explore/workflow.yml", "workflows/refactor/workflow.yml",
+    }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
@@ -79,7 +82,9 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("commands/")} == {
         f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
     }
-    assert "skills/sdd-init/SKILL.md" in assets
+    assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
+        "skills/sdd-init/SKILL.md", "skills/sdd-init/guard.py", "skills/sdd-init/verify.py",
+    }
     assert "templates/agents-template.md" in assets
     for research_template in (
         "templates/research-system-template.md",
@@ -115,6 +120,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert list(project.iterdir()) == []
     init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
     assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
+    assert (global_skills / "sdd-init/verify.py").is_file()
+    assert (global_skills / "sdd-init/guard.py").is_file()
 
     def engine(*args, expected=0):
         return json.loads(run("uvx", "--from", str(wheel), "sdd", *args, "--json",
@@ -144,7 +151,12 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
             project / ".sdd" / "templates" / f"{template_name}.md"
         ).read_text(encoding="utf-8")
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
-    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS
+    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
+        "sdd-wf-deliver",
+        "sdd-wf-explore",
+        "sdd-wf-refactor",
+        "sdd-wf-speckit",
+    }
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
     start = engine("workflow", "run", "speckit", "--input", "spec=Verify a local delivery")

@@ -38,10 +38,13 @@ class HandoffError(ValueError):
 
 
 def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
-    return [
+    errors = [
         f"'{field}' is not supported; command and prompt execution belongs to the Harness"
         for field in sorted(REMOVED_STEP_FIELDS.intersection(config))
     ]
+    if not isinstance(config.get("require_evidence", False), bool):
+        errors.append("'require_evidence' must be a boolean")
+    return errors
 
 
 def skill_name(command: str) -> str:
@@ -85,6 +88,9 @@ def handoff_step(
     previous = previous if isinstance(previous, dict) else None
     outcome = state.get("outcome")
     output = {**base_output, "dispatched": False, "handoff": True}
+
+    if config.get("require_evidence") is True:
+        output["require_evidence"] = True
 
     if previous is not None and isinstance(outcome, dict):
         completed = outcome["status"] == "completed"
@@ -265,4 +271,10 @@ def check_outcome(state: Any, outcome: dict[str, Any]) -> dict[str, Any]:
             f"Request {outcome['request_id']!r} is not the pending request of run "
             f"{state.run_id!r}; the pending request is {request['request_id']!r}."
         )
+    if outcome["status"] == "completed" and not outcome.get("evidence"):
+        from ._execution import active_step
+
+        _, node, _ = active_step(state.execution)
+        if node["result"]["output"].get("require_evidence"):
+            raise HandoffError("This request requires --evidence for successful completion.")
     return request

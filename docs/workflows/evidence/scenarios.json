@@ -1,0 +1,111 @@
+{
+  "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
+  "client": "Codex CLI 0.178.0",
+  "pin": "0f1e38f",
+  "runs": {
+    "explore": {
+      "run_id": "c077e3c7",
+      "checkpoint_sha256": "a68052f2a52ff1b07389340319571ad3c6ec216a0e39b38122a0027056000790",
+      "workflow": "explore",
+      "status": "completed",
+      "terminal_next": "done",
+      "human_choice": null,
+      "steps": [
+        "ground",
+        "compare",
+        "decision"
+      ],
+      "artifacts": {
+        ".sdd/memory/research/first-colon-observations.md": "75a1ae75e21c2d0d089f868039a2f69b5acda5e7c283dc96a59269a0b06923d3",
+        ".sdd/memory/research/tech-first-colon.md": "41734d68ee5736fabc4a9498222e4b2363b9ef48bc1b58664547a925ea1f879d",
+        ".sdd/memory/research/first-colon-decision.md": "1d39a0496d9c923b49244ec3d5745d9b677899f5c28adeb5e02fc4aa57790fc8"
+      }
+    },
+    "deliver": {
+      "run_id": "d277be55",
+      "checkpoint_sha256": "73f8c88aa5bf00b054564bf23acefeb553711cea2b7ff60c483106a1609f980b",
+      "workflow": "deliver",
+      "status": "aborted",
+      "terminal_next": "none",
+      "human_choice": "reject",
+      "waiting_sha256": "8ef38994c9519fd2b10bbcf9d75b9f10b0242e4b86f3587c54d8258d907eef8c",
+      "gate": "delivery/review-spec",
+      "tasks": false,
+      "implementation": false,
+      "contract_files_unchanged": 4,
+      "verdict_engine_exit": 1
+    },
+    "refactor": {
+      "run_id": "6d8ad5c8",
+      "checkpoint_sha256": "4d2f1170a98dfcba25e73bc74d6f16b86822059f3715488d3ae1971db1106a0e",
+      "workflow": "refactor",
+      "status": "completed",
+      "terminal_next": "done",
+      "human_choice": "approve",
+      "steps": [
+        "audit",
+        "contract",
+        "baseline",
+        "review-architecture",
+        "tasks",
+        "implement",
+        "verify",
+        "converge",
+        "closeout"
+      ],
+      "artifacts": {
+        "specs/001-greeting-cli/refactor/audit.md": "c3a6b800ea38ec47275a51d675a89f235bcb1f632501e9b1f1ae7a8475cc0d6b",
+        "prior-review.json": "49bd5e58fa046e245d38f5f87ef3d58be71f107c5750c6ab217f872f22cb7cdb",
+        "specs/001-greeting-cli/refactor/baseline.md": "ff39fd1e85525bd112eb89e242773283209df59d5eb5db1d27e5f6947b4f39fc",
+        "specs/001-greeting-cli/refactor/before.json": "805b6f14c7e8e570afd56167371a03fc1231f3b6e5fa9192ca30720256fc8887",
+        "specs/001-greeting-cli/refactor/check_cli.py": "2a2b20c1605ec8a8fa3ba8435a88bc78883ec94aecc6ee9cddaed913d8dbc0fe",
+        "specs/001-greeting-cli/tasks.md": "7b66a0fda7d4db54e548ff08c394d3eca4310b0258fe87ad3c76b2a75b5fc835",
+        "hello.py": "65962530bcd9476beb9a5d1bac9e6b6af6806f39a750d424ab5aa5a1ae34cad3",
+        "specs/001-greeting-cli/quickstart.md": "f45e7c5a3483514f59cf5acade4630125c1f64a1b5d7598976dad508a54185c9",
+        "specs/001-greeting-cli/refactor/implementation.md": "15f7e3b742c9ab2b6a61c6708338d964f736eebe017d3badfd0433d673fc250f",
+        "specs/001-greeting-cli/refactor/phase1.json": "805b6f14c7e8e570afd56167371a03fc1231f3b6e5fa9192ca30720256fc8887",
+        "specs/001-greeting-cli/refactor/phase2.json": "805b6f14c7e8e570afd56167371a03fc1231f3b6e5fa9192ca30720256fc8887",
+        "specs/001-greeting-cli/refactor/uat-001.json": "805b6f14c7e8e570afd56167371a03fc1231f3b6e5fa9192ca30720256fc8887",
+        "specs/001-greeting-cli/refactor/original.py.bak": "f98a125db5f956bbad9be173f4fa01c99394952f43bdf09e46ed5d2737d40b49",
+        "specs/001-greeting-cli/refactor/phase1.py.bak": "a8983f871ab5995d44db1ecbc20902d7ce14086ce965f89659b6c0ef16bbff23",
+        "specs/001-greeting-cli/refactor/verification.md": "d7cc7fb5863cc4a2057b6b0add24459e81d35702df0c385b5f0d912edb04e951",
+        "specs/001-greeting-cli/refactor/after.json": "805b6f14c7e8e570afd56167371a03fc1231f3b6e5fa9192ca30720256fc8887",
+        "specs/001-greeting-cli/refactor/closeout.md": "770e4c12b3ed18b02323e02dda28971c7056431a0a9b52d7b8a26ad092ad2b76"
+      },
+      "gate": "review-architecture",
+      "before": {
+        "scenario": "UAT-001",
+        "command": "python hello.py",
+        "python": "3.13.18",
+        "platform": "Windows",
+        "installed_distributions": [],
+        "stdin": "closed",
+        "stdout_hex": "48 65 6c 6c 6f 2c 20 77 6f 72 6c 64 21 0d 0a",
+        "stderr_hex": "",
+        "exit_code": 0
+      },
+      "after": {
+        "scenario": "UAT-001",
+        "command": "python hello.py",
+        "python": "3.13.18",
+        "platform": "Windows",
+        "installed_distributions": [],
+        "stdin": "closed",
+        "stdout_hex": "48 65 6c 6c 6f 2c 20 77 6f 72 6c 64 21 0d 0a",
+        "stderr_hex": "",
+        "exit_code": 0
+      },
+      "convergence": "converged. No outstanding work. T001-T003 verified. 3 FR, 2 SC, 2 acceptance scenarios, 4 anchors and UAT-001 passed. Zero findings, zero corrective tasks, tasks.md unchanged. Constitution checks skipped for unratified fixture template. Reviewed migration boundaries passed.",
+      "discovery": {
+        "tests": 0,
+        "exit": 5
+      },
+      "boundary_checks": [
+        "Pure formatter returns the message without I/O",
+        "main invokes the formatter and prints once",
+        "Import is silent"
+      ],
+      "client_exit": 0
+    }
+  }
+}
