@@ -90,3 +90,47 @@ def test_constitution_architecture_is_only_a_boundary_map():
         "**Long-term stability need**",
     ):
         assert forbidden_field not in architecture
+
+
+def test_constitution_enforces_source_code_ssot_hierarchy():
+    content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
+    normalized = " ".join(content.split()).lower()
+
+    # Source code + executable engineering configs are the only primary SSOT.
+    assert "single source of truth (ssot)" in normalized
+    assert "production / main source code" in normalized
+    assert "executable project manifests and engineering configurations" in normalized
+
+    # Tests and comments are supporting-only with main > test precedence.
+    assert "main > test" in normalized
+    assert "supporting evidence only" in normalized
+    assert "comments / docstrings" in normalized
+
+    # Natural-language prose documentation is explicitly excluded as fact evidence.
+    assert "read relevant repository evidence such as readme files" not in normalized
+    assert "must not be used as evidence of current repository state" in normalized
+
+
+def test_constitution_enforces_brownfield_evidence_coverage_gate():
+    content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
+    normalized = " ".join(content.split()).lower()
+
+    # Exact enumerated denominator and explicit thresholds.
+    assert "enumerated" in normalized
+    assert "≥ 80%" in content or ">= 80%" in content
+    assert "100%" in content
+    assert "top-level package/module entrypoints" in normalized
+    assert "affected subsystem/component" in normalized
+
+    # Supporting files must not inflate primary coverage.
+    assert (
+        "must **not** count test files or documentation files toward the "
+        "main-source coverage numerator"
+        in normalized
+    )
+
+    # Fail-closed blocking behavior and audit reporting in temporary Sync Impact Report.
+    assert "fail-closed" in normalized
+    assert "do **not** write `.sdd/memory/constitution.md`" in normalized
+    assert "evidence coverage summary" in normalized
+    assert "greenfield" in normalized
