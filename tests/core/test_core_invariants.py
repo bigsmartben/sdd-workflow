@@ -22,6 +22,7 @@ CORE_COMMANDS = (
     "constitution",
     "converge",
     "implement",
+    "research",
     "specify",
     "tasks",
 )
@@ -34,6 +35,7 @@ EXPECTED_SCRIPTS = {
     "constitution": "resolve-template constitution-template --json",
     "converge": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "research": "resolve-template research-system-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
 }
@@ -46,6 +48,7 @@ EXPECTED_HANDOFFS = {
     "constitution": ["speckit.specify"],
     "converge": [],
     "implement": [],
+    "research": [],
     "specify": ["speckit.tasks", "speckit.clarify"],
     "tasks": ["speckit.analyze", "speckit.implement"],
 }
@@ -57,6 +60,11 @@ ARTIFACT_TEMPLATES = (
     "constitution-template.md",
     "prototype-template.md",
     "quickstart-template.md",
+    "research-component-template.md",
+    "research-module-template.md",
+    "research-subsystem-template.md",
+    "research-system-template.md",
+    "research-tech-template.md",
     "spec-template.md",
     "tasks-template.md",
 )

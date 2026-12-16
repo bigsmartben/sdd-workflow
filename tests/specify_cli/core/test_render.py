@@ -26,6 +26,7 @@ CORE_SKILLS = {
     "sdd-constitution",
     "sdd-converge",
     "sdd-implement",
+    "sdd-research",
     "sdd-specify",
     "sdd-tasks",
 }
@@ -113,3 +114,21 @@ def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> No
     meta, _ = split_frontmatter(render_skill(template).content)
     assert meta["description"] == "Colon: and # hash"
     assert yaml.safe_load(yaml.safe_dump(meta)) == meta
+
+
+def test_research_skill_renders_granularity_templates_and_neutral_refs() -> None:
+    rendered = render_skill(COMMANDS_DIR / "research.md", version="1.0.0")
+    assert rendered.name == "sdd-research"
+    assert ".sdd/scripts/python/resolve_template.py research-system-template --json" in rendered.content
+    for template_name in (
+        "research-system-template",
+        "research-subsystem-template",
+        "research-component-template",
+        "research-module-template",
+        "research-tech-template",
+    ):
+        assert template_name in rendered.content
+    for target_skill in ("sdd-constitution", "sdd-tasks", "sdd-implement", "sdd-research"):
+        assert target_skill in rendered.content
+    assert "__SPECKIT_COMMAND_" not in rendered.content
+    assert "/speckit." not in rendered.content
