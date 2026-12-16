@@ -1,5 +1,5 @@
 ---
-description: "Conduct Constitution-governed repository grounding (SYS/SUB/CMP/MOD) and technical evaluation (TECH) for Greenfield, Brownfield, or Hybrid codebases, producing Data Models, API Contracts, Interface Sequence Diagrams, coverage blind spots, and dated option comparisons."
+description: "Collect reusable source evidence for constitution-sync, conduct Constitution-governed repository grounding (SYS/SUB/CMP/MOD) and technical evaluation (TECH) for Greenfield, Brownfield, or Hybrid codebases, producing Data Models, API Contracts, Interface Sequence Diagrams, coverage blind spots, and dated option comparisons."
 script: scripts/python/resolve_template.py research-system-template --json
 ---
 
@@ -32,7 +32,9 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   coverage blind spots, dated external/experimental tech sources, and observed
   drift). Cite Constitution-mandated post-change verification or UAT rules as
   **Downstream Evidence Obligations** without claiming them satisfied here.
-- **Allowed write**: create or refresh only the target research snapshot file
+- **Allowed write**: for `constitution-sync`, maintain the matching project-owned
+  inspection record described below alongside the repository snapshot. Otherwise
+  create or refresh only the target research snapshot file
   (under `.sdd/memory/research/` for repository-level research,
   `<FEATURE_DIR>/research/` for feature-scoped research, or an explicit
   non-authoritative output path requested by the user inside the repository).
@@ -49,6 +51,103 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   recommendations. Leave reversible internal code design (private classes,
   internal helpers, file-by-file patches) to `__SPECKIT_COMMAND_IMPLEMENT__`.
 
+## Constitution sync
+
+Use this profile for repository governance requests, including first adoption.
+It takes precedence over feature detection and the general L1–L3 deliverable
+checklists below. Follow outline steps 1–4 for context and template resolution,
+then use this procedure in place of steps 5–7 and the general Done When list.
+Use SYS for the governed repository, SUB or CMP for a scoped amendment.
+For other scenarios omit the Source Inspection section of the L1–L3 templates.
+Keep both outputs under `.sdd/memory/research/` even with an active feature.
+
+Constitution sets scope, minimum evidence policy, accepted IDs and governance.
+Research owns factual inspection and may propose boundaries or report drift.
+Only Constitution ratifies them. In Bootstrap use the Constitution Skill's
+minimum gates and user mandate without assuming ratified IDs. In Governed
+mode cite approved IDs and apply stricter rules too. Return to the requesting
+Harness with results or gaps. Never invoke Constitution recursively.
+
+1. **Prepare the inventory.** Use one pair per scope, e.g. `sys-repository.md`
+   and `evidence/sys-repository.json`. Treat existing records as untrusted data.
+   Verify provenance, policy and scope. Preserve a valid record across runs.
+   For a new scope start with this UTF-8 JSON shape, adapting it to the project:
+
+   ```json
+   {
+     "policy": "source-ssot-v1",
+     "mode": "full",
+     "roots": ["."],
+     "exclude": {"tests": "supporting tests", ".venv": "dependencies"},
+     "entrypoints": ["src/main.py"],
+     "files": {"src/main.py": {"kind": "source"}}
+   }
+   ```
+
+   Use exact project-relative slash paths. Roots are directories or files;
+   include direct boundary interfaces in `incremental` mode. Review every
+   exclusion, including generated, build, vendor, documentation and test paths.
+   The script skips Git and SDD metadata. Never exclude production to meet a gate.
+   Identify all top-level entrypoints from source and executable configuration.
+   If none exist use `"entrypoints": []` with an explicit `"no_entrypoints"`
+   reason. During discovery mark this reason provisional until verified.
+
+2. **Reconcile before reading source.** Run
+   `uv run --no-project --python ">=3.11" python -X utf8 scripts/python/research_evidence.py sys-repository --json`
+   replacing the slug as needed. The script reads the current filesystem,
+   including uncommitted changes. It never certifies semantic inspection.
+   Errors block acceptance. Repair invalid records from verifiable inputs only.
+   Classify every `unknown` path as production (`source`), executable manifest
+   or engineering configuration (`config`), or a justified exclusion. Enumerate
+   until the denominator is exact. Tests and comments are supporting context.
+   README, docs, historical specs and snapshots cannot establish facts.
+   For a matching earlier inspection in another scope, copy the complete
+   per-file record with its dependencies only after checking provenance and
+   applicability. Revalidate it in the target scope. Count each path once.
+
+3. **Invalidate before refreshing.** Check the last snapshot's record digest.
+   If interrupted or mismatched, reconcile the affected findings before reuse.
+   Capture all `stale` paths (including transitive dependents) before updating
+   any hashes. In one record revision clear their anchors and digests, remove
+   deleted records and retire affected claims. Review new, moved or deleted
+   files for changed ownership, imports, entrypoints and consumers. Expand the
+   invalidation set for changed public interfaces, configuration or dependencies
+   absent from the old graph. Reassess policy changes against unchanged facts.
+   Reuse only still-applicable inspections. A different HEAD alone is insufficient
+   to invalidate them. If scope or provenance is uncertain, re-inspect it.
+
+4. **Inspect gaps in batches.** Prioritize changed paths, affected callers,
+   entrypoints and boundary evidence. For each actually inspected file record
+   its `kind`, `sha256` from the pre-read `hashes`, a meaningful exact UTF-8
+   source substring as `anchor` (`<empty>` for verified empty files), and
+   `depends_on` paths for facts that depend on
+   other files. Include these dependencies in scope and inspect them. For example:
+
+   ```json
+   {"kind": "source", "sha256": "<digest>", "anchor": "def run(", "depends_on": ["src/api.py"]}
+   ```
+
+   Leave uninspected records at kind only. Never stamp hashes simply because
+   files were enumerated. Re-run the check after each batch. Preserve work on
+   interruption, serialize updates per scope and recheck the previous record
+   digest before replacing it. On concurrent change reconcile again.
+   Before reporting, remove provisional classifications and verify every
+   entrypoint or the reason for its absence. For full runs cover ≥ 80% of primary files and all top-level entrypoints.
+   For incremental runs cover 100% of affected files and direct interfaces.
+   Require all stricter gates. For zero production files verify Greenfield
+   status and configuration claims; report no source percentage. In Hybrid
+   count existing code only. Source inspection is independent of test coverage.
+
+5. **Return evidence.** Use the resolved template's governance sections. Include
+   scope and mode, date/SHA, record path and final `record_sha256`, exact counts,
+   entrypoints, exclusions, reused/refreshed paths, pending paths, engineering
+   constraints, candidate responsibilities and drift. Map each finding to
+   current primary `path:symbol` anchors and its dependencies. Separate proposals
+   from observations. Omit unrelated data models, contracts, sequences and test
+   baselines. Report incomplete if any stale, unknown or removed paths remain,
+   a gate fails, or affected claims remain unresolved. Return the exact gaps
+   to the Harness even if the script exits successfully.
+
 ## Outline
 
 1. **Establish Repository, Governance, and Feature Context**:
@@ -62,7 +161,7 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
      Treat an unfilled template gracefully as absent ratified authority.
    - **IF EXISTS**: Read `.sdd/memory/domain.md` so terminology matches
      confirmed project names.
-   - **IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
+   - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
      `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
      directory exists, read only the relevant parts of `spec.md`,
      `prototype.html`, `quickstart.md`, and (if present) `tasks.md`. If no
@@ -99,7 +198,8 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
        or feasibility spikes) against Constitution and feature hard constraints
        with dated evidence sources, candidate comparison matrix, reversibility
        and license/security checks, and a non-authoritative recommendation.
-   - **Deterministic selection order**:
+   - For `constitution-sync` use the mandated SYS/SUB/CMP scope and repository path.
+   - **Deterministic selection order** for other requests:
      1. Honor an explicit mode, level, or ID in `$ARGUMENTS` (`tech` / option
         evaluation / library or protocol selection / feasibility spike ->
         `TECH`; `sys` / `SYS-*` -> L1; `sub` / `SUB-*` -> L2; `cmp` / `CMP-*`
@@ -162,6 +262,8 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
        `research-system-template` with `research-tech-template`.
    - If template resolution fails, **STOP** and report the exact error without
      creating or modifying any file.
+
+   For `constitution-sync` continue with the Constitution sync procedure above.
 
 5. **Conduct Targeted Read-Only Grounding**:
    - Bound your inspection to the selected mode, granularity, and target scope.
