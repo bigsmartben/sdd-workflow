@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "fingerprint": "b6d9518ee5e9c85652182eeb7f95be96f3d7411fe55bda21cf23fc9a43e0c9f9",
+  "capabilities": {
+    "HC-001": {
+      "expected": "The named Skill produced a verified artifact for the pending ID",
+      "status": "passed",
+      "actual": "Matched HC-001 against completed run",
+      "evidence": {
+        "run_id": "90fe682a",
+        "checkpoint_sha256": "49bd5e58fa046e245d38f5f87ef3d58be71f107c5750c6ab217f872f22cb7cdb",
+        "run_status": "completed",
+        "observed_fields": [
+          "artifacts",
+          "requests"
+        ],
+        "trace_sha256": "4c7833c8ea53b3987979cf057df5aa53f279e878ad27a98b8b679ecbee4fe5ce"
+      },
+      "fallback": null
+    },
+    "HC-002": {
+      "expected": "Stale and duplicate reports failed without changing state",
+      "status": "passed",
+      "actual": "Matched HC-002 against completed run",
+      "evidence": {
+        "run_id": "90fe682a",
+        "checkpoint_sha256": "49bd5e58fa046e245d38f5f87ef3d58be71f107c5750c6ab217f872f22cb7cdb",
+        "run_status": "completed",
+        "observed_fields": [
+          "artifacts",
+          "duplicate",
+          "requests",
+          "stale"
+        ],
+        "trace_sha256": "65b0b2b0947100e47b618ba6469055feb4072d4d9996981c07cc6e12b8568316"
+      },
+      "fallback": null
+    },
+    "HC-003": {
+      "expected": "Tasks and Implement completed in one uninterrupted user turn",
+      "status": "passed",
+      "actual": "Matched HC-003 against completed run",
+      "evidence": {
+        "run_id": "90fe682a",
+        "checkpoint_sha256": "49bd5e58fa046e245d38f5f87ef3d58be71f107c5750c6ab217f872f22cb7cdb",
+        "run_status": "completed",
+        "observed_fields": [
+          "artifacts",
+          "extra_prompts",
+          "implement_turn",
+          "requests",
+          "tasks_turn"
+        ],
+        "trace_sha256": "ac814542a30873972a480a1f02afcb63626781400acd0ca42f6f90ae012ff14f"
+      },
+      "fallback": null
+    },
+    "HC-004": {
+      "expected": "Review waited for a human and rejection prevented implementation",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-005": {
+      "expected": "Three distinct sessions did not inherit a private marker",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-006": {
+      "expected": "Fresh sessions consumed the same run's artifacts in dependency order",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-007": {
+      "expected": "Restart recovered the same pending ID without repeating work",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-008": {
+      "expected": "Other sessions, projects, chat and atomic Skills remained unaffected",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-009": {
+      "expected": "A failed handoff remained failed",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    },
+    "HC-010": {
+      "expected": "No progress stopped retries and human boundaries were honored",
+      "status": "unverified",
+      "actual": "No live observation",
+      "evidence": {},
+      "fallback": "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
+    }
+  },
+  "enabled": [
+    "HC-001",
+    "HC-002",
+    "HC-003"
+  ],
+  "automatic": false,
+  "client": "Codex CLI",
+  "version": "0.178.0",
+  "environment": "Windows 10.0.26200, PowerShell 7.7.0, Python 3.13.18",
+  "scope": "Historical cc9fca3 scratch wheel. Reviewed handlers supplied inline for one invocation. HC-002 was replayed through the outer CLI. These results cannot enable a new pin or local adaptation."
+}

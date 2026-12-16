@@ -104,6 +104,9 @@ and then `architecture_verdict`. Never prefill approvals.
 
 ## Reproduce the acceptance checks
 
+See the [acceptance record](evidence/README.md) for tested versions,
+redacted reports, the independent-session experiment and remaining checks.
+
 1. In each client, record the version, OS, shell and pin. Use separate scratch
    projects. Check discovery, unchanged reinstall, edited files, same-pin repair,
    declined and approved upgrades and unavailable hooks.
