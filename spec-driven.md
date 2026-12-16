@@ -209,7 +209,7 @@ Task consumes only the three Specify artifacts and the constitution:
 
 1. Extracts the requirement, success-criterion, prototype, and UAT identities.
 2. Builds independently deliverable requirement-level work packages.
-3. Records dependency and parallelism information without fixing file paths.
+3. Records explicit task dependencies and execution order without fixing file paths.
 4. Proves complete FR/SC/prototype/UAT coverage.
 5. Blocks inconsistent or incomplete contracts back to Specify.
 

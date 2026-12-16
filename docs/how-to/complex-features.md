@@ -41,7 +41,7 @@ GitHub Copilot extension for VS Code), you can instruct `sdd-implement` to
 delegate individual tasks:
 
 ```text
-sdd-implement delegate each parallel [P] task to a sub-agent
+sdd-implement delegate independent tasks whose dependencies are satisfied to sub-agents
 ```
 
 Each sub-agent gets a focused context — one work package plus the relevant
@@ -53,7 +53,7 @@ context, so compaction never triggers in the main session.
 For very large features, combine scoping and delegation:
 
 ```text
-sdd-implement execute only the Core phase, delegate [P] tasks to sub-agents
+sdd-implement execute only the Core phase, delegating independent tasks to sub-agents
 ```
 
 ## Option 4: Decompose the Feature Into Smaller Specs
@@ -77,11 +77,11 @@ example.
 | Approach | Best for |
 | --- | --- |
 | Limit to N tasks or a phase | Any agent; simplest; no sub-agent support needed |
-| Sub-agent delegation | Agents that support sub-agents; maximizes parallelism |
+| Sub-agent delegation | Agents that support sub-agents; isolates context across independent tasks |
 | Combine scoping + delegation | Large features on sub-agent-capable agents; balances both |
 | Decompose into smaller specs | When even a single phase overwhelms the context |
 
 For most cases, limiting task scope per run is the simplest fix. Reach for
-sub-agent delegation when your agent supports it and you want parallelism, and
-decompose into smaller specs only when a single phase is still too large to
-handle in one run.
+sub-agent delegation when your agent supports it and you want isolated context
+for independent tasks, and decompose into smaller specs only when a single phase
+is still too large to handle in one run.

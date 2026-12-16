@@ -73,14 +73,16 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Use only the frozen contract's terminology. Do not copy long source
      passages when a stable ID or exact prototype anchor is sufficient.
 
-5. **Generate dependencies and parallel boundaries**:
-   - Express dependencies by task ID.
-   - Mark `[P]` only when the work packages have no incomplete dependency and
-     can produce independent acceptance evidence.
+5. **Generate dependencies and execution order**:
+   - Express dependencies by task ID using minimal direct contract
+     prerequisites (`none` when a work package has no prerequisite).
+   - Order task IDs (`T001`, `T002`, ...) in a valid topological execution
+     order so every dependency references only an earlier task ID (no forward
+     dependencies or cycles).
    - Group shared obligations only when one deliverable can satisfy multiple
      stories without changing the priority/delivery boundary.
-   - Every `[UAT]` task must depend on all `[BUILD]` tasks needed to make its
-     scenario observable and must identify the matching `UAT-*`.
+   - Every `[UAT]` task must depend only on the `[BUILD]` tasks needed to make
+     its scenario observable and must identify the matching `UAT-*`.
 
 6. **Prove complete coverage before writing**:
    - Every `FR-*` maps to at least one `[BUILD]` task.
@@ -106,7 +108,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - A UAT execution phase with one task per `UAT-*`
    - Strict checklist items following Task Generation Rules
    - A source coverage matrix for every required inventory class
-   - Dependencies and parallel opportunities expressed at work-package level
+   - Dependencies and execution order expressed at work-package level
    - An incremental delivery strategy based on completed observable outcomes
 
 ## Completion Report
@@ -115,7 +117,7 @@ Output path to generated tasks.md and summary:
 - Total task count
 - Task count by `[BUILD]` and `[UAT]`
 - Task count per user story and cross-story work
-- Parallel opportunities identified
+- Dependency overview (independent root tasks with `Depends: none` and cross-phase dependencies)
 - Coverage totals for FR, SC, prototype anchors, and UAT
 - Suggested MVP scope (typically just User Story 1)
 - Blockers: state "none" only after preflight and coverage validation pass
@@ -143,30 +145,30 @@ task.
 Every task MUST strictly follow this format:
 
 ```text
-- [ ] T001 [P] [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:page-main, UAT-001 | Depends: none | Done when: observable condition
+- [ ] T001 [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:page-main, UAT-001 | Depends: none | Done when: observable condition
 ```
 
 **Format Components**:
 
 1. **Checkbox**: ALWAYS start with `- [ ]` (markdown checkbox)
-2. **Task ID**: Sequential number (T001, T002, T003...) in execution order
-3. **[P] marker**: Include ONLY when the work package has no incomplete
-   dependency and can deliver independent acceptance evidence. Do not infer
-   this from file paths because Implement chooses the paths.
-4. **[Story] label**: REQUIRED for user story phase tasks only
+2. **Task ID**: Sequential number (T001, T002, T003...) in valid dependency
+   execution order (dependencies must reference only earlier task IDs; no
+   forward references or cycles)
+3. **[Story] label**: REQUIRED for user story phase tasks only
    - Format: [US1], [US2], [US3], etc. (maps to user stories from spec.md)
    - User Story phases: MUST have story label
    - Cross-story requirements: NO story label unless one story owns the work
    - UAT tasks: include the story label when the UAT belongs to one story
-5. **Type**: Exactly one of:
+4. **Type**: Exactly one of:
    - `[BUILD]` for a deliverable or verification-enabling obligation
    - `[UAT]` for executing one frozen `UAT-*` scenario
-6. **Description**: Clear requirement-level deliverable without implementation
+5. **Description**: Clear requirement-level deliverable without implementation
    choices.
-7. **Refs**: One or more exact IDs/anchors, such as `FR-001`, `SC-002`,
+6. **Refs**: One or more exact IDs/anchors, such as `FR-001`, `SC-002`,
    `US1`, `proto:<data-spec-ref>`, or `UAT-003`.
-8. **Depends**: `none` or an explicit comma-separated list of task IDs.
-9. **Done when**: Observable acceptance condition derived from the frozen
+7. **Depends**: `none` or an explicit comma-separated list of minimal direct
+   prerequisite task IDs.
+8. **Done when**: Observable acceptance condition derived from the frozen
    contract. A `[UAT]` task is complete only when the matching quickstart entry
    records `Status: PASS`, actual result, evidence, and deviation. These
    completion conditions are the acceptance evidence Implement must produce;

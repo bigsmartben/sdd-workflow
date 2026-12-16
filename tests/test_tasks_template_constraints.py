@@ -164,3 +164,55 @@ def test_clarify_updates_and_validates_the_three_artifact_contract():
     ):
         assert clause in text, f"Missing Clarify contract rule: {clause}"
     assert "--require-contract" in text
+
+
+def test_task_and_downstream_commands_omit_parallel_marker():
+    docs_complex_features = REPO_ROOT / "docs" / "how-to" / "complex-features.md"
+    for path in (
+        TASKS_COMMAND,
+        TASKS_TEMPLATE,
+        IMPLEMENT_COMMAND,
+        ANALYZE_COMMAND,
+        docs_complex_features,
+    ):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        for forbidden in (
+            "[P]",
+            "Parallel Opportunities",
+            "parallel boundaries",
+            "parallel markers",
+            "Halt execution if any non-parallel task fails",
+        ):
+            assert forbidden not in text, f"Unexpected parallel marker {forbidden!r} in {path}"
+
+
+def test_task_generation_enforces_dependency_order_without_parallel_markers():
+    tasks_command_text = " ".join(TASKS_COMMAND.read_text(encoding="utf-8").split())
+    for clause in (
+        "5. **Generate dependencies and execution order**:",
+        "minimal direct contract prerequisites",
+        "valid topological execution order",
+        "references only an earlier task ID",
+        "no forward dependencies or cycles",
+    ):
+        assert clause in tasks_command_text, f"Missing Task dependency-order rule: {clause}"
+
+    tasks_template_text = " ".join(TASKS_TEMPLATE.read_text(encoding="utf-8").split())
+    for clause in (
+        "Keep `Depends:` minimal",
+        "references only an earlier task ID",
+        "`Depends:` expresses minimal direct contract prerequisites",
+    ):
+        assert clause in tasks_template_text, f"Missing Task template dependency rule: {clause}"
+
+
+def test_implement_isolates_failures_by_dependency_instead_of_parallel_marker():
+    text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
+    for clause in (
+        "A task is ready only after every task ID in its `Depends:` field is complete.",
+        "skip any selected tasks that directly or transitively depend on it",
+        "continue executing remaining selected tasks whose dependencies are satisfied",
+    ):
+        assert clause in text, f"Missing Implement dependency-isolation rule: {clause}"
+    assert "non-parallel task" not in text
+

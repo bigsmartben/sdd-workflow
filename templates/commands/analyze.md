@@ -72,7 +72,6 @@ Load only the minimal necessary context from each artifact:
 - Task type (`[BUILD]` or `[UAT]`)
 - Descriptions
 - Phase grouping
-- Parallel markers [P]
 - Exact source references, dependencies, completion conditions, and coverage
   matrix
 

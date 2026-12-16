@@ -72,8 +72,8 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 
 4. **Prepare the selected invocation**:
    - Parse tasks.md for task phases, explicit dependencies, task type
-     (`[BUILD]` or `[UAT]`), story, exact source references, `Done when`
-     conditions, and parallel markers `[P]`.
+     (`[BUILD]` or `[UAT]`), story, exact source references, and `Done when`
+     conditions.
    - Validate that every selected task exists and that its explicit dependencies
      are either complete or part of the selected scope. If a dependency is
      incomplete and outside the scope, report the exact blocker without
@@ -136,7 +136,11 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - **Dependency-aware execution**: Treat phase headings as organization, not
      as permission to run unselected work. Respect explicit task dependencies
      and independently verifiable delivery checkpoints.
-   - **Respect dependencies**: Run sequential tasks in order, parallel tasks [P] can run together
+   - **Respect dependencies**: Execute selected tasks in dependency order. A
+     task is ready only after every task ID in its `Depends:` field is
+     complete. Proceed in task-ID order by default; independent tasks whose
+     dependencies are satisfied may also be coordinated independently when
+     their chosen implementation paths do not conflict.
    - **File-based coordination**: After choosing implementation paths, run
      tasks affecting the same files sequentially even if the requirement-level
      work packages were otherwise independent
@@ -169,8 +173,11 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 
 7. Progress tracking and error handling:
    - Report progress after each completed task
-   - Halt execution if any non-parallel task fails
-   - For parallel tasks [P], continue with successful tasks, report failed ones
+   - When a task fails or is blocked, leave it unchecked, record the failure
+     or blocker with context, skip any selected tasks that directly or
+     transitively depend on it (leaving them unchecked and reporting the
+     upstream blocker), and continue executing remaining selected tasks whose
+     dependencies are satisfied
    - Do not convert a selected task's failure, UAT `FAIL`, or UAT `BLOCKED` into
      completion or a checked task
    - Provide clear error messages with context for debugging

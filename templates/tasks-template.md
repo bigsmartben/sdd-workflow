@@ -20,7 +20,7 @@ chooses the technical approach, repository paths, and testing mechanisms.
 **Format**:
 
 ```text
-- [ ] T001 [P] [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:anchor | Depends: none | Done when: observable condition
+- [ ] T001 [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:anchor | Depends: none | Done when: observable condition
 ```
 
 <!--
@@ -37,7 +37,7 @@ chooses the technical approach, repository paths, and testing mechanisms.
 **Independent Outcome**: [How this increment is verifiable on its own]
 
 - [ ] T001 [US1] [BUILD] [Requirement-level work outcome] | Refs: [US1, FR-###, SC-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
-- [ ] T002 [P] [US1] [BUILD] [Additional independent work outcome] | Refs: [FR-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
+- [ ] T002 [US1] [BUILD] [Additional independent work outcome] | Refs: [FR-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
 
 **Checkpoint**: [User Story 1 is complete as an independently observable increment]
 
@@ -106,14 +106,12 @@ at least one task mapping. Every UAT must have exactly one `[UAT]` task.
 ### Within Each Phase
 
 - List task-ID dependencies explicitly.
+- Keep `Depends:` minimal (direct contract prerequisites only; use `none` for
+  independent work packages).
+- Order task IDs so every dependency references only an earlier task ID (no
+  forward dependencies or cycles).
 - Respect the frozen acceptance scenarios and requirement boundaries.
 - Complete observable delivery before its dependent UAT task.
-- Mark `[P]` only for independently deliverable work packages.
-
-### Parallel Opportunities
-
-- [Task IDs that can proceed independently]
-- [Task IDs that are sequential because they share a contract dependency]
 
 ---
 
@@ -130,7 +128,8 @@ references.
 
 ## Notes
 
-- `[P]` means independent work packages, not different guessed file paths.
+- `Depends:` expresses minimal direct contract prerequisites; independent work
+  packages use `Depends: none`.
 - `[BUILD]` does not prescribe a technical design.
 - `[UAT]` executes the exact frozen scenario and updates only its execution
   fields in `quickstart.md`.
