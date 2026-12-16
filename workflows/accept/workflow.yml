@@ -1,0 +1,70 @@
+schema_version: "1.0"
+workflow:
+  id: accept
+  name: Triage and fix acceptance findings
+  version: "1.0.0"
+  description: "Triage a batch of human acceptance findings against the approved contract, fix contract violations after one review, and hand off new requirements."
+  entry_input: spec
+
+inputs:
+  spec: {type: string, required: true}
+  triage_verdict: {type: string, default: ""}
+
+steps:
+  - id: triage
+    command: speckit.triage
+    require_evidence: true
+    input:
+      args: >-
+        Acceptance findings: {{ inputs.spec }}. Record each observation, reproduce it,
+        classify it against the frozen contract and root-cause every fixable finding in
+        acceptance.md. Do not change business code, the contract or tasks.md.
+        Return exactly fix via --output-file when any finding has disposition fix, otherwise none.
+  - id: review-triage
+    type: gate
+    verdict_input: triage_verdict
+    message: >-
+      Review the reproductions, classes, root causes and proposed fixes in
+      {{ steps.triage.output.evidence | join(', ') }}. Approval fixes every finding with
+      disposition fix and hands off the rest. Reject to correct the triage in a new run.
+    options: [approve, reject]
+    on_reject: abort
+  - id: repair
+    type: if
+    condition: "{{ steps.triage.output.output == 'fix' }}"
+    then:
+      - id: converge
+        command: speckit.converge
+        require_evidence: true
+        input:
+          args: >-
+            Treat the approved findings with disposition fix in
+            {{ steps.triage.output.evidence | join(', ') }} as current evidence of unmet contract
+            obligations. Append corrective BUILD work citing each F-### and its contract refs,
+            root cause, files likely to change and a regression check that fails before the fix.
+            Reuse existing UAT tasks. Do not append work for any other disposition.
+      - id: implement
+        command: speckit.implement
+        require_evidence: true
+        input:
+          args: >-
+            Execute only the corrective tasks appended for the approved acceptance findings.
+            Keep each change minimal and within the analyzed files. If a root cause proves wrong,
+            stop that task, record the deviation in acceptance.md and leave it unchecked.
+      - id: verify
+        type: prompt
+        require_evidence: true
+        prompt: >-
+          For each fixed finding in {{ steps.triage.output.evidence | join(', ') }}, re-run the
+          original reproduction, its regression check and the existing regression suite. Record
+          command, result and excerpt as pass, fail, skipped or not-run in its Verification table.
+          Mark verified only when the original reproduction was exercised and passes and no
+          regression appeared. Otherwise mark partial or failed. Fail on any failed finding.
+  - id: closeout
+    type: prompt
+    require_evidence: true
+    prompt: >-
+      Summarize the acceptance session in {{ steps.triage.output.evidence | join(', ') }}. Cite
+      verification results for fixed findings and list any open corrective tasks. Flag false UAT
+      evidence. List new requirement drafts for sdd-wf-deliver, clarification questions and
+      suspended findings with the information needed to resume. Do not change code or the contract.

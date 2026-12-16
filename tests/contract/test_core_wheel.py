@@ -18,7 +18,7 @@ PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234
 SKILLS = {
     f"sdd-{name}" for name in (
         "align", "analyze", "checklist", "clarify", "constitution", "converge",
-        "implement", "research", "specify", "tasks",
+        "implement", "research", "specify", "tasks", "triage",
     )
 }
 
@@ -71,7 +71,7 @@ def test_wheel_contains_only_core(wheel):
         "contracts/step-outcome.schema.json", "contracts/step-request.schema.json",
     }
     assert {p for p in assets if p.startswith("workflows/")} == {
-        "workflows/entry.md", "workflows/speckit/workflow.yml",
+        "workflows/entry.md", "workflows/speckit/workflow.yml", "workflows/accept/workflow.yml",
         "workflows/deliver/workflow.yml", "workflows/explore/workflow.yml", "workflows/refactor/workflow.yml",
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
@@ -86,6 +86,7 @@ def test_wheel_contains_only_core(wheel):
         "skills/sdd-init/SKILL.md", "skills/sdd-init/guard.py", "skills/sdd-init/verify.py",
     }
     assert "templates/agents-template.md" in assets
+    assert "templates/acceptance-template.md" in assets
     for research_template in (
         "templates/research-system-template.md",
         "templates/research-subsystem-template.md",
@@ -152,6 +153,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         ).read_text(encoding="utf-8")
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
     assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
+        "sdd-wf-accept",
         "sdd-wf-deliver",
         "sdd-wf-explore",
         "sdd-wf-refactor",

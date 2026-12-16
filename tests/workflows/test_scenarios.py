@@ -120,8 +120,50 @@ def test_refactor_does_not_cross_failed_prerequisites(project, stop_at):
     assert driver.reply(stop_at, status="failed")["type"] == "resume"
 
 
+@pytest.mark.parametrize("triage", ["fix", "none", None])
+def test_accept_fixes_only_after_one_review_and_always_closes_out(project, triage):
+    driver = Driver(project, "accept")
+    request = driver.next()["request"]
+    assert request["skill"] == "sdd-triage" and "Do not change business code" in request["args"]
+    before = driver.state.read_bytes()
+    with pytest.raises(HandoffError, match="evidence"):
+        driver.engine().resume(driver.run, outcome=build_outcome(request["request_id"], "completed"))
+    assert driver.state.read_bytes() == before
+    gate = driver.reply("triage", output=triage)["gate"]
+    assert gate["step_id"].endswith("review-triage") and "triage.txt" in gate["message"]
+    action = driver.answer("triage_verdict")
+    if triage == "fix":
+        assert action["request"]["skill"] == "sdd-converge"
+        assert "triage.txt" in action["request"]["args"]
+        assert driver.reply("converge")["request"]["skill"] == "sdd-implement"
+        assert "Verification table" in driver.reply("implement")["request"]["prompt"]
+        action = driver.reply("verify")
+    assert action["request"]["step_id"] == "closeout"
+    assert "sdd-wf-deliver" in action["request"]["prompt"]
+    assert driver.reply("closeout")["type"] == "done"
+
+
+@pytest.mark.parametrize("stop_at", ["triage", "review", "converge", "implement", "verify"])
+def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
+    driver = Driver(project, "accept")
+    if stop_at == "triage":
+        assert driver.reply("triage", status="failed")["type"] == "resume"
+        return
+    driver.reply("triage", output="fix")
+    if stop_at == "review":
+        outcome = driver.answer("triage_verdict", "reject")
+        assert outcome["status"] == "aborted" and outcome["type"] == "none"
+        return
+    driver.answer("triage_verdict")
+    for step in ("converge", "implement", "verify"):
+        if step == stop_at:
+            assert driver.reply(step, status="failed")["type"] == "resume"
+            return
+        driver.reply(step)
+
+
 def test_entries_install_upgrade_and_repair(project):
-    names = {"explore", "deliver", "refactor", "speckit"}
+    names = {"accept", "explore", "deliver", "refactor", "speckit"}
     skills = project / ".sdd/skills"
     for name in names:
         entry = skills / f"sdd-wf-{name}/SKILL.md"

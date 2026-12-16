@@ -9,9 +9,10 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 | `sdd-wf-explore` | Compare two ways to parse a first-colon key and value. | Source observations, dated options, tradeoffs, confirmed decisions and open questions in research notes. Business code stays unchanged. |
 | `sdd-wf-deliver` | Add CSV export for the filtered order list. | Review the spec, applicable prototype and pending UAT before task generation. Approval permits Tasks and Implement. Rejection aborts. |
 | `sdd-wf-refactor` | Separate parsing from storage while preserving public behavior. | Verify prior contract approval or review a new contract. Review the target boundaries, phases, rollback plan and measured baseline before migration. |
+| `sdd-wf-accept` | During acceptance the export omits archived orders, and the date filter ignores the time zone. | One review of `acceptance.md`: each finding's reproduction, class against the contract (`MISSING`, `DEFECT`, `SPEC_CONFORMING`, `UNSPECIFIED`, `SUSPENDED`), root cause and proposed fix. Approval lets Converge and Implement fix `MISSING` and `DEFECT` findings, then reruns each reproduction. Other findings become new requirement drafts, clarification questions or suspended items. Rejection aborts. |
 | `sdd-wf-speckit` | Add a keyboard shortcut to save a draft. | Direct entry to the original four-step cycle used by Deliver. The existing `workflow run speckit` command also works. |
 
-The ten atomic Skills remain independently callable. For example, invoke
+The eleven atomic Skills remain independently callable. For example, invoke
 `sdd-research` for one investigation or `sdd-tasks` against a reviewed
 contract. These invocations do not bind a workflow or authorize another step.
 
@@ -100,7 +101,7 @@ no longer belongs to the pending step. For a known failure fix the cause
 before an explicit `resume`. A gate needs the actual choice, including after
 a restart. In Deliver the scoped review maps to the root input
 `speckit_review_spec_verdict`. Refactor uses `contract_verdict` when needed
-and then `architecture_verdict`. Never prefill approvals.
+and then `architecture_verdict`. Accept uses `triage_verdict`. Never prefill approvals.
 
 ## Reproduce the acceptance checks
 

@@ -11,6 +11,7 @@
 | `sdd-wf-explore` | 比较方案，记录已有决策和未决问题，默认不改业务代码 |
 | `sdd-wf-deliver` | 审核规格后自动拆解任务、实现并验证 |
 | `sdd-wf-refactor` | 复用已审核契约，确认架构和基线后分阶段迁移，比较回归结果 |
+| `sdd-wf-accept` | 真人验收后批量分诊：先复现，再对照规格分类，审核后直接修复缺陷和缺失，新需求交给新迭代 |
 | `sdd-wf-speckit` | 启动原有 `speckit` 流程 |
 
 在 Codex CLI 输入 `$sdd-wf-deliver`，在 Claude Code 输入 `/sdd-wf-deliver`，后面写上需求。
@@ -141,12 +142,12 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 **`sdd-init` · 首次在仓库中使用 SDD Workflow**
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现10 个原子技能和 4 个工作流入口，并报告验证结果。
+请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 11 个原子技能和 5 个工作流入口，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十个可独立调用的原子 Skill 和四个可暂停、恢复的工作流入口。
+SDD Workflow 提供十一个可独立调用的原子 Skill 和五个可暂停、恢复的工作流入口。
 引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
 本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。

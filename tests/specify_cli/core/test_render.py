@@ -29,6 +29,7 @@ CORE_SKILLS = {
     "sdd-research",
     "sdd-specify",
     "sdd-tasks",
+    "sdd-triage",
 }
 
 
@@ -149,6 +150,22 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
     assert "Mode takes precedence over the task ID" in research
     assert "`FEASIBLE`" in research and "`UNRESOLVED`" in research
     assert "STRICTLY READ-ONLY elsewhere" in research
+
+
+def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None:
+    rendered = render_skill(COMMANDS_DIR / "triage.md", version="1.0.0")
+    text = " ".join(rendered.content.split())
+    assert rendered.name == "sdd-triage"
+    assert ("check_prerequisites.py --json --require-contract --require-tasks "
+            "--include-tasks --template acceptance-template") in text
+    for label in ("`MISSING`", "`DEFECT`", "`SPEC_CONFORMING`", "`UNSPECIFIED`", "`SUSPENDED`"):
+        assert label in text
+    assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
+    assert "Reproduce before classifying" in text
+    assert "false UAT evidence" in text
+    assert "- **Append Corrective Work**: `sdd-converge`" in rendered.content
+    assert "- **Start a New Requirement**: `sdd-specify`" in rendered.content
+    assert "__SPECKIT_COMMAND_" not in rendered.content
 
 
 @pytest.mark.parametrize("key", ["absent", "speckit_review_spec_verdict", "../spec", None, []])
