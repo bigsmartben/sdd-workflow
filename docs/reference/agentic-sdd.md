@@ -86,6 +86,13 @@ architecture section is intentionally limited to stable `SYS-*`, `SUB-*`, and
 `CMP-*` system/subsystem/component responsibilities and boundaries. Product
 behavior, interface contracts, compatibility, failures, interaction sequences,
 and invariants remain in feature specifications or explicit design artifacts.
+In brownfield repositories, production/main source code and executable project
+manifests/configurations are the single source of truth (SSOT) for observed
+repository state (`main > test`, with tests and comments serving only as
+supporting context and prose docs excluded as fact evidence), and writing is
+blocked unless in-scope source-code inspection coverage meets the required
+threshold (`>= 80%` main source plus `100%` top-level entrypoints for full runs;
+`100%` affected main source and boundary interfaces for incremental runs).
 Run it once up front and amend it through Constitution when principles or
 system boundaries change.
 

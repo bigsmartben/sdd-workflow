@@ -8,7 +8,9 @@ overwrite an existing constitution or customized template without reviewing
 it. If Core is already installed, follow the [upgrade guide](../upgrade.md)
 before changing its pin.
 
-Use `sdd-constitution` to reflect established conventions, then specify
-one upcoming change rather than reconstructing a full product spec. Implement
-it within the existing architecture and preserve regression evidence in the
-feature's UAT record.
+Use `sdd-constitution` to derive established conventions and system boundaries
+from source code and executable engineering configurations (meeting its
+brownfield source-code inspection coverage gate rather than trusting prose
+docs), then specify one upcoming change rather than reconstructing a full
+product spec. Implement it within the existing architecture and preserve
+regression evidence in the feature's UAT record.
