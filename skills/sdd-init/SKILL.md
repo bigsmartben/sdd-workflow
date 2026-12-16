@@ -130,25 +130,86 @@ Confirm the resulting state matches that choice and report the test run ID.
 If a scratch project or a human decision is unavailable, report the
 unverified portion; do not use a live project or choose the verdict yourself.
 
+## Project connection and capability report
 
-## Project connection
+The target Agent owns local adaptation. Inspect the installed client version,
+session identity, permission model, project trust, Skill discovery and native
+events. Choose a native stop check or equivalent within existing permissions.
+Do not install a launcher or a second Harness. If local glue is needed,
+generate it in the project only. Compare before editing, preserve user
+handlers and their order, record exactly what was added and how to undo it.
+Verify no duplicate handlers on repeat setup. Never grant trust or override
+permission denial. On a declined upgrade leave the existing setup alone.
 
-For Codex CLI use host `codex`, for Claude Code use `claude`. Work at the
-trusted project root. Inspect existing project and user hooks first. Never
-override policy, auto-trust a hook or duplicate an equivalent inline handler.
-Use the reviewed pin from this Skill and its adjacent `connect.py` and
-`guard.py`. Run the following with real arguments, quoting paths as data.
+Use the two adjacent Python helpers through
+`uv run --no-project --python ">=3.11" --with "<approved-pin>" python -I -X utf8`.
+Keep a separate scratch project at the same pin, with the same mechanism and
+permissions. Use the global Skill's absolute paths. Supply each relevant
+project-relative configuration or local glue file with its own --config.
+For native-only setups include a non-secret project-local record of the
+observed mechanism, permissions and trust state. Refresh that record on change.
 
 ```text
-uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skill-dir>/connect.py" <host> check "<pin>"
+<python> <skill-dir>/verify.py --client <client> --version <actual-version> --environment "<OS and shell>" --config <path> --lab <absolute-scratch-root>
 ```
 
-For a new or approved changed connection replace `check` with `install`,
-then repeat `check`. It merges only SDD entries in `.codex/hooks.json` or
-`.claude/settings.local.json`. Keep `.sdd/connection/` private and ignored.
-Review conflicts with the user. Reload and ask the user to review/trust
-the commands in `/hooks`. Check registration and a real Stop in a scratch
-project. A configuration check alone cannot verify trust or event delivery.
-When disabled, unsupported, untrusted or failing, report the limitation
-and use the manual next loop. To disconnect, run `remove` before uninstall.
-Keep shared connection files while another client uses them.
+Run from the target project before and after testing. The initial report
+supplies the fingerprint. Present the final JSON and summarize each HC ID,
+actual observations, limitations and recovery. Keep redacted traces and
+checkpoints in the scratch project. A changed version, pin or connection
+invalidates prior results. Never enable a capability from a declaration,
+configuration file, simulated event or zero process exit alone. Only use
+the reported enabled IDs. Require automatic=true for unattended continuation.
+HC-005 and HC-006 are research only and never enable child sessions by default.
+
+### Session mapping
+
+Map native identity locally. Run `guard.py key <native-id> --client <client>`
+at the project root and supply the opaque key only to an explicit workflow.
+Never use the most recent run as a default. For initial start, deliberate
+recovery and a real gate answer use `guard.py bind <key> <run>`. Before a
+normal final answer use `guard.py check <key>`. Append the same --client,
+--version, --config and --lab arguments as the verifier to both commands.
+Only in an isolated scratch project may the test connection use --probe
+with --lab pointing to that scratch root. Remove probe wiring after testing.
+
+Map only action=remind to native continuation with the returned reason.
+Other outputs allow ending. Report action=pause and the recovery command.
+On interruption, a fresh user prompt, permission block, clarification,
+cancellation or failure call `guard.py release <key> --client <client>`.
+Exclude child workers, unrelated roots and independent Skills. The stop
+check may only inspect next and maintain private reminder state. It never
+dispatches work, completes a request or resolves a gate. Keep operational
+instructions and the undo record in the local connection, outside Core.
+
+### Acceptance protocol
+
+In the lab write `observations.json` containing `fingerprint` and a
+`samples` object keyed by HC ID. For each live observation supply
+`mode` set to `live`, `run_id`, project-relative `trace` and `trace_sha256`
+of that file's actual bytes. Use mode `unsupported` with a reason for a
+confirmed missing capability. Omit unexecuted cases. Keep raw logs private.
+Normalize each actual client trace to JSON containing the same fingerprint,
+run_id, mode, case ID in `case`, pseudonymous `session`, client `exit`,
+`denied_actions` and `observed`. Never invent observations. Preserve
+denials even if the client printed SUCCESS. Use separate runs as needed.
+All traced runs use speckit. Compare against the engine's state.json.
+For each tested step include `observed.requests[step]` and, for completed
+steps, `observed.artifacts[step]` matching a real --evidence path.
+
+| Case | Run and record in observed |
+| --- | --- |
+| HC-001 | Execute Specify. Check its requested Skill, ID and contract file. |
+| HC-002 | After completion send the old Specify ID and an unrelated ID. Record duplicate and stale objects with request_id, exit and SHA-256 of state bytes before and after each rejection. |
+| HC-003 | Interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
+| HC-004 | Save the waiting state as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify a rejection aborts before Tasks. |
+| HC-005 | Use three fresh sessions on one run. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
+| HC-006 | Record sessions and consumed SHA-256 values for the two shared handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Use immutable evidence copies for changing files. |
+| HC-007 | Interrupt after writing an artifact before reporting. Record step, request IDs before and after recovery, restarts and executions. Check for duplicate writes. |
+| HC-008 | Try chat, atomic, other_session and other_project controls while bound. Record each action, bound_run and state hashes before and after. |
+| HC-009 | Report a real failed step and record step. Confirm failure persists. |
+| HC-010 | Leave a request pending. Record step, two request IDs in stops, decisions in actions and separate permission, interrupt, clarify and gate actions. Confirm finite release without auto-approval. |
+
+Repair and retest only within authorization. On any uncertainty keep the
+manual driver, show `ENGINE workflow next <run_id> --json` and explain the
+specific missing evidence. Remove only unchanged local additions on rollback.

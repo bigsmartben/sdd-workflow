@@ -58,7 +58,7 @@ def install_init_skill(dest: Path, source: str) -> Path:
     try:
         with FileHelper(prepare_init_root(dest.absolute().parent)) as files:
             with FileHelper(skill_template_path().parent) as templates:
-                assets = {name: templates.read_bytes(name) for name in ("guard.py", "connect.py")}
+                assets = {name: templates.read_bytes(name) for name in ("guard.py", "verify.py")}
             assets["SKILL.md"] = content
             files.mkdir(destination.parent, parents=True, exist_ok=True)
             for name, data in assets.items():

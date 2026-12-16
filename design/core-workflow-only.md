@@ -83,8 +83,8 @@ declares its entry input. The shared launcher reads engine actions and
 never duplicates the YAML graph. The ten atomic Skills remain independent.
 
 The global `sdd-init` Skill distributes optional client connection helpers.
-Only the Harness invokes them to manage its local configuration and
-session reminders. These live outside Core installation and orchestration.
+The target Agent owns native configuration and event mapping. The helpers
+validate capability evidence and bound session reminders. These live outside Core installation and orchestration.
 Core never interprets client events. [Scenarios](../docs/workflows/scenarios.md)
 describes the user-facing protocol, trust and manual fallback.
 

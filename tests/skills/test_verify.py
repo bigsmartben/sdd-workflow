@@ -1,0 +1,176 @@
+"""Evidence validation uses local artifacts and checkpoints, never a claimed verdict."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from specify_cli.file_helper import FileHelper
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "skills/sdd-init/verify.py"
+spec = importlib.util.spec_from_file_location("verify", SCRIPT)
+verify = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verify)
+
+
+@pytest.fixture
+def lab(tmp_path):
+    with FileHelper(tmp_path) as files:
+        files.mkdir(".sdd/workflows/runs/r1", parents=True)
+        files.write_text(".sdd/core.json", '{"source":"pin"}')
+        files.write_text("config", "reviewed")
+        yield files
+
+
+def fixture(files, case):
+    """Build small deterministic records with the shape of public CLI evidence."""
+    steps = {}
+    state = {"run_id": "r1", "workflow_id": "speckit", "status": "completed", "step_results": steps}
+    facts = {"requests": {}, "artifacts": {}}
+    for step in ("specify", "tasks", "implement"):
+        path = step + ".md"
+        files.write_text(path, step)
+        facts["requests"][step] = step + "-id"
+        facts["artifacts"][step] = path
+        steps[step] = {
+            "status": "completed",
+            "output": {"status": "completed", "exit_code": 0, "evidence": [path],
+                       "request": {"request_id": step + "-id", "step_id": step,
+                                   "run_id": "r1", "skill": "sdd-" + step}},
+        }
+    steps["review-spec"] = {"output": {"choice": "approve"}}
+    if case == "HC-003":
+        facts.update(tasks_turn="turn", implement_turn="turn", extra_prompts=0)
+    if case == "HC-004":
+        state.update(status="paused", current_step_id="review-spec")
+        del steps["tasks"], steps["implement"]
+        steps["review-spec"]["output"]["choice"] = None
+        files.write_text("waiting.json", json.dumps(state))
+        state["status"] = "aborted"
+        steps["review-spec"]["output"]["choice"] = "reject"
+        facts.update(waiting_snapshot="waiting.json", human_choice="reject", automatic_choices=0)
+    if case in ("HC-005", "HC-006"):
+        facts.update(sessions=["first", "second", "third"], marker_sha256="a" * 64,
+                     marker_visible=[True, False, False], missing_artifact_action="pause",
+                     consumed=[verify.digest(s) for s in (b"specify", b"tasks")])
+    if case == "HC-007":
+        facts.update(step="specify", before="specify-id", after="specify-id", executions=1, restarts=1)
+    if case == "HC-009":
+        state["status"] = "failed"
+        steps["implement"].update(status="failed", error="failed")
+        steps["implement"]["output"].update(status="failed", exit_code=1)
+        facts.update(step="implement")
+    if case == "HC-010":
+        state["status"] = "paused"
+        steps["implement"]["status"] = "paused"
+        facts.update(step="implement", stops=["implement-id"] * 2, actions=["remind", "pause"],
+                     permission="pause", interrupt="pause", clarify="pause", gate="pause")
+    data = json.dumps(state).encode()
+    files.write_bytes(".sdd/workflows/runs/r1/state.json", data)
+    stamp = verify.digest(data)
+    if case == "HC-002":
+        facts.update(duplicate=dict(before=stamp, after=stamp, exit=1, request_id="specify-id"),
+                     stale=dict(before=stamp, after=stamp, exit=1, request_id="other"))
+    if case == "HC-008":
+        facts.update(bound_run="r1", before=stamp, after=stamp, chat="allow", atomic="allow",
+                     other_project="allow", other_session="allow")
+    return {"mode": "live", "run_id": "r1", "case": case, "observed": facts,
+            "exit": 0, "session": "fixture", "fingerprint": verify.fingerprint(files, "demo", "1", ["config"])}
+
+
+def evaluate(files, trace):
+    case = trace["case"]
+    data = json.dumps(trace).encode()
+    files.write_bytes("trace.json", data)
+    evidence = {"fingerprint": trace["fingerprint"], "samples": {case: {
+        "mode": "live", "run_id": "r1", "trace": "trace.json", "trace_sha256": verify.digest(data),
+    }}}
+    files.write_text("observations.json", json.dumps(evidence))
+    return verify.report_for(files, files.root, "demo", "1", ["config"])
+
+
+@pytest.mark.parametrize("case", verify.CASES)
+def test_verified_only_with_matching_live_checkpoint(lab, case):
+    trace = fixture(lab, case)
+    result = evaluate(lab, trace)
+    assert result["enabled"] == [case] and not result["automatic"]
+    trace["run_id"] = "wrong"
+    assert not evaluate(lab, trace)["enabled"]
+
+
+@pytest.mark.parametrize("case,change", [
+    ("HC-001", {"requests": {"specify": "wrong"}}),
+    ("HC-002", {"stale": {"exit": 0}}),
+    ("HC-003", {"extra_prompts": 1}),
+    ("HC-004", {"human_choice": "approve"}),
+    ("HC-005", {"sessions": ["same"] * 3}),
+    ("HC-005", {"marker_visible": [True, True, False]}),
+    ("HC-006", {"missing_artifact_action": "continue"}),
+    ("HC-007", {"executions": 2}),
+    ("HC-008", {"atomic": "block"}),
+    ("HC-009", {"step": "tasks"}),
+    ("HC-010", {"actions": ["remind", "remind"]}),
+])
+def test_false_success(lab, case, change):
+    trace = fixture(lab, case)
+    trace["observed"].update(change)
+    result = evaluate(lab, trace)
+    assert result["capabilities"][case]["status"] == "failed"
+    assert not result["enabled"]
+
+
+@pytest.mark.parametrize("change", [{"mode": "simulation"}, {"denied_actions": ["command"]}, {"exit": 1}])
+def test_unexecuted_or_denied(lab, change):
+    trace = fixture(lab, "HC-001")
+    trace.update(change)
+    assert not evaluate(lab, trace)["enabled"]
+
+
+def test_changed_configuration_and_missing_artifacts(lab):
+    trace = fixture(lab, "HC-006")
+    assert evaluate(lab, trace)["enabled"]
+    assert not verify.report_for(lab, lab.root, "demo", "2", ["config"])["enabled"]
+    lab.delete("tasks.md")
+    assert not evaluate(lab, trace)["enabled"]
+    lab.write_text("config", "updated")
+    assert not evaluate(lab, trace)["enabled"]
+    lab.delete("config")
+    assert not evaluate(lab, trace)["automatic"]
+
+
+def test_cli_reports_all_capabilities_without_evidence(lab):
+    proc = subprocess.run([sys.executable, "-I", str(SCRIPT), "--client", "demo", "--version", "1",
+                           "--config", "config", "--environment", "fixture", "--lab", str(lab.root)],
+                          cwd=lab.root, capture_output=True, check=True, timeout=15)
+    report = json.loads(proc.stdout)
+    assert len(report["capabilities"]) == 10
+    assert not report["enabled"] and not report["automatic"]
+    assert all(case["status"] == "unverified" and case["fallback"]
+               for case in report["capabilities"].values())
+
+
+def test_configuration_alone_never_enables_production_guard(lab):
+    result = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT.with_name("guard.py")), "bind", "a" * 64, "r1",
+         "--client", "demo", "--version", "1", "--config", "config", "--lab", str(lab.root)],
+        cwd=lab.root, capture_output=True, check=True, timeout=15,
+    )
+    assert json.loads(result.stdout)["action"] == "pause"
+    assert not (lab.root / ".sdd/connection/sessions").exists()
+
+
+def test_unsupported_and_corrupt_trace_do_not_pass(lab):
+    trace = fixture(lab, "HC-001")
+    assert evaluate(lab, trace)["enabled"]
+    lab.write_text("trace.json", "{")
+    records = json.loads(lab.read_text("observations.json"))
+    records["samples"]["HC-005"] = {"mode": "unsupported", "reason": "no native identity"}
+    lab.write_text("observations.json", json.dumps(records))
+    report = verify.report_for(lab, lab.root, "demo", "1", ["config"])
+    assert report["capabilities"]["HC-001"]["status"] == "failed"
+    assert report["capabilities"]["HC-005"]["status"] == "unsupported"
+    assert not report["enabled"]

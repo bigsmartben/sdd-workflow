@@ -82,7 +82,9 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("commands/")} == {
         f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
     }
-    assert "skills/sdd-init/SKILL.md" in assets
+    assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
+        "skills/sdd-init/SKILL.md", "skills/sdd-init/guard.py", "skills/sdd-init/verify.py",
+    }
     assert "templates/agents-template.md" in assets
     for research_template in (
         "templates/research-system-template.md",
@@ -118,6 +120,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert list(project.iterdir()) == []
     init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
     assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
+    assert (global_skills / "sdd-init/verify.py").is_file()
+    assert (global_skills / "sdd-init/guard.py").is_file()
 
     def engine(*args, expected=0):
         return json.loads(run("uvx", "--from", str(wheel), "sdd", *args, "--json",

@@ -10,9 +10,8 @@ arguments, never evaluate a string as a shell command.
    Save the run ID. Never supply gate decisions at startup. For recovery
    use the original ID and verify the workflow ID with
    `ENGINE workflow definition <run_id> --json`. Never restart to recover.
-2. If this Harness supplied an SDD session key and a verified connection,
-   read the reviewed command prefix from the current host record in
-   `.sdd/connection/<host>.json` and use it with `bind <key> <run_id>`. Rebind after
+2. If this Harness supplied a session key and verified automatic continuation
+   through sdd-init, follow its local instructions to bind this run. Rebind after
    an explicit restart or human answer. Never infer a key from another session.
    Without a connection report that premature stops need manual recovery.
    The same driver loop works with or without hooks.
@@ -41,6 +40,6 @@ arguments, never evaluate a string as a shell command.
      actual status, including rejection. Never retry a terminal run.
 
 4. Before yielding for permission, clarification, interruption, unknown results
-   or lack of progress, run the guard with `pause <key>` if bound. Respond
+   or lack of progress, release the local binding if active. Respond
    with `SDD_PAUSED`, reason, run ID and the exact next command. Never decide
    for the user, blindly repeat work or loop on a failed operation.

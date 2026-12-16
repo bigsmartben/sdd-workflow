@@ -1,4 +1,4 @@
-"""Project-local Harness connection. Only workflow next may run from a hook."""
+"""Client-neutral binding and bounded continuation advice. No event handling."""
 
 import argparse
 import hashlib
@@ -67,15 +67,11 @@ def pause(state):
     return {}
 
 
-def stop(state, root, event):
+def advise(state, root):
     if state.get("active") is not True:
         return {}
     run = state.get("run")
     if not isinstance(run, str) or not IDENTIFIER.fullmatch(run):
-        return pause(state)
-    if (event.get("permission_mode") == "plan" or event.get("background_tasks")
-            or event.get("reason") in ("interrupt", "cancel", "permission_denied")
-            or "SDD_PAUSED" in (event.get("last_assistant_message") or "")):
         return pause(state)
     action = inspect(root, run)
     if (action.get("type") != "request" or action.get("status") != "paused"
@@ -90,10 +86,10 @@ def stop(state, root, event):
         return pause(state)
     if state.get("reminded") == rid:
         pause(state)
-        return {"systemMessage": f"SDD paused without progress. Check workflow next {run} --json."}
+        return {"action": "pause", "reason": f"No progress. Check workflow next {run} --json."}
     state["reminded"] = rid
     return {
-        "decision": "block",
+        "action": "remind",
         "reason": (
             f"SDD run {run} still has request {rid}. Read workflow next {run} --json "
             "using the project pin. Check existing evidence before doing any more work. "
@@ -105,57 +101,60 @@ def stop(state, root, event):
     }
 
 
-def handle(files, host, event):
-    session = event.get("session_id")
-    if (not isinstance(session, str) or not session.strip() or event.get("agent_id")
-            or not event.get("cwd") or Path(event["cwd"]).resolve() != files.root):
-        return {}
-    token = session_key(host, files.root, session)
-    kind = event.get("hook_event_name")
+def handle(files, action, token, run=None):
+    if not TOKEN.fullmatch(token):
+        raise ValueError("Invalid session key")
+    if action == "bind":
+        return bind(files, token, run or "")
     try:
         files.stat(LOCAL / "sessions" / f"{token}.json")
-        bound = True
     except FileNotFoundError:
-        bound = False
-    if kind == "UserPromptSubmit":
-        # A fresh human turn must never inherit automatic continuation.
-        if bound:
-            change(files, token, pause)
-        if re.search(r"\bsdd-wf-[a-z0-9-]+\b|\bworkflow run\b|\bspeckit workflow\b",
-                     event.get("prompt", ""), re.IGNORECASE):
-            return {"hookSpecificOutput": {
-                "hookEventName": kind,
-                "additionalContext": f"SDD session key for explicit workflow binding only: {token}",
-            }}
         return {}
-    if not bound:
-        return {}
-    if kind in ("Interrupt", "PermissionRequest", "PermissionDenied", "StopFailure"):
+    if action == "release":
         return change(files, token, pause)
-    if kind == "Stop":
-        return change(files, token, lambda state: stop(state, files.root, event))
-    return {}
+    if action == "check":
+        return change(files, token, lambda state: advise(state, files.root))
+    raise ValueError("Unknown binding operation")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["hook", "bind", "pause"])
-    parser.add_argument("key")
+    parser.add_argument("mode", choices=["key", "bind", "release", "check"])
+    parser.add_argument("identity", help="Native session ID for key, opaque key otherwise")
     parser.add_argument("run", nargs="?")
+    parser.add_argument("--client", required=True)
+    parser.add_argument("--version")
+    parser.add_argument("--config", action="append")
+    parser.add_argument("--lab", type=Path)
+    parser.add_argument("--probe", action="store_true", help="Only for isolated acceptance probes")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
     try:
-        with FileHelper(root) as files:
-            if args.mode == "hook":
-                reply = handle(files, args.key, json.load(sys.stdin.buffer))
-            elif args.mode == "bind":
-                reply = bind(files, args.key, args.run or "")
+        with FileHelper(Path.cwd()) as files:
+            if not args.identity.strip() or not args.client.strip():
+                raise ValueError("Missing client or session identity")
+            if args.mode == "key":
+                reply = {"key": session_key(args.client, files.canonical_root, args.identity)}
+            elif args.mode == "release":
+                reply = handle(files, "release", args.identity)
             else:
-                reply = change(files, args.key, pause)
+                # Target Agent maps native events. Recheck evidence before each
+                # production action, including after version or config changes.
+                if args.probe:
+                    if not args.lab or args.lab.resolve() != files.canonical_root:
+                        raise ValueError("Probe must run in its designated scratch project")
+                else:
+                    if not args.lab or not args.version or not args.config:
+                        raise ValueError("Missing verification context")
+                    sys.path.insert(0, str(Path(__file__).resolve().parent))
+                    from verify import report_for
+
+                    report = report_for(files, args.lab, args.client, args.version, args.config)
+                    if not report["automatic"]:
+                        handle(files, "release", args.identity)
+                        raise ValueError("Unverified continuation. Use workflow next manually.")
+                reply = handle(files, args.mode, args.identity, args.run)
     except (ValueError, TypeError, AttributeError, FileHelperError, OSError, subprocess.SubprocessError) as exc:
-        if args.mode != "hook":
-            parser.error(str(exc))
-        reply = {"systemMessage": "SDD guard unavailable. Recover manually with workflow next."}
+        reply = {"action": "pause", "reason": f"{exc}. Recover with workflow next."}
     print(json.dumps(reply))
 
 

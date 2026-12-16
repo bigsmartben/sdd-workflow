@@ -17,23 +17,12 @@ contract. These invocations do not bind a workflow or authorize another step.
 
 ## Connect the client
 
-The global `sdd-init` Skill carries two Python helpers. Run them only from
-a reviewed installation. Use the same approved pin as `.sdd/core.json`.
-The following example checks the Codex connection. Use `claude` for Claude
-Code and the actual absolute path to your global Skill directory.
-
-```text
-uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skills>/sdd-init/connect.py" codex check "<pin>"
-```
-
-Use `install` in place of `check` for setup or repair. Repeat `check` after
-installation. Use `remove` before uninstalling. Inspect existing user,
-project and managed handlers for an equivalent command before installation.
-The helper preserves other entries, refuses malformed or duplicate JSON keys
-and reports conflicts with edited handlers or the local guard. Review those
-conflicts manually. Keep `.sdd/connection/` private. Handler commands contain
-machine-specific absolute paths, so keep the connection local and refresh
-after moving a checkout. Use `remove` before moving it if possible.
+Run `sdd-init` in each client. The local Agent inspects the installed
+version, trust policy, session identity, native Skill discovery and available
+stop mechanisms. It chooses and tests a project-local connection. Preserve
+existing handlers, record any additions and their removal procedure, and
+keep `.sdd/connection/` private. Never grant trust on behalf of the user.
+The following locations are examples. Native equivalents can work as well.
 
 | Client | Project configuration | Verification |
 | --- | --- | --- |
@@ -47,23 +36,48 @@ to populate the uv cache during setup. In a restricted environment choose
 writable `UV_CACHE_DIR` and `UV_TOOL_DIR` locations and prepare that cache
 before offline use.
 
+## Capability evidence
+
+The global Skill includes a client-neutral verifier and reminder policy.
+The Agent supplies the client name and actual version, OS and shell, paths
+of the reviewed project configuration and a separate scratch project at the
+same pin. From the target root run the following, substituting real values.
+
+```text
+uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skills>/sdd-init/verify.py" --client "<name>" --version "<version>" --environment "<OS and shell>" --config "<project-relative file>" --lab "<scratch root>"
+```
+
+Repeat `--config` for every local connection file. The first invocation
+supplies a fingerprint. Collect observations using the
+[HC-001 through HC-010 contract](../../skills/sdd-init/SKILL.md#acceptance-protocol).
+The verifier compares normalized, redacted traces with engine checkpoints,
+request IDs and actual artifacts. It cannot authenticate who spoke in a
+conversation. Keep the original human decision and client logs available
+privately for review. A filesystem snapshot alone never proves live execution.
+
+Each report identifies the client, version, environment and per-case
+expectation, result, evidence and fallback. Missing or simulated observations
+remain unverified. Contradictory live evidence fails. Unsupported mechanisms
+are recorded separately. Only passed capabilities are enabled. A changed
+version, project pin, configuration or loss of evidence requires revalidation.
+Use the manual loop when automatic continuation is unavailable. HC-005 and
+HC-006 are separate experiments and never authorize launching a child client.
+
 ## What happens on Stop
 
-An explicit entry prompt supplies a session key derived from the client,
-project and session. The driver uses the reviewed command prefix in
-`.sdd/connection/<host>.json` with `bind <key> <run_id>`. A new user prompt
-clears the previous binding. After a gate answer the driver rebinds only for
-that workflow. An interrupted session can ask the same entry Skill to
-recover a specific run ID. Do not guess the latest run or reuse another
-session's key.
+The Agent maps native events locally. The shared guard takes a client and
+native session ID and returns a project-specific opaque key. Bind it only
+for an explicit start, recovery or gate response. Release it on fresh user
+input, interruption, permissions, clarification or cancellation. Exclude
+other roots, subagents and independent Skills. The guard's only engine call
+is read-only `workflow next`. It can advise one reminder per request ID.
+A repeated stop without progress releases the binding. Never automatically
+choose a verdict or submit results from a stop handler.
 
-The guard only queries `workflow next` for a bound run. It can request
-continuation once per pending request. It cannot execute a Skill, submit an
-outcome or approve a gate. A second Stop on the same request releases the
-binding and reports stalled progress. Interrupt and permission events
-disarm it. For clarification, unavailable permission or unknown outcomes,
-the driver uses `pause <key>` and reports `SDD_PAUSED` with the run ID.
-Unsupported events, another session and unbound conversations do no work.
+Use the [connection protocol](../../skills/sdd-init/SKILL.md#session-mapping)
+for the helper commands. Probe mode is for disposable labs only. In ordinary
+projects the guard recomputes verification before binding or checking.
+Remove only the unchanged local additions in the recorded undo procedure.
 
 ## Recovery without hooks
 
