@@ -134,6 +134,18 @@ installed prerequisite returned success on changed source after the gate.
 These tests exercise the Engine and installed scripts with scripted Harness
 replies. Live interactive Harness execution (`E2E-07`) remains **UNVERIFIED**.
 
+Both full suites ran against code commit
+`bc127682e2a2140738382ca9fc98f45a0ea850b4` with separate checkout-local
+`.venv` environments and wheel tests enabled.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 3 tests -q --tb=short` | **2,707 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,130 passed**, 176 skipped |
+
+The FileHelper migration guard, Ruff, Markdownlint and `git diff --check`
+also passed.
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
