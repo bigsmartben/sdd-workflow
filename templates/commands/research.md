@@ -54,7 +54,15 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   recommendations. Leave reversible internal code design (private classes,
   internal helpers, file-by-file patches) to `__SPECKIT_COMMAND_IMPLEMENT__`.
 
-## Feature and Task Evidence Profile
+## Task Evidence Profile
+
+For an explicit `--refactor-package`, run .sdd/scripts/python/check_prerequisites.py
+with `--json --require-tasks --refactor-package <project-relative path>` before
+matching task IDs. Use the returned `TASKS` path and the authorized scope, and
+store non-authoritative snapshots in the work package's `research/` directory.
+A failed check yields `BLOCKED` without writes. Use the same task-matching and
+reuse rules as for Feature research. Keep contracts and the Feature pointer
+untouched.
 
 When `$ARGUMENTS` specifies one or more feature `[RESEARCH]` tasks or targeted
 task-evidence descriptors (task ID, `Mode`, question, `Refs`, `Done when`, and
@@ -62,8 +70,9 @@ optional prior snapshot or gap — regardless of caller identity), match the
 feature and task ID in `tasks.md` when a task ID is supplied. Verify question,
 `Mode`, `Refs` and `Done when` against `tasks.md`. Mode takes precedence over
 the task ID and other inference below. Report mismatches as domain outcome
-`UNRESOLVED` without writing. Use `<FEATURE_DIR>/research/` and a stable
-subject slug. Reuse matching repository evidence by citation, leaving
+`UNRESOLVED` without writing. For Feature tasks use `<FEATURE_DIR>/research/`.
+Use a stable subject slug in either profile. Reuse matching repository evidence
+by citation, leaving
 repository snapshots untouched.
 
 Read any prior snapshot before refreshing. Verify relevant anchors, versions
@@ -71,10 +80,11 @@ and constraints. Preserve valid findings and their original verification dates,
 refresh only missing or disputed facts and identify superseded claims. Do not
 overwrite unrelated subjects. Include a `Task evidence` section with the task
 ID, question, refs, scope, dated sources, conclusion and remaining gaps.
-Emit a factual domain result (`outcome` of `FEASIBLE` for a supported viable
-path, `INFEASIBLE` for a supported negative answer, or `UNRESOLVED` when
-evidence is insufficient, along with `snapshot`, `anchors`, and `summary`,
-never routing directives such as `next_skill`). State what was ruled out.
+Emit the factual domain outcome listed below, with `snapshot`, `anchors` and
+`summary` when available. Include verified conditions for
+`CONDITIONALLY_FEASIBLE`, and report outstanding gaps for `INCONCLUSIVE`,
+`NEEDS_EVIDENCE`, `UNRESOLVED` or `BLOCKED`. State what was ruled out and omit
+routing directives such as `next_skill`.
 Task completion checkboxes in `tasks.md` belong exclusively to
 `__SPECKIT_COMMAND_IMPLEMENT__`. Never identify a caller, invoke another Skill,
 or dispatch follow-up work.

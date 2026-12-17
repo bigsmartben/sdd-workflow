@@ -27,6 +27,23 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
   the user includes that UAT or requests the mapped acceptance scenarios.
 - Leave out-of-scope tasks and their UAT entries unchanged.
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. Use the validated `TASKS`,
+`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` instead of resolving a Feature.
+On validation failure, report `BLOCKED` before editing. Follow the task scope,
+approval boundaries, implementation and evidence rules below. Use recorded
+baseline checks in place of Feature-specific checks where no contract applies.
+
+Execute only authorized migration stages. Compare observable behavior against
+the pre-change baseline and verify the stated refactor targets separately.
+Keep applicable approved contracts read-only. Stop affected stages on drift,
+scope expansion or failed checks. Leave unrelated Feature artifacts and pointers
+untouched. Record current-version evidence for both baseline checks. Report
+`PHASE_COMPLETED` for an intermediate verified stage with later work remaining,
+or `COMPLETE` for the completed selection once its checks pass.
+
 ## Outline
 
 1. Run `{SCRIPT}` from repo root and parse FEATURE_DIR and AVAILABLE_DOCS list. All paths must be absolute. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
@@ -336,6 +353,10 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
   `["approve", "reject"]` for unchecked checklists), `affected_tasks`, and
   `summary`. Apply a recorded human choice only to the question and task scope
   presented with it.
+- `SCOPE_EXCEEDED`: corrective repair would exceed its authorized findings
+  or files. Stop the affected work and report the tested product version,
+  contract revision, required scope change, `affected_tasks`, and
+  `affected_findings`. Continue only independent authorized work.
 - `PARTIAL`: some selected tasks completed while remaining selected tasks failed
   or remain blocked by unresolved upstream dependencies (`completed_tasks`,
   `remaining_tasks`, `blockers`, `summary`).
@@ -346,8 +367,8 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
 ## Completion Report
 
 Report the selected scope and final domain outcome (`COMPLETE`,
-`NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`, or
-`BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
+`NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `SCOPE_EXCEEDED`,
+`PHASE_COMPLETED`, `PARTIAL`, or `BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
 work, UAT results, evidence, deviations, and any required contract revision in
 `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
 

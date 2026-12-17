@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -224,7 +225,7 @@ def _prototype_required(spec: str) -> bool:
     return False
 
 
-_FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
+FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
     {
         "status",
         "execution_status",
@@ -242,25 +243,23 @@ _FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
 )
 
 
-def _validate_uat_expectation_only(uat_text: str) -> None:
-    """Reject execution status, actual result, evidence, deviation, or signoff fields in uat.md."""
-    body = uat_text
-    lines = uat_text.splitlines()
+def uat_execution_fields(uat_text: str) -> Iterator[tuple[int, str]]:
+    """Find execution fields in Markdown UAT metadata and scenario lists."""
+    lines = uat_text.lstrip("\ufeff").splitlines()
+    offset = 0
     if lines and lines[0].strip() == "---":
         close = next((idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"), None)
         if close is not None:
-            for fm_line in lines[1:close]:
-                fm_match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_ -]*)\s*:", fm_line)
-                if fm_match:
-                    norm_key = fm_match.group(1).strip().lower().replace(" ", "_")
-                    if norm_key in _FORBIDDEN_UAT_EXECUTION_FIELDS:
-                        raise ValueError(
-                            f"uat.md must be expectation-only and must not declare {fm_match.group(1)!r}"
-                        )
-            body = "\n".join(lines[close + 1 :])
+            for line_no, line in enumerate(lines[1:close], start=2):
+                match = re.match(r"""^\s*["']?([A-Za-z_][A-Za-z0-9_ -]*?)["']?\s*:""", line)
+                if match and _is_uat_execution_field(match[1]):
+                    yield line_no, match[1]
+            offset = close + 1
 
+    body = "\n".join(lines[offset:])
+    visible = re.sub(r"<!--.*?(?:-->|\Z)", lambda match: "\n" * match[0].count("\n"), body, flags=re.S)
     fence = ""
-    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S).splitlines():
+    for line_no, line in enumerate(visible.splitlines(), start=offset + 1):
         if fence:
             if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", line):
                 fence = ""
@@ -269,13 +268,13 @@ def _validate_uat_expectation_only(uat_text: str) -> None:
         if opening:
             fence = opening[1]
             continue
-        field = re.match(r"^\s*[-*]\s+\*\*([^*]+)\*\*\s*:", line)
-        if field:
-            norm_key = field.group(1).strip().lower().replace(" ", "_")
-            if norm_key in _FORBIDDEN_UAT_EXECUTION_FIELDS:
-                raise ValueError(
-                    f"uat.md must be expectation-only and must not declare {field.group(1)!r}"
-                )
+        match = re.match(r"^\s*[-*+]\s+\*\*([^*]+)\*\*\s*:", line)
+        if match and _is_uat_execution_field(match[1]):
+            yield line_no, match[1]
+
+
+def _is_uat_execution_field(field: str) -> bool:
+    return re.sub(r"[\s-]+", "_", field.strip().lower()) in FORBIDDEN_UAT_EXECUTION_FIELDS
 
 
 def validate_contract(paths: FeaturePaths) -> list[Path]:
@@ -295,7 +294,10 @@ def validate_contract(paths: FeaturePaths) -> list[Path]:
     elif paths.prototype.exists():
         raise ValueError("prototype.html conflicts with NOT_APPLICABLE in spec.md")
     require(paths.uat)
-    _validate_uat_expectation_only(paths.uat.read_text(encoding="utf-8-sig"))
+    forbidden = next(uat_execution_fields(paths.uat.read_text(encoding="utf-8-sig")), None)
+    if forbidden:
+        _, field = forbidden
+        raise ValueError(f"uat.md must be expectation-only and must not declare {field!r}")
     files.append(paths.uat)
     return files
 

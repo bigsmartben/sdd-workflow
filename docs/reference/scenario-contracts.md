@@ -175,6 +175,29 @@ equivalence/target judgment in Refactor) stay inside existing vertical
 capabilities and workflow steps rather than pre-creating an extra `sdd-verify`
 Skill before `#39`/`#40`/`#42` execute.
 
+## Refactor Work Package
+
+For a cross-module refactor, prepare `refactors/<REF-###>/<vN>/work-package.json`
+before human approval. Use these fields to bind migration planning to a fixed scope
+without changing the active Feature.
+
+| Field | Value |
+| --- | --- |
+| `refactor_id`, `revision` | The `REF-###` and `vN` used in the directory path |
+| `included`, `excluded` | Scope lists matching the human authorization |
+| `baseline_product_version` | Product version observed before the changes |
+| `baseline_records` | Project-relative JSON paths to one passing `BEHAVIOR_BASELINE` and one passing `REFACTOR_TARGET_CHECK` for that refactor and product version |
+| `contracts` | Project-relative paths to approved contract JSON files, or an empty list |
+
+Store the approved `REFACTOR_AUTHORIZATION` in `authorization.json` beside
+the package. Its digest map binds the exact package, baseline records and
+listed contract JSON. Product source can change during migration, so its
+before-and-after versions belong in the evidence. Tasks, Implement and
+Converge select the package by passing `--refactor-package <path>` to the
+installed prerequisite scripts. They use the `tasks.md` in that package's
+revision directory. Change the proposed scope or targets by preparing a new
+revision for review.
+
 ## Deterministic Validation CLI
 
 Run `.sdd/scripts/python/contract_check.py` (read-only; exit `0` when valid,

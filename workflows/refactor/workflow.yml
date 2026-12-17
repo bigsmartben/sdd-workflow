@@ -126,14 +126,37 @@ steps:
         cases:
           BASELINES_READY: []
 
+      - id: prepare-refactor-package
+        type: prompt
+        require_evidence: true
+        outcomes: [WORK_PACKAGE_READY, BLOCKED]
+        prompt: >-
+          Prepare a versioned refactor proposal and work package before requesting approval.
+          Use refactors/<REF-###>/<vN>/work-package.json, including refactor_id, revision,
+          baseline_product_version, baseline_records (two project-relative evidence JSON paths),
+          contracts (zero or more approved contract JSON references), included and excluded
+          (scope lists), migration stages, targets, stop conditions and recovery plan.
+          Bind both passing baseline records (BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK)
+          to the same refactor ID and baseline product version. Base them on
+          {{ (steps.baseline-responsibility.output.result | default(steps.baseline-data-flow.output.result) | default(steps.baseline-algorithm.output.result) | default(steps.baseline-infrastructure.output.result) | default(steps.baseline-composite.output.result)) | to_json }}.
+          Return WORK_PACKAGE_READY with work_package, live digest and review summary.
+          Do not write authorization, tasks, feature artifacts or product code.
+
+      - id: check-refactor-package
+        type: switch
+        expression: "{{ steps.prepare-refactor-package.output.result.outcome }}"
+        on_unmatched: fail
+        cases:
+          WORK_PACKAGE_READY: []
+
       - id: review-refactor-plan
         type: gate
         record_decisions: true
-        allow_text: true
         message: >-
           Review scope boundaries, target architecture/metrics, migration stages, stop conditions, recovery plan,
           and verified dual baselines in
           {{ steps.baseline-responsibility.output.evidence | default(steps.baseline-data-flow.output.evidence) | default(steps.baseline-algorithm.output.evidence) | default(steps.baseline-infrastructure.output.evidence) | default(steps.baseline-composite.output.evidence) | join(', ') }}.
+          Proposed work package and review digest: {{ steps.prepare-refactor-package.output.result | to_json }}.
           Approving authorizes implementation strictly within the stated scope and targets.
         options: [approve, reject]
         on_reject: abort
@@ -145,8 +168,13 @@ steps:
         prompt: >-
           Persist human REFACTOR_AUTHORIZATION DEC-### bound to decision
           {{ steps.review-refactor-plan.output.choice | to_json }} (decisions:
-          {{ steps.review-refactor-plan.output.decisions | default([]) | to_json }}) and verify via
-          .sdd/scripts/python/contract_check.py verify-authorization --required-kind REFACTOR_AUTHORIZATION.
+          {{ steps.review-refactor-plan.output.decisions | default([]) | to_json }}) for the prepared
+          package {{ steps.prepare-refactor-package.output.result | to_json }}. Recheck the reviewed digest
+          and scope before recording authorization.json beside work-package.json. Bind the frozen package,
+          both baseline JSON files and every listed contract JSON by SHA-256. Verify via
+          .sdd/scripts/python/contract_check.py verify-authorization --required-kind REFACTOR_AUTHORIZATION
+          with matching refactor ID and revision. Return BLOCKED if the reviewed package changed or
+          is missing. Do not add mutable product source or tasks.md to the authorization digest map.
 
       - id: check-refactor-auth
         type: switch
@@ -161,6 +189,7 @@ steps:
         outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
         input:
           args: >-
+            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
             Plan verifiable, recoverable migration phases for {{ inputs.spec }} within approved
             boundaries {{ steps.record-refactor-auth.output.result | to_json }} and dual baselines
             {{ steps.baseline-responsibility.output.evidence | default(steps.baseline-data-flow.output.evidence) | default(steps.baseline-algorithm.output.evidence) | default(steps.baseline-infrastructure.output.evidence) | default(steps.baseline-composite.output.evidence) | join(', ') }}.
@@ -180,6 +209,7 @@ steps:
         require_evidence: true
         input:
           args: >-
+            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
             Execute authorized migration phases for {{ inputs.spec }} incrementally.
             Enforce behavior invariance (never alter business rules or paper over existing bugs as specs),
             stop affected switchover if semantics drift, scope expands, or dual checks fail,
@@ -223,6 +253,7 @@ steps:
                     outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
                     input:
                       args: >-
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                         Incremental prerequisite update for migration selection {{ inputs.spec }}.
                         Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
                         Evidence gaps: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('questions') | default([])) | to_json }}.
@@ -239,9 +270,10 @@ steps:
                             - id: investigate-derived
                               command: speckit.research
                               require_evidence: true
-                              outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                               input:
                                 args: >-
+                                  --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                                   Migration task investigation for {{ inputs.spec }}:
                                   {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
                       EVIDENCE_REUSED: []
@@ -249,9 +281,10 @@ steps:
                   - id: investigate-existing
                     command: speckit.research
                     require_evidence: true
-                    outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                     input:
                       args: >-
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                         Migration task investigation for {{ inputs.spec }}:
                         {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('research_tasks') | default([])) | to_json }}
 
@@ -267,6 +300,13 @@ steps:
                 Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
                 Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
 
+                Research results for the recorded gaps:
+                  Derived prerequisites: {{ steps.investigate-derived.output.result | default('') | to_json }}.
+                  Existing prerequisites: {{ steps.investigate-existing.output.result | default('') | to_json }}.
+                Match results to the affected tasks before acting. Verify conditions on CONDITIONALLY_FEASIBLE;
+                leave dependent tasks blocked where outcomes are unresolved, need further evidence, or are blocked.
+                Continue independently authorized work and return its actual status.
+
       - id: verify-implement
         type: switch
         expression: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome') }}"
@@ -280,7 +320,8 @@ steps:
         require_evidence: true
         outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, REGRESSION_DETECTED, TARGET_NOT_MET, BLOCKED]
         prompt: >-
-          Verify BOTH baselines for {{ inputs.spec }} with paired EVD-### BEHAVIOR_BASELINE and
+          Verify BOTH baselines from work package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+          for {{ inputs.spec }} with paired EVD-### BEHAVIOR_BASELINE and
           EVD-### REFACTOR_TARGET_CHECK evidence:
           1) Behavior invariance (cross-component behavior, tie-break sorting/pagination, approved contracts unchanged);
           2) Type-specific target proof (zero bypass writes, resource ceiling compliance, live execution paths free
@@ -302,6 +343,7 @@ steps:
         outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
         input:
           args: >-
+            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
             Verify convergence for {{ inputs.spec }} against {{ steps.verify.output.evidence | join(', ') }}.
             Confirm zero unexplained dual-track code paths, dangling dependencies, modified approved contracts,
             or unaddressed data risks.
@@ -318,6 +360,8 @@ steps:
     require_evidence: true
     outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, ALREADY_SATISFIED, BLOCKED]
     prompt: >-
+      Use approved work package {{ steps.prepare-refactor-package.output.result.work_package | default('') | to_json }}
+      when the run performed migration work.
       Run .sdd/scripts/python/contract_check.py check-state requiring both BEHAVIOR_BASELINE and
       REFACTOR_TARGET_CHECK EVD-### records (unless ALREADY_SATISFIED). Summarize before/after comparisons,
       type-target evidence, architectural decisions, migration artifacts, known deviations, and leave

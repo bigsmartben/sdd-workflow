@@ -1,36 +1,34 @@
 # Epic #36 and #43 Five-Scenario Acceptance Matrix
 
-This record tracks automated verification, traceability, and open release gates for
-Epic `#36` (`Explore`, `Specify`, `Deliver`, `Accept`, `Refactor`) and issue `#43`.
-Automated workflow and contract checks below ran on **Ubuntu 24.04 Linux (`x86_64`)**
-with **Python 3.12.16** in this checkout's `.venv`. Live agent Harness execution
-(`E2E-07`) and non-Linux/other-Python matrix combinations (`IMPL-08`) are
-explicitly marked **`UNVERIFIED`** until executed on the final candidate commit.
+This record tracks automated verification, traceability, and remaining release
+gates for Epic [#36](https://github.com/bigsmartben/sdd-workflow/issues/36) and
+issue [#43](https://github.com/bigsmartben/sdd-workflow/issues/43). Automated
+scenario checks drive the actual Engine with scripted Harness results and
+exercise installed project scripts and artifact validators. Live execution
+evidence is tracked in `E2E-07`.
 
-> [!IMPORTANT]
-> Per `#43` exit criteria, neither `#36` nor `#43` may be marked closed/accepted
-> until every mandatory **`UNVERIFIED`** item (`IMPL-08` cross-platform matrix and
-> `E2E-07` live Harness parity) has passing evidence against the final candidate SHA.
+For this PR, validate the repair on Windows 11 and WSL Ubuntu 24.04. The
+final release candidate still needs the `IMPL-08` platform matrix and the
+`E2E-07` real-client evidence required by #43 before both issues can close.
 
 ## Candidate Environment Scope
 
-| Dimension | Automated Verification Here | Required Before `#43` / `#36` Closeout (`SUPPORT.md`) | Status |
-| --- | --- | --- | --- |
-| Linux / Python 3.12 | Ubuntu 24.04 LTS (`x86_64`), Python 3.12.16, `.venv` + wheel build (`SPECKIT_TEST_WHEEL=1`) | Linux Ubuntu + supported Python range | **PASSED (automated)** |
-| Python 3.11 / 3.13 / 3.14 / 3.15 | Not available in local VM | CI `test.yml` Linux/release matrix (`3.11`..`3.15`) | **UNVERIFIED** |
-| Windows 11 / Windows 10 (`#36` `IMPL-08`) | Not available in Linux VM | Local Windows 11 + `release_compatibility` runner: install, upgrade, encoding, skills, CLI/JSON, checkpoint recovery | **UNVERIFIED** |
-| macOS (2 latest major releases, `#36` `IMPL-08`) | Not available in Linux VM | Release compatibility macOS runner: install, upgrade, skills, CLI/JSON, checkpoint recovery | **UNVERIFIED** |
-| Live Harness clients (`E2E-07`) | Not executed interactively against Codex CLI / Claude Code / Copilot CLI in this sandbox | Fresh disposable projects verifying discovery of 5 `sdd-wf-*` + 12 Skills, stop hooks/manual loop, gates, recovery | **UNVERIFIED** |
+| Environment | PR #48 repair evidence | Status |
+| --- | --- | --- |
+| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
+| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
+| Full final-candidate release matrix (`IMPL-08`) | Maintainer verification on the supported OS and Python combinations | **UNVERIFIED** |
+| Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients | **UNVERIFIED** |
 
 ## Child Issue & Implementation Matrix
 
-| Issue | Scope Delivered | Key Tests & Artifacts | Status (Ubuntu / Py 3.12) |
+| Issue | Scope Delivered | Key Tests & Artifacts | Initial implementation evidence |
 | --- | --- | --- | --- |
 | `#37` | Explore scenario (`workflows/explore/workflow.yml` `v2.0.0`), isolated `tests/explore/<EXP-###>-<slug>/` demos, `EXECUTED` vs `FALSIFIED` vs `NOT_RUN`, reuse without business-code mutation | [research.md](../../../templates/commands/research.md), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** (`0a55573`) |
 | `#38` | Standalone Specify (`workflows/specify/workflow.yml` `v1.0.0`) across `CREATE`/`REVISE`/`BASELINE`, expectation-only `templates/uat-template.md` cutover replacing `quickstart-template.md` | [spec-template.md](../../../templates/spec-template.md), [uat-template.md](../../../templates/uat-template.md), [common.py](../../../scripts/python/common.py), [test_prototype_contract.py](../../../tests/test_prototype_contract.py) | **PASSED** (`028435a`) |
 | `#39` | Deliver (`workflows/deliver/workflow.yml` `v2.0.0`) decoupling from removed `speckit` & `govern`, strictly 5 bundled scenario entries, `DELIVERY_AUTHORIZATION`, live UAT rehearsal into `EVD-###`, Converge remediation loop, in-place upgrade removing legacy entries | [install.py](../../../src/specify_cli/core/install.py), [test_install.py](../../../tests/specify_cli/core/test_install.py), [test_bundled_scenario_workflows.py](../../../tests/workflows/test_bundled_scenario_workflows.py) | **PASSED** (`2d60718`) |
 | `#40` | Accept (`workflows/accept/workflow.yml` `v2.0.0`) 3D triage (`finding_nature` × `reproduction_evidence` × `disposition`), root + escape cause, independent start without `tasks.md` or reliable contract, per-item `FIX_AUTHORIZATION`, `DIRECT_FIX` vs `USE_TASKS`, `REANALYZE_ROOT_CAUSE`, separated `FIXED` / `VERIFIED` / `ACCEPTED` | [triage.md](../../../templates/commands/triage.md), [acceptance-template.md](../../../templates/acceptance-template.md), [test_render.py](../../../tests/specify_cli/core/test_render.py) | **PASSED** (`157e41a`) |
-| `#42` | Refactor (`workflows/refactor/workflow.yml` `v2.0.0`) explicit scope, 4 primary types + `COMPOSITE`, measurable targets, type-specific dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), cross-module `#35` support without embedded Specify | [refactor workflow](../../../workflows/refactor/workflow.yml), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** |
+| `#42` | Refactor (`workflows/refactor/workflow.yml` `v2.0.0`) explicit scope, 4 primary types + `COMPOSITE`, measurable targets, type-specific dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), cross-module `#35` support using an approved work package | [refactor workflow](../../../workflows/refactor/workflow.yml), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** |
 | `#43` | Automated `E2E-01`..`E2E-06` suite, full docs & architecture sync, `#36` AC mapping, explicit `UNVERIFIED` tracking for `IMPL-08` & `E2E-07` | [test_epic36_e2e.py](../../../tests/workflows/test_epic36_e2e.py), [epic-36-acceptance.md](epic-36-acceptance.md) | **Automated PASSED; `IMPL-08` / `E2E-07` UNVERIFIED** |
 
 ## `#43` E2E Case Coverage (`E2E-01` through `E2E-07`)
@@ -38,7 +36,7 @@ explicitly marked **`UNVERIFIED`** until executed on the final candidate commit.
 | E2E Case | Verification Scope | Automated Test / Evidence | Result |
 | --- | --- | --- | --- |
 | `E2E-01` | Hanzi retry lifecycle (`Explore` -> `Specify` -> `Deliver` -> `Accept` -> `Refactor`) on `reference_product`, zero auto-chaining, unchanged `uat.md`, connected traceability bundle | [`test_e2e_01_hanzi_product_lifecycle`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED (scripted outcomes + real engine & `contract_check.py`)** |
-| `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + strictly 5 entries & 12 Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py) | **PASSED** |
+| `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + 5 scenario entries and 12 vertical Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py) | **PASSED** |
 | `E2E-03` | Interruption & cross-session recovery across fresh `WorkflowEngine` instances (pre-report, pre-written artifact, gate pending/submitted, replay `HandoffError`, unknown side-effect verification check) | [`test_e2e_03_interruption_and_cross_session_recovery`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
@@ -47,26 +45,37 @@ explicitly marked **`UNVERIFIED`** until executed on the final candidate commit.
 
 ## Epic `#36` `AC-01` to `AC-13` Traceability Map
 
-| AC | Requirement Summary | Mapped Verification | Status |
-| --- | --- | --- | --- |
-| `AC-01` | Five scenario entrypoints (`explore`, `specify`, `deliver`, `accept`, `refactor`), legacy `speckit`/`govern` removed, 12 vertical Skills retained | `test_core_invariants.py`, `test_bundled_scenario_workflows.py`, `test_install.py` | **PASSED** |
-| `AC-02` | Expectation-only `uat.md` separated from `EVD-###` evidence and `DEC-###` human signoffs | `test_prototype_contract.py`, `test_scenario_contracts.py`, `test_scenarios.py` | **PASSED** |
-| `AC-03` | Non-transferable SHA-256 bound human decisions (`REVIEW_APPROVAL`, `DELIVERY_AUTHORIZATION`, `FIX_AUTHORIZATION`, `ACCEPTANCE_SIGNOFF`, `REFACTOR_AUTHORIZATION`) | `test_scenario_contracts.py`, `test_scenarios.py`, `test_epic36_e2e.py` (`E2E-04`, `E2E-05`) | **PASSED** |
-| `AC-04` | Independent Explore experiments under `tests/explore/`, no business code mutation, `EXECUTED` vs `FALSIFIED` vs `NOT_RUN` | `test_scenarios.py` (`test_explore_*`), `test_scenario_contracts.py`, `E2E-01`/`E2E-06` | **PASSED** |
-| `AC-05` | Standalone Specify across `CREATE`/`REVISE`/`BASELINE`, multi-round review, zero Tasks/Implement dispatch | `test_scenarios.py` (`test_specify_*`), `E2E-01`/`E2E-02` | **PASSED** |
-| `AC-06` | Deliver starts from approved contracts without Specify, scopes batches (`错题重练`), runs live UATs & Converge loop (`全对时隐藏入口`) | `test_scenarios.py` (`test_deliver_*`), `test_bundled_scenario_workflows.py`, `E2E-01` | **PASSED** |
-| `AC-07` | Accept 3D triage without `tasks.md` lock-in, per-item authorization, `DIRECT_FIX` vs `USE_TASKS`, root + escape cause, reanalysis loop | `test_render.py`, `test_install.py`, `test_scenarios.py` (`test_accept_*`), `E2E-01` | **PASSED** |
-| `AC-08` | Refactor explicit scope/4-type/target, dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), cross-module `#35`, zero embedded Specify | `test_scenarios.py` (`test_refactor_*`), `test_scenario_contracts.py`, `E2E-01` | **PASSED** |
-| `AC-09` | Engine checkpoints, no-progress & budget exhaustion halts, side-effect verification (`unknown` blocked) | `test_epic36_e2e.py` (`E2E-03`, `E2E-06`), `test_command_complete.py`, `test_command_next.py` | **PASSED** |
-| `AC-10` | Multi-version coexistence (`v1` approved + `v2` draft) and 1-byte tamper invalidation | `test_scenario_contracts.py`, `test_epic36_e2e.py` (`E2E-05`) | **PASSED** |
-| `AC-11` | Client-neutral Harness integration (`guard.py`, `verify.py`, `--gate-response`) and Wheel packaging | `test_core_wheel.py`, `test_verify.py`, `test_speckit_connection.py` | **PASSED (automated)**; live client **UNVERIFIED** (`E2E-07`) |
-| `AC-12` | Architecture invariants (FileHelper boundaries, zero Skill coupling, `contract_check.py` ownership & schema checks) | `check_file_helper_migration.py`, `test_core_invariants.py`, `test_scenario_contracts.py` | **PASSED** |
-| `AC-13` | Documentation synchronization, security lockfile audit, Markdown lint, and cross-platform release gate (`IMPL-08`) | `ruff`, `pip-audit`, `markdownlint-cli2`, `git diff --check`; `IMPL-08` Windows/macOS pending | **Linux/Py3.12 PASSED; `IMPL-08` UNVERIFIED** |
+| AC | Requirement from #36 | Automated evidence and gaps |
+| --- | --- | --- |
+| `AC-01` | Independent scenario starts and endings based on valid artifacts | `E2E-02`, installed Refactor work-package regression |
+| `AC-02` | Centralized workflow routing and independent vertical Skills | `E2E-01`, `test_core_invariants.py`, Research handoff regressions |
+| `AC-03` | Asset ownership, protected user artifacts and isolated Align corpus | `test_scenario_contracts.py`, installed Refactor Feature-pointer and file-preservation checks |
+| `AC-04` | Stable IDs, version binding, and cross-artifact traceability | `E2E-01` traceability bundle, `E2E-05` stale and wrong-version checks |
+| `AC-05` | Approved expectations stay separate from execution and acceptance facts | `E2E-01` UAT byte comparison, `E2E-05` tamper check, shared UAT negative regression |
+| `AC-06` | Explicit and scoped human authority for review, delivery, fixes and signoff | `E2E-04`, strict confirmation and Accept scope recovery regressions |
+| `AC-07` | Separate Engine, domain and human states with validated outcomes | `E2E-04` and `E2E-06`, Research handoff and Refactor closeout regressions |
+| `AC-08` | Version-bound evidence that supports the recorded outcome | `test_scenario_contracts.py` evidence, before/after and dual-baseline validation. Live product execution remains part of `E2E-07` |
+| `AC-09` | Test assets are reusable, isolated, and explicitly promoted or retired | `test_scenarios.py` Explore isolation and `test_scenario_contracts.py` promotion checks |
+| `AC-10` | Checkpoint recovery, stale response rejection and side-effect verification | `E2E-03`, `test_command_complete.py`, `test_command_next.py`, Accept scope recovery regression |
+| `AC-11` | Bounded convergence, scope controls and no-progress detection | `E2E-06`, Deliver remediation and Accept reanalysis loop regressions |
+| `AC-12` | Usable natural-language entries, handoffs and recovery in real clients | Wheel bootstrap and scripted walkthroughs exercised. Live client usability is **UNVERIFIED** (`E2E-07`) |
+| `AC-13` | Fresh install and in-place upgrade to five entries while protecting user assets | `test_install.py`, `test_core_wheel.py`, `E2E-02` |
+
+## PR #48 Review Regressions
+
+| Finding | Regression evidence |
+| --- | --- |
+| Deliver and Refactor authorization | `test_start_authorization_requires_an_explicit_approval` rejects a clarification without advancing the checkpoint, then accepts explicit approval |
+| Refactor without a Feature | `test_refactor_work_package_is_used_by_installed_scripts` runs installed task setup and implementation/Converge prerequisites with no Feature and an unrelated active Feature. Tampered evidence or a mismatched scope blocks the work |
+| Accept scope expansion or pause | `test_accept_tasks_scope_decision_survives_harness_recovery` verifies the saved scope authorization and the affected-task pause in the next request |
+| Research outcomes | `test_task_research_handoff_preserves_each_legal_result` posts structured Research results and checks the resumed Implement payload in all three workflows |
+| UAT execution metadata | `test_markdown_uat_execution_fields_are_rejected_consistently` checks valid expectations and rejects execution state in metadata and scenario fields with both validators |
+| Refactor already satisfied | `test_already_satisfied_refactor_passes_the_installed_closeout_validator` exercises the installed check-state CLI |
 
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
-Constructed on [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verified via
-`contract_check.py check-traceability` inside `test_e2e_01_hanzi_product_lifecycle`:
+The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
+`contract_check.py check-traceability` inside `test_e2e_01_hanzi_product_lifecycle`.
 
 1. `wrong-char-retry@v1` (`SPEC`/`FR-001`, `FR-002`, `US1`, `SC-001`, prototype anchor `retry-entry`, expectation-only `UAT-001`, `UAT-002`)
 2. Human `REVIEW_APPROVAL` (`DEC-001`) -> `DELIVERY_AUTHORIZATION` (`DEC-002`) -> task package `T001`

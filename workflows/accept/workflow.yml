@@ -159,7 +159,6 @@ steps:
                 - id: review-direct-scope
                   type: gate
                   record_decisions: true
-                  allow_text: true
                   message: |-
                     Shared root cause affects items beyond current FIX_AUTHORIZATION scope:
                     {{ steps.direct-fix.output.result | get('summary') | default('') }}
@@ -173,7 +172,11 @@ steps:
                   outcomes: [COMPLETE, PARTIAL, BLOCKED]
                   prompt: >-
                     Apply human scope decision {{ steps.review-direct-scope.output.choice | to_json }}
-                    (decisions: {{ steps.review-direct-scope.output.decisions | default([]) | to_json }}).
+                    (decisions: {{ steps.review-direct-scope.output.decisions | default([]) | to_json }})
+                    to {{ steps.direct-fix.output.result | to_json }}. For pause-affected, leave
+                    those items paused and continue only independent authorized work. For
+                    authorize-expanded-scope, persist and verify an updated per-item
+                    FIX_AUTHORIZATION before editing within the approved expansion.
 
                 - id: check-resume-direct-scope
                   type: switch
@@ -248,13 +251,36 @@ steps:
                     - id: review-scope-expansion
                       type: gate
                       record_decisions: true
-                      allow_text: true
                       message: |-
                         Shared root cause exceeds authorized fix scope:
-                        {{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('summary') | default('') }}
-                        Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
+                        {{ (steps.resume-implement.output.result | default(steps.implement.output.result)) | to_json }}.
+                        Authorize only the displayed expansion or pause the affected work.
                       options: [authorize-expanded-scope, pause-affected, reject]
                       on_reject: abort
+                    - id: persist-scope-expansion
+                      type: if
+                      condition: "{{ steps.review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
+                      then:
+                        - id: record-expanded-fix-authorization
+                          type: prompt
+                          require_evidence: true
+                          outcomes: [FIX_AUTHORIZED, BLOCKED]
+                          prompt: >-
+                            Persist and verify an updated per-item FIX_AUTHORIZATION DEC-###
+                            using contract_check.py verify-authorization --required-kind FIX_AUTHORIZATION.
+                            Prior authority: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
+                            Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
+                            Scope proposal: {{ (steps.resume-implement.output.result | default(steps.implement.output.result)) | to_json }}.
+                            Human decisions: {{ steps.review-scope-expansion.output.decisions | to_json }}.
+                            Preserve exclusions outside the displayed expansion. Return FIX_AUTHORIZED
+                            with the full included and excluded scope and decision ID only after verification.
+                            Return BLOCKED if the displayed proposal lacks an exact version or scope.
+                        - id: check-expanded-fix-authorization
+                          type: switch
+                          expression: "{{ steps.record-expanded-fix-authorization.output.result.outcome }}"
+                          on_unmatched: fail
+                          cases:
+                            FIX_AUTHORIZED: []
                   NEEDS_PREREQUISITES:
                     - id: derive-prerequisites
                       command: speckit.tasks
@@ -278,7 +304,7 @@ steps:
                               - id: investigate-derived
                                 command: speckit.research
                                 require_evidence: true
-                                outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                                outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                                 input:
                                   args: >-
                                     Corrective acceptance task investigation:
@@ -288,7 +314,7 @@ steps:
                     - id: investigate-existing
                       command: speckit.research
                       require_evidence: true
-                      outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                      outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                       input:
                         args: >-
                           Corrective acceptance task investigation:
@@ -305,6 +331,19 @@ steps:
                     Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
                     Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
                     Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
+                    Effective fix authorization: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
+                    Scope decision: {{ steps.review-scope-expansion.output.choice | default('') | to_json }}.
+                    Scope decisions and proposals: {{ steps.review-scope-expansion.output.decisions | default([]) | to_json }}.
+                    On pause-affected, exclude the tasks and findings identified in that decision from
+                    implementation and keep them pending for recovery. Continue only independent authorized
+                    work. On authorize-expanded-scope, use the verified updated authorization above.
+
+                    Research results for the recorded gaps:
+                      Derived prerequisites: {{ steps.investigate-derived.output.result | default('') | to_json }}.
+                      Existing prerequisites: {{ steps.investigate-existing.output.result | default('') | to_json }}.
+                    Match results to the affected tasks before acting. Verify conditions on CONDITIONALLY_FEASIBLE;
+                    leave dependent tasks blocked where outcomes are unresolved, need further evidence, or are blocked.
+                    Continue independently authorized work and return its actual status.
 
           - id: verify-implement
             type: switch
@@ -322,6 +361,8 @@ steps:
           On the fixed product build, re-run the original reproduction, pre-fix-failing
           regression test, relevant UAT scenarios, and existing regression suite for each
           authorized F-### item in {{ steps.retriage.output.evidence | default(steps.triage.output.evidence) | join(', ') }}.
+          Effective authorization: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
+          Preserve deferred work recorded by {{ steps.review-scope-expansion.output.decisions | default([]) | to_json }}.
           Emit version-bound EVD-### REGRESSION_CHECK records (before_after metrics + PASSED/FAILED/NOT_RUN/SKIPPED)
           and keep uat.md byte-for-byte unchanged. Never report VERIFIED if required evidence is missing or regressions appear.
           Return REANALYZE_ROOT_CAUSE if the fix failed or root cause proved incorrect.

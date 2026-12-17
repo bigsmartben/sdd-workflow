@@ -63,6 +63,18 @@ silently satisfy only one side. If the constitution is an unfilled template,
 skip constitution checks gracefully rather than failing. Do not treat an open
 boundary decision as an approved rule.
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. On validation failure, report
+`BLOCKED` without changing files. Use the returned `TASKS`, `AUTHORIZATION`,
+`BASELINES`, and `CONTRACTS` in place of Feature setup. Assess the selected
+migration stages against their approved scope, observable behavior, architecture
+targets and current-version evidence. Apply the append-only task and deduplication
+rules below to the returned `TASKS` path. Leave the Feature pointer, contracts
+and code untouched. Report any unresolved authority or evidence gap before
+claiming convergence.
+
 ## Execution Steps
 
 ### 1. Initialize Convergence Context

@@ -37,7 +37,6 @@ steps:
         - id: authorize-delivery
           type: gate
           record_decisions: true
-          allow_text: true
           message: |-
             Authorize delivery scope against the approved product contract for {{ inputs.spec }}.
             Approving authorizes autonomous task planning, implementation, verification, and convergence within this scope.
@@ -51,7 +50,8 @@ steps:
           outcomes: [AUTHORIZED, BLOCKED]
           prompt: >-
             Persist verified human DELIVERY_AUTHORIZATION DEC-### for {{ inputs.spec }}
-            bound to decision choice {{ steps.authorize-delivery.output.choice | to_json }}
+            bound to explicit decision {{ steps.authorize-delivery.output.decisions | to_json }}
+            on the reviewed version and scope (choice {{ steps.authorize-delivery.output.choice | to_json }})
             and validated via .sdd/scripts/python/contract_check.py verify-authorization
             --required-kind DELIVERY_AUTHORIZATION with prerequisite REVIEW_APPROVAL.
 
@@ -168,7 +168,7 @@ steps:
                             - id: investigate-derived
                               command: speckit.research
                               require_evidence: true
-                              outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                               input:
                                 args: >-
                                   Delivery task investigation for {{ inputs.spec }}:
@@ -178,7 +178,7 @@ steps:
                   - id: investigate-existing
                     command: speckit.research
                     require_evidence: true
-                    outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                     input:
                       args: >-
                         Delivery task investigation for {{ inputs.spec }}:
@@ -195,6 +195,13 @@ steps:
                 Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
                 Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
                 Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
+
+                Research results for the recorded gaps:
+                  Derived prerequisites: {{ steps.investigate-derived.output.result | default('') | to_json }}.
+                  Existing prerequisites: {{ steps.investigate-existing.output.result | default('') | to_json }}.
+                Match results to the affected tasks before acting. Verify conditions on CONDITIONALLY_FEASIBLE;
+                leave dependent tasks blocked where outcomes are unresolved, need further evidence, or are blocked.
+                Continue independently authorized work and return its actual status.
 
       - id: verify-implement
         type: switch
@@ -266,6 +273,10 @@ steps:
             Converge assessment {{ (steps.recheck-converge.output.evidence | default(steps.converge.output.evidence) | default([])) | join(', ') }}.
             Recorded decision: {{ steps.remediate-decision.output.choice | default('') | to_json }}
             Decisions in this run: {{ steps.remediate-decision.output.decisions | default([]) | to_json }}
+            Derived prerequisite research: {{ steps.remediate-derived-research.output.result | default('') | to_json }}.
+            Existing prerequisite research: {{ steps.remediate-research.output.result | default('') | to_json }}.
+            Verify conditions and match evidence to the affected tasks. Leave unresolved, unsupported,
+            or blocked dependents unchecked and continue only independent authorized work.
 
       - id: handle-remediate-implement
         type: switch
@@ -332,7 +343,7 @@ steps:
                       - id: remediate-derived-research
                         command: speckit.research
                         require_evidence: true
-                        outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                        outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                         input:
                           args: >-
                             Convergence remediation investigation for {{ inputs.spec }}:
@@ -342,7 +353,7 @@ steps:
             - id: remediate-research
               command: speckit.research
               require_evidence: true
-              outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
               input:
                 args: >-
                   Convergence remediation investigation for {{ inputs.spec }}:

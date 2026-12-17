@@ -137,6 +137,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     refactor = _E2ERunner(proj, "refactor", "REF-001 align wrong-char retry scoring responsibility")
     refactor.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "RESPONSIBILITY_ALIGNMENT"})
     refactor.reply("baseline-responsibility", result={"outcome": "BASELINES_READY"})
+    refactor.reply("prepare-refactor-package", result={
+        "outcome": "WORK_PACKAGE_READY", "work_package": "refactors/REF-001/v1/work-package.json",
+    })
     refactor.gate("approve")
     refactor.reply("record-refactor-auth", result={"outcome": "AUTHORIZED"})
     refactor.reply("tasks", result={"outcome": "TASKS_READY"})

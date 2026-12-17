@@ -11,6 +11,23 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. Use the returned `TASKS` path,
+`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` as the bounded planning inputs.
+Use this profile in place of Feature setup and Feature-specific coverage
+requirements. Zero applicable contracts is valid when the behavior baseline
+covers the affected scope. A failed check, insufficient baseline, or scope
+conflict yields `BLOCKED` before writing tasks.
+
+Plan stages and necessary research using the approved scope and targets. Give
+each stage observable behavior-equivalence and target checks, stop conditions,
+and recoverability criteria under the project Delivery Phase. Cite linked
+contracts where applicable. Apply the shared task ordering, stable IDs and
+incremental prerequisite rules below. Write only the returned `TASKS` file.
+Leave product code, Feature artifacts, the Feature pointer and approvals alone.
+
 ## Outline
 
 1. **Setup**: Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR`,

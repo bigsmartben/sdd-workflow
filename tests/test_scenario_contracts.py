@@ -751,3 +751,46 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
     assert res.returncode == 1, res.stderr
     payload = json.loads(res.stdout)
     assert payload["violations"][0]["code"] == "ALIGN_CORPUS_ISOLATION_VIOLATION"
+
+
+def test_markdown_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import clean_env, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    contract = _load_fixture("specify_valid.json")["contract_v1_approved"]
+    uat = project / contract["uat_path"]
+    original = uat.read_bytes()
+    env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": str(uat.parent), "SPECIFY_FEATURE_NO_PERSIST": "1"}
+
+    for added in (b"", b"---\nstatus: PASSED\n---\n", b"- **Actual Results**: PASSED\n"):
+        uat.write_bytes(added + original)
+        contract["content_digests"][contract["uat_path"]] = contract_check.sha256_digest(uat)
+        contract_result = contract_check.validate_contract(project, contract)
+        setup = run(py_cmd(project, "setup-tasks", "--json"), project, env)
+        if added:
+            assert "UAT_CONTAINS_EXECUTION_STATE" in _violation_codes(contract_result)
+            assert setup.returncode == 1 and "expectation-only" in setup.stderr
+        else:
+            assert contract_result["valid"], contract_result
+            assert setup.returncode == 0, setup.stderr
+        assert uat.read_bytes() == added + original
+
+
+def test_already_satisfied_refactor_passes_the_installed_closeout_validator(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import json_stdout, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    state = project / "refactor-state.json"
+    state.write_text(json.dumps({
+        "execution_status": "completed",
+        "scenario": "refactor",
+        "domain_result": {"outcome": "ALREADY_SATISFIED"},
+        "human_decision_state": "PENDING",
+    }), encoding="utf-8")
+    result = run(py_cmd(project, "contract-check", "check-state", "--state", state.name, "--json"), project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json_stdout(result)["outcome"] == "ALREADY_SATISFIED"

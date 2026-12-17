@@ -431,7 +431,7 @@ def test_deliver_starts_from_approved_contract_and_gates_authorization(project, 
         )
         assert gate_action["type"] == "gate"
         assert gate_action["gate"]["options"] == ["approve", "reject"]
-        assert gate_action["gate"]["allow_text"] is True
+        assert not gate_action["gate"].get("allow_text")
         resumed = driver.answer("authorize_delivery", auth_mode)
         if auth_mode == "reject":
             assert resumed["status"] == "aborted" and resumed["type"] == "none"
@@ -555,7 +555,12 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
         result={"outcome": "TASKS_READY", "research_tasks": [{"id": "T022", "mode": "MOD"}]},
     )
     assert _base_step(res_derived["request"]["step_id"]).endswith("remediate-derived-research")
-    assert _base_step(driver.reply("remediate-derived-research", result={"outcome": "FEASIBLE"})["request"]["step_id"]).endswith("remediate-implement")
+    after_research = driver.reply("remediate-derived-research", result={
+        "outcome": "CONDITIONALLY_FEASIBLE", "summary": "T022 requires a verified empty-set hook",
+    })["request"]
+    assert _base_step(after_research["step_id"]).endswith("remediate-implement")
+    assert "CONDITIONALLY_FEASIBLE" in after_research["args"]
+    assert "T022 requires a verified empty-set hook" in after_research["args"]
 
     # Iteration 3: NEEDS_EVIDENCE direct research
     ev_req = driver.reply(
@@ -567,7 +572,9 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
         },
     )
     assert _base_step(ev_req["request"]["step_id"]).endswith("remediate-research")
-    assert _base_step(driver.reply("remediate-research", result={"outcome": "FEASIBLE"})["request"]["step_id"]).endswith("remediate-implement")
+    after_research = driver.reply("remediate-research", result={"outcome": "FEASIBLE"})["request"]
+    assert _base_step(after_research["step_id"]).endswith("remediate-implement")
+    assert 'Existing prerequisite research: {"outcome": "FEASIBLE"}' in after_research["args"]
 
     # Iteration 4: COMPLETE -> remediate-rehearse -> recheck-converge CONVERGED -> handoff
     re_rehearse = driver.reply(
@@ -725,7 +732,8 @@ def test_refactor_supports_all_five_types_and_staged_dual_verification(
     )["request"]
     assert base_req["step_id"] == baseline_step
 
-    gate = driver.reply(baseline_step, result={"outcome": "BASELINES_READY"})["gate"]
+    driver.reply(baseline_step, result={"outcome": "BASELINES_READY"})
+    gate = _prepare_refactor_package(driver)["gate"]
     assert gate["step_id"] == "review-refactor-plan"
     assert f"{baseline_step}.txt" in gate["message"]
 
@@ -808,6 +816,7 @@ def test_refactor_halts_on_semantic_regression_target_failure_and_failed_prerequ
         assert driver.reply("baseline-infrastructure", result={"outcome": "BASELINE_INSUFFICIENT"})["status"] == "failed"
         return
     driver.reply("baseline-infrastructure", result={"outcome": "BASELINES_READY"})
+    _prepare_refactor_package(driver)
     if stop_at == "review":
         assert driver.answer("review_refactor_plan", "reject")["status"] == "aborted"
         return
@@ -1094,6 +1103,7 @@ def test_deliver_resolves_prerequisites_research_and_preserves_original_selectio
     assert action["request"]["step_id"].endswith("resume-implement")
     assert action["request"]["args"].startswith(original_implement_args + "\n")
     assert "only T003" in action["request"]["args"].splitlines()[0]
+    assert "specs/001/research/mod-hook.md" in action["request"]["args"]
 
     rehearsal = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     assert rehearsal["request"]["step_id"] == "rehearse-uat"
@@ -1249,6 +1259,10 @@ def test_deliver_halts_safely_without_false_completion(project, case):
     assert halted["status"] == "failed" and halted["type"] == "resume"
 
 
+def _prepare_refactor_package(driver, reference="refactors/REF-001/v1/work-package.json"):
+    return driver.reply("prepare-refactor-package", result={"outcome": "WORK_PACKAGE_READY", "work_package": reference})
+
+
 def awaiting_implementation(project, workflow):
     driver = Driver(project, workflow, {"spec": "Only T007"})
     if workflow == "accept":
@@ -1259,6 +1273,7 @@ def awaiting_implementation(project, workflow):
     elif workflow == "refactor":
         driver.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "RESPONSIBILITY_ALIGNMENT"})
         driver.reply("baseline-responsibility", result={"outcome": "BASELINES_READY"})
+        _prepare_refactor_package(driver)
         driver.answer("review_refactor_plan", "approve")
         driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED"})
         driver.reply("tasks", result={"outcome": "TASKS_READY"})
@@ -1307,7 +1322,10 @@ def test_implementation_gate_records_decision_and_keeps_original_arguments(proje
     })
     assert research["request"]["skill"] == "sdd-research"
     resumed = driver.reply("investigate-existing", result={"outcome": "FEASIBLE"})
-    assert resumed["request"]["args"] == request["args"]
+    assert resumed["request"]["args"].startswith(original["args"] + "\n")
+    assert 'Recorded decision: "approve"' in resumed["request"]["args"]
+    assert question in resumed["request"]["args"]
+    assert 'Existing prerequisites: {"outcome": "FEASIBLE"}' in resumed["request"]["args"]
     finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     if workflow == "deliver":
         assert finished["request"]["step_id"] == "rehearse-uat"
@@ -1406,7 +1424,10 @@ def test_accept_supports_tasks_repair_scope_expansion_and_reanalyze_loop(project
     )
     assert scope_gate["type"] == "gate"
     assert scope_gate["gate"]["options"] == ["authorize-expanded-scope", "pause-affected", "reject"]
-    resumed = accept.answer("scope_expansion", "authorize-expanded-scope")
+    accept.answer("scope_expansion", "authorize-expanded-scope")
+    resumed = accept.reply("record-expanded-fix-authorization", result={
+        "outcome": "FIX_AUTHORIZED", "decision_id": "DEC-002", "included": ["F-001"],
+    })
     assert resumed["request"]["skill"] == "sdd-implement"
 
     assert accept.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify"
@@ -1547,3 +1568,157 @@ def test_accept_contract_check_enforces_3d_triage_signoff_granularity_and_v1_v2_
         capture_output=True, text=True, check=False,
     )
     assert trace_fail.returncode == 1
+
+
+@pytest.mark.parametrize("workflow", ["deliver", "refactor"])
+def test_start_authorization_requires_an_explicit_approval(project, workflow):
+    driver = Driver(project, workflow)
+    if workflow == "deliver":
+        gate = driver.reply("verify-authorization", result={"outcome": "NEEDS_AUTHORIZATION"})
+        record_step = "record-authorization"
+    else:
+        driver.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "RESPONSIBILITY_ALIGNMENT"})
+        driver.reply("baseline-responsibility", result={"outcome": "BASELINES_READY"})
+        gate = _prepare_refactor_package(driver)
+        record_step = "record-refactor-auth"
+    original = driver.state.read_bytes()
+    with pytest.raises(ValueError, match="Invalid gate response"):
+        driver.answer("authorization", "Please clarify the scope")
+    assert driver.state.read_bytes() == original
+    assert driver.next() == gate
+    assert driver.answer("authorization")["request"]["step_id"].endswith(record_step)
+
+
+@pytest.mark.parametrize("decision", ["authorize-expanded-scope", "pause-affected"])
+def test_accept_tasks_scope_decision_survives_harness_recovery(project, decision):
+    driver = awaiting_implementation(project, "accept")
+    gate = driver.reply("implement", result={
+        "outcome": "SCOPE_EXCEEDED",
+        "summary": "The shared helper also touches F-002",
+        "affected_tasks": ["T012"],
+        "affected_findings": ["F-002"],
+    })
+    assert gate["type"] == "gate"
+    resumed = driver.answer("scope", decision)
+    if decision == "authorize-expanded-scope":
+        assert "record-expanded-fix-authorization" in resumed["request"]["step_id"]
+        assert "T012" in resumed["request"]["prompt"]
+        assert "F-002" in resumed["request"]["prompt"]
+        resumed = driver.reply("record-expanded-fix-authorization", result={
+            "outcome": "FIX_AUTHORIZED",
+            "decision_id": "DEC-002",
+            "included": ["F-001", "F-002"],
+        })
+        assert "DEC-002" in resumed["request"]["args"]
+    else:
+        assert "pause-affected" in resumed["request"]["args"]
+        assert "T012" in resumed["request"]["args"]
+    assert resumed["request"]["skill"] == "sdd-implement"
+    assert driver.next()["request"] == resumed["request"]
+
+
+@pytest.mark.parametrize("workflow", ["deliver", "accept", "refactor"])
+@pytest.mark.parametrize("outcome", ["CONDITIONALLY_FEASIBLE", "INCONCLUSIVE", "NEEDS_EVIDENCE", "BLOCKED"])
+def test_task_research_handoff_preserves_each_legal_result(project, workflow, outcome):
+    driver = awaiting_implementation(project, workflow)
+    request = driver.reply("implement", result={
+        "outcome": "NEEDS_EVIDENCE", "research_tasks": ["T008"],
+    })["request"]
+    assert request["skill"] == "sdd-research"
+    resumed = driver.reply("investigate-existing", result={"outcome": outcome, "summary": "T008 finding"})
+    assert resumed["request"]["skill"] == "sdd-implement"
+    assert outcome in resumed["request"]["args"]
+    assert "T008 finding" in resumed["request"]["args"]
+
+
+@pytest.mark.parametrize("with_unrelated_feature", [False, True])
+def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrelated_feature):
+    import hashlib
+    import json
+    from pathlib import Path
+
+    from tests.script_helpers import clean_env, json_stdout, py_cmd, run
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
+    source = json.loads((fixtures / "refactor_valid.json").read_text(encoding="utf-8"))
+    ref_dir = project / "refactors/REF-001/v1"
+    ref_dir.mkdir(parents=True)
+    package = ref_dir / "work-package.json"
+    auth = ref_dir / "authorization.json"
+    baselines = [ref_dir / "EVD-030.json", ref_dir / "EVD-031.json"]
+    for path, record in zip(baselines, source["state_dual_verified"]["evidence_records"], strict=True):
+        path.write_text(json.dumps(record), encoding="utf-8")
+    package.write_text(json.dumps({
+        "refactor_id": "REF-001",
+        "revision": "v1",
+        "baseline_product_version": "refactor-after-1",
+        "baseline_records": [path.relative_to(project).as_posix() for path in baselines],
+        "contracts": [],
+        "included": source["refactor_authorization"]["scope"]["included"],
+        "excluded": source["refactor_authorization"]["scope"]["excluded"],
+    }), encoding="utf-8")
+    package_ref = package.relative_to(project).as_posix()
+    approval = source["refactor_authorization"]
+    approval["target"]["version"] = "v1"
+    approval["target"]["content_digests"] = {
+        path.relative_to(project).as_posix(): "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in [package, *baselines]
+    }
+    auth.write_text(json.dumps(approval), encoding="utf-8")
+
+    env = clean_env()
+    pointer = project / ".sdd/feature.json"
+    unrelated = project / "specs/100-unrelated"
+    if with_unrelated_feature:
+        unrelated.mkdir(parents=True)
+        for name in ("spec.md", "prototype.html", "uat.md", "tasks.md"):
+            (unrelated / name).write_text(name, encoding="utf-8")
+        pointer.write_text(json.dumps({"feature_directory": "specs/100-unrelated"}), encoding="utf-8")
+        env["SPECIFY_FEATURE_DIRECTORY"] = "specs/100-unrelated"
+    before = {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
+
+    driver = Driver(project, "refactor", {"spec": "Cross-module scoring responsibilities"})
+    driver.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "RESPONSIBILITY_ALIGNMENT"})
+    driver.reply("baseline-responsibility", result={"outcome": "BASELINES_READY"})
+    _prepare_refactor_package(driver, package_ref)
+    driver.answer("review-refactor-plan")
+    planning = driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "work_package": package_ref})
+    assert planning["request"]["skill"] == "sdd-tasks"
+    setup = run(py_cmd(project, "setup-tasks", "--json", "--refactor-package", package_ref), project, env)
+    assert setup.returncode == 0, setup.stderr
+    assert package_ref in planning["request"]["args"]
+    tasks = ref_dir / "tasks.md"
+    assert Path(json_stdout(setup)["TASKS"]) == tasks
+    assert not tasks.exists()
+    tasks.write_text("# REF-001 migration tasks", encoding="utf-8")
+
+    implement = driver.reply("tasks", result={"outcome": "TASKS_READY"})
+    assert implement["request"]["skill"] == "sdd-implement"
+    assert package_ref in implement["request"]["args"]
+    check = py_cmd(project, "check-prerequisites", "--json", "--require-contract",
+                   "--require-tasks", "--include-tasks", "--refactor-package", package_ref)
+    ready = run(check, project, env)
+    assert ready.returncode == 0, ready.stderr
+    assert Path(json_stdout(ready)["TASKS"]) == tasks
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    converge = driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
+    assert converge["request"]["skill"] == "sdd-converge"
+    assert package_ref in converge["request"]["args"]
+    assert run(check, project, env).returncode == 0
+    driver.reply("converge", result={"outcome": "CONVERGED"})
+    assert driver.reply("closeout", result={"outcome": "REFACTOR_VERIFIED"})["type"] == "done"
+
+    original_auth = auth.read_bytes()
+    approval["scope"]["included"] = ["src/unrelated.py"]
+    auth.write_text(json.dumps(approval), encoding="utf-8")
+    wrong_scope = run(check, project, env)
+    assert wrong_scope.returncode == 1 and not wrong_scope.stdout
+    assert "scope must match" in wrong_scope.stderr
+    auth.write_bytes(original_auth)
+
+    baselines[0].write_text("stale baseline", encoding="utf-8")
+    blocked = run(check, project, env)
+    assert blocked.returncode == 1 and not blocked.stdout
+    assert "CONTENT_DIGEST_MISMATCH" in blocked.stderr
+    assert before == {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
+    assert list((project / "specs").glob("*")) == ([unrelated] if with_unrelated_feature else [])

@@ -257,7 +257,7 @@
       "validity_and_invalidation": "Evidence invalidates on code, contract digest, environment, or scope mismatch; human decisions bind exact content digests and scope.",
       "artifacts": {
         "tasks": {
-          "paths": ["specs/<feature>/tasks.md"],
+          "paths": ["specs/<feature>/tasks.md", "refactors/<refactor>/<revision>/tasks.md"],
           "writers": ["sdd-tasks", "sdd-converge", "sdd-implement"],
           "readers": ["all"]
         },

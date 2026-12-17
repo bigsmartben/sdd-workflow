@@ -84,7 +84,8 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
-            "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
+            "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature",
+            "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {

@@ -47,19 +47,6 @@ ROUTING_OUTCOME_PREFIX_RE = re.compile(r"^(?:CALL|INVOKE|GOTO|RUN)_")
 FORBIDDEN_ROUTING_KEYS = frozenset(
     {"next_skill", "next_command", "next_step", "dispatch", "invoke", "target_skill"}
 )
-FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
-    {
-        "status",
-        "execution_status",
-        "actual_result",
-        "evidence",
-        "evidence_refs",
-        "deviation",
-        "signoff",
-        "verdict",
-        "executed_at",
-    }
-)
 CONTRACT_LIFECYCLE_STATES = frozenset(
     {"DRAFT", "IN_REVIEW", "APPROVED", "SUPERSEDED", "ABANDONED"}
 )
@@ -118,7 +105,7 @@ SCENARIO_OUTCOMES: dict[str, frozenset[str]] = {
         {"VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
     "refactor": frozenset(
-        {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
+        {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
 }
 CONCLUSIVE_OUTCOMES = frozenset(
@@ -131,6 +118,7 @@ CONCLUSIVE_OUTCOMES = frozenset(
         "VERIFIED",
         "CONTRACT_APPROVED",
         "REFACTOR_VERIFIED",
+        "ALREADY_SATISFIED",
     }
 )
 FINDING_NATURES = frozenset(
@@ -349,6 +337,16 @@ def _check_markdown_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
+    from common import uat_execution_fields
+
+    for line_no, field in uat_execution_fields(text):
+        violations.append(
+            _violation(
+                "UAT_CONTAINS_EXECUTION_STATE",
+                f"{path_label}:{line_no}",
+                f"UAT expectation file must not declare execution/signoff field {field!r}.",
+            )
+        )
     seen_uats: set[str] = set()
     current_uat: str | None = None
     body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
@@ -380,15 +378,6 @@ def _check_markdown_uat(
             continue
         key = field["name"].strip().lower().replace(" ", "_")
         val = field["value"].strip()
-        if key in FORBIDDEN_UAT_EXECUTION_FIELDS or key in {"baseline_status", "signoff_decision", "actual_results"}:
-            violations.append(
-                _violation(
-                    "UAT_CONTAINS_EXECUTION_STATE",
-                    f"{path_label}:{line_no}",
-                    f"UAT expectation file must not declare execution/signoff field {field['name']!r} (value: {val!r}).",
-                )
-            )
-            continue
         if current_uat and key == "requirement_refs":
             refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
             known = contract_ids["stories"] | contract_ids["requirements"] | contract_ids["success_criteria"]
@@ -432,6 +421,8 @@ def _check_json_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
+    from common import FORBIDDEN_UAT_EXECUTION_FIELDS
+
     seen_uats: set[str] = set()
     if not isinstance(uat_data, dict):
         violations.append(_violation("INVALID_UAT_SCHEMA", path_label, "UAT payload must be a JSON object."))
@@ -2041,4 +2032,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
     raise SystemExit(main())
