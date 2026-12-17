@@ -176,6 +176,9 @@ require invented tests.
 
 ### Recommended validation flow
 
+Run affected tests locally on Windows 11 and Ubuntu 24.04 on WSL.
+The maintainer coordinates broader platform regression only for releases.
+
 For the smoothest review experience, validate changes in this order:
 
 1. **Run focused automated checks first** — use the quick verification commands [below](#automated-checks) to catch scaffolding and configuration regressions early.
@@ -214,7 +217,7 @@ editable install. Start with the affected test files; run the full suite when
 the change requires broader regression coverage.
 
 See [Python version support](SUPPORT.md#python-version-support) for the routine
-and full scheduled/manual CI matrices, compatibility policy, and minimum-version
+and release CI matrices, compatibility policy, and minimum-version
 lifecycle.
 
 #### Security checks

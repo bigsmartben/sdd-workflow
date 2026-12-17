@@ -4,7 +4,10 @@ Release only from `bigsmartben/sdd-workflow` after explicit approval.
 
 1. Confirm `origin` points to `bigsmartben/sdd-workflow`. Review the release
    version in `pyproject.toml` and its entry in `CHANGELOG.md` on `main`.
-2. Validate the exact commit to release. In a real Harness, invoke
+2. The maintainer coordinates cross-platform regression for the exact
+   release candidate. To run the full CI matrix, manually dispatch
+   [Test Python](test.yml) on the candidate ref with `release_compatibility`
+   enabled. Verify the run's commit SHA before tagging. In a real Harness, invoke
    `sdd-init`, verify Skill discovery, and run the canonical workflow
    through review and implementation, including checkpoint recovery. Record
    the tested desktop OS versions, resolved pin, run ID, and any unverified
