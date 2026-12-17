@@ -60,12 +60,179 @@ def project(tmp_path):
     return tmp_path
 
 
-def test_explore_has_no_implementation_dispatch(project):
-    driver = Driver(project, "explore")
-    assert "read-only" in driver.next()["request"]["prompt"]
-    assert driver.reply("ground")["request"]["skill"] == "sdd-research"
-    assert "unresolved questions" in driver.reply("compare")["request"]["prompt"]
-    assert driver.reply("decision")["type"] == "done"
+def test_explore_read_only_reuse_and_scope_clarification_have_no_implementation_dispatch(project):
+    # Direct read-only / reused valid evidence completes without experiment-loop or delivery dispatch
+    driver = Driver(project, "explore", {"spec": "Can browser speech API work offline?"})
+    first = driver.next()["request"]
+    assert "tests/explore/" in first["prompt"]
+    assert "read-only" in first["prompt"]
+    investigate = driver.reply("frame-question", result={"outcome": "FRAMED"})["request"]
+    assert investigate["skill"] == "sdd-research"
+    assert "tests/explore/" in investigate["args"]
+    archive = driver.reply("investigate", result={"outcome": "FEASIBLE"})["request"]
+    assert archive["step_id"] == "archive-and-deliver"
+    assert driver.reply("archive-and-deliver", result={"outcome": "FEASIBLE"})["type"] == "done"
+
+    # Ambiguous / budgeted explore pauses at confirm-explore-scope gate before research
+    clarified = Driver(project, "explore", {"spec": "Compare speech SDKs with paid tier"})
+    gate = clarified.reply(
+        "frame-question",
+        result={
+            "outcome": "NEEDS_DECISION",
+            "question": "Approve $20 trial sandbox budget?",
+            "summary": "Cloud SDK requires trial token",
+            "scope": "tests/explore/EXP-002-cloud-sdk",
+        },
+    )
+    assert gate["type"] == "gate"
+    assert "Approve $20 trial sandbox budget?" in gate["gate"]["message"]
+    reframed = clarified.answer("explore_scope", "proceed")["request"]
+    assert reframed["step_id"] == "reframe-question"
+    assert "proceed" in reframed["prompt"]
+    assert clarified.reply("reframe-question", result={"outcome": "FRAMED"})["request"]["skill"] == "sdd-research"
+
+
+@pytest.mark.parametrize("conclusion", ["FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE"])
+def test_explore_objective_experiment_settles_without_human_gate(project, conclusion):
+    driver = Driver(project, "explore", {"spec": "Measure single-hypothesis memory ceiling"})
+    driver.reply("frame-question", result={"outcome": "FRAMED"})
+    run_req = driver.reply("investigate", result={"outcome": "NEEDS_EVIDENCE"})["request"]
+    assert run_req["step_id"].endswith("run-experiment")
+    assert "tests/explore/" in run_req["prompt"]
+    eval_req = driver.reply("run-experiment", result={"outcome": "EXECUTED"})["request"]
+    assert eval_req["step_id"].endswith("evaluate-experiment")
+    archive = driver.reply("evaluate-experiment", result={"outcome": conclusion})["request"]
+    assert archive["step_id"] == "archive-and-deliver"
+    done = driver.reply("archive-and-deliver", result={"outcome": conclusion})
+    assert done["type"] == "done"
+
+
+def test_explore_demo_experience_iteration_defer_and_reject(project):
+    driver = Driver(project, "explore", {"spec": "Interactive draggable hanzi stroke-pinyin demo"})
+    driver.reply("frame-question", result={"outcome": "FRAMED"})
+    driver.reply("investigate", result={"outcome": "NEEDS_EVIDENCE"})
+    driver.reply("run-experiment", result={"outcome": "EXECUTED"})
+
+    # Subjective Demo experience triggers review-experience gate
+    gate = driver.reply(
+        "evaluate-experiment",
+        result={
+            "outcome": "NEEDS_DECISION",
+            "question": "Does the drag-to-reveal pinyin timing feel responsive?",
+            "evidence_refs": ["EVD-001"],
+            "progress": {"step": "demo-v1"},
+        },
+    )
+    assert gate["type"] == "gate"
+    assert gate["gate"]["options"] == ["accept-conclusion", "adjust-experiment", "add-control", "defer", "reject"]
+
+    import re
+
+    # Reviewer requests control / adjustment -> loops back through run-experiment
+    resumed = driver.answer("experience_verdict", "add-control")["request"]
+    assert re.sub(r":\d+$", "", resumed["step_id"]).endswith("evaluate-experiment")
+    assert "add-control" in resumed["prompt"]
+    rerun = driver.reply(
+        "evaluate-experiment",
+        result={"outcome": "NEEDS_EVIDENCE", "progress": {"step": "control-requested"}},
+    )["request"]
+    assert re.sub(r":\d+$", "", rerun["step_id"]).endswith("run-experiment")
+    driver.reply("run-experiment", result={"outcome": "EXECUTED"})
+    gate2 = driver.reply(
+        "evaluate-experiment",
+        result={"outcome": "NEEDS_DECISION", "question": "Try control variant B?", "progress": {"step": "demo-v2"}},
+    )
+    assert gate2["gate"]["gate_id"] != gate["gate"]["gate_id"]
+
+    # Defer preserves recovery context as INCONCLUSIVE without forcing acceptance
+    after_defer = driver.answer("experience_verdict", "defer")["request"]
+    assert "defer" in after_defer["prompt"]
+    archive = driver.reply(
+        "evaluate-experiment",
+        result={"outcome": "INCONCLUSIVE", "human_decision_state": "DEFERRED"},
+    )["request"]
+    assert archive["step_id"] == "archive-and-deliver"
+    assert driver.reply("archive-and-deliver", result={"outcome": "INCONCLUSIVE"})["type"] == "done"
+
+    # Reject aborts cleanly at review-experience gate
+    aborted_driver = Driver(project, "explore", {"spec": "Demo reject test"})
+    aborted_driver.reply("frame-question", result={"outcome": "FRAMED"})
+    aborted_driver.reply("investigate", result={"outcome": "NEEDS_EVIDENCE"})
+    aborted_driver.reply("run-experiment", result={"outcome": "EXECUTED"})
+    aborted_driver.reply("evaluate-experiment", result={"outcome": "NEEDS_DECISION", "question": "Review?"})
+    rejected = aborted_driver.answer("experience_verdict", "reject")
+    assert rejected["status"] == "aborted" and rejected["type"] == "none"
+
+
+def test_explore_blocks_environment_failures_no_progress_and_invalid_outcomes(project):
+    # Environment / demo-launch failure reports BLOCKED and halts (never INFEASIBLE)
+    blocked = Driver(project, "explore", {"spec": "Demo blocked by missing audio device"})
+    blocked.reply("frame-question", result={"outcome": "FRAMED"})
+    req = blocked.reply("investigate", result={"outcome": "NEEDS_EVIDENCE"})["request"]
+    before = blocked.state.read_bytes()
+    with pytest.raises(HandoffError, match="evidence"):
+        blocked.engine().resume(blocked.run, outcome=build_outcome(req["request_id"], "completed", result={"outcome": "EXECUTED"}))
+    assert blocked.state.read_bytes() == before
+    with pytest.raises(HandoffError, match="routing"):
+        build_outcome(req["request_id"], "completed", result={"outcome": "EXECUTED", "next_skill": "sdd-specify"})
+    halted = blocked.reply("run-experiment", result={"outcome": "BLOCKED"})
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+
+    # No-progress loop halts deterministically
+    stalled = Driver(project, "explore", {"spec": "No progress explore"})
+    stalled.reply("frame-question", result={"outcome": "FRAMED"})
+    stalled.reply("investigate", result={"outcome": "NEEDS_EVIDENCE"})
+    stalled.reply("run-experiment", result={"outcome": "EXECUTED"})
+    stalled.reply(
+        "evaluate-experiment",
+        result={"outcome": "NEEDS_EVIDENCE", "progress": {"pass": 1}, "gap_fingerprint": "same"},
+    )
+    stalled.reply("run-experiment", result={"outcome": "EXECUTED"})
+    no_prog = stalled.reply(
+        "evaluate-experiment",
+        result={"outcome": "NEEDS_EVIDENCE", "progress": {"pass": 1}, "gap_fingerprint": "same"},
+    )
+    assert no_prog["status"] == "failed" and "no progress" in no_prog["error"].lower()
+
+
+def test_explore_isolated_demo_and_contract_validation_against_reference_asset(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    ref_root = Path(__file__).resolve().parents[1] / "fixtures" / "contracts" / "reference_product"
+    proj = tmp_path / "explore_proj"
+    shutil.copytree(ref_root, proj)
+    core_install(proj, source="example-pin")
+
+    # Clean-env execution of isolated demo.py produces runnable JSON without touching product code
+    demo = proj / "tests" / "explore" / "EXP-001-speech-offline" / "demo.py"
+    out = subprocess.run(
+        [sys.executable, "-c", "import importlib.util, json, sys; s=importlib.util.spec_from_file_location('d', sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(json.dumps(m.run_probe()))", str(demo)],
+        cwd=proj,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    probe = json.loads(out.stdout)
+    assert probe["demo_runnable"] is True and probe["feasible"] is False
+
+    # Verify contract_check enforces tests/explore isolation & forbids .sdd/memory/research/ for explore-experiment
+    validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
+    ok_own = subprocess.run(
+        [sys.executable, str(validator), "check-ownership", "--actor", "explore-experiment", "--path", "tests/explore/EXP-001-speech-offline/demo.py", "--operation", "write", "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert ok_own.returncode == 0, ok_own.stdout + ok_own.stderr
+
+    bad_research = subprocess.run(
+        [sys.executable, str(validator), "check-ownership", "--actor", "explore-experiment", "--path", ".sdd/memory/research/tech-speech.md", "--operation", "write", "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert bad_research.returncode == 1
+
 
 
 @pytest.mark.parametrize("verdict", ["approve", "reject"])

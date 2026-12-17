@@ -33,15 +33,18 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   drift). Cite Constitution-mandated post-change verification or UAT rules as
   **Downstream Evidence Obligations** without claiming them satisfied here.
 - **Allowed write**: for `constitution-sync`, maintain the matching project-owned
-  inspection record described below alongside the repository snapshot. Otherwise
-  create or refresh only the target research snapshot file
+  inspection record described below alongside the repository snapshot under
+  `.sdd/memory/research/`. For Explore (`tests/explore/`) evaluations, create or
+  refresh research notes ONLY inside the declared isolated test-asset path under
+  `tests/explore/<EXP-###>-<slug>/` (NEVER in `.sdd/memory/research/` or `specs/`).
+  Otherwise create or refresh only the target research snapshot file
   (under `.sdd/memory/research/` for repository-level research,
   `<FEATURE_DIR>/research/` for feature-scoped research, or an explicit
   non-authoritative output path requested by the user inside the repository).
 - **STRICTLY READ-ONLY elsewhere**: You **MUST NOT** create, modify, or delete
-  application source code, tests, dependencies/lockfiles,
+  application source code, formal tests, dependencies/lockfiles,
   `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, `spec.md`,
-  `prototype.html`, `quickstart.md`, `tasks.md`, or any Core-managed file under
+  `prototype.html`, `quickstart.md`, `uat.md`, `tasks.md`, or any Core-managed file under
   `.sdd/skills/`, `.sdd/scripts/`, `.sdd/templates/`, or `.sdd/workflows/`.
 - **No workflow or gate side effects**: You **MUST NOT** start or advance a
   workflow run, approve a review gate, or begin implementation.
@@ -242,9 +245,14 @@ Skill.
         safely, ask the user before continuing.
    - **Determine the snapshot output path** (using a safe lowercase kebab-case
      `<slug>`):
-     - Repository-level (`constitution-sync` or standalone without feature
-       context): `.sdd/memory/research/<mode-or-level>-<slug>.md` (for example,
-       `.sdd/memory/research/sys-repository.md`,
+     - Explore / isolated experimental evaluation (`tests/explore/` explicitly
+       targeted in `$ARGUMENTS`): write ONLY inside the declared
+       `tests/explore/<EXP-###>-<slug>/` directory (e.g.
+       `tests/explore/EXP-001-speech-offline/README.md` or notes file). Never
+       write Explore findings to `.sdd/memory/research/` or `specs/`.
+     - Repository-level (`constitution-sync` or standalone architectural/repo
+       grounding without feature context): `.sdd/memory/research/<mode-or-level>-<slug>.md`
+       (for example, `.sdd/memory/research/sys-repository.md`,
        `.sdd/memory/research/sub-workflow-engine.md`, or
        `.sdd/memory/research/tech-storage-engine.md`).
      - Feature-level (active feature context):
@@ -252,8 +260,9 @@ Skill.
        `<FEATURE_DIR>/research/cmp-003.md`,
        `<FEATURE_DIR>/research/mod-t001.md`, or
        `<FEATURE_DIR>/research/tech-oauth-library.md`).
-     - If the user explicitly provides an output path inside the repository
-       that does not collide with authoritative or Core-managed files, use it.
+     - If the user explicitly provides a non-authoritative output path inside
+       the repository that does not collide with authoritative or Core-managed
+       files (and respects `.sdd/memory/domain.md` isolation), use it.
 
 3. **Detect Repository Mode (`brownfield` / `greenfield` / `hybrid`)**:
    - Inspect whether the target scope already has real implementation code,
@@ -348,10 +357,12 @@ Skill.
         Check`, or `Standard`) with exact versions and verification dates;
         explicitly flag any unverified assumptions instead of relying silently
         on stale memory.
-     3. Compare at least two candidates when available. Document evidence
-        for exclusions or a lack of viable options. Evaluate candidates
-        (including keeping the current approach or a minimal native solution
-        where applicable) across fit, Constitution
+     3. When comparing alternatives, compare at least two candidates when
+        available; for single-hypothesis validation, evaluate that single
+        hypothesis directly against hard constraints without forcing artificial
+        alternatives. Document evidence for exclusions or a lack of viable
+        options. Evaluate candidate(s) (including keeping the current approach or
+        a minimal native solution where applicable) across fit, Constitution
         alignment, maturity/license/security, integration/migration impact,
         reversibility/exit cost, and risks.
      4. Document Data Model, API Contract, and Mermaid `sequenceDiagram`
@@ -363,7 +374,7 @@ Skill.
 6. **Validate and Write the Research Snapshot**:
    - Use `TEMPLATE_CONTENT` for a new snapshot. For a refresh, merge verified
      changes into the existing snapshot and retain unaffected evidence.
-     Create the target `research/` directory if needed.
+     Create the target snapshot directory if needed.
    - Remove authoring comments and resolve every `[ALL_CAPS_PLACEHOLDER]`. Omit
      inapplicable optional sections cleanly rather than leaving placeholders.
    - Verify before writing:
@@ -376,17 +387,19 @@ Skill.
        valid Mermaid **Interface Sequence Diagram(s)**, and **Verification /
        Coverage Baseline** (with blind spots at L3/L4) are present.
      - For `TECH`: dated **Evidence Sources**, **Candidate Options Comparison
-       Matrix**, Constitution alignment, reversibility/exit cost, and a
-       non-authoritative recommendation are present.
+       Matrix** (or single-hypothesis assessment table), Constitution alignment,
+       reversibility/exit cost, and a non-authoritative recommendation are
+       present.
      - Every `As-Is Verified` or `SRC-*` claim traces to real observed evidence;
-       no authoritative file, source code, test, dependency, or Core-managed
-       asset was modified.
+       no authoritative file, source code, formal test, dependency, or
+       Core-managed asset was modified.
 
 7. **Report Completion**:
    - Provide a concise completion report including:
-     - Domain outcome (`FEASIBLE`, `INFEASIBLE`, or `UNRESOLVED` for feature or
-       task evidence requests; `EVIDENCE_READY`, `INCOMPLETE`, or `BLOCKED` for
-       `constitution-sync` and repository-level baselines).
+     - Domain outcome (`FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`,
+       `INCONCLUSIVE`, `NEEDS_EVIDENCE`, `UNRESOLVED`, or `BLOCKED` for
+       explorations and task evidence requests; `EVIDENCE_READY`, `INCOMPLETE`,
+       or `BLOCKED` for `constitution-sync` and repository-level baselines).
      - Snapshot output path, mode/granularity (`L1-SYS`, `L2-SUB`, `L3-CMP`,
        `L4-MOD`, or `TECH`), repo mode (`brownfield` / `greenfield` /
        `hybrid`), and `As Of` marker.
@@ -398,8 +411,9 @@ Skill.
        and boundary snapshots inform `__SPECKIT_COMMAND_CONSTITUTION__`;
        feature component/subsystem snapshots inform `__SPECKIT_COMMAND_TASKS__`;
        verified module and `TECH` snapshots satisfy `[RESEARCH]` prerequisites
-       checked by `__SPECKIT_COMMAND_IMPLEMENT__`; deeper repository or `TECH`
-       questions remain within `__SPECKIT_COMMAND_RESEARCH__`.
+       checked by `__SPECKIT_COMMAND_IMPLEMENT__`; Explore evaluations write
+       only inside `tests/explore/<EXP-###>-<slug>/`; deeper repository or
+       `TECH` questions remain within `__SPECKIT_COMMAND_RESEARCH__`.
 
 ## Domain Result Contract
 
@@ -411,9 +425,18 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
 - Feature / task investigation (`[RESEARCH]` task or question):
   - `FEASIBLE`: evidence supports the proposed approach (`snapshot_path`,
     `mode`, `as_of`, `anchors`, `finding`, `summary`).
+  - `CONDITIONALLY_FEASIBLE`: viable only under explicitly stated verified
+    conditions and limits (`snapshot_path`, `mode`, `as_of`, `conditions`,
+    `evidence_refs`, `summary`).
   - `INFEASIBLE`: evidence conclusively rules out the proposed approach under
     current constraints (`snapshot_path`, `mode`, `as_of`, `anchors`,
     `conflicting_constraints`, `candidate_alternatives`, `summary`).
+  - `INCONCLUSIVE`: bounded read-only investigation completed without
+    conclusive proof (`snapshot_path`, `mode`, `as_of`, `remaining_gaps`,
+    `summary`).
+  - `NEEDS_EVIDENCE`: empirical benchmark or isolated runnable Demo in
+    `tests/explore/` is required before deciding (`scope`, `remaining_items`,
+    `summary`).
   - `UNRESOLVED`: current repository or primary sources cannot decide the
     question (`snapshot_path` if written, `mode`, `blockers`, `remaining_gaps`,
     `summary`).
