@@ -77,4 +77,3 @@ Use this view for **how the system delivers the same `UseCase`**. Anchor every c
 ### 5. Decisions Needed
 
 - `<[D1] smallest concrete boundary, option, or responsibility decision needed, or None>`
-
