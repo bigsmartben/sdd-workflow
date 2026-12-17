@@ -15,8 +15,9 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Cleanup applies only when explicitly invoked. It is not a workflow step or a
 hook. It neither invokes nor is invoked by another Skill, and it never starts,
-advances or resumes a workflow run. It reads `.sdd/memory/constitution.md`
-only for its delivery phase.
+advances or resumes a workflow run. It can run at any time from a clean Git
+state; it needs no workflow run, prior Skill, Research snapshot or constitution
+amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
 
 - Cleanup is the only Skill that deletes retired content. Delete only
   tracked, committed files or text that are **wholly** retired, after the user

@@ -113,12 +113,6 @@ Load only the minimal necessary context from each artifact:
 **From constitution (if not an unfilled template):**
 
 - Principle names and MUST/SHOULD normative statements
-- The `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`).
-  Under `OFFLINE_ITERATION`, missing legacy compatibility, migration, rollback or
-  parallel deployment is not a gap; never append such work. Under
-  `ONLINE_MAINTENANCE`, assess compatibility only where the frozen contract
-  requires it. Never append standalone retirement or deletion work; leftover
-  retired code is for the separately invoked cleanup Skill.
 - If `## Repository Architecture` exists, build a boundary inventory from:
   - `SYS-*` system purpose and boundary
   - `SUB-*` subsystem responsibility and boundary

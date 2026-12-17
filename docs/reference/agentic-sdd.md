@@ -175,18 +175,17 @@ sdd-constitution Create principles focused on code quality, testing standards, u
 
 ### Delivery phase
 
-The owner declares one phase when the constitution is created. Specify,
-Clarify, Tasks, Analyze and Converge apply it; Implement follows the
-resulting tasks. An absent or unfilled declaration means
-`ONLINE_MAINTENANCE`.
+The owner declares one phase when the constitution is created. Specify and
+Tasks apply it, Implement follows the resulting tasks, and Analyze reports
+mismatches. An absent or unfilled declaration means `ONLINE_MAINTENANCE`.
 
 | Phase | Strategy | Effect |
 | --- | --- | --- |
 | `OFFLINE_ITERATION` | In-place upgrade | Only the latest version is supported. No legacy compatibility, migration, dual read/write, rollback, parallel deployment or mixed old/new client work is specified or planned. |
 | `ONLINE_MAINTENANCE` | Online compatibility | Behavior released at or after the `Compatibility Baseline` stays supported, and historical data is preserved. |
 
-Changing the phase is a policy-only MAJOR amendment. It needs the owner's
-explicit decision but no `constitution-sync` snapshot:
+Changing the phase is a MAJOR amendment. When nothing else changes, it needs
+the owner's explicit decision but no `constitution-sync` snapshot:
 
 ```text
 sdd-constitution The product is now live. Switch the delivery phase to ONLINE_MAINTENANCE with v1.0.0 as the compatibility baseline.
@@ -406,9 +405,10 @@ The possible outcomes are:
 
 ## `sdd-cleanup`
 
-Invoke Cleanup directly when retired content should leave the working tree.
-It is not a workflow step or hook, it neither calls nor is called by another
-Skill, and it is the only Skill that deletes retired content.
+Invoke Cleanup directly, at any time, when retired content should leave the
+working tree. It is not a workflow step or hook, it neither calls nor is
+called by another Skill, and it is the only Skill that deletes retired
+content.
 
 Cleanup starts only from a clean Git state with a committed `HEAD`, so every
 deletion stays recoverable from Git history. It reads the constitution's

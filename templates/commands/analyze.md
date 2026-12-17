@@ -144,13 +144,13 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 - Any requirement, prototype/UAT contract, or task conflicting with a MUST principle
 - Missing mandated sections or quality gates from constitution
-- Delivery phase mismatch (absent or unfilled `## Delivery Phase` means
-  `ONLINE_MAINTENANCE`): under `OFFLINE_ITERATION`, any requirement, UAT or task
-  for legacy compatibility, migration, dual read/write, rollback, parallel
-  deployment or mixed old/new clients; under `ONLINE_MAINTENANCE`, a change to
-  behavior or data released at or after the `Compatibility Baseline` without
-  compatibility coverage
-- Any task that schedules standalone retirement or deletion work
+- Delivery phase mismatch, reported as **HIGH** rather than CRITICAL (absent or
+  unfilled `## Delivery Phase` means `ONLINE_MAINTENANCE`): under
+  `OFFLINE_ITERATION`, any requirement, UAT or task for legacy compatibility,
+  migration, dual read/write, rollback, parallel deployment or mixed old/new
+  clients; under `ONLINE_MAINTENANCE`, a change to behavior or data released at
+  or after the `Compatibility Baseline` without compatibility coverage; any task
+  that schedules standalone retirement or deletion work
 
 #### E. Coverage Gaps
 

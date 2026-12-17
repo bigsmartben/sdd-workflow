@@ -151,9 +151,9 @@ and the human reviewer. No new workflow step or engine state is needed.
 
 ## Delivery phase and cleanup contract
 
-This Skill-level amendment applies to Constitution, Specify, Clarify, Tasks,
-Analyze, Converge, the constitution template and the new `sdd-cleanup`
-Skill. Implement, the engine, the workflows and the existing JSON contracts
+This Skill-level amendment applies to Constitution, Specify, Tasks, Analyze,
+the constitution template and the new `sdd-cleanup` Skill. Implement,
+Clarify, Converge, the engine, the workflows and the existing JSON contracts
 stay unchanged.
 
 The constitution declares exactly one repository delivery phase in its
@@ -171,21 +171,21 @@ authorizes deleting project files, real credentials or unknown data, and
 neither phase relaxes test fixtures, concurrency exclusion, account
 permissions or controlled browser isolation.
 
-A phase change is a MAJOR constitution amendment. It and any other
-policy-only amendment, one that asserts no observed repository fact and
-changes no `SYS/SUB/CMP` boundary, proceeds on the explicit user decision
-without a `constitution-sync` snapshot. Constitution still validates document
-consistency and records the decision in the Sync Impact Report. Every other
-amendment keeps the evidence gates below.
+A phase change is a MAJOR constitution amendment. An amendment that changes
+only the delivery phase proceeds on the explicit user decision without a
+`constitution-sync` snapshot and records that decision in the Sync Impact
+Report. Every other amendment keeps the evidence gates below.
 
-Specify, Clarify, Tasks, Analyze and Converge apply the current phase.
-Tasks never schedules standalone retirement or deletion work. Implement
-follows its selected tasks; in-place edits that replace old logic are part
-of that work.
+Specify and Tasks apply the current phase within their existing mechanisms,
+and Analyze reports mismatches as HIGH findings. Tasks never schedules
+standalone retirement or deletion work. Implement follows its selected tasks
+unchanged; in-place edits that replace old logic are part of that work.
 
 `sdd-cleanup` is the only Skill that deletes retired content. It runs only
-on explicit invocation, never as a hook or a workflow step, and neither
-calls nor is called by another Skill. It reads only the constitution phase.
+on explicit invocation, at any time, never as a hook or a workflow step. It
+neither calls nor is called by another Skill and needs no workflow run,
+Research snapshot or constitution amendment. It reads only the constitution
+phase.
 It refuses to start unless the Git working tree is clean and `HEAD` is
 committed, so every deletion remains recoverable from Git history. It
 deletes only tracked, wholly retired items after user confirmation. It
