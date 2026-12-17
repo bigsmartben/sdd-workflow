@@ -12,6 +12,7 @@ $ARGUMENTS
 You **MUST** consider the user input before proceeding (if not empty).
 
 Select the invocation scope from `$ARGUMENTS` before executing any task:
+
 - If no task, phase, or work-package scope is provided, select every unchecked
   task.
 - If the user limits the run, select only the named task IDs, phase, or work
@@ -321,8 +322,11 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
   valid, current snapshot evidence (`original_selection`, `completed_tasks`,
   `affected_tasks`, `research_tasks`, `gap_fingerprint`, `summary`).
 - `NEEDS_DECISION`: an explicit human approval or boundary choice is required
-  before proceeding (such as unchecked review checklists), with `question`,
-  `options`, `affected_tasks`, and `summary`.
+  before proceeding (such as unchecked review checklists), with the exact
+  `question`, a distinct string list `options` including `reject` (use
+  `["approve", "reject"]` for unchecked checklists), `affected_tasks`, and
+  `summary`. Apply a recorded human choice only to the question and task scope
+  presented with it.
 - `PARTIAL`: some selected tasks completed while remaining selected tasks failed
   or remain blocked by unresolved upstream dependencies (`completed_tasks`,
   `remaining_tasks`, `blockers`, `summary`).

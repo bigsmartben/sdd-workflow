@@ -9,6 +9,8 @@ workflow:
 inputs:
   spec: {type: string, required: true}
   governance_verdict: {type: string, default: ""}
+  delivery_phase: {type: string, default: ""}
+  compatibility_baseline: {type: string, default: ""}
 
 steps:
   - id: constitution
@@ -19,59 +21,93 @@ steps:
 
   - id: sync-evidence
     type: while
-    condition: "{{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_EVIDENCE' }}"
+    condition: >-
+      {{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_EVIDENCE'
+          or ((steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_DECISION'
+              and (((steps.recheck-constitution.output.result.decision_kind | default(steps.constitution.output.result.decision_kind)) == 'delivery_phase' and not steps.choose-delivery-phase.output.choice)
+                   or ((steps.recheck-constitution.output.result.decision_kind | default(steps.constitution.output.result.decision_kind)) != 'delivery_phase' and not steps.review-governance.output.choice))) }}
     max_iterations: 6
     on_exhausted: fail
-    progress_key: "{{ [steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope), steps.recheck-constitution.output.result.record_sha256 | default(steps.constitution.output.result.record_sha256), steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths), steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps)] }}"
+    progress_key: >-
+      {{ [(steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)), (steps.recheck-constitution.output.result.decision_kind | default(steps.constitution.output.result.decision_kind)),
+          steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope),
+          steps.recheck-constitution.output.result.record_sha256 | default(steps.constitution.output.result.record_sha256),
+          steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths),
+          steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps)] }}
     steps:
-      - id: collect-evidence
-        command: speckit.research
-        require_evidence: true
-        outcomes: [EVIDENCE_READY, INCOMPLETE, BLOCKED]
-        input:
-          args: >-
-            constitution-sync for scope {{ steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope) | default('sys-repository') }}
-            (mode: {{ steps.recheck-constitution.output.result.mode | default(steps.constitution.output.result.mode) | default('full') }}).
-            Roots: {{ (steps.recheck-constitution.output.result.roots | default(steps.constitution.output.result.roots) | default(['.'])) | to_json }}.
-            Gates: {{ (steps.recheck-constitution.output.result.gates | default(steps.constitution.output.result.gates) | default([])) | to_json }}.
-            Gaps: {{ (steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps) | default([])) | to_json }}.
-            Pending paths: {{ (steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths) | default([])) | to_json }}.
-      - id: check-evidence
-        type: switch
-        expression: "{{ steps.collect-evidence.output.result.outcome }}"
-        on_unmatched: fail
-        cases:
-          EVIDENCE_READY: []
-          INCOMPLETE: []
+      - id: governance-decision
+        type: if
+        condition: "{{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_DECISION' }}"
+        then:
+          - id: choose-governance
+            type: if
+            condition: "{{ (steps.recheck-constitution.output.result.decision_kind | default(steps.constitution.output.result.decision_kind)) == 'delivery_phase' }}"
+            then:
+              - id: choose-delivery-phase
+                type: gate
+                verdict_input: delivery_phase
+                message: >-
+                  Choose OFFLINE_ITERATION or ONLINE_MAINTENANCE for the repository.
+                  ONLINE_MAINTENANCE also requires an explicit compatibility baseline release.
+                options: [OFFLINE_ITERATION, ONLINE_MAINTENANCE, reject]
+                on_reject: abort
+              - id: online-maintenance
+                type: if
+                condition: "{{ steps.choose-delivery-phase.output.choice == 'ONLINE_MAINTENANCE' }}"
+                then:
+                  - id: choose-compatibility-baseline
+                    type: gate
+                    verdict_input: compatibility_baseline
+                    message: "Enter the compatibility baseline release for ONLINE_MAINTENANCE, or reject."
+                    options: [reject]
+                    allow_text: true
+                    on_reject: abort
+            else:
+              - id: review-governance
+                type: gate
+                verdict_input: governance_verdict
+                message: |-
+                  {{ steps.recheck-constitution.output.result.question | default(steps.constitution.output.result.question) }}
+                  {{ steps.recheck-constitution.output.result.summary | default(steps.constitution.output.result.summary) }}
+                options: "{{ steps.recheck-constitution.output.result.options | default(steps.constitution.output.result.options) }}"
+                on_reject: abort
+        else:
+          - id: collect-evidence
+            command: speckit.research
+            require_evidence: true
+            outcomes: [EVIDENCE_READY, INCOMPLETE, BLOCKED]
+            input:
+              args: >-
+                constitution-sync for scope {{ steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope) | default('sys-repository') }}
+                (mode: {{ steps.recheck-constitution.output.result.mode | default(steps.constitution.output.result.mode) | default('full') }}).
+                Roots: {{ (steps.recheck-constitution.output.result.roots | default(steps.constitution.output.result.roots) | default(['.'])) | to_json }}.
+                Gates: {{ (steps.recheck-constitution.output.result.gates | default(steps.constitution.output.result.gates) | default([])) | to_json }}.
+                Gaps: {{ (steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps) | default([])) | to_json }}.
+                Pending paths: {{ (steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths) | default([])) | to_json }}.
+          - id: check-evidence
+            type: switch
+            expression: "{{ steps.collect-evidence.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              EVIDENCE_READY: []
+              INCOMPLETE: []
+
       - id: recheck-constitution
         command: speckit.constitution
+        require_evidence: true
         outcomes: [RATIFIED, UNCHANGED, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
         input:
-          args: "{{ inputs.spec }}"
+          args: |-
+            {{ steps.constitution.output.request.args }}
 
-  - id: governance-decision
-    type: if
-    condition: "{{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_DECISION' }}"
-    then:
-      - id: review-governance
-        type: gate
-        verdict_input: governance_verdict
-        message: >-
-          Review the pending governance decision before ratifying .sdd/memory/constitution.md:
-          {{ steps.recheck-constitution.output.result.summary | default(steps.constitution.output.result.summary) | default('Explicit governance or delivery-phase decision required.') }}
-        options: [approve, reject]
-        on_reject: abort
-      - id: ratify-decision
-        command: speckit.constitution
-        require_evidence: true
-        outcomes: [RATIFIED, UNCHANGED, BLOCKED]
-        input:
-          args: >-
-            {{ inputs.spec }} (Approved governance decision: {{ inputs.governance_verdict }})
+            Confirmed delivery phase: {{ steps.choose-delivery-phase.output.choice | default('') | to_json }}
+            Confirmed compatibility baseline: {{ steps.choose-compatibility-baseline.output.choice | default('') | to_json }}
+            Recorded governance decision: {{ steps.review-governance.output.choice | default('') | to_json }}
+            Decision presented to the reviewer: {{ steps.review-governance.output.message | default('') | to_json }}
 
   - id: verify-governance
     type: switch
-    expression: "{{ steps.ratify-decision.output.result.outcome | default(steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) }}"
+    expression: "{{ steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome) }}"
     on_unmatched: fail
     cases:
       RATIFIED: []

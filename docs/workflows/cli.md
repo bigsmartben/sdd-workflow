@@ -55,7 +55,7 @@ resubmit a result just because the last command timed out.
 | Action | Harness responsibility |
 | --- | --- |
 | `request` | Compare the ID and work with saved artifacts, logs and task evidence. Reconcile an unreported result first. Execute only remaining authorized work and report its real outcome once. Immediately inspect the next action, even after Tasks. |
-| `gate` | Show the message, artifacts and every option. Wait for an explicit human choice. Find the matching step's `verdict_input` in the saved `workflow definition` (respect scope). Pass only that answer to `resume`. Never preload verdicts. |
+| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Find the matching step's `verdict_input` in the saved `workflow definition` (respect scope). Pass only that answer to `resume`. Never preload verdicts. |
 | `resume` | Explain failure or interruption, correct the cause and resume deliberately. A failed attempt can produce a new request ID. |
 | `done` | Summarize verified results and remaining limitations. Stop. |
 | `none` | Stop. Inspect status and error, including rejection or another active writer. |

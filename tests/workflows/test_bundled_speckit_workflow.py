@@ -45,7 +45,6 @@ def test_bundled_sequence_has_only_the_spec_review_gate() -> None:
         "tasks",
         "implement",
         "resolve-gaps",
-        "implementation-decision",
         "verify-implement",
     ]
     assert [

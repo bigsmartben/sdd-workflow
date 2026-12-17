@@ -68,7 +68,11 @@ steps:
 Use `workflow resume <run-id> --input verdict=approve --json`. The verdict
 must be a declared input. It matches options case-insensitively; invalid or
 non-string values fail. `output.choice` preserves the configured option
-spelling. The default `on_reject: abort` stops the run. `skip` proceeds and
+spelling. An `options` expression can resolve choices from earlier workflow output. The
+resolved list must include `reject` or `abort`. Use `allow_text: true` when the message
+asks for a free-text response, with a named rejection in `options`. Such a gate
+reports `allow_text: true` and records the non-empty single-line response in `output.choice`.
+The default `on_reject: abort` stops the run. `skip` proceeds and
 `retry` pauses again; a retry consumes a bound rejection by resetting that
 input to `""`. If it has an enum, include `""`. The canonical `review-spec`
 gate aborts on rejection. Verdict-bound gates cannot run inside fan-out.

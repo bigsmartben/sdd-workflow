@@ -231,7 +231,6 @@ def test_speckit_workflow_shape_is_frozen() -> None:
         "tasks",
         "implement",
         "resolve-gaps",
-        "implementation-decision",
         "verify-implement",
     ]
     assert [s.get("command") for s in steps[:4]] == [
@@ -252,8 +251,8 @@ def test_speckit_workflow_shape_is_frozen() -> None:
     assert gate["options"] == ["approve", "reject"]
     assert gate["on_reject"] == "abort"
     assert steps[4]["type"] == "while" and steps[4]["on_exhausted"] == "fail"
-    assert steps[5]["type"] == "if"
-    assert steps[6]["type"] == "switch" and steps[6]["on_unmatched"] == "fail"
+    assert steps[4]["steps"][0]["id"] == "implementation-decision"
+    assert steps[5]["type"] == "switch" and steps[5]["on_unmatched"] == "fail"
     inputs = data["inputs"]
     assert inputs["spec"]["required"] is True
     assert inputs["speckit_review_spec_verdict"]["default"] == ""

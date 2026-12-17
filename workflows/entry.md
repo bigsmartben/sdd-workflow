@@ -36,7 +36,8 @@ arguments, never evaluate a string as a shell command.
      execution, tool, or protocol failure report `--status failed --error "<reason>"`.
      Read next even on nonzero exit or lost reply. Never replay a stale ID.
    - **gate** — Present the message, evidence and all options. Wait for a
-     real human reply. Match step ID and scope in the saved definition to
+     real human reply. When the gate reports `allow_text: true`, collect the text
+     requested in its message or the user's named rejection. Match step ID and scope in the saved definition to
      its verdict_input and root input mapping. Pass only that answer with
      `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
      Rebind and immediately inspect next.

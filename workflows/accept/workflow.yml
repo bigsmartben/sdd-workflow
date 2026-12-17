@@ -46,6 +46,7 @@ steps:
             Reuse existing UAT tasks. Do not append work for any other disposition.
       - id: implement
         command: speckit.implement
+        outcomes: [COMPLETE, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, PARTIAL, BLOCKED]
         require_evidence: true
         input:
           args: >-
@@ -54,85 +55,83 @@ steps:
             stop that task, record the deviation in acceptance.md and leave it unchecked.
       - id: resolve-gaps
         type: while
-        condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE'] }}"
+        condition: >-
+          {{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE']
+              or ((steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' and not steps.review-implementation.output.choice) }}
         max_iterations: 6
         on_exhausted: fail
         progress_key: "{{ [steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.gap_fingerprint | default(steps.implement.output.result.gap_fingerprint), steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks)] }}"
         steps:
-          - id: update-task-graph
+          - id: implementation-decision
             type: if
-            condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_PREREQUISITES' }}"
+            condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' }}"
             then:
-              - id: derive-prerequisites
-                command: speckit.tasks
-                require_evidence: true
-                outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
-                input:
-                  args: >-
-                    Incremental prerequisite update for corrective acceptance tasks only.
-                    Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
-                    Evidence gaps: {{ (steps.resume-implement.output.result.questions | default(steps.implement.output.result.questions) | default([])) | to_json }}.
-              - id: check-task-graph
-                type: switch
-                expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
-                on_unmatched: fail
-                cases:
-                  TASKS_READY:
-                    - id: research-derived
-                      type: if
-                      condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
-                      then:
-                        - id: investigate-derived
-                          command: speckit.research
-                          require_evidence: true
-                          outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
-                          input:
-                            args: >-
-                              Corrective acceptance task investigation:
-                              {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
-                  EVIDENCE_REUSED: []
+              - id: review-implementation
+                type: gate
+                verdict_input: implement_verdict
+                message: |-
+                  {{ steps.resume-implement.output.result.question | default(steps.implement.output.result.question) }}
+                  {{ steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary) }}
+                  Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
+                options: "{{ steps.resume-implement.output.result.options | default(steps.implement.output.result.options) }}"
+                on_reject: abort
             else:
-              - id: investigate-existing
-                command: speckit.research
-                require_evidence: true
-                outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
-                input:
-                  args: >-
-                    Corrective acceptance task investigation:
-                    {{ (steps.resume-implement.output.result.research_tasks | default(steps.implement.output.result.research_tasks) | default([])) | to_json }}
+              - id: update-task-graph
+                type: if
+                condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_PREREQUISITES' }}"
+                then:
+                  - id: derive-prerequisites
+                    command: speckit.tasks
+                    require_evidence: true
+                    outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+                    input:
+                      args: >-
+                        Incremental prerequisite update for corrective acceptance tasks only.
+                        Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
+                        Evidence gaps: {{ (steps.resume-implement.output.result.questions | default(steps.implement.output.result.questions) | default([])) | to_json }}.
+                  - id: check-task-graph
+                    type: switch
+                    expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      TASKS_READY:
+                        - id: research-derived
+                          type: if
+                          condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                          then:
+                            - id: investigate-derived
+                              command: speckit.research
+                              require_evidence: true
+                              outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                              input:
+                                args: >-
+                                  Corrective acceptance task investigation:
+                                  {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
+                      EVIDENCE_REUSED: []
+                else:
+                  - id: investigate-existing
+                    command: speckit.research
+                    require_evidence: true
+                    outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                    input:
+                      args: >-
+                        Corrective acceptance task investigation:
+                        {{ (steps.resume-implement.output.result.research_tasks | default(steps.implement.output.result.research_tasks) | default([])) | to_json }}
+
           - id: resume-implement
             command: speckit.implement
             require_evidence: true
             outcomes: [COMPLETE, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, PARTIAL, BLOCKED]
             input:
-              args: >-
-                Execute only the corrective tasks appended for the approved acceptance findings.
-                Keep each change minimal and within the analyzed files. If a root cause proves wrong,
-                stop that task, record the deviation in acceptance.md and leave it unchecked.
-      - id: implementation-decision
-        type: if
-        condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' }}"
-        then:
-          - id: review-implementation
-            type: gate
-            verdict_input: implement_verdict
-            message: >-
-              Review the pending corrective implementation decision before continuing:
-              {{ steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary) | default('Human confirmation required.') }}
-            options: [approve, reject]
-            on_reject: abort
-          - id: confirm-implement
-            command: speckit.implement
-            require_evidence: true
-            outcomes: [COMPLETE, PARTIAL, BLOCKED]
-            input:
-              args: >-
-                Execute only the corrective tasks appended for the approved acceptance findings.
-                Keep each change minimal and within the analyzed files. If a root cause proves wrong,
-                stop that task, record the deviation in acceptance.md and leave it unchecked.
+              args: |-
+                {{ steps.implement.output.request.args }}
+
+                Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
+                Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
+
       - id: verify-implement
         type: switch
-        expression: "{{ steps.confirm-implement.output.result.outcome | default(steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome | default('COMPLETE'))) }}"
+        expression: "{{ steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome) }}"
         on_unmatched: fail
         cases:
           COMPLETE: []

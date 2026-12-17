@@ -207,7 +207,23 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     tasks = json.loads(state.read_text(encoding="utf-8"))["step_results"]["tasks"]["output"]
     assert tasks["output"] == "Work packages verified."
     assert tasks["evidence"] == [evidence.name]
-    assert complete("sdd-implement")["status"] == "completed"
+    initial_implement = next_action()["request"]
+    checkpoint = state.read_bytes()
+    run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
+        "--request", initial_implement["request_id"], "--status", "completed", "--json",
+        cwd=project, env=env, expected=1)
+    assert state.read_bytes() == checkpoint
+    paused = complete("sdd-implement", "--result", json.dumps({
+        "outcome": "NEEDS_DECISION",
+        "question": "Proceed despite unchecked checklist items?",
+        "options": ["approve", "reject"],
+    }))
+    assert paused["gate"]["options"] == ["approve", "reject"]
+    approved = engine("workflow", "resume", run_id, "--input", "speckit_implement_verdict=approve")
+    assert next_action()["request"] == approved["request"]
+    assert 'Recorded decision: "approve"' in approved["request"]["args"]
+    assert "Proceed despite unchecked checklist items?" in approved["request"]["args"]
+    assert complete("sdd-implement", "--result", '{"outcome":"COMPLETE"}')["status"] == "completed"
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "speckit"
 

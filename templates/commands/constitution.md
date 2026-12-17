@@ -64,8 +64,9 @@ Follow this execution flow:
      (online compatibility) and, for the latter, the compatibility baseline release. In
      Governed mode, an absent or unfilled phase means `ONLINE_MAINTENANCE`; report that
      default and require an explicit phase declaration without writing a guessed value. When
-     this decision is missing from `$ARGUMENTS`, stop before writing and report domain outcome
-     `NEEDS_DECISION`.
+     this decision is missing from `$ARGUMENTS`, stop before writing and report `NEEDS_DECISION`
+     with `"decision_kind": "delivery_phase"`. Use the confirmed phase and any
+     required compatibility baseline supplied in the input. An empty value supplies no decision.
    - Classify the amendment. A **phase-only** amendment changes nothing but the
      `## Delivery Phase` section and the version line. Every other amendment is
      **evidence-backed**, including any principle or boundary change made alongside it.
@@ -271,8 +272,11 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
 - `NEEDS_DECISION`: explicit human authority is required before drafting or
   ratifying (such as declaring `## Delivery Phase`, approving a narrower
   mandate, or resolving a principle/boundary contradiction);
-  `.sdd/memory/constitution.md` was **not** written (`question`, `options`,
-  `summary`).
+  `.sdd/memory/constitution.md` was **not** written. Report `decision_kind` as
+  `delivery_phase` for a missing delivery-phase choice or baseline, and as `governance` for other decisions.
+  For every decision give the exact `question`, an `options` list of distinct strings
+  including `reject`, and a `summary`. A recorded human choice applies only to the
+  question presented with it.
 - `BLOCKED`: template resolution failed, inputs contradict ratified authority
   without an actionable choice, or validation cannot be satisfied (`blockers`,
   `summary`).

@@ -214,6 +214,8 @@ def _gate_outcome(state: Any) -> dict[str, Any] | None:
         "options": _normalize_gate_options(output.get("options")),
         "choice": None if choice is None else str(choice),
     }
+    if output.get("allow_text") is True:
+        detail["allow_text"] = True
     if scope_path:
         detail["scope_path"] = scope_path
     return detail

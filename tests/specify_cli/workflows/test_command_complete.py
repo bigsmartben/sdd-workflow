@@ -40,6 +40,11 @@ class FakeHarness:
         self.executed.append(request["skill"])
         out = self.project_dir / f"{request['step_id']}.out"
         out.write_text(f"{request['skill']} done", encoding="utf-8")
+        result_args = (
+            ["--result", '{"outcome":"COMPLETE"}']
+            if request["skill"] == "sdd-implement" and status == "completed"
+            else []
+        )
         result = _invoke(
             self.project_dir,
             [
@@ -48,6 +53,7 @@ class FakeHarness:
                 "--status", status,
                 "--output-file", str(out),
                 "--evidence", f"specs/{request['step_id']}.md",
+                *result_args,
                 "--json",
             ],
         )

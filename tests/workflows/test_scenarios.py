@@ -76,7 +76,7 @@ def test_deliver_calls_bound_speckit(project, verdict):
         return
     assert outcome["request"]["skill"] == "sdd-tasks"
     assert driver.reply("tasks")["request"]["skill"] == "sdd-implement"
-    assert driver.reply("implement")["type"] == "done"
+    assert driver.reply("implement", result={"outcome": "COMPLETE"})["type"] == "done"
 
 
 @pytest.mark.parametrize("audit", ["reviewed", "missing", None])
@@ -96,7 +96,7 @@ def test_refactor_requires_evidence_before_migration_and_convergence(project, au
     assert "baseline.txt" in driver.reply("baseline")["gate"]["message"]
     assert driver.answer("architecture_verdict")["request"]["skill"] == "sdd-tasks"
     assert driver.reply("tasks")["request"]["skill"] == "sdd-implement"
-    assert "before/after" in driver.reply("implement")["request"]["prompt"]
+    assert "before/after" in driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["prompt"]
     assert driver.reply("verify")["request"]["skill"] == "sdd-converge"
     assert driver.reply("converge")["request"]["step_id"] == "closeout"
     assert driver.reply("closeout")["type"] == "done"
@@ -121,7 +121,7 @@ def test_refactor_does_not_cross_failed_prerequisites(project, stop_at):
     driver.answer("architecture_verdict")
     driver.reply("tasks")
     if stop_at == "verify":
-        driver.reply("implement")
+        driver.reply("implement", result={"outcome": "COMPLETE"})
     assert driver.reply(stop_at, status="failed")["type"] == "resume"
 
 
@@ -141,7 +141,7 @@ def test_accept_fixes_only_after_one_review_and_always_closes_out(project, triag
         assert action["request"]["skill"] == "sdd-converge"
         assert "triage.txt" in action["request"]["args"]
         assert driver.reply("converge")["request"]["skill"] == "sdd-implement"
-        assert "Verification table" in driver.reply("implement")["request"]["prompt"]
+        assert "Verification table" in driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["prompt"]
         action = driver.reply("verify")
     assert action["request"]["step_id"] == "closeout"
     assert "sdd-wf-deliver" in action["request"]["prompt"]
@@ -164,7 +164,8 @@ def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
         if step == stop_at:
             assert driver.reply(step, status="failed")["type"] == "resume"
             return
-        driver.reply(step)
+        result = {"outcome": "COMPLETE"} if step == "implement" else None
+        driver.reply(step, result=result)
 
 
 def test_entries_install_upgrade_and_repair(project):
@@ -260,7 +261,7 @@ def test_deliver_resolves_prerequisites_research_and_preserves_original_selectio
     )
     assert action["request"]["skill"] == "sdd-implement"
     assert action["request"]["step_id"].endswith("resume-implement")
-    assert action["request"]["args"] == "only T003"
+    assert action["request"]["args"].splitlines()[0] == "only T003"
 
     done = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     assert done["type"] == "done"
@@ -430,31 +431,99 @@ def test_speckit_halts_safely_without_false_completion(project, case):
     assert halted["status"] == "failed" and halted["type"] == "resume"
 
 
-@pytest.mark.parametrize("verdict", ["approve", "reject"])
-def test_deliver_and_accept_gate_needs_decision_without_autonomous_bypass(project, verdict):
-    driver = Driver(project, "deliver", {"spec": "T007"})
-    driver.reply("specify")
-    driver.answer("speckit_review_spec_verdict")
-    driver.reply("tasks", result={"outcome": "TASKS_READY"})
+def awaiting_implementation(project, workflow):
+    driver = Driver(project, workflow, {"spec": "Only T007"})
+    if workflow == "accept":
+        driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
+        driver.answer("triage_verdict")
+        driver.reply("converge")
+    elif workflow == "refactor":
+        driver.reply("audit", output="reviewed")
+        driver.reply("baseline")
+        driver.answer("architecture_verdict")
+        driver.reply("tasks")
+    else:
+        driver.reply("specify")
+        driver.answer("speckit_review_spec_verdict")
+        driver.reply("tasks")
+    return driver
 
+
+@pytest.mark.parametrize("workflow", ["speckit", "deliver", "refactor", "accept"])
+@pytest.mark.parametrize("verdict", ["approve", "reject"])
+def test_implementation_gate_records_decision_and_keeps_original_arguments(project, workflow, verdict):
+    driver = awaiting_implementation(project, workflow)
+    original = driver.next()["request"]
+    question = "Proceed with unchecked items for T007?"
     gate_action = driver.reply(
         "implement",
         result={
             "outcome": "NEEDS_DECISION",
-            "summary": "Unchecked items in checklists/security.md",
+            "question": question,
+            "options": ["approve", "reject"],
+            "affected_tasks": ["T007"],
+            "summary": "Unchecked items in checklists/requirements.md",
         },
     )
     assert gate_action["type"] == "gate"
-    assert "security.md" in gate_action["gate"]["message"]
-    resumed = driver.answer("speckit_implement_verdict", verdict)
+    assert question in gate_action["gate"]["message"]
+    assert "requirements.md" in gate_action["gate"]["message"]
+    assert gate_action["gate"]["options"] == ["approve", "reject"]
+    assert driver.next() == gate_action
+    key = "speckit_implement_verdict" if workflow in {"deliver", "speckit"} else "implement_verdict"
+    resumed = driver.answer(key, verdict)
     if verdict == "reject":
         assert resumed["status"] == "aborted" and resumed["type"] == "none"
         return
-    assert resumed["request"]["skill"] == "sdd-implement"
-    assert resumed["request"]["step_id"].endswith("confirm-implement")
-    assert driver.reply("confirm-implement", result={"outcome": "COMPLETE"})["type"] == "done"
+    request = resumed["request"]
+    assert request["skill"] == "sdd-implement"
+    assert request["args"].startswith(original["args"] + "\n")
+    assert 'Recorded decision: "approve"' in request["args"]
+    assert question in request["args"]
+    assert driver.next()["request"] == request
 
-    # Also verify accept supports structured FIX_REQUIRED + prerequisite loop
+    # A checklist can require approval before Implement discovers an evidence gap.
+    research = driver.reply("resume-implement", result={
+        "outcome": "NEEDS_EVIDENCE", "research_tasks": ["T009"], "gap_fingerprint": "gap-1",
+    })
+    assert research["request"]["skill"] == "sdd-research"
+    resumed = driver.reply("investigate-existing", result={"outcome": "FEASIBLE"})
+    assert resumed["request"]["args"] == request["args"]
+    finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
+    if workflow in {"refactor", "accept"}:
+        assert finished["request"]["step_id"] == "verify"
+    else:
+        assert finished["type"] == "done"
+
+
+def test_implementation_decision_cannot_authorize_a_later_question(project):
+    driver = awaiting_implementation(project, "speckit")
+    driver.reply("implement", result={
+        "outcome": "NEEDS_DECISION", "question": "Proceed with the checklist exception?",
+        "options": ["approve", "reject"], "affected_tasks": ["T007"],
+    })
+    driver.answer("speckit_implement_verdict")
+    halted = driver.reply("resume-implement", result={
+        "outcome": "NEEDS_DECISION", "question": "Expand implementation scope?",
+        "options": ["approve", "reject"], "affected_tasks": ["T008"],
+    })
+    assert halted["type"] == "resume" and halted["status"] == "failed"
+    assert "NEEDS_DECISION" in halted["error"]
+
+
+@pytest.mark.parametrize("workflow", ["speckit", "deliver", "refactor", "accept"])
+@pytest.mark.parametrize("result", [None, {"outcome": "UNKNOWN"}])
+def test_implement_requires_a_recognized_domain_outcome(project, workflow, result):
+    driver = awaiting_implementation(project, workflow)
+    state = driver.state.read_bytes()
+    pending = driver.next()
+    with pytest.raises(HandoffError, match="domain result|not allowed"):
+        driver.reply("implement", result=result)
+    assert driver.state.read_bytes() == state
+    assert driver.next() == pending
+
+
+def test_accept_supports_structured_fix_required_and_prerequisite_loop(project):
     accept = Driver(project, "accept", {"spec": "UAT-002 regression"})
     accept.reply("triage", result={"outcome": "FIX_REQUIRED"})
     assert accept.answer("triage_verdict")["request"]["skill"] == "sdd-converge"
@@ -549,19 +618,22 @@ def test_govern_gates_decisions_and_halts_on_blocked_or_no_progress(project, cas
             "constitution",
             result={
                 "outcome": "NEEDS_DECISION",
-                "summary": "Declare OFFLINE_ITERATION or ONLINE_MAINTENANCE",
+                "decision_kind": "governance",
+                "question": "Which inventory scope should be used?",
+                "options": ["keep current scope", "narrow the inventory", "reject"],
             },
         )
         assert gate["type"] == "gate"
-        assert "OFFLINE_ITERATION" in gate["gate"]["message"]
-        verdict = "approve" if case == "approve_decision" else "reject"
+        assert gate["gate"]["options"] == ["keep current scope", "narrow the inventory", "reject"]
+        verdict = "narrow the inventory" if case == "approve_decision" else "reject"
         resumed = driver.answer("governance_verdict", verdict)
         if verdict == "reject":
             assert resumed["status"] == "aborted" and resumed["type"] == "none"
             return
         assert resumed["request"]["skill"] == "sdd-constitution"
-        assert resumed["request"]["step_id"].endswith("ratify-decision")
-        assert driver.reply("ratify-decision", result={"outcome": "RATIFIED"})["type"] == "done"
+        assert 'Recorded governance decision: "narrow the inventory"' in resumed["request"]["args"]
+        assert "Which inventory scope should be used?" in resumed["request"]["args"]
+        assert driver.reply("recheck-constitution", result={"outcome": "RATIFIED"})["type"] == "done"
         return
 
     if case == "constitution_blocked":
@@ -588,3 +660,47 @@ def test_govern_gates_decisions_and_halts_on_blocked_or_no_progress(project, cas
     halted = driver.reply("recheck-constitution", result=gap_payload)
     assert halted["status"] == "failed" and halted["type"] == "resume"
     assert "no progress" in halted["error"].lower()
+
+
+@pytest.mark.parametrize("phase", ["OFFLINE_ITERATION", "ONLINE_MAINTENANCE", "reject"])
+def test_govern_records_delivery_phase_and_online_baseline(project, phase):
+    driver = Driver(project, "govern", {"spec": "Bootstrap repository governance"})
+    decision = {"outcome": "NEEDS_DECISION", "decision_kind": "delivery_phase"}
+    gate = driver.reply("constitution", result=decision)
+    assert gate["gate"]["options"] == ["OFFLINE_ITERATION", "ONLINE_MAINTENANCE", "reject"]
+    action = driver.answer("delivery_phase", phase)
+    if phase == "reject":
+        assert action["status"] == "aborted" and action["type"] == "none"
+        return
+    baseline = ""
+    if phase == "ONLINE_MAINTENANCE":
+        assert action["type"] == "gate" and action["gate"]["allow_text"] is True
+        assert action["gate"]["options"] == ["reject"]
+        assert driver.next() == action
+        assert driver.answer("compatibility_baseline", "") == action
+        baseline = "v1.2.3"
+        action = driver.answer("compatibility_baseline", baseline)
+    request = action["request"]
+    assert request["skill"] == "sdd-constitution"
+    assert f'Confirmed delivery phase: "{phase}"' in request["args"]
+    assert f'Confirmed compatibility baseline: "{baseline}"' in request["args"]
+    assert driver.next()["request"] == request
+    with pytest.raises(HandoffError, match="evidence"):
+        driver.engine().resume(
+            driver.run,
+            outcome=build_outcome(request["request_id"], "completed", result={"outcome": "RATIFIED"}),
+        )
+    assert driver.next()["request"] == request
+    research = driver.reply("recheck-constitution", result={"outcome": "NEEDS_EVIDENCE", "scope": "sys-repository"})
+    assert research["request"]["skill"] == "sdd-research"
+    resumed = driver.reply("collect-evidence", result={"outcome": "EVIDENCE_READY"})
+    assert resumed["request"]["args"] == request["args"]
+    assert driver.reply("recheck-constitution", result={"outcome": "RATIFIED"})["type"] == "done"
+
+
+def test_govern_generic_approval_cannot_supply_a_delivery_phase(project):
+    driver = Driver(project, "govern")
+    driver.reply("constitution", result={"outcome": "NEEDS_DECISION", "decision_kind": "delivery_phase"})
+    failed = driver.answer("delivery_phase", "approve")
+    assert failed["type"] == "resume" and failed["status"] == "failed"
+    assert "does not match any configured option" in failed["error"]

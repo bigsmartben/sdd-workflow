@@ -16,6 +16,7 @@ from specify_cli.workflows.expressions import evaluate_expression
 #: anything derived from a ``show_file`` before it is printed — the file's
 #: contents and the path itself — so neither can inject ANSI/terminal escapes.
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+_REJECT_CHOICES = {"reject", "abort"}
 
 
 class GateStep(StepBase):
@@ -48,6 +49,10 @@ class GateStep(StepBase):
             message = str(message)
 
         options = config.get("options", ["approve", "reject"])
+        allow_text = config.get("allow_text", False)
+        resolved_options = isinstance(options, str) and "{{" in options
+        if resolved_options:
+            options = evaluate_expression(options, context)
         on_reject = config.get("on_reject", "abort")
         has_verdict_input = "verdict_input" in config
         verdict_input = config.get("verdict_input")
@@ -126,6 +131,25 @@ class GateStep(StepBase):
                 ),
             )
 
+        if not isinstance(allow_text, bool):
+            return StepResult(
+                StepStatus.FAILED, error="Gate 'allow_text' must be a boolean."
+            )
+        if resolved_options or allow_text:
+            normalized = {option.casefold() for option in options}
+            if len(normalized) != len(options) or any(
+                not option.strip() or _CONTROL_CHARS.search(option) for option in options
+            ):
+                return StepResult(
+                    StepStatus.FAILED,
+                    error="Gate choices must be distinct non-empty single-line strings.",
+                )
+            if not normalized.intersection(_REJECT_CHOICES):
+                return StepResult(
+                    StepStatus.FAILED,
+                    error="Gate requires a 'reject' or 'abort' option for dynamic choices or text input.",
+                )
+
         show_file = config.get("show_file")
         if isinstance(show_file, str) and "{{" in show_file:
             show_file = evaluate_expression(show_file, context)
@@ -143,6 +167,9 @@ class GateStep(StepBase):
             "show_file": show_file,
             "choice": None,
         }
+
+        if allow_text:
+            output["allow_text"] = True
 
         choice: str | None = None
         bound_verdict_input: str | None = None
@@ -163,15 +190,17 @@ class GateStep(StepBase):
                     (option for option in options if option.lower() == value.lower()),
                     None,
                 )
+                if choice is None and allow_text and not _CONTROL_CHARS.search(value):
+                    choice = value.strip() or None
                 if choice is None:
+                    if allow_text:
+                        reason = "must contain non-empty single-line text."
+                    else:
+                        reason = f"value {value!r} does not match any configured option."
                     return StepResult(
                         status=StepStatus.FAILED,
                         output=output,
-                        error=(
-                            f"Gate step {config.get('id', '?')!r}: verdict input "
-                            f"{verdict_input!r} value {value!r} does not match any "
-                            "configured option."
-                        ),
+                        error=f"Gate step {config.get('id', '?')!r}: verdict input {verdict_input!r} {reason}",
                     )
                 bound_verdict_input = verdict_input
 
@@ -183,9 +212,12 @@ class GateStep(StepBase):
             # Interactive: prompt the user. ``show_file`` contents are folded
             # into the displayed message so the operator can review the
             # referenced material before choosing. Composing the prompt text
-            # here keeps ``_prompt`` to its ``(message, options)`` contract, so
-            # adding review material never widens the interactive seam.
-            choice = self._prompt(self._compose_prompt(message, show_file), options)
+            # here keeps file handling out of the interactive input loop.
+            prompt = self._compose_prompt(message, show_file)
+            if allow_text:
+                choice = self._prompt(prompt, options, allow_text=True)
+            else:
+                choice = self._prompt(prompt, options)
         output["choice"] = choice
 
         # Match rejection case-insensitively. ``_prompt`` echoes the option's
@@ -195,7 +227,7 @@ class GateStep(StepBase):
         # ``choice`` case-sensitively here would then treat a ``Reject`` pick as
         # approval and silently skip the abort — the reject path must agree with
         # the check that let the option through.
-        if choice.lower() in ("reject", "abort"):
+        if choice.lower() in _REJECT_CHOICES:
             if on_reject == "abort":
                 output["aborted"] = True
                 return StepResult(
@@ -236,7 +268,7 @@ class GateStep(StepBase):
         return f"{text}\n\n{body}"
 
     @staticmethod
-    def _prompt(message: str, options: list[str]) -> str:
+    def _prompt(message: str, options: list[str], *, allow_text: bool = False) -> str:
         """Display the gate message and prompt for a choice.
 
         ``message`` may span multiple lines (e.g. when review material has
@@ -247,12 +279,17 @@ class GateStep(StepBase):
             print(f"  │ {line}" if line else "  │")
         print("  │")
         for i, opt in enumerate(options, 1):
-            print(f"  │  [{i}] {opt}")
+            label = opt if allow_text else f"[{i}] {opt}"
+            print(f"  │  {label}")
         print("  └────────────────────────────────────────────")
 
+        prompt = (
+            "  Enter your response or a named option: "
+            if allow_text else f"  Choose [1-{len(options)}]: "
+        )
         while True:
             try:
-                raw = input(f"  Choose [1-{len(options)}]: ").strip()
+                raw = input(prompt).strip()
             except KeyboardInterrupt:
                 # Ctrl+C is not a gate verdict at all. ``WorkflowEngine.execute``
                 # and ``WorkflowEngine.resume`` turn a propagated
@@ -281,19 +318,24 @@ class GateStep(StepBase):
                 # default ``[approve, reject]`` this is the previous behaviour.
                 print()
                 return next(
-                    (o for o in options if o.lower() in ("reject", "abort")),
+                    (o for o in options if o.lower() in _REJECT_CHOICES),
                     options[-1],
                 )
             # isdecimal() (not isdigit()): int() accepts exactly the decimal-digit
             # set, whereas isdigit() also returns True for superscripts/subscripts
             # (e.g. "²") that int() then rejects with ValueError — crashing
             # this interactive loop.
-            if raw.isdecimal() and 1 <= int(raw) <= len(options):
+            if not allow_text and raw.isdecimal() and 1 <= int(raw) <= len(options):
                 return options[int(raw) - 1]
             # Also accept the option name directly
             if raw.lower() in [o.lower() for o in options]:
                 return next(o for o in options if o.lower() == raw.lower())
-            print(f"  Invalid choice. Enter 1-{len(options)} or an option name.")
+            if allow_text:
+                if raw and not _CONTROL_CHARS.search(raw):
+                    return raw
+                print("  Enter a non-empty single-line response.")
+            else:
+                print(f"  Invalid choice. Enter 1-{len(options)} or an option name.")
 
     @staticmethod
     def _read_show_file(show_file: str) -> list[str]:
@@ -336,14 +378,19 @@ class GateStep(StepBase):
                 f"Gate step {config.get('id', '?')!r} is missing 'message' field."
             )
         options = config.get("options", ["approve", "reject"])
-        if not isinstance(options, list) or not options:
-            errors.append(
-                f"Gate step {config.get('id', '?')!r}: 'options' must be a non-empty list."
-            )
-        elif not all(isinstance(o, str) for o in options):
-            errors.append(
-                f"Gate step {config.get('id', '?')!r}: all options must be strings."
-            )
+        allow_text = config.get("allow_text", False)
+        if not isinstance(allow_text, bool):
+            errors.append("Gate 'allow_text' must be a boolean.")
+        # Expressions are checked after resolution, before pausing or settling.
+        if not (isinstance(options, str) and "{{" in options):
+            if not isinstance(options, list) or not options:
+                errors.append(
+                    f"Gate step {config.get('id', '?')!r}: 'options' must be a non-empty list."
+                )
+            elif not all(isinstance(o, str) for o in options):
+                errors.append(
+                    f"Gate step {config.get('id', '?')!r}: all options must be strings."
+                )
         on_reject = config.get("on_reject", "abort")
         if on_reject not in ("abort", "skip", "retry"):
             errors.append(
@@ -361,12 +408,11 @@ class GateStep(StepBase):
         # `o.lower()` below would raise AttributeError on a non-string option
         # (already reported above) and break validate_workflow's never-raise contract.
         if (
-            on_reject in ("abort", "retry")
+            (on_reject in ("abort", "retry") or allow_text is True)
             and isinstance(options, list)
             and all(isinstance(o, str) for o in options)
         ):
-            reject_choices = {"reject", "abort"}
-            if not any(o.lower() in reject_choices for o in options):
+            if not any(o.lower() in _REJECT_CHOICES for o in options):
                 errors.append(
                     f"Gate step {config.get('id', '?')!r}: on_reject={on_reject!r} "
                     f"but options has no 'reject' or 'abort' choice."
