@@ -23,6 +23,7 @@ CORE_SKILLS = {
     "sdd-analyze",
     "sdd-checklist",
     "sdd-clarify",
+    "sdd-cleanup",
     "sdd-constitution",
     "sdd-converge",
     "sdd-implement",

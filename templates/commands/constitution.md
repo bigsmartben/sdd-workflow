@@ -19,12 +19,15 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 This command maintains `.sdd/memory/constitution.md`. The constitution contains governance
 principles and, when the repository needs it, a high-level system/subsystem/component boundary
-map. It does not own product contracts, component interfaces, interaction sequences, compatibility
-rules, failure semantics, architectural invariants, or implementation design. Dependent templates,
-feature artifacts, and downstream commands are not modified here.
+map. It also declares the repository delivery phase (`OFFLINE_ITERATION` or
+`ONLINE_MAINTENANCE`) that downstream commands apply. It does not own product contracts,
+component interfaces, interaction sequences, feature-level compatibility rules, failure semantics,
+architectural invariants, or implementation design. Dependent templates, feature artifacts, and
+downstream commands are not modified here.
 
 - Classify every part of the user input as:
   - governance principles or work constraints;
+  - the repository delivery phase and its compatibility baseline;
   - repository system/subsystem/component boundary decomposition;
   - or a separate non-governance intent, such as feature, deployment, or implementation work,
     that is deferred.
@@ -59,6 +62,15 @@ Follow this execution flow:
      compatible ratified decisions, IDs and dates. In **Bootstrap** (absent or unfilled
      constitution), apply the minimum policy below and user intent. In **Governed** mode,
      also apply the existing constitution, including stricter evidence gates.
+   - Delivery phase: only an explicit user decision sets or changes `## Delivery Phase`. Never
+     infer it from releases, device usage, existing data or repository content. In Bootstrap,
+     ask the user to choose `OFFLINE_ITERATION` (in-place upgrade) or `ONLINE_MAINTENANCE`
+     (online compatibility) and, for the latter, the compatibility baseline release. In
+     Governed mode, an absent or unfilled phase means `ONLINE_MAINTENANCE`; report that
+     default and ask the user to declare the phase, without writing a guessed value.
+   - Classify the amendment. A **phase-only** amendment changes nothing but the
+     `## Delivery Phase` section and the version line. Every other amendment is
+     **evidence-backed**, including any principle or boundary change made alongside it.
    - Constitution owns policy, scope, evidence acceptance, stable IDs and ratification.
      `__SPECKIT_COMMAND_RESEARCH__` owns inventory, classification, source inspection,
      dependency analysis, coverage accounting, candidate boundaries and drift reporting.
@@ -71,6 +83,9 @@ Follow this execution flow:
      User-supplied policy describes desired governance. Never silently ratify observed drift.
 
 2. Accept source evidence before drafting (fail-closed):
+   - For a phase-only amendment, skip this step and the evidence re-check in step 8. Record
+     the user's decision and its date as the authority instead. If the draft would change any
+     other section, reclassify it as evidence-backed and apply this step in full.
    - Select a repository-level `constitution-sync` scope (e.g. `sys-repository`) under
      `.sdd/memory/research/`. Require the matching snapshot and `evidence/<scope>.json`.
      For existing evidence run
@@ -139,7 +154,8 @@ Follow this execution flow:
    - Preserve compatible repository-level stable IDs. Never renumber an existing ID, reuse a
      retired ID, or create feature-local aliases that compete with repository authority.
    - `CONSTITUTION_VERSION` governs governance and system boundaries:
-     - MAJOR for incompatible governance changes or incompatible boundary removal/redefinition;
+     - MAJOR for incompatible governance changes, any delivery phase change, or incompatible
+       boundary removal/redefinition;
      - MINOR for a new principle, system, subsystem, component, or materially expanded guidance;
      - PATCH for clarifications, boundary-reference repairs, wording, typo fixes, or non-semantic
        refinements.
@@ -167,6 +183,9 @@ Follow this execution flow:
    removed before the amended constitution file is committed.
    - Record old and new version, modified governance rules, boundary IDs added/changed/retired,
      and the migration state of concrete boundary rules removed from principles.
+   - For a phase-only amendment, record `Evidence: N/A (phase-only)`, the user decision and
+     its date, and the old and new delivery phase, instead of the Evidence Coverage Summary
+     and Research details below.
    - Record an **Evidence Coverage Summary**: mode (`Greenfield`, `Brownfield-Full`, or
      `Brownfield-Incremental`), active scope and exclusion rules, exact enumerated denominator and
      inspected numerator (`inspected/total = XX%`) for primary source code, top-level entrypoint
@@ -179,8 +198,15 @@ Follow this execution flow:
    - Record unresolved contradictions, deferred placeholders, migration needs, and follow-up TODOs.
 
 8. Validate before any write:
-   - Re-run the read-only evidence check and compare with the accepted inputs, including
-     file hashes and the evidence record. On change return to step 2 before writing.
+   - For an evidence-backed amendment, re-run the read-only evidence check and compare with
+     the accepted inputs, including file hashes and the evidence record. On change return to
+     step 2 before writing.
+   - For a phase-only amendment, check instead that only `## Delivery Phase` and the version
+     line changed and that the new phase matches the recorded user decision.
+   - `## Delivery Phase` declares exactly one `Phase` of `OFFLINE_ITERATION` or
+     `ONLINE_MAINTENANCE`. `ONLINE_MAINTENANCE` names a `Compatibility Baseline` release;
+     `OFFLINE_ITERATION` uses `N/A`. The decision maker and ISO date are recorded. A phase
+     left undeclared in Governed mode remains an explicit TODO, never a guessed value.
    - In Brownfield mode, every observed repository fact and `SYS-*`/`SUB-*`/`CMP-*` boundary is
      backed by verified production / main source code or executable engineering configurations —
      never solely by prose documentation, test source code, or comments.
@@ -211,8 +237,10 @@ Follow this execution flow:
 
 10. Output a final summary to the user with:
     - New constitution version and bump rationale, or an explicit `unchanged` / `blocked` result.
+    - Amendment class (phase-only or evidence-backed) and the effective delivery phase.
     - Evidence coverage summary (mode, scope, exact `inspected/total` percentage, top-level
-      entrypoint coverage, exclusions, and any uninspected blind spots).
+      entrypoint coverage, exclusions, and any uninspected blind spots), or the recorded user
+      decision for a phase-only amendment.
     - System/subsystem/component boundary counts and any open boundary decisions.
     - Governance/boundary migrations, deferred contract or design details, placeholders, and
       follow-up TODOs.

@@ -17,7 +17,7 @@ PREFIX = "specify_cli/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 SKILLS = {
     f"sdd-{name}" for name in (
-        "align", "analyze", "checklist", "clarify", "constitution", "converge",
+        "align", "analyze", "checklist", "clarify", "cleanup", "constitution", "converge",
         "implement", "research", "specify", "tasks", "triage",
     )
 }
@@ -76,7 +76,7 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
-            "check_prerequisites", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
+            "check_prerequisites", "cleanup_check", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {

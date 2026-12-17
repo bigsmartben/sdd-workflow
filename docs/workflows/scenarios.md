@@ -12,7 +12,7 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 | `sdd-wf-accept` | During acceptance the export omits archived orders, and the date filter ignores the time zone. | One review of `acceptance.md`: each finding's reproduction, class against the contract (`MISSING`, `DEFECT`, `SPEC_CONFORMING`, `UNSPECIFIED`, `SUSPENDED`), root cause and proposed fix. Approval lets Converge and Implement fix `MISSING` and `DEFECT` findings, then reruns each reproduction. Other findings become new requirement drafts, clarification questions or suspended items. Rejection aborts. |
 | `sdd-wf-speckit` | Add a keyboard shortcut to save a draft. | Direct entry to the original four-step cycle used by Deliver. The existing `workflow run speckit` command also works. |
 
-The eleven atomic Skills remain independently callable. For example, invoke
+The twelve atomic Skills remain independently callable. For example, invoke
 `sdd-research` for one investigation or `sdd-tasks` against a reviewed
 contract. These invocations do not bind a workflow or authorize another step.
 

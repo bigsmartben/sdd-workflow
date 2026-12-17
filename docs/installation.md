@@ -17,7 +17,7 @@ Only this Skill is installed globally. The installer embeds the Git URL and
 resolved commit so project commands remain tied to the intended engine.
 
 Open the target project in the Harness and run `sdd-init`. It installs
-Core, eleven atomic Skills and five generated workflow entries under `.sdd/` when Core is absent,
+Core, twelve atomic Skills and five generated workflow entries under `.sdd/` when Core is absent,
 managed files are missing, or you approve a pin change. At the same pin,
 an installation with no missing managed files is reused without rerunning
 the installer; locally modified files are reported, not overwritten.
@@ -51,6 +51,6 @@ Use the default global Skill directory for Codex or pass
 `--dest ~/.claude/skills` for Claude Code. On Windows use the expanded
 absolute directory for the selected client. Run `sdd-init` separately in
 each client. Verify all five workflows with `workflow list` and
-`workflow info <id>`. Check the eleven standalone Skills independently.
+`workflow info <id>`. Check the twelve standalone Skills independently.
 The optional [project connection](workflows/scenarios.md#connect-the-client)
 covers registration, approval, a real Stop test and the manual fallback.

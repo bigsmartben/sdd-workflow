@@ -95,6 +95,35 @@
 - **Responsibility**: [COMPONENT_RESPONSIBILITY]
 - **Boundary**: [COMPONENT_BOUNDARY]
 
+## Delivery Phase
+
+<!--
+  Declare exactly one repository delivery phase from an explicit owner
+  decision. Never infer it from releases, device usage, or existing data.
+  Downstream Skills apply it; an absent or unfilled declaration means
+  ONLINE_MAINTENANCE.
+
+  - OFFLINE_ITERATION (in-place upgrade): support only the latest version,
+    overwrite the in-use test build, and rebuild owner-confirmed disposable
+    data. Plan no legacy compatibility, migration, dual read/write, rollback,
+    parallel deployment, or mixed old/new client work. Use N/A as the
+    Compatibility Baseline.
+  - ONLINE_MAINTENANCE (online compatibility): keep behavior released at or
+    after the Compatibility Baseline supported and preserve historical data.
+    The baseline is the release current when the phase was adopted.
+
+  Rebuildable data never authorizes deleting project files, real credentials,
+  or unknown data. Neither phase relaxes test fixtures, concurrency exclusion,
+  account permissions, or controlled browser isolation. Changing the phase is
+  a MAJOR amendment.
+-->
+
+- **Phase**: [DELIVERY_PHASE]
+- **Compatibility Baseline**: [COMPATIBILITY_BASELINE]
+- **Decided By**: [PHASE_DECIDED_BY]
+- **Decided On**: [PHASE_DECIDED_DATE]
+<!-- Example: Phase: OFFLINE_ITERATION | Compatibility Baseline: N/A | Decided By: Product owner | Decided On: 2026-12-16 -->
+
 ## Governance
 <!--
   Define amendment, review, versioning, and compliance rules for both the
