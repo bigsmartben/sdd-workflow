@@ -122,7 +122,7 @@ CONCLUSIVE_OUTCOMES = frozenset(
     }
 )
 FINDING_NATURES = frozenset(
-    {"MISSING", "DEFECT", "SPEC_CONFORMING", "UNSPECIFIED", "CONTRACT_CONFLICT", "ENVIRONMENT"}
+    {"MISSING", "DEFECT", "SPEC_CONFORMING", "UNSPECIFIED", "CONTRACT_CONFLICT", "ENVIRONMENT", "PENDING"}
 )
 REPRODUCTION_EVIDENCES = frozenset({"REPORTED", "REPRODUCED", "NOT_REPRODUCED", "BLOCKED"})
 FINDING_DISPOSITIONS = frozenset(
@@ -1375,6 +1375,14 @@ def _validate_finding_3d(finding: Any, path_prefix: str, violations: list[dict[s
         violations.append(_violation("INVALID_REPRODUCTION_EVIDENCE", f"{path_prefix}.reproduction_evidence", f"Invalid reproduction_evidence: {repro!r}."))
     if disp not in FINDING_DISPOSITIONS:
         violations.append(_violation("INVALID_FINDING_DISPOSITION", f"{path_prefix}.disposition", f"Invalid disposition: {disp!r}."))
+    if nature == "PENDING" and (repro not in {"NOT_REPRODUCED", "BLOCKED"} or disp not in {"CLARIFY", "DEFER"}):
+        violations.append(
+            _violation(
+                "INVALID_PENDING_FINDING",
+                path_prefix,
+                f"Pending finding {fid!r} requires NOT_REPRODUCED or BLOCKED evidence and a CLARIFY or DEFER disposition.",
+            )
+        )
     if repro == "NOT_REPRODUCED" and disp == "FIX":
         violations.append(_violation("FIX_WITHOUT_REPRODUCTION", path_prefix, f"Finding {fid!r} cannot have disposition='FIX' when NOT_REPRODUCED."))
     if nature == "SPEC_CONFORMING" and disp == "FIX":

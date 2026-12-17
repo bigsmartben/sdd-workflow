@@ -122,8 +122,9 @@ independent fields per `F-###`:
    - `UNSPECIFIED` — applicable contract is silent/ambiguous (or missing).
    - `CONTRACT_CONFLICT` — approved `spec.md`, `prototype.html`, or `uat.md` contradict.
    - `ENVIRONMENT` — environmental, hardware, permissions, or sample-data factor.
-   - Wait/pending note: when `reproduction_evidence` is `NOT_REPRODUCED` or
-     `BLOCKED` and evidence is insufficient, explicitly mark nature pending/unconfirmed.
+   - `PENDING` — nature remains unconfirmed with `NOT_REPRODUCED` or
+     `BLOCKED` evidence. Use `CLARIFY` or `DEFER` and keep the item outside
+     the proposed fix scope until its nature is confirmed.
 2. **`reproduction_evidence`**: `REPORTED`, `REPRODUCED`, `NOT_REPRODUCED`, or `BLOCKED`.
 3. **`disposition`** (recommended disposition; human authorization recorded separately):
    - `FIX` — valid only for reproduced `MISSING` or `DEFECT` against an approved contract.

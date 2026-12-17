@@ -143,10 +143,13 @@ Legal and enforced rules in `contracts/scenario-state.schema.json`:
   `side_effects` entries with `status == "unknown"` flag
   `requires_side_effect_verification: true` before replay.
 - Accept findings separate `finding_nature` (`MISSING`, `DEFECT`,
-  `SPEC_CONFORMING`, `UNSPECIFIED`, `CONTRACT_CONFLICT`, `ENVIRONMENT`),
-  `reproduction_evidence` (`REPORTED`, `REPRODUCED`, `NOT_REPRODUCED`,
-  `BLOCKED`), and `disposition` (`FIX`, `CHANGE_REQUEST`, `CLARIFY`,
-  `ENVIRONMENT_ACTION`, `DEFER`, `NO_CHANGE`).
+  `SPEC_CONFORMING`, `UNSPECIFIED`, `CONTRACT_CONFLICT`, `ENVIRONMENT`,
+  `PENDING`), `reproduction_evidence` (`REPORTED`, `REPRODUCED`,
+  `NOT_REPRODUCED`, `BLOCKED`), and `disposition` (`FIX`,
+  `CHANGE_REQUEST`, `CLARIFY`, `ENVIRONMENT_ACTION`, `DEFER`, `NO_CHANGE`).
+  A `PENDING` nature requires `NOT_REPRODUCED` or `BLOCKED` evidence and
+  a `CLARIFY` or `DEFER` disposition. Keep pending findings outside the
+  fix scope and verify the separate human `FIX_AUTHORIZATION` for each fix.
 
 ## 6. Evidence Contract and Shared Verification Evaluation
 

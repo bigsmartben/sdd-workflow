@@ -61,7 +61,8 @@
               "SPEC_CONFORMING",
               "UNSPECIFIED",
               "CONTRACT_CONFLICT",
-              "ENVIRONMENT"
+              "ENVIRONMENT",
+              "PENDING"
             ]
           },
           "reproduction_evidence": {
@@ -79,6 +80,15 @@
           },
           "contract_ref": {"type": "string", "minLength": 1},
           "product_version": {"type": "string", "minLength": 1}
+        },
+        "if": {
+          "properties": {"finding_nature": {"const": "PENDING"}}
+        },
+        "then": {
+          "properties": {
+            "reproduction_evidence": {"enum": ["NOT_REPRODUCED", "BLOCKED"]},
+            "disposition": {"enum": ["CLARIFY", "DEFER"]}
+          }
         },
         "additionalProperties": true
       }

@@ -28,6 +28,8 @@
   finding_nature: MISSING | DEFECT | SPEC_CONFORMING | UNSPECIFIED | CONTRACT_CONFLICT | ENVIRONMENT | PENDING
   reproduction_evidence: REPORTED | REPRODUCED | NOT_REPRODUCED | BLOCKED
   disposition: FIX | CHANGE_REQUEST | CLARIFY | ENVIRONMENT_ACTION | DEFER | NO_CHANGE
+  PENDING nature requires NOT_REPRODUCED or BLOCKED evidence and CLARIFY or DEFER disposition.
+  Keep pending findings outside the fix scope.
   State distinguishes FIXED (code updated), VERIFIED (EVD-### before/after regression passed),
   and ACCEPTED (explicit human DEC-### signoff only; never agent-assigned).
 -->

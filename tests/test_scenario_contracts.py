@@ -32,6 +32,17 @@ def _load_fixture(name: str) -> dict:
     return json.loads((FIXTURES_DIR / name).read_text(encoding="utf-8"))
 
 
+def _mixed_accept_state() -> dict:
+    state = _load_fixture("accept_valid.json")["state_verified_pending_human"]
+    state["domain_result"]["scope"] = ["F-001"]
+    state["findings"] = state["findings"][:3]
+    state["findings"][1]["disposition"] = "DEFER"
+    state["findings"][2].update(
+        finding_nature="PENDING", reproduction_evidence="NOT_REPRODUCED", disposition="DEFER",
+    )
+    return state
+
+
 def _copy_ref_product(tmp_path: Path) -> Path:
     dest = tmp_path / "project"
     shutil.copytree(REF_PRODUCT_DIR, dest)
@@ -109,6 +120,14 @@ def test_fixtures_validate_with_optional_jsonschema() -> None:
     jsonschema.validate(minimal["delivery_authorization"], dec_schema)
     jsonschema.validate(_load_fixture("explore_valid.json")["evidence"], ev_schema)
     jsonschema.validate(_load_fixture("refactor_valid.json")["state_dual_verified"], state_schema)
+    accept_state = _mixed_accept_state()
+    jsonschema.validate(accept_state, state_schema)
+    pending = accept_state["findings"][2]
+    pending.update(reproduction_evidence="BLOCKED", disposition="CLARIFY")
+    jsonschema.validate(accept_state, state_schema)
+    pending["disposition"] = "FIX"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(accept_state, state_schema)
 
 
 def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path: Path) -> None:
@@ -776,6 +795,63 @@ def test_markdown_uat_execution_fields_are_rejected_consistently(tmp_path: Path)
             assert contract_result["valid"], contract_result
             assert setup.returncode == 0, setup.stderr
         assert uat.read_bytes() == added + original
+
+
+def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import json_stdout, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    state = _mixed_accept_state()
+    state_path = project / "acceptance-state.json"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    decision = _load_fixture("accept_valid.json")["fix_authorization"]
+    decision["scope"] = {"included": ["F-001"], "excluded": ["F-002", "F-003"]}
+    decision_path = project / "DEC-010.json"
+    decision_path.write_text(json.dumps(decision), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (state_path, decision_path)}
+
+    result = run(py_cmd(project, "contract-check", "check-state", "--state", state_path.name, "--json"), project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    verified = json_stdout(result)
+    assert verified["valid"]
+    assert verified["human_decision_state"] == "PENDING"
+
+    command = py_cmd(
+        project, "contract-check", "verify-authorization", "--json",
+        "--decision", decision_path.name, "--required-kind", "FIX_AUTHORIZATION", "--scope", "F-001",
+    )
+    approved = run(command, project)
+    assert approved.returncode == 0, approved.stdout + approved.stderr
+    assert json_stdout(approved)["already_authorized"]
+    for deferred in ("F-002", "F-003"):
+        denied = run([*command, "--scope", deferred], project)
+        assert denied.returncode == 1 and not denied.stderr
+        report = json_stdout(denied)
+        assert not report["already_authorized"]
+        assert _violation_codes(report) == {"OUT_OF_AUTHORIZED_SCOPE"}
+    assert {path: path.read_bytes() for path in before} == before
+
+
+@pytest.mark.parametrize(("reproduction", "disposition", "valid"), [
+    ("BLOCKED", "CLARIFY", True),
+    ("REPRODUCED", "DEFER", False),
+    ("NOT_REPRODUCED", "FIX", False),
+    ("BLOCKED", "FIX", False),
+    ("BLOCKED", "NO_CHANGE", False),
+])
+def test_pending_accept_finding_requires_unresolved_evidence_and_disposition(
+    tmp_path: Path, reproduction: str, disposition: str, valid: bool,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _mixed_accept_state()
+    state["findings"][2].update(reproduction_evidence=reproduction, disposition=disposition)
+    result = contract_check.check_state(project, state)
+    assert result["valid"] is valid, result
+    if not valid:
+        assert "INVALID_PENDING_FINDING" in _violation_codes(result)
+        assert any(v["path"] == "findings[2]" for v in result["violations"])
 
 
 def test_already_satisfied_refactor_passes_the_installed_closeout_validator(tmp_path: Path) -> None:
