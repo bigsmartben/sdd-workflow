@@ -28,7 +28,7 @@ You **MUST** consider the user input before proceeding (if not empty).
      `proto:` references. The `PROTOTYPE` path alone does not indicate existence.
      Check `AVAILABLE_DOCS` against the specification.
    - **Required**: `uat.md` for `UAT-*`, ordered user actions, expected
-     results, requirement references, prototype references, and pending state
+     results, pass criteria, requirement references, and prototype references
    - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints, including the
      `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`). Under
      `OFFLINE_ITERATION`, schedule no legacy compatibility, migration, dual read/write,
@@ -238,10 +238,11 @@ Every task MUST strictly follow this format:
 7. **Depends**: `none` or an explicit comma-separated list of minimal direct
    prerequisite task IDs.
 8. **Done when**: Observable acceptance condition derived from the frozen
-   contract. A `[UAT]` task is complete only when the matching UAT entry
-   records `Status: PASS`, actual result, evidence, and deviation. These
-   completion conditions are the acceptance evidence Implement must produce;
-   they are not technical instructions.
+   contract. A `[UAT]` task is complete only when a current-version `EVD-###`
+   (`UAT_EXECUTION`) record establishes `PASSED` status with actual result,
+   evidence, and deviations without modifying `uat.md`. These completion
+   conditions are the acceptance evidence Implement must produce; they are not
+   technical instructions.
 
 No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
@@ -261,7 +262,7 @@ exists. Follow the Research evidence format in the template.
 **Examples**:
 
 - CORRECT: `- [ ] T001 [US1] [BUILD] Deliver the account creation outcome | Refs: FR-001, proto:account-form | Depends: none | Done when: the specified account flow and visible states are available`
-- CORRECT: `- [ ] T014 [US1] [UAT] Execute UAT-001 for account creation | Refs: UAT-001, FR-001, proto:account-form | Depends: T001 | Done when: uat.md records Status: PASS, actual result, evidence, and deviation`
+- CORRECT: `- [ ] T014 [US1] [UAT] Execute UAT-001 for account creation | Refs: UAT-001, FR-001, proto:account-form | Depends: T001 | Done when: version-bound EVD-### UAT_EXECUTION records PASSED against uat.md expectations`
 - WRONG: `- [ ] T001 [BUILD] Use React and create src/components/Form.tsx` (technology/path lock-in)
 - WRONG: `- [ ] T001 Deliver account creation` (missing type, references, dependencies, and completion condition)
 - WRONG: `- [ ] T014 [UAT] Run acceptance tests` (missing UAT ID and exact contract references)

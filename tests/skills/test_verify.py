@@ -28,10 +28,16 @@ def lab(tmp_path):
 
 def fixture(files, case):
     """Build small deterministic records with the shape of public CLI evidence."""
+    is_deliver = case in ("HC-003", "HC-005", "HC-006")
+    wf_id = "deliver" if is_deliver else "specify"
+    step_names = ("tasks", "implement", "converge") if is_deliver else ("specify",)
     steps = {}
-    state = {"run_id": "r1", "workflow_id": "speckit", "status": "completed", "step_results": steps}
+    state = {"run_id": "r1", "workflow_id": wf_id, "status": "completed", "step_results": steps}
     facts = {"requests": {}, "artifacts": {}}
-    for step in ("specify", "tasks", "implement"):
+    if is_deliver:
+        files.write_text("contract.md", "spec")
+        facts["artifacts"]["contract"] = "contract.md"
+    for step in step_names:
         path = step + ".md"
         files.write_text(path, step)
         facts["requests"][step] = step + "-id"
@@ -42,32 +48,34 @@ def fixture(files, case):
                        "request": {"request_id": step + "-id", "step_id": step,
                                    "run_id": "r1", "skill": "sdd-" + step}},
         }
-    steps["review-spec"] = {"output": {"choice": "approve"}}
+    if is_deliver:
+        steps["authorize-delivery"] = {"output": {"choice": "approve"}}
+    else:
+        steps["review-cycle:review-spec:0"] = {"output": {"choice": "approve"}}
     if case == "HC-003":
         facts.update(tasks_turn="turn", implement_turn="turn", extra_prompts=0)
     if case == "HC-004":
-        state.update(status="paused", current_step_id="review-spec")
-        del steps["tasks"], steps["implement"]
-        steps["review-spec"]["output"]["choice"] = None
+        state.update(status="paused", current_step_id="review-cycle:review-spec:0")
+        steps["review-cycle:review-spec:0"]["output"]["choice"] = None
         files.write_text("waiting.json", json.dumps(state))
         state["status"] = "aborted"
-        steps["review-spec"]["output"]["choice"] = "reject"
+        steps["review-cycle:review-spec:0"]["output"]["choice"] = "reject"
         facts.update(waiting_snapshot="waiting.json", human_choice="reject", automatic_choices=0)
     if case in ("HC-005", "HC-006"):
         facts.update(sessions=["first", "second", "third"], marker_sha256="a" * 64,
                      marker_visible=[True, False, False], missing_artifact_action="pause",
-                     consumed=[verify.digest(s) for s in (b"specify", b"tasks")])
+                     consumed=[verify.digest(s) for s in (b"spec", b"tasks")])
     if case == "HC-007":
         facts.update(step="specify", before="specify-id", after="specify-id", executions=1, restarts=1)
     if case == "HC-009":
         state["status"] = "failed"
-        steps["implement"].update(status="failed", error="failed")
-        steps["implement"]["output"].update(status="failed", exit_code=1)
-        facts.update(step="implement")
+        steps["specify"].update(status="failed", error="failed")
+        steps["specify"]["output"].update(status="failed", exit_code=1)
+        facts.update(step="specify")
     if case == "HC-010":
         state["status"] = "paused"
-        steps["implement"]["status"] = "paused"
-        facts.update(step="implement", stops=["implement-id"] * 2, actions=["remind", "pause"],
+        steps["specify"]["status"] = "paused"
+        facts.update(step="specify", stops=["specify-id"] * 2, actions=["remind", "pause"],
                      permission="pause", interrupt="pause", clarify="pause", gate="pause")
     data = json.dumps(state).encode()
     files.write_bytes(".sdd/workflows/runs/r1/state.json", data)
@@ -173,7 +181,7 @@ def test_consumed_tasks_match_frozen_handoff_and_later_progress(lab, change):
     snapshot = (current if change == "snapshot" else original).encode()
     if change != "missing":
         lab.write_bytes("original.md", snapshot)
-    facts.update(tasks_snapshot="original.md", consumed=[verify.digest(b"specify"), verify.digest(snapshot)])
+    facts.update(tasks_snapshot="original.md", consumed=[verify.digest(b"spec"), verify.digest(snapshot)])
     result = evaluate(lab, trace)
     assert result["enabled"] == (["HC-006"] if change == "marks" else [])
 

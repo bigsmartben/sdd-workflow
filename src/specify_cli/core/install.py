@@ -180,8 +180,20 @@ def plan_core_files(
                 names.add(entry.name)
                 skills.append(entry)
                 planned.append(PlannedFile(f".sdd/workflows/{workflow}", data))
-            if "sdd-wf-speckit" not in names:
-                raise ValueError("Missing bundled speckit workflow")
+            required_workflows = frozenset(
+                {
+                    "sdd-wf-accept",
+                    "sdd-wf-deliver",
+                    "sdd-wf-explore",
+                    "sdd-wf-refactor",
+                    "sdd-wf-specify",
+                }
+            )
+            missing_workflows = sorted(required_workflows - names)
+            if missing_workflows:
+                raise ValueError(
+                    f"Missing bundled workflow entries: {', '.join(missing_workflows)}"
+                )
     except (OSError, ValueError) as exc:
         raise CoreInstallError(str(exc)) from exc
     for skill in skills:

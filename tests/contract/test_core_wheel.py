@@ -78,9 +78,9 @@ def test_wheel_contains_only_core(wheel):
         "contracts/uat-expectation.schema.json",
     }
     assert {p for p in assets if p.startswith("workflows/")} == {
-        "workflows/entry.md", "workflows/speckit/workflow.yml", "workflows/accept/workflow.yml",
+        "workflows/entry.md", "workflows/accept/workflow.yml",
         "workflows/deliver/workflow.yml", "workflows/explore/workflow.yml",
-        "workflows/govern/workflow.yml", "workflows/refactor/workflow.yml", "workflows/specify/workflow.yml",
+        "workflows/refactor/workflow.yml", "workflows/specify/workflow.yml",
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
@@ -95,6 +95,8 @@ def test_wheel_contains_only_core(wheel):
     }
     assert "templates/agents-template.md" in assets
     assert "templates/acceptance-template.md" in assets
+    assert "templates/uat-template.md" in assets
+    assert "templates/quickstart-template.md" not in assets
     for research_template in (
         "templates/research-system-template.md",
         "templates/research-subsystem-template.md",
@@ -169,24 +171,25 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "sdd-wf-accept",
         "sdd-wf-deliver",
         "sdd-wf-explore",
-        "sdd-wf-govern",
         "sdd-wf-refactor",
         "sdd-wf-specify",
-        "sdd-wf-speckit",
     }
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
-    start = engine("workflow", "run", "speckit", "--input", "spec=Verify a local delivery")
+    start = engine("workflow", "run", "deliver", "--input", "spec=Verify a local delivery")
     run_id = start["run_id"]
 
     def next_action():
         return engine("workflow", "next", run_id)
 
-    def complete(skill, *args, status="completed", expected=0):
+    def complete_req(expected_skill_or_step, *args, status="completed", expected=0):
         action = next_action()
         assert action["type"] == "request"
         request = action["request"]
-        assert request["skill"] == skill
+        if expected_skill_or_step.startswith("sdd-"):
+            assert request["skill"] == expected_skill_or_step
+        else:
+            assert request["step_id"] == expected_skill_or_step
         return engine("workflow", "complete", run_id, "--request", request["request_id"],
                       "--status", status, *args, expected=expected)
 
@@ -195,10 +198,15 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     updated_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert updated_state["engine"] == f"uvx --from {upgraded_pin} sdd"
     assert next_action()["request"] == start["request"]
-    first_gate = complete("sdd-specify")
-    assert first_gate["gate"]["step_id"] == "review-spec"
+    evd_file = project / "wheel-evidence.txt"
+    evd_file.write_text("Verified prereq.", encoding="utf-8")
+    first_gate = complete_req("verify-authorization", "--evidence", evd_file.name,
+                              "--result", '{"outcome":"NEEDS_AUTHORIZATION"}')
+    assert first_gate["gate"]["step_id"] == "authorize-delivery"
     assert next_action()["type"] == "gate"
-    engine("workflow", "resume", run_id, "--input", "speckit_review_spec_verdict=approve")
+    engine("workflow", "resume", run_id, "--gate-response", f"{first_gate['gate']['gate_id']}=approve")
+    complete_req("record-authorization", "--evidence", evd_file.name, "--result", '{"outcome":"AUTHORIZED"}')
+    complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     assert next_action()["request"]["skill"] == "sdd-tasks"
     state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
@@ -207,8 +215,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
     task_request = next_action()["request"]
-    failure = complete("sdd-tasks", "--error", "Harness interrupted",
-                       status="failed", expected=1)
+    failure = complete_req("sdd-tasks", "--error", "Harness interrupted",
+                           status="failed", expected=1)
     assert failure["status"] == "failed"
     assert next_action()["type"] == "resume"
     resumed = engine("workflow", "resume", run_id)["request"]
@@ -216,7 +224,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["attempt"] == task_request["attempt"] + 1
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
-    complete("sdd-tasks", "--output-file", str(evidence), "--evidence", evidence.name)
+    complete_req("sdd-tasks", "--output-file", str(evidence), "--evidence", evidence.name,
+                 "--result", '{"outcome":"TASKS_READY"}')
     tasks = json.loads(state.read_text(encoding="utf-8"))["step_results"]["tasks"]["output"]
     assert tasks["output"] == "Work packages verified."
     assert tasks["evidence"] == [evidence.name]
@@ -226,7 +235,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "--request", initial_implement["request_id"], "--status", "completed", "--json",
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
-    paused = complete("sdd-implement", "--result", json.dumps({
+    paused = complete_req("sdd-implement", "--evidence", evidence.name, "--result", json.dumps({
         "outcome": "NEEDS_DECISION",
         "question": "Proceed despite unchecked checklist items?",
         "options": ["approve", "reject"],
@@ -237,7 +246,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert next_action()["request"] == approved["request"]
     assert 'Recorded decision: "approve"' in approved["request"]["args"]
     assert "Proceed despite unchecked checklist items?" in approved["request"]["args"]
-    followup = complete("sdd-implement", "--result", json.dumps({
+    followup = complete_req("sdd-implement", "--evidence", evidence.name, "--result", json.dumps({
         "outcome": "NEEDS_DECISION",
         "question": "Use the alternate boundary?",
         "options": ["approve", "reject"],
@@ -252,15 +261,25 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     final_approval = engine("workflow", "resume", run_id, "--gate-response", f"{new_gate_id}=approve")
     assert "Proceed despite unchecked checklist items?" in final_approval["request"]["args"]
     assert "Use the alternate boundary?" in final_approval["request"]["args"]
-    assert complete("sdd-implement", "--result", '{"outcome":"COMPLETE"}')["status"] == "completed"
+    complete_req("sdd-implement", "--evidence", evidence.name, "--result", '{"outcome":"COMPLETE"}')
+    complete_req("rehearse-uat", "--evidence", evidence.name, "--result", '{"outcome":"REHEARSED"}')
+    complete_req("sdd-converge", "--evidence", evidence.name, "--result", '{"outcome":"CONVERGED"}')
+    assert complete_req(
+        "handoff-acceptance", "--evidence", evidence.name,
+        "--result", '{"outcome":"READY_FOR_ACCEPTANCE"}',
+    )["status"] == "completed"
     assert next_action()["type"] == "done"
-    assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "speckit"
+    assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "deliver"
 
-    declined = engine("workflow", "run", "speckit", "--input", "spec=Decline this feature")
+    declined = engine("workflow", "run", "deliver", "--input", "spec=Decline this feature")
     run_id = declined["run_id"]
-    complete("sdd-specify")
-    rejected = engine("workflow", "resume", run_id, "--input",
-                      "speckit_review_spec_verdict=reject", expected=1)
+    declined_gate = engine(
+        "workflow", "complete", run_id, "--request", declined["request"]["request_id"],
+        "--status", "completed", "--evidence", evd_file.name,
+        "--result", '{"outcome":"NEEDS_AUTHORIZATION"}',
+    )
+    rejected = engine("workflow", "resume", run_id, "--gate-response",
+                      f"{declined_gate['gate']['gate_id']}=reject", expected=1)
     assert rejected["status"] == "aborted"
     assert next_action()["type"] == "none"
     assert not (project / ".specify").exists()

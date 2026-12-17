@@ -99,9 +99,10 @@ Load only the minimal necessary context from each artifact:
 
 - Exact `data-spec-ref` anchors and visible/state behavior
 
-**From uat.md:**
+**From uat.md and separate EVD-### records:**
 
-- UAT IDs, expected results, source references, and recorded execution fields
+- UAT IDs, expected results, pass criteria, and source references from read-only `uat.md`
+- Separate current-version `EVD-###` (`UAT_EXECUTION`, `REGRESSION_CHECK`) evidence records
 
 **From tasks.md:**
 
@@ -189,10 +190,12 @@ new corrective `[BUILD]` task rather than changing the old task.
 
 **Edge cases:**
 
-- Treat every `PENDING`, `FAIL`, or `BLOCKED` UAT as remaining work even when its
-  task checkbox is checked. Treat `PASS` as evidence only when the Actual Result
-  and Evidence fields are populated and remain consistent with the frozen
-  Expected Result. Never rewrite the UAT baseline in Converge.
+- Treat every UAT lacking a current-version `PASSED` `EVD-###`
+  (`UAT_EXECUTION`) record — or recording `FAILED`, `NOT_RUN`, or
+  `UNVERIFIABLE` evidence — as remaining work even when its task checkbox is
+  checked. Treat `PASSED` as evidence only when bound to the current contract
+  revision and product version and consistent with the frozen Expected Result
+  and Pass Criteria in `uat.md`. Never rewrite the UAT baseline in Converge.
 - Never append a new `[UAT]` task. Reuse the exactly one existing `[UAT]` task
   for a `UAT-*`; a `FAIL` or `BLOCKED` result may justify one or more `[BUILD]`
   remediation tasks, followed by re-execution of that original `[UAT]` task.
@@ -315,5 +318,8 @@ start or advance a workflow run, or emit routing fields (`next_skill`,
   without appending duplicate Convergence tasks.
 - `CONVERGED` (`converged`): report zero remaining gaps against the frozen
   Specify contract, Constitution principles and boundaries, and `tasks.md`.
+- `CONTRACT_CONFLICT`: approved `spec.md`, `prototype.html`, `uat.md`, or
+  Constitution contain conflicting rules blocking correctness judgment; stop
+  affected assessment without guessing corrective tasks.
 - `BLOCKED`: prerequisite contract artifacts or `tasks.md` are missing or
   structurally invalid.

@@ -192,22 +192,29 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - **Deliver `[BUILD]` tasks**: Implement the exact requirement/prototype/SC
      contract and preserve source identifiers in progress/evidence.
    - **Execute `[UAT]` tasks**:
-     - Locate the exact `UAT-*` in `uat.md`.
+     - Locate the exact `UAT-*` in `uat.md` and treat `uat.md` as strictly read-only.
      - Execute its preconditions, ordered actions, and observable checks
-       against the implemented feature.
-     - Set `Status` to `PASS`, `FAIL`, or `BLOCKED` only after execution.
-     - Record `Actual Result`, `Evidence`, and `Deviation`.
-     - Preserve all baseline fields verbatim: user/role, preconditions, actions,
-       expected result, requirement refs, and prototype refs.
+       against the real built product in the target environment (never
+       substitute prototypes or mock screenshots).
+     - Record execution outcomes in a separate version-bound `EVD-###`
+       (`UAT_EXECUTION`) evidence record bound to contract revision, product
+       version, environment, sample inputs, `execution_status` (`PASSED`,
+       `FAILED`, `NOT_RUN`, or `UNVERIFIABLE`), `actual_result`, and deviations.
+     - Never write `Status`, `Actual Result`, `Evidence`, `Deviation`, or
+       human signoffs into `uat.md`, and leave every baseline field verbatim.
      - Never change a frozen expectation to make a failing implementation pass.
-     - Do not treat `FAIL` or `BLOCKED` as task completion.
-     - Mark the `[UAT]` task complete only for a conclusive `PASS`; leave
-       failed/blocked work unchecked and report the exact blocker.
-     - When the evidence indicates a defect in the frozen requirement,
-       prototype, or UAT expectation rather than in the implementation,
-       stop and return the issue to `__SPECKIT_COMMAND_SPECIFY__` or
-       `__SPECKIT_COMMAND_CLARIFY__`, then regenerate the dependent tasks with
-       `__SPECKIT_COMMAND_TASKS__` before continuing.
+     - Do not treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE` (blocked
+       environment/data) as task completion.
+     - Mark the `[UAT]` task complete only when a current-version `EVD-###`
+       record establishes conclusive `PASSED` status; leave failed/blocked work
+       unchecked and report the exact blocker or missing environment/data.
+     - Leave any subjective-judgment cues flagged for human acceptance rather
+       than claiming human signoff.
+     - When the evidence indicates a defect or conflict in the frozen
+       requirement, prototype, or UAT expectation rather than in the
+       implementation, stop the affected work and report the contract conflict
+       to `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__` before
+       regenerating dependent tasks with `__SPECKIT_COMMAND_TASKS__`.
 
 7. Progress tracking and error handling:
    - Report progress after each completed task
@@ -216,10 +223,11 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      transitively depend on it (leaving them unchecked and reporting the
      upstream blocker), and continue executing remaining selected tasks whose
      dependencies are satisfied
-   - Do not convert a selected task's failure, UAT `FAIL`, or UAT `BLOCKED` into
-     completion or a checked task
+   - Do not convert a selected task's failure, UAT `FAILED`, or
+     `NOT_RUN`/`UNVERIFIABLE` block into completion or a checked task
    - Provide clear error messages with context for debugging
-   - Explain missing prerequisites or evidence gaps clearly if implementation cannot proceed
+   - Explain missing prerequisites, missing environment/data, or evidence gaps
+     clearly if implementation cannot proceed
    - **IMPORTANT** For completed tasks, make sure to mark the task off as [X] in the tasks file.
 
 8. Completion validation:
@@ -229,17 +237,18 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      checks and report unresolved findings or verification limits.
    - A scoped run is complete only when every selected task satisfies its
      `Done when` condition; every selected `[UAT]` task must have a conclusive
-     `PASS`.
+     current-version `EVD-###` `PASSED` record.
    - If selected work is incomplete, failed, or blocked, report the invocation
      as `PARTIAL` or `BLOCKED` (or `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, or
      `NEEDS_DECISION` when paused on an explicit prerequisite, research task,
      or human choice); this is not full feature completion.
-   - Leave out-of-scope tasks and UAT entries unchanged.
-   - Check that implemented features match `spec.md`, the required UI contract (if applicable), and
-     the frozen UAT expectations in `uat.md`
-   - Validate that tests pass and coverage meets requirements
-   - Confirm every executed UAT has a recorded outcome and every UAT entry
-     preserves its expected result and references.
+   - Leave out-of-scope tasks unchanged and preserve `uat.md` byte-for-byte
+     unchanged.
+   - Check that implemented features match `spec.md`, the required UI contract
+     (if applicable), and the frozen UAT expectations in `uat.md`.
+   - Validate that tests pass and coverage meets requirements.
+   - Confirm every executed UAT has a current-version `EVD-###` outcome record
+     without mutating `uat.md`.
 
 Note: This command assumes a complete task breakdown exists in `tasks.md`
 (owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.md` is missing or
