@@ -1,5 +1,5 @@
 ---
-description: Create a specification and pending UAT baseline, including a binding HTML prototype for every UI or interaction change.
+description: Create or revise a specification and expectation-only UAT baseline, including a binding HTML prototype for every UI or interaction change.
 script: scripts/python/resolve_template.py spec-template --json
 ---
 
@@ -29,12 +29,12 @@ Given that feature description, do this:
         - "Create a dashboard for analytics" → "analytics-dashboard"
         - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Create the feature directory and resolve the specification and UAT templates**:
+2. **Create or select the feature directory and resolve the specification and UAT templates**:
 
-   Specs live under the default `specs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
+   Specs live under the default `specs/` directory unless explicitly provided via `SPECIFY_FEATURE_DIRECTORY` or when revising an existing feature contract (`REVISE` mode updates an active draft revision without overwriting any prior `APPROVED` `vN` or creating a redundant feature directory).
 
    **Resolution order for `SPECIFY_FEATURE_DIRECTORY`**:
-    1. If the user explicitly provided `SPECIFY_FEATURE_DIRECTORY` (e.g., via environment variable, argument, or configuration), use it as-is
+    1. If `SPECIFY_FEATURE_DIRECTORY` is explicitly provided (e.g., via environment variable, argument, or configuration), or revising an existing feature contract, use that target directory
     2. Otherwise, auto-generate it under `specs/`:
         - Check `.sdd/init-options.json` for `feature_numbering` (preferred) or `branch_numbering` (deprecated, migration only — will be removed in a future release)
         - If `"timestamp"`: prefix is `YYYYMMDD-HHMMSS` (current timestamp)
@@ -45,12 +45,12 @@ Given that feature description, do this:
 
    **Create the directory and resolve the artifacts**:
     - Run `{SCRIPT}` from the repository root and parse `TEMPLATE_CONTENT` as `SPEC_TEMPLATE_CONTENT`, the active `spec-template`.
-    - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `quickstart-template`, and parse `TEMPLATE_CONTENT` as `QUICKSTART_TEMPLATE_CONTENT`.
+    - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `uat-template`, and parse `TEMPLATE_CONTENT` as `UAT_TEMPLATE_CONTENT`.
     - The shared resolver selects the project override if present, otherwise the Core template. If any call fails, stop and report the resolution error. Do not bypass the resolver or copy a template file directly from disk.
     - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
-    - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
-    - Set `QUICKSTART_FILE` to `SPECIFY_FEATURE_DIRECTORY/quickstart.md`
-    - Treat `SPEC_TEMPLATE_CONTENT` and `QUICKSTART_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
+    - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md` (or the active draft revision directory under `SPECIFY_FEATURE_DIRECTORY` when revising alongside an already `APPROVED` `vN`)
+    - Set `UAT_FILE` to `SPECIFY_FEATURE_DIRECTORY/uat.md` (or the active draft revision directory's `uat.md`)
+    - Treat `SPEC_TEMPLATE_CONTENT` and `UAT_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
     - Persist the resolved path to `.sdd/feature.json`:
      ```json
      {
@@ -66,7 +66,7 @@ Given that feature description, do this:
     - You must only create one feature per `__SPECKIT_COMMAND_SPECIFY__` invocation
     - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
 
-3. Read the resolved templates. Always produce `spec.md` and `quickstart.md`. Defer HTML template resolution until the business scope is complete.
+3. Read the resolved templates. Always produce `spec.md` and expectation-only `uat.md`. Defer HTML template resolution until the business scope is complete.
 
 4. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
    Apply its `## Delivery Phase`; an absent or unfilled declaration means `ONLINE_MAINTENANCE`.
@@ -83,8 +83,11 @@ Given that feature description, do this:
      Never change or infer the phase here.
 
 5. Follow this execution flow:
-    1. Parse user description from arguments
-       If empty: ERROR "No feature description provided"
+    1. Parse user description and authoring mode (`CREATE`, `REVISE`, or `BASELINE`) from arguments
+        - If empty: ERROR "No feature description provided"
+        - **CREATE**: Author `v1` of a new contract revision in `SPECIFY_FEATURE_DIRECTORY`.
+        - **REVISE**: Keep every existing `APPROVED` `vN` immutable, draft `v(N+1)` (referencing `supersedes: vN`) without creating a duplicate feature directory, and never recycle any ID listed in `retired_ids`.
+        - **BASELINE**: Reverse-specify observed behavior of an existing product into an unapproved expectation baseline (`DRAFT` / `IN_REVIEW`), flagging discrepancies or suspected defects for human decision without auto-freezing them as approved.
     2. Extract key concepts from description
         - Identify actors, actions, data and constraints.
         - Inspect the current repository to understand the target product, existing behavior, constraints, and affected users before inferring UI details. Distinguish requested changes from behavior that must be preserved.
@@ -98,7 +101,7 @@ Given that feature description, do this:
         - **LIMIT: Maximum 3 [NEEDS CLARIFICATION] markers total**
         - Prioritize clarifications by impact: scope > security/privacy > user experience > technical details
     4. Fill User Scenarios & Testing section
-       For internal changes, describe an observable compatibility scenario for a caller or operator. If no clear scenario exists: ERROR "Cannot determine user scenarios"
+       For internal changes, describe an observable caller or operator compatibility scenario. If no clear scenario exists: ERROR "Cannot determine user scenarios"
     5. Generate Functional Requirements
        Each requirement must be testable
        Use reasonable defaults for unspecified details (document assumptions in Assumptions section)
@@ -145,13 +148,12 @@ Given that feature description, do this:
         - Treat the prototype as a construction contract. Do not soften the command with "for reference", "inspiration", or discretionary redesign language
         - Write raw standalone HTML to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT`. Remove placeholders, sample guidance and template comments. Never substitute a code fence or external link. Backfill the link and exact requirement-to-anchor mappings in `SPEC_FILE`.
     10. Generate the UAT baseline last
-        - Derive observable acceptance from `spec.md` and, for changed UI, `prototype.html`. Never infer expectations from an existing implementation. Include preserved behavior for refactors.
-        - Assign unique, stable `UAT-###` identifiers
-        - For every UAT, record the user/role, preconditions, ordered actions, observable expected result, and requirement references. Use exact `data-spec-ref` values for scenarios exercising the UI contract. Use `N/A` for scenarios outside it, even in a mixed feature
-        - Set every initial status to `PENDING`
-        - Leave actual results and evidence unexecuted and do not produce `PASS` or `FAIL` conclusions
+        - Derive observable acceptance from `spec.md` and, for changed UI, `prototype.html`. Never infer expectations from an existing implementation in `CREATE`/`REVISE` mode; in `BASELINE` mode record observed behavior as unapproved draft expectations for explicit human decision. Include preserved behavior for refactors.
+        - Assign unique, stable `UAT-###` identifiers without recycling any retired ID.
+        - For every UAT, record the user/role, preconditions, ordered actions, observable expected result, pass criteria, requirement references, and optional `Subjective Judgments` cues reserved for human review. Use exact `data-spec-ref` values for scenarios exercising the UI contract. Use `N/A` for scenarios outside it, even in a mixed feature.
+        - Keep `uat.md` strictly expectation-only: record no execution status (`PENDING`, `PASS`, `FAIL`, `BLOCKED`), actual result, evidence, deviation, or human signoff fields inside `uat.md` (those belong exclusively in separate version-bound `EVD-###` and `DEC-###` records).
         - Ensure every user story with user-visible behavior has at least one UAT
-        - Write the pending baseline to `QUICKSTART_FILE` using `QUICKSTART_TEMPLATE_CONTENT`. Replace placeholders and the sample UAT. Omit the prototype link for NOT_APPLICABLE.
+        - Write the expectation-only baseline to `UAT_FILE` using `UAT_TEMPLATE_CONTENT`. Replace placeholders and the sample UAT. Omit the prototype link for NOT_APPLICABLE.
 
 6. Before reporting success, check that all applicable artifacts are complete and internally consistent. Preserve required headings and remove all template placeholders.
 
@@ -162,7 +164,7 @@ Given that feature description, do this:
       ```markdown
       # Specification Quality Checklist: [FEATURE NAME]
 
-      **Purpose**: Validate specification completeness and quality before proceeding to planning
+      **Purpose**: Validate specification completeness and quality before contract review
       **Created**: [DATE]
       **Feature**: [Link to spec.md]
 
@@ -179,7 +181,7 @@ Given that feature description, do this:
       - [ ] The prototype contains no workflow map, progress navigator, header, sidebar, or multi-step shell unless the specification explicitly requires it
       - [ ] No prototype-only demo control, sample-data shortcut, debug panel, state switcher, or provider implementation setting appears as production UI
       - [ ] Privacy and data-use copy is scoped to the current action and exact data handled on this screen
-      - [ ] quickstart.md is linked from spec.md and contains the UAT baseline
+      - [ ] uat.md is linked from spec.md and contains the expectation-only UAT baseline
 
       ## Requirement Completeness
 
@@ -205,18 +207,18 @@ Given that feature description, do this:
       - [ ] No production implementation details leak into specification prose or UAT expectations
       - [ ] prototype.html is self-contained and has no external runtime dependencies
       - [ ] UAT identifiers are stable and unique
-      - [ ] Every UAT status is PENDING
-      - [ ] No UAT contains an actual result, evidence claim, or pass/fail conclusion
+      - [ ] Pass criteria and expected results are observable and expectation-only
+      - [ ] Zero execution status, actual result, evidence, deviation, or signoff fields appear in uat.md
 
       ## Notes
 
-      - Items marked incomplete require contract updates before `__SPECKIT_COMMAND_CLARIFY__` or `__SPECKIT_COMMAND_TASKS__`
+      - Items marked incomplete require contract updates before `__SPECKIT_COMMAND_CLARIFY__` or human contract approval
       ```
 
-   b. **Run Validation Check**: Review `spec.md`, `quickstart.md` and, when required, `prototype.html` together against every checklist item:
+   b. **Run Validation Check**: Review `spec.md`, `uat.md` and, when required, `prototype.html` together against every checklist item:
     - For each item, determine if it passes or fails
     - Document specific issues found (quote the relevant artifact section or `data-spec-ref`)
-    - For UI scenarios, confirm every prototype reference used in `quickstart.md` exists exactly once in `prototype.html`
+    - For UI scenarios, confirm every prototype reference used in `uat.md` exists exactly once in `prototype.html`
     - Confirm every `UAT-###` appears once in the acceptance baseline and traceability summary
 
    c. **Handle Validation Results**:
@@ -270,10 +272,10 @@ Given that feature description, do this:
 
 Report completion to the user with:
 - `SPECIFY_FEATURE_DIRECTORY` — the feature directory path
-- `SPEC_FILE` — the spec file path
+- `SPEC_FILE` — the spec file path and authoring revision (`v1`, `v(N+1)`) / mode (`CREATE`, `REVISE`, `BASELINE`)
 - `PROTOTYPE_FILE` — the binding prototype path when REQUIRED. Otherwise report NOT_APPLICABLE and its reason
-- `QUICKSTART_FILE` — the pending UAT baseline path
-- Readiness for the next phase (`__SPECKIT_COMMAND_CLARIFY__` or `__SPECKIT_COMMAND_TASKS__`)
+- `UAT_FILE` — the expectation-only UAT baseline path
+- Contract review readiness (or remaining `[NEEDS CLARIFICATION]` questions before human review approval); human approval freezes the contract without initiating tasks or implementation
 
 Keep the completion message concise and user-facing. Report validation failures in detail only when the generated contract does not pass validation. Do not reproduce requirement mappings, prototype-anchor inventories, UAT matrices, or checklist contents after a successful validation; keep them in the artifacts.
 
@@ -287,7 +289,7 @@ Keep the completion message concise and user-facing. Report validation failures 
 - Treat every visible element as production UI. Remove demo/sample affordances, technical service controls, and unrelated data-flow explanations unless the user-facing requirements explicitly make them part of the product.
 - Design the primary task screen first: give it clear context, the current content or input, one obvious primary action, quiet contextual secondary actions, and immediate feedback.
 - Use concise, realistic end-user copy and progressive disclosure. Do not write a feature tour into the screen.
-- Use `quickstart.md` to freeze observable acceptance expectations before implementation; this command does not execute UAT.
+- Use `uat.md` to freeze observable acceptance expectations before implementation; this command does not execute UAT.
 - Written for business stakeholders, not developers.
 - Keep the built-in quality checklist separate from the spec. Custom reviews belong to `__SPECKIT_COMMAND_CHECKLIST__`.
 
@@ -311,11 +313,11 @@ Keep the completion message concise and user-facing. Report validation failures 
 
 ### UAT Guidelines
 
-- Use stable `UAT-###` identifiers
+- Use stable `UAT-###` identifiers without recycling retired IDs
 - Each UAT describes a user-observable journey, not an implementation or unit test
 - Include requirement IDs for every scenario. Prototype refs must be exact anchors for UI contract scenarios and `N/A` otherwise
-- Keep every status as `PENDING`
-- Do not record actual results, evidence, deviations, or pass/fail decisions during Specify
+- Record only expected results, pass criteria, and optional subjective cues reserved for human judgment
+- Never write execution status, actual results, evidence, deviations, or human signoffs into `uat.md`
 
 ### For AI Generation
 
@@ -365,10 +367,26 @@ Success criteria must be:
 - "React components render efficiently" (framework-specific)
 - "Redis cache hit rate above 80%" (technology-specific)
 
+## Domain Result Contract
+
+Produce identical domain results for identical inputs and repository artifacts
+regardless of caller; never invoke another Skill, start or advance a workflow
+run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
+`dispatch`, `invoke`, `target_skill`):
+
+- `DRAFT_READY`: draft `spec.md`, applicable `prototype.html` (or justified
+  `NOT_APPLICABLE`), and expectation-only `uat.md` are internally consistent and
+  ready for contract review.
+- `NEEDS_CLARIFICATION`: unresolved critical business ambiguities remain
+  (`question`, `summary`, and `progress` identifying open items).
+- `BLOCKED`: a constitution conflict, missing required design baseline or
+  repository source, or conflicting old prototype prevents authoring
+  (`blockers`, `summary`).
+
 ## Done When
 
-- [ ] Specification and pending UAT baseline written from the resolved templates
+- [ ] Specification and expectation-only UAT baseline written from the resolved templates
 - [ ] REQUIRED has an executable, self-contained, authoritative prototype. NOT_APPLICABLE has a concrete reason and no HTML or dangling links
-- [ ] UAT baseline is complete, mapped, and entirely pending
+- [ ] UAT baseline is complete, mapped, and strictly expectation-only (zero execution or signoff fields)
 - [ ] All applicable artifacts pass the cross-artifact quality checklist
-- [ ] Completion reported to user with applicable paths and review readiness
+- [ ] Completion reported to user with applicable paths and contract review readiness without starting implementation

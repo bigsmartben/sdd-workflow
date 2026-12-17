@@ -73,7 +73,7 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      Check `AVAILABLE_DOCS` against the spec. If an exemption contradicts a UI
      change or a UI scenario lacks anchors, stop and return the contract to
      `__SPECKIT_COMMAND_SPECIFY__`. Preserve `N/A` for non-UI scenarios.
-   - **REQUIRED**: Read quickstart.md for UAT scenarios and expected results
+   - **REQUIRED**: Read uat.md for UAT scenarios and expected results
    - **IF EXISTS**: Read .sdd/memory/constitution.md for governance constraints
    - Do not use `plan.md`, data-model, research, or API-contract artifacts as
      authority. Task owns work decomposition; Implement owns the technical
@@ -192,7 +192,7 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - **Deliver `[BUILD]` tasks**: Implement the exact requirement/prototype/SC
      contract and preserve source identifiers in progress/evidence.
    - **Execute `[UAT]` tasks**:
-     - Locate the exact `UAT-*` in `quickstart.md`.
+     - Locate the exact `UAT-*` in `uat.md`.
      - Execute its preconditions, ordered actions, and observable checks
        against the implemented feature.
      - Set `Status` to `PASS`, `FAIL`, or `BLOCKED` only after execution.
@@ -236,10 +236,10 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      or human choice); this is not full feature completion.
    - Leave out-of-scope tasks and UAT entries unchanged.
    - Check that implemented features match `spec.md`, the required UI contract (if applicable), and
-     the frozen UAT expectations in `quickstart.md`
+     the frozen UAT expectations in `uat.md`
    - Validate that tests pass and coverage meets requirements
-   - Confirm every executed UAT has a recorded outcome and every modified
-     quickstart entry preserves its expected result and references.
+   - Confirm every executed UAT has a recorded outcome and every UAT entry
+     preserves its expected result and references.
 
 Note: This command assumes a complete task breakdown exists in `tasks.md`
 (owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.md` is missing or

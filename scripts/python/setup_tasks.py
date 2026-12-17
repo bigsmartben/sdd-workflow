@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
                     "FEATURE_DIR": str(paths.feature_dir),
                     "FEATURE_SPEC": str(paths.feature_spec),
                     "PROTOTYPE": str(paths.prototype),
-                    "QUICKSTART": str(paths.quickstart),
+                    "UAT": str(paths.uat),
                     "AVAILABLE_DOCS": [path.name for path in contract],
                     "TASKS_TEMPLATE": str(tasks_template) if tasks_template else "",
                     "TASKS_TEMPLATE_CONTENT": tasks_template_content,

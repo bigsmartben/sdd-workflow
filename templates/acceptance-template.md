@@ -4,11 +4,11 @@
   Written by __SPECKIT_COMMAND_TRIAGE__. One file per feature. Append a new
   `## Session` block for each acceptance session; never rewrite earlier
   sessions or renumber findings. This record never changes spec.md,
-  prototype.html, quickstart.md or a UAT baseline.
+  prototype.html, uat.md or a UAT baseline.
 -->
 
 **Feature**: `[FEATURE_DIR]`
-**Contract**: spec.md, quickstart.md, prototype.html (when REQUIRED), tasks.md
+**Contract**: spec.md, uat.md, prototype.html (when REQUIRED), tasks.md
 
 ## Session [YYYY-MM-DD]
 

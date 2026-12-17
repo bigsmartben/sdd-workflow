@@ -28,7 +28,7 @@ changes.
 **READ-ONLY FOR BUSINESS CODE AND CONTRACT**: This command MUST NOT:
 
 - modify application code, tests, dependencies, or configuration;
-- modify `spec.md`, `prototype.html`, `quickstart.md`, or any UAT expectation
+- modify `spec.md`, `prototype.html`, `uat.md`, or any UAT expectation
   or recorded UAT result;
 - modify, append to, or renumber `tasks.md` — corrective work is appended by
   `__SPECKIT_COMMAND_CONVERGE__` after human approval;
@@ -41,7 +41,7 @@ product, existing tests, or throwaway reproduction scripts is allowed when it
 does not mutate shared or production data.
 
 **Contract authority**: The frozen `spec.md`, applicable `prototype.html`, and
-`quickstart.md` define expected behavior. The reviewer's expectation does not
+`uat.md` define expected behavior. The reviewer's expectation does not
 override them. A finding whose behavior matches the contract is never a defect,
 however strongly it is felt. **Constitution** (`/memory/constitution.md`)
 remains the governance authority when present.
@@ -66,7 +66,7 @@ Load only what classification needs:
   cases, and the Prototype Contract applicability.
 - `prototype.html` (REQUIRED only): exact `data-spec-ref` anchors and
   visible states.
-- `quickstart.md`: UAT IDs, expected results, and recorded execution fields.
+- `uat.md`: UAT IDs, expected results, and recorded execution fields.
 - `tasks.md`: task IDs, types, checkbox state, source references, and
   `Done when` conditions.
 

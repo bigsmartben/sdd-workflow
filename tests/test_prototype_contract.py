@@ -21,7 +21,7 @@ def contract(tmp_path, request):
     write_feature_json(project)
     feature = project / "specs" / "001-my-feature"
     feature.mkdir(parents=True)
-    (feature / "quickstart.md").write_text("UAT-001", encoding="utf-8")
+    (feature / "uat.md").write_text("UAT-001", encoding="utf-8")
     templates = project / ".sdd" / "templates"
     templates.mkdir()
     (templates / "tasks-template.md").write_text("# Tasks", encoding="utf-8")
@@ -40,17 +40,17 @@ def test_exempt_contract_preserves_paths_but_omits_prototype(contract):
     result = invoke(spec, "--json")
     assert result.returncode == 0, result.stderr
     payload = json_stdout(result)
-    assert payload["AVAILABLE_DOCS"] == ["spec.md", "quickstart.md"]
+    assert payload["AVAILABLE_DOCS"] == ["spec.md", "uat.md"]
     if "TASKS_TEMPLATE" in payload:
         assert Path(payload["PROTOTYPE"]) == feature / "prototype.html"
     report = invoke(spec)
     assert report.returncode == 0, report.stderr
     assert "prototype.html" not in report.stdout
     assert not (feature / "prototype.html").exists()
-    (feature / "quickstart.md").unlink()
+    (feature / "uat.md").unlink()
     missing = invoke(spec, "--json")
     assert missing.returncode == 1
-    assert "quickstart.md not found" in missing.stderr
+    assert "uat.md not found" in missing.stderr
 
 
 @pytest.mark.parametrize("spec", [REQUIRED, HEADING + "- **Prototype**: [prototype.html](./prototype.html)"])
@@ -103,3 +103,33 @@ def test_examples_and_unjustified_exemptions_cannot_bypass_html(contract, spec):
     result = invoke(spec, "--json")
     assert result.returncode == 1
     assert not result.stdout
+
+
+@pytest.mark.parametrize("bad_uat", [
+    "---\nschema_version: \"1.0\"\nbaseline_status: PASS\n---\n### UAT-001\n",
+    "### UAT-001 - Retry\n- **Status**: PASS\n",
+    "### UAT-001 - Retry\n- **Actual Result**: Passed on Chrome\n",
+    "### UAT-001 - Retry\n- **Evidence**: EVD-001\n",
+    "### UAT-001 - Retry\n- **Signoff**: approved\n",
+])
+def test_uat_rejects_execution_evidence_and_signoff_fields(contract, bad_uat):
+    feature, invoke = contract
+    (feature / "uat.md").write_text(bad_uat, encoding="utf-8")
+    result = invoke(EXEMPT + REASON + "\n## Requirements\n\nNo UI change.", "--json")
+    assert result.returncode == 1
+    assert not result.stdout
+    assert "expectation-only" in result.stderr
+
+
+def test_uat_allows_forbidden_field_names_inside_comments_and_code_fences(contract):
+    feature, invoke = contract
+    (feature / "uat.md").write_text(
+        "---\nschema_version: \"1.0\"\nartifact: \"uat-expectation\"\n---\n"
+        "<!--\n- **Status**: PASS\nbaseline_status: PASS\n-->\n"
+        "```markdown\n- **Actual Result**: example\n```\n"
+        "### UAT-001 - Retry wrong chars\n"
+        "- **Expected Result**: Retry only failed chars\n",
+        encoding="utf-8",
+    )
+    result = invoke(EXEMPT + REASON + "\n## Requirements\n\nNo UI change.", "--json")
+    assert result.returncode == 0, result.stderr

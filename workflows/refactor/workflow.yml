@@ -17,7 +17,7 @@ steps:
     require_evidence: true
     prompt: >-
       Locate the feature for {{ inputs.spec }} without changing implementation.
-      Verify human review evidence for spec.md, quickstart.md and the applicable UI contract.
+      Verify human review evidence for spec.md, uat.md and the applicable UI contract.
       Require prototype.html for any UI or interaction change and for legacy specs.
       Accept its absence only when spec.md explicitly declares NOT_APPLICABLE with a
       reason consistent with unchanged UI and interactions. Reject stale HTML or anchors.

@@ -44,7 +44,7 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
 - **STRICTLY READ-ONLY elsewhere**: You **MUST NOT** create, modify, or delete
   application source code, formal tests, dependencies/lockfiles,
   `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, `spec.md`,
-  `prototype.html`, `quickstart.md`, `uat.md`, `tasks.md`, or any Core-managed file under
+  `prototype.html`, `uat.md`, `tasks.md`, or any Core-managed file under
   `.sdd/skills/`, `.sdd/scripts/`, `.sdd/templates/`, or `.sdd/workflows/`.
 - **No workflow or gate side effects**: You **MUST NOT** start or advance a
   workflow run, approve a review gate, or begin implementation.
@@ -194,7 +194,7 @@ Skill.
    - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
      `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
      directory exists, read only the relevant parts of `spec.md`,
-     `quickstart.md`, the applicable `prototype.html`, and (if present) `tasks.md`. If no
+     `uat.md`, the applicable `prototype.html`, and (if present) `tasks.md`. If no
      feature context exists, continue normally in repository-level scope.
 
 2. **Select Mode / Granularity, Scenario, and Output Path**:

@@ -42,7 +42,7 @@ def _feature_dir(repo: Path, name: str) -> Path:
     feature.mkdir(parents=True)
     (feature / "spec.md").write_text("# Specification\n", encoding="utf-8")
     (feature / "prototype.html").write_text("<!doctype html>\n", encoding="utf-8")
-    (feature / "quickstart.md").write_text("# Quickstart\n", encoding="utf-8")
+    (feature / "uat.md").write_text("# User Acceptance Expectations\n", encoding="utf-8")
     return feature
 
 

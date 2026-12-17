@@ -14,7 +14,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Goal
 
 Close the gap between the frozen `spec.md`, `prototype.html`, and
-`quickstart.md` contract, the Constitution principles and system boundaries,
+`uat.md` contract, the Constitution principles and system boundaries,
 plus `tasks.md` and what the codebase currently implements. Assess the current
 state, determine which requirements, success criteria, prototype anchors, UAT
 outcomes, Constitution obligations, system/subsystem/component boundaries, and
@@ -35,7 +35,7 @@ preselecting the implementation technique, file path, or internal class design.
 **APPEND-ONLY, NEVER REWRITE**: The command's **only** write is appending a new
 `## Phase N: Convergence` section to `tasks.md`. It MUST NOT:
 
-- modify the frozen `spec.md`, `prototype.html`, or `quickstart.md` contract
+- modify the frozen `spec.md`, `prototype.html`, or `uat.md` contract
   or its UAT expectations in any way;
 - rewrite, renumber, reorder, or delete any existing task (including tasks from a prior
   Convergence phase);
@@ -71,7 +71,7 @@ Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_
 
 - SPEC = FEATURE_DIR/spec.md
 - PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
-- QUICKSTART = FEATURE_DIR/quickstart.md
+- UAT = FEATURE_DIR/uat.md
 - TASKS = FEATURE_DIR/tasks.md
 - CONSTITUTION = `/memory/constitution.md` (if present)
 If the frozen contract or `tasks.md` is missing, STOP with a clear, actionable
@@ -99,7 +99,7 @@ Load only the minimal necessary context from each artifact:
 
 - Exact `data-spec-ref` anchors and visible/state behavior
 
-**From quickstart.md:**
+**From uat.md:**
 
 - UAT IDs, expected results, source references, and recorded execution fields
 

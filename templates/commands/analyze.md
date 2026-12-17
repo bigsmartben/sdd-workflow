@@ -14,7 +14,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Goal
 
 Identify inconsistencies, duplications, ambiguities, and traceability gaps across
-`spec.md`, `prototype.html`, `quickstart.md`, and `tasks.md` before
+`spec.md`, `prototype.html`, `uat.md`, and `tasks.md` before
 implementation. This command MUST run only after `__SPECKIT_COMMAND_TASKS__`
 has successfully produced a complete `tasks.md`.
 
@@ -36,7 +36,7 @@ Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_
 
 - SPEC = FEATURE_DIR/spec.md
 - PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
-- QUICKSTART = FEATURE_DIR/quickstart.md
+- UAT = FEATURE_DIR/uat.md
 - TASKS = FEATURE_DIR/tasks.md
 
 Abort with an error message if any required file is missing (instruct the user to run missing prerequisite command).
@@ -65,11 +65,11 @@ Load only the minimal necessary context from each artifact:
 - Visible layout, component/state behavior, interaction order, and responsive
   contract
 
-**From quickstart.md:**
+**From uat.md:**
 
 - Every `UAT-*`
-- Preconditions, ordered actions, expected result, requirement references,
-  prototype references, and execution state
+- Preconditions, ordered actions, expected result, pass criteria, requirement references,
+  and prototype references (verify zero execution/signoff fields appear in `uat.md`)
 
 **From tasks.md:**
 

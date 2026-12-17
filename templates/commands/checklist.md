@@ -93,7 +93,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - spec.md: Feature requirements and scope
    - prototype.html (if exists): Visible behavior, interaction, and state
      contract
-   - quickstart.md (if exists): UAT scenarios and expected results
+   - uat.md (if exists): UAT scenarios, expected results, and pass criteria
    - tasks.md (if exists): Implementation tasks
 
    **Context Loading Strategy**:

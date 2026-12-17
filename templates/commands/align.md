@@ -57,7 +57,7 @@ with stable typed symbol IDs:
         `SYS-*`/`SUB-*`/`CMP-*` component boundaries. Surface naming or
         boundary conflicts instead of silently choosing one.
      3. Adopted repository contracts (`specs/*/spec.md`, `prototype.html`,
-        `quickstart.md`) and production code or executable configuration —
+        `uat.md`) and production code or executable configuration —
         factual baseline for current behavior (`As-Is`) and established product
         names. Read defining passages even if the user did not cite the term.
      4. Non-authoritative references (`.sdd/memory/research/*`, drafts,

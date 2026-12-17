@@ -55,7 +55,6 @@ ARTIFACT_TEMPLATES = (
     "checklist-template.md",
     "constitution-template.md",
     "prototype-template.md",
-    "quickstart-template.md",
     "research-component-template.md",
     "research-module-template.md",
     "research-subsystem-template.md",
@@ -63,6 +62,7 @@ ARTIFACT_TEMPLATES = (
     "research-tech-template.md",
     "spec-template.md",
     "tasks-template.md",
+    "uat-template.md",
 )
 
 _VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

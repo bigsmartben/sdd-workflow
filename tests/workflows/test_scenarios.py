@@ -234,6 +234,182 @@ def test_explore_isolated_demo_and_contract_validation_against_reference_asset(t
     assert bad_research.returncode == 1
 
 
+def test_specify_create_ui_and_non_ui_modes_approve_without_task_or_code_dispatch(project):
+    import json
+
+    for label in ("Hanzi retry button with UI prototype", "API health diagnostic NOT_APPLICABLE"):
+        driver = Driver(project, "specify", {"spec": label})
+        first = driver.next()["request"]
+        assert first["step_id"] == "discover-and-scope"
+        assert "domain.md" in first["prompt"]
+        spec_req = driver.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "CREATE"})["request"]
+        assert spec_req["skill"] == "sdd-specify"
+        consistency_req = driver.reply("specify", result={"outcome": "DRAFT_READY", "progress": {"step": "draft-v1"}})["request"]
+        assert consistency_req["step_id"].endswith("check-consistency")
+        assert "contract_check.py" in consistency_req["prompt"]
+        gate = driver.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW", "progress": {"step": "consistent"}})["gate"]
+        assert gate["options"] == ["approve", "request-changes", "defer", "abandon", "reject"]
+        finalize_req = driver.answer("review_spec", "approve")["request"]
+        assert finalize_req["step_id"].endswith("finalize-review")
+        done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})
+        assert done["type"] == "done" and done["status"] == "completed"
+        state = json.loads(driver.state.read_text(encoding="utf-8"))
+        dispatched_skills = [
+            entry.get("output", {}).get("request", {}).get("skill")
+            for entry in state["step_results"].values()
+            if isinstance(entry, dict)
+        ]
+        assert "sdd-tasks" not in dispatched_skills
+        assert "sdd-implement" not in dispatched_skills
+
+
+def test_specify_multi_round_review_loop_wrong_char_retry_and_clarification(project):
+    import re
+
+    driver = Driver(project, "specify", {"spec": "Revise wrong-character retry feature"})
+    driver.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "REVISE"})
+    driver.reply("specify", result={"outcome": "DRAFT_READY", "progress": {"step": "v2-init"}})
+    gate1 = driver.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW", "progress": {"step": "round-1"}})["gate"]
+
+    # Round 1: human changes historical wrong chars -> current round only
+    revise_req = driver.answer("review_spec", "request-changes: retry only current round mistakes and sync UAT")["request"]
+    assert revise_req["skill"] == "sdd-specify"
+    assert "current round mistakes" in revise_req["args"]
+    driver.reply("revise-draft", result={"outcome": "DRAFT_READY", "progress": {"step": "v2-r2"}})
+    cons2 = driver.reply("finalize-review", result={"outcome": "REVISION_REQUESTED", "progress": {"step": "r1-revised"}})["request"]
+    assert re.sub(r":\d+$", "", cons2["step_id"]).endswith("check-consistency")
+
+    # Round 2: missing zero-mistake edge case triggers repair-draft -> needs clarification
+    repair_req = driver.reply("check-consistency", result={"outcome": "GAPS_FOUND", "progress": {"step": "missing-100pct-edge"}})["request"]
+    assert repair_req["skill"] == "sdd-specify"
+    driver.reply("repair-draft", result={"outcome": "NEEDS_CLARIFICATION", "progress": {"step": "ask-score-rule"}})
+    clarify_gate = driver.reply(
+        "finalize-review",
+        result={"outcome": "NEEDS_CLARIFICATION", "question": "Hide retry when score is 100%?", "progress": {"step": "clarify-score"}},
+    )
+    assert clarify_gate["type"] == "gate"
+    clarify_req = driver.answer("clarify_gate", "Yes, hide retry button and keep score unchanged")["request"]
+    assert clarify_req["skill"] == "sdd-clarify"
+    driver.reply("clarify", result={"outcome": "CLARIFIED"})
+    gate2 = driver.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW", "progress": {"step": "round-3"}})["gate"]
+    assert gate2["gate_id"] != gate1["gate_id"]
+
+    import json
+
+    driver.answer("review_spec", "approve")
+    done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})
+    assert done["type"] == "done"
+    dispatched = [
+        entry.get("output", {}).get("request", {}).get("skill")
+        for entry in json.loads(driver.state.read_text(encoding="utf-8"))["step_results"].values()
+        if isinstance(entry, dict)
+    ]
+    assert "sdd-tasks" not in dispatched and "sdd-implement" not in dispatched
+
+
+def test_specify_defer_abandon_and_reject_preserve_prior_approved_revision(project):
+    import re
+
+    # Defer at review-spec saves draft without producing an approved contract
+    deferred = Driver(project, "specify", {"spec": "Defer at review"})
+    deferred.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "CREATE"})
+    deferred.reply("specify", result={"outcome": "DRAFT_READY"})
+    deferred.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW"})
+    after_defer = deferred.answer("review_spec", "defer")["request"]
+    assert "defer" in after_defer["prompt"]
+    assert deferred.reply("finalize-review", result={"outcome": "DRAFT_SAVED", "human_decision_state": "DEFERRED"})["type"] == "done"
+
+    # Defer at clarify-gate skips check-consistency and settles cleanly as DRAFT_SAVED
+    deferred_clarify = Driver(project, "specify", {"spec": "Defer at clarify"})
+    deferred_clarify.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "CREATE"})
+    fin_req = deferred_clarify.reply("specify", result={"outcome": "NEEDS_CLARIFICATION", "question": "Auth mode?"})["gate"]
+    assert fin_req["options"] == ["defer", "reject"]
+    fin_after = deferred_clarify.answer("clarify_gate", "defer")["request"]
+    assert re.sub(r":\d+$", "", fin_after["step_id"]).endswith("finalize-review")
+    assert deferred_clarify.reply("finalize-review", result={"outcome": "DRAFT_SAVED"})["type"] == "done"
+
+    # Abandon at review-spec settles as ABANDONED
+    abandoned = Driver(project, "specify", {"spec": "Abandon v2 draft"})
+    abandoned.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "REVISE"})
+    abandoned.reply("specify", result={"outcome": "DRAFT_READY"})
+    abandoned.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW"})
+    abandoned.answer("review_spec", "abandon")
+    assert abandoned.reply("finalize-review", result={"outcome": "ABANDONED", "human_decision_state": "ABANDONED"})["type"] == "done"
+
+    # Reject aborts cleanly at review-spec
+    rejected = Driver(project, "specify", {"spec": "Reject draft"})
+    rejected.reply("discover-and-scope", result={"outcome": "SCOPED", "mode": "CREATE"})
+    rejected.reply("specify", result={"outcome": "DRAFT_READY"})
+    rejected.reply("check-consistency", result={"outcome": "READY_FOR_REVIEW"})
+    aborted = rejected.answer("review_spec", "reject")
+    assert aborted["status"] == "aborted" and aborted["type"] == "none"
+
+
+def test_specify_blocks_missing_evidence_routing_and_no_progress(project):
+    driver = Driver(project, "specify", {"spec": "Edge safety test"})
+    req = driver.next()["request"]
+    before = driver.state.read_bytes()
+    with pytest.raises(HandoffError, match="evidence"):
+        driver.engine().resume(driver.run, outcome=build_outcome(req["request_id"], "completed", result={"outcome": "SCOPED"}))
+    assert driver.state.read_bytes() == before
+    with pytest.raises(HandoffError, match="routing"):
+        build_outcome(req["request_id"], "completed", result={"outcome": "SCOPED", "next_skill": "sdd-tasks"})
+    blocked = driver.reply("discover-and-scope", result={"outcome": "BLOCKED"})
+    assert blocked["status"] == "failed" and blocked["type"] == "resume"
+
+    # No-progress loop halts deterministically
+    stalled = Driver(project, "specify", {"spec": "Stalled review"})
+    stalled.reply("discover-and-scope", result={"outcome": "SCOPED"})
+    stalled.reply("specify", result={"outcome": "DRAFT_READY", "progress": {"step": "same"}})
+    stalled.reply("check-consistency", result={"outcome": "NEEDS_CLARIFICATION", "progress": {"step": "same"}})
+    stalled.reply("finalize-review", result={"outcome": "REVISION_REQUESTED", "progress": {"step": "same"}})
+    stalled.reply("check-consistency", result={"outcome": "NEEDS_CLARIFICATION", "progress": {"step": "same"}})
+    halted = stalled.reply("finalize-review", result={"outcome": "REVISION_REQUESTED", "progress": {"step": "same"}})
+    assert halted["status"] == "failed" and "no progress" in halted["error"].lower()
+
+
+def test_specify_revise_baseline_and_contract_check_tamper_invalidation(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    ref_root = Path(__file__).resolve().parents[1] / "fixtures" / "contracts" / "reference_product"
+    proj = tmp_path / "specify_proj"
+    shutil.copytree(ref_root, proj)
+    core_install(proj, source="example-pin")
+    validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
+
+    # v1 approved coexists with v2 draft; human REVIEW_APPROVAL verified
+    minimal = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "contracts" / "minimal_cross_session.json").read_text(encoding="utf-8"))
+    spec_valid = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "contracts" / "specify_valid.json").read_text(encoding="utf-8"))
+    contract_file = proj / "contract-v1.json"
+    decision_file = proj / "dec-001.json"
+    contract_file.write_text(json.dumps(spec_valid["contract_v1_approved"]), encoding="utf-8")
+    decision_file.write_text(json.dumps(minimal["review_approval"]), encoding="utf-8")
+    ok = subprocess.run(
+        [sys.executable, str(validator), "validate-contract", "--contract", str(contract_file), "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    auth = subprocess.run(
+        [sys.executable, str(validator), "verify-authorization", "--decision", str(decision_file), "--required-kind", "REVIEW_APPROVAL", "--object-id", "wrong-char-retry", "--version", "v1", "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert auth.returncode == 0, auth.stdout + auth.stderr
+
+    # 1-byte tamper in v1/uat.md invalidates REVIEW_APPROVAL immediately
+    uat_file = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
+    before_bytes = uat_file.read_bytes()
+    uat_file.write_bytes(before_bytes + b"\n")
+    tampered = subprocess.run(
+        [sys.executable, str(validator), "verify-authorization", "--decision", str(decision_file), "--required-kind", "REVIEW_APPROVAL", "--object-id", "wrong-char-retry", "--version", "v1", "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert tampered.returncode == 1
+    assert "CONTENT_DIGEST_MISMATCH" in tampered.stdout
+
 
 @pytest.mark.parametrize("verdict", ["approve", "reject"])
 def test_deliver_calls_bound_speckit(project, verdict):
@@ -342,7 +518,7 @@ def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
 
 
 def test_entries_install_upgrade_and_repair(project):
-    names = {"accept", "explore", "deliver", "govern", "refactor", "speckit"}
+    names = {"accept", "explore", "deliver", "govern", "refactor", "specify", "speckit"}
     skills = project / ".sdd/skills"
     for name in names:
         entry = skills / f"sdd-wf-{name}/SKILL.md"

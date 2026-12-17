@@ -23,13 +23,13 @@ Execution steps:
    enabled. Parse:
    - `FEATURE_DIR`
    - `AVAILABLE_DOCS`
-   - Derive `FEATURE_SPEC`, `PROTOTYPE`, and `QUICKSTART` under `FEATURE_DIR`.
+   - Derive `FEATURE_SPEC`, `PROTOTYPE`, and `UAT` under `FEATURE_DIR`.
    - If JSON parsing fails, abort and instruct user to re-run `__SPECKIT_COMMAND_SPECIFY__` or verify feature branch environment.
    - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
 
-3. Load and scan `spec.md` and `quickstart.md` as one frozen contract.
+3. Load and scan `spec.md` and `uat.md` as one frozen contract.
    Include `prototype.html` when REQUIRED (also the legacy default). For a
    justified `NOT_APPLICABLE`, skip HTML and anchor checks. If a clarification
    would change applicability, stop before writing and return the decision
@@ -169,10 +169,10 @@ Execution steps:
         before updating `prototype.html` for the exact visible/interaction/state
         behavior fixed by that clarification, preserving or deliberately
         adding stable `data-spec-ref` anchors and updating affected mappings.
-      - Update `quickstart.md` for user-observable actions, expected results,
-        requirement references, and applicable prototype references. Reset no UAT
-        execution fields except when this invocation is changing the frozen
-        expectation before implementation.
+      - Update `uat.md` for user-observable actions, expected results, pass
+        criteria, requirement references, and applicable prototype references
+        without adding execution status, actual results, evidence, deviations,
+        or human signoffs.
     - If the clarification invalidates an earlier ambiguous statement, replace
       that statement in every affected artifact instead of duplicating it.
       Leave no obsolete contradictory text.
@@ -194,8 +194,8 @@ Execution steps:
      `prototype.html`.
    - Every changed UAT resolves to an existing requirement. Require exact prototype
      references for UI contract scenarios and `N/A` otherwise. UAT IDs remain unique.
-   - All UAT execution fields retain a valid baseline state; no PASS/FAIL claim
-     is fabricated by Clarify.
+   - `uat.md` contains zero execution, evidence, deviation, or signoff fields; no
+     PASS/FAIL claim is written by Clarify.
    - Markdown structure valid; only allowed new headings: `## Clarifications`, `### Session YYYY-MM-DD`.
    - Terminology consistency: same canonical term used across all updated sections.
 
@@ -244,12 +244,12 @@ Report completion (after questioning loop ends or early termination):
 - Sections touched (list names).
 - Spec quality checklist status (if `FEATURE_DIR/checklists/requirements.md` was re-validated): show before/after pass counts (e.g., "Spec Quality Checklist: 12/16 → 15/16 items passing") and list any items that changed state — both newly checked (unchecked → checked) and any regressions (checked → unchecked). If any items remain unchecked, list them as areas needing attention.
 - Coverage summary table listing each taxonomy category with Status: Resolved (was Partial/Missing and addressed), Deferred (exceeds question quota, or remaining item is specifically implementation method, tech-stack comparison, or task breakdown), Clear (already sufficient), Outstanding (still Partial/Missing but low impact).
-- Contract readiness state (`CLARIFIED`, `OUTSTANDING_AMBIGUITIES`, or `BLOCKED`), indicating whether `spec.md`, applicable `prototype.html`, and `quickstart.md` are ready for downstream consumption by `__SPECKIT_COMMAND_TASKS__` or still hold open questions owned by `__SPECKIT_COMMAND_CLARIFY__` (never invoke another Skill or emit routing directives).
+- Contract readiness state (`CLARIFIED`, `OUTSTANDING_AMBIGUITIES`, or `BLOCKED`), indicating whether `spec.md`, applicable `prototype.html`, and `uat.md` are ready for human contract approval or still hold open questions owned by `__SPECKIT_COMMAND_CLARIFY__` (never invoke another Skill or emit routing directives).
 
 ## Done When
 
 - [ ] Contract ambiguities integrated consistently into all affected
-      `spec.md`, `prototype.html`, and `quickstart.md` artifacts
+      `spec.md`, `prototype.html`, and `uat.md` artifacts
 - [ ] Requirement, prototype-anchor, and UAT mappings re-validate without gaps
 - [ ] Spec quality checklist re-validated against updated spec (if `FEATURE_DIR/checklists/requirements.md` exists)
 - [ ] Completion reported to user with questions answered, sections touched, checklist status, and coverage summary

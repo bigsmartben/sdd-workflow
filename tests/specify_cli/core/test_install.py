@@ -78,6 +78,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-wf-explore",
         "sdd-wf-govern",
         "sdd-wf-refactor",
+        "sdd-wf-specify",
         "sdd-wf-speckit",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
@@ -341,7 +342,7 @@ def test_installed_triage_skill_requires_tasks_and_resolves_acceptance_template(
     feature = tmp_path / "specs" / "001-accept"
     feature.mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-accept")
-    for name in ("spec.md", "prototype.html", "quickstart.md"):
+    for name in ("spec.md", "prototype.html", "uat.md"):
         (feature / name).write_text("Content", encoding="utf-8")
     skill = (tmp_path / ".sdd" / "skills" / "sdd-triage" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+--template acceptance-template)`", skill)

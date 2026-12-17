@@ -24,7 +24,7 @@ amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
   confirms the plan. Git history is the only archive; do not copy deleted
   content elsewhere.
 - Do not modify the still-valid part of any specification, prototype,
-  quickstart or task list. For a partially retired contract, or a scenario
+  UAT baseline or task list. For a partially retired contract, or a scenario
   that mixes retired and valid behavior, report the item and recommend a new
   `__SPECKIT_COMMAND_SPECIFY__` revision instead of rewriting it.
 - Never delete or alter untracked or ignored content, real credentials,
@@ -54,7 +54,7 @@ amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
    - Candidates are tracked items that no current requirement, supported
      behavior or approved constitution obligation needs:
      - feature specification directories whose behavior was wholly replaced or
-       withdrawn, with their prototypes, quickstarts and tasks;
+       withdrawn, with their prototypes, UAT baselines (`uat.md`) and tasks;
      - implementation with no remaining caller or entrypoint, and the tests,
        fixtures and documentation used only by it;
      - duplicated or superseded explanatory documents;

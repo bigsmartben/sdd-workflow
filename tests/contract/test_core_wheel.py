@@ -80,7 +80,7 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("workflows/")} == {
         "workflows/entry.md", "workflows/speckit/workflow.yml", "workflows/accept/workflow.yml",
         "workflows/deliver/workflow.yml", "workflows/explore/workflow.yml",
-        "workflows/govern/workflow.yml", "workflows/refactor/workflow.yml",
+        "workflows/govern/workflow.yml", "workflows/refactor/workflow.yml", "workflows/specify/workflow.yml",
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
@@ -171,6 +171,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "sdd-wf-explore",
         "sdd-wf-govern",
         "sdd-wf-refactor",
+        "sdd-wf-specify",
         "sdd-wf-speckit",
     }
     assert engine("core", "status")["missing"] == []

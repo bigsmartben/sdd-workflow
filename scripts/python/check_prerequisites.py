@@ -41,7 +41,7 @@ Consolidated prerequisite checking for Spec-Driven Development workflow.
 OPTIONS:
   --json              Output in JSON format
   --require-spec      Require spec.md to exist (for analysis phase)
-  --require-contract  Require spec.md, quickstart.md and applicable prototype.html
+  --require-contract  Require spec.md, uat.md and applicable prototype.html
   --require-tasks     Require tasks.md to exist (for implementation phase)
   --include-tasks     Include tasks.md in AVAILABLE_DOCS list
   --paths-only        Only output path variables (no prerequisite validation)
@@ -133,8 +133,8 @@ def _available_docs(paths: FeaturePaths, include_tasks: bool) -> list[str]:
         docs.append("spec.md")
     if paths.prototype.is_file():
         docs.append("prototype.html")
-    if paths.quickstart.is_file():
-        docs.append("quickstart.md")
+    if paths.uat.is_file():
+        docs.append("uat.md")
     if include_tasks and paths.tasks.is_file():
         docs.append("tasks.md")
     return docs
@@ -150,7 +150,7 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
                     "FEATURE_DIR": str(paths.feature_dir),
                     "FEATURE_SPEC": str(paths.feature_spec),
                     "PROTOTYPE": str(paths.prototype),
-                    "QUICKSTART": str(paths.quickstart),
+                    "UAT": str(paths.uat),
                     "TASKS": str(paths.tasks),
                 }
             )
@@ -162,7 +162,7 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
     print(f"FEATURE_DIR: {paths.feature_dir}")
     print(f"FEATURE_SPEC: {paths.feature_spec}")
     print(f"PROTOTYPE: {paths.prototype}")
-    print(f"QUICKSTART: {paths.quickstart}")
+    print(f"UAT: {paths.uat}")
     print(f"TASKS: {paths.tasks}")
 
 
@@ -193,7 +193,7 @@ def _print_text_results(paths: FeaturePaths, include_tasks: bool, include_protot
     _check_file(paths.feature_spec, "spec.md")
     if include_prototype:
         _check_file(paths.prototype, "prototype.html")
-    _check_file(paths.quickstart, "quickstart.md")
+    _check_file(paths.uat, "uat.md")
     if include_tasks:
         _check_file(paths.tasks, "tasks.md")
 

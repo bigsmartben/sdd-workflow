@@ -125,7 +125,7 @@ class FeaturePaths:
     feature_spec: Path
     prototype: Path
     tasks: Path
-    quickstart: Path
+    uat: Path
 
 
 def get_feature_paths(
@@ -177,7 +177,7 @@ def get_feature_paths(
         feature_spec=feature_dir / "spec.md",
         prototype=feature_dir / "prototype.html",
         tasks=feature_dir / "tasks.md",
-        quickstart=feature_dir / "quickstart.md",
+        uat=feature_dir / "uat.md",
     )
 
 
@@ -224,6 +224,60 @@ def _prototype_required(spec: str) -> bool:
     return False
 
 
+_FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
+    {
+        "status",
+        "execution_status",
+        "actual_result",
+        "actual_results",
+        "evidence",
+        "evidence_refs",
+        "deviation",
+        "signoff",
+        "signoff_decision",
+        "verdict",
+        "executed_at",
+        "baseline_status",
+    }
+)
+
+
+def _validate_uat_expectation_only(uat_text: str) -> None:
+    """Reject execution status, actual result, evidence, deviation, or signoff fields in uat.md."""
+    body = uat_text
+    lines = uat_text.splitlines()
+    if lines and lines[0].strip() == "---":
+        close = next((idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"), None)
+        if close is not None:
+            for fm_line in lines[1:close]:
+                fm_match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_ -]*)\s*:", fm_line)
+                if fm_match:
+                    norm_key = fm_match.group(1).strip().lower().replace(" ", "_")
+                    if norm_key in _FORBIDDEN_UAT_EXECUTION_FIELDS:
+                        raise ValueError(
+                            f"uat.md must be expectation-only and must not declare {fm_match.group(1)!r}"
+                        )
+            body = "\n".join(lines[close + 1 :])
+
+    fence = ""
+    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S).splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", line):
+                fence = ""
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
+        field = re.match(r"^\s*[-*]\s+\*\*([^*]+)\*\*\s*:", line)
+        if field:
+            norm_key = field.group(1).strip().lower().replace(" ", "_")
+            if norm_key in _FORBIDDEN_UAT_EXECUTION_FIELDS:
+                raise ValueError(
+                    f"uat.md must be expectation-only and must not declare {field.group(1)!r}"
+                )
+
+
 def validate_contract(paths: FeaturePaths) -> list[Path]:
     """Validate frozen inputs for both task setup and downstream checks."""
 
@@ -240,8 +294,9 @@ def validate_contract(paths: FeaturePaths) -> list[Path]:
         files.append(paths.prototype)
     elif paths.prototype.exists():
         raise ValueError("prototype.html conflicts with NOT_APPLICABLE in spec.md")
-    require(paths.quickstart)
-    files.append(paths.quickstart)
+    require(paths.uat)
+    _validate_uat_expectation_only(paths.uat.read_text(encoding="utf-8-sig"))
+    files.append(paths.uat)
     return files
 
 
