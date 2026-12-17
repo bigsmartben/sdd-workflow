@@ -142,12 +142,12 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 **`sdd-init` · 首次在仓库中使用 SDD Workflow**
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 11 个原子技能和 5 个工作流入口，并报告验证结果。
+请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 12 个原子技能和 5 个工作流入口，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十一个可独立调用的原子 Skill 和五个可暂停、恢复的工作流入口。
+SDD Workflow 提供十二个可独立调用的原子 Skill 和五个可暂停、恢复的工作流入口。
 引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
 本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。

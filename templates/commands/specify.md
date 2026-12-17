@@ -77,6 +77,18 @@ Given that feature description, do this:
 3. Read the resolved templates. Always produce `spec.md` and `quickstart.md`. Defer HTML template resolution until the business scope is complete.
 
 4. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
+   Apply its `## Delivery Phase`; an absent or unfilled declaration means `ONLINE_MAINTENANCE`.
+   - `OFFLINE_ITERATION` (in-place upgrade): specify only the latest version. Write no
+     requirement or UAT for legacy version switching, upgrade from an older install, mixed
+     old/new client combinations, historical data migration, rollback or parallel deployment.
+     Keep the current-version behavior such scenarios also exercise, such as multi-device
+     permissions, offline reconnection or revocation, as ordinary requirements and UAT.
+   - `ONLINE_MAINTENANCE` (online compatibility): when the feature changes behavior or data
+     released at or after the `Compatibility Baseline`, specify the observable compatibility,
+     upgrade and data-preservation outcomes and their UAT.
+   - If the user's request conflicts with the declared phase, stop before writing and ask the
+     user to change the request or amend the phase through `__SPECKIT_COMMAND_CONSTITUTION__`.
+     Never change or infer the phase here.
 
 5. Follow this execution flow:
     1. Parse user description from arguments

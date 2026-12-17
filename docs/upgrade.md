@@ -29,7 +29,7 @@ Workflow IDs and operation names are unchanged.
 Keep the previous pin and pending run IDs. On an approved upgrade check
 `core status --json`, then verify `workflow list` contains `speckit`,
 `explore`, `deliver`, `refactor` and `accept`. Refresh unchanged Harness copies of
-the eleven atomic Skills and five generated entries. Compare preserved local
+the twelve atomic Skills and five generated entries. Compare preserved local
 edits with the matching YAML before starting new runs. Existing runs
 continue from their saved definitions and pending IDs.
 

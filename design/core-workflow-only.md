@@ -82,7 +82,7 @@ contract, Tasks and Implement responsibilities. Accept triages human
 acceptance findings with Triage, then reuses Converge and Implement under the
 [acceptance triage contract](#acceptance-triage-contract). Each bundled
 definition declares its entry input. The shared launcher reads engine actions
-and never duplicates the YAML graph. The eleven atomic Skills remain
+and never duplicates the YAML graph. The twelve atomic Skills remain
 independent.
 
 The global `sdd-init` Skill distributes optional client connection helpers.
@@ -152,6 +152,51 @@ values, duplicate declarations, missing reasons and stale HTML. Keep the
 `AVAILABLE_DOCS`. Semantic review of applicability belongs to the Skills
 and the human reviewer. No new workflow step or engine state is needed.
 
+## Delivery phase and cleanup contract
+
+This Skill-level amendment applies to Constitution, Specify, Tasks, Analyze,
+the constitution template and the new `sdd-cleanup` Skill. Implement,
+Clarify, Converge, the engine, the workflows and the existing JSON contracts
+stay unchanged.
+
+The constitution declares exactly one repository delivery phase in its
+`## Delivery Phase` section. Only an explicit owner decision sets or changes
+it. Agents never infer it from releases, device usage or existing data.
+
+| Phase | Strategy | Obligations |
+| --- | --- | --- |
+| `OFFLINE_ITERATION` | In-place upgrade | Support only the latest version. Overwrite the in-use test build and rebuild owner-confirmed disposable data. Never plan legacy compatibility, migration, dual read/write, rollback, parallel deployment or mixed old/new client work. |
+| `ONLINE_MAINTENANCE` | Online compatibility | Keep behavior released at or after the recorded `Compatibility Baseline` supported. Preserve historical data. Plan compatibility, upgrade and migration work when a change affects released behavior or data. |
+
+An absent or unfilled declaration means `ONLINE_MAINTENANCE`, which keeps
+existing repositories on their current behavior. Rebuildable data never
+authorizes deleting project files, real credentials or unknown data, and
+neither phase relaxes test fixtures, concurrency exclusion, account
+permissions or controlled browser isolation.
+
+A phase change is a MAJOR constitution amendment. An amendment that changes
+only the delivery phase proceeds on the explicit user decision without a
+`constitution-sync` snapshot and records that decision in the Sync Impact
+Report. Every other amendment keeps the evidence gates below.
+
+Specify and Tasks apply the current phase within their existing mechanisms,
+and Analyze reports mismatches as HIGH findings. Tasks never schedules
+standalone retirement or deletion work. Implement follows its selected tasks
+unchanged; in-place edits that replace old logic are part of that work.
+
+`sdd-cleanup` is the only Skill that deletes retired content. It runs only
+on explicit invocation, at any time, never as a hook or a workflow step. It
+neither calls nor is called by another Skill and needs no workflow run,
+Research snapshot or constitution amendment. It reads only the constitution
+phase.
+It refuses to start unless the Git working tree is clean and `HEAD` is
+committed, so every deletion remains recoverable from Git history. It
+deletes only tracked, wholly retired items after user confirmation. It
+reports partially retired contracts for a new Specify revision instead of
+rewriting them. It never commits. The read-only `cleanup_check.py` reports
+the clean state, the effective phase, broken Markdown links and remaining
+references to retired items.
+
 ## Acceptance triage contract
 
 Human acceptance can surface observations that do not match the reviewer's
@@ -187,15 +232,17 @@ instruction. Code still changes only through Converge and Implement.
 
 ## Freeze Boundary
 
-Core also distributes `sdd-align`, `sdd-research` and `sdd-triage` as
-separately invoked Skills. `sdd-align` maintains project-owned
-`.sdd/memory/domain.md` after confirmed alignment; `sdd-research` produces
-Constitution-governed, non-authoritative research snapshots across four
-architectural granularities (`SYS/SUB/CMP/MOD`: Data Models, API Contracts,
-Interface Sequence Diagrams, and test/coverage blind spots) plus orthogonal
-technical option evaluation (`TECH`) for Greenfield, Brownfield, or Hybrid
-repositories; `sdd-triage` writes the acceptance findings record defined
-above. None is a stage of the frozen `speckit` cycle, gate, or automatic hook.
+Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
+`sdd-cleanup` as separately invoked Skills. `sdd-align` maintains
+project-owned `.sdd/memory/domain.md` after confirmed alignment;
+`sdd-research` produces Constitution-governed, non-authoritative research
+snapshots across four architectural granularities (`SYS/SUB/CMP/MOD`: Data
+Models, API Contracts, Interface Sequence Diagrams, and test/coverage blind
+spots) plus orthogonal technical option evaluation (`TECH`) for Greenfield,
+Brownfield, or Hybrid repositories; `sdd-triage` writes the acceptance
+findings record defined above. `sdd-cleanup` follows the
+[delivery phase and cleanup contract](#delivery-phase-and-cleanup-contract).
+None is a stage of the frozen `speckit` cycle, gate, or automatic hook.
 
 For `constitution-sync`, Constitution sets scope and evidence gates and owns
 ratification. The Harness dispatches Research to maintain the repository
@@ -214,8 +261,9 @@ Frozen:
 - the eight command names and their `speckit.<name>` operation names;
 - the `speckit` workflow's step ids, order, command references, gate message,
   gate options, `verdict_input`, and `on_reject` behavior;
-- every instruction in the eight command templates, subject to the research task
-  and prototype delivery contracts above and the removable blocks listed below;
+- every instruction in the eight command templates, subject to the research task,
+  prototype delivery, and delivery phase and cleanup contracts above and the
+  removable blocks listed below;
 - the `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, constitution,
   and checklist artifact templates under those contracts;
 - the arguments, environment variables, exit codes, and JSON output of the
@@ -665,6 +713,7 @@ The restructuring is complete only when:
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
 | D5 | Only the `speckit` workflow and the general built-in step types listed above are retained. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
+| D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 
 ## Relationship to Other Design Documents
 

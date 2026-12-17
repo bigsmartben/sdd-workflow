@@ -35,6 +35,7 @@ After `sdd-init`, the Harness can invoke these Skills:
 | --- | --- |
 | `sdd-align` | On explicit request, discuss requirements or solutions using the project's terms |
 | `sdd-research` | On demand, produce Constitution-governed grounding (`SYS/SUB/CMP/MOD`) and technical evaluation (`TECH`) snapshots |
+| `sdd-cleanup` | On explicit request, delete wholly retired tracked content from a clean Git state under the delivery phase |
 | `sdd-constitution` | Establish or update project principles and the system boundary map |
 | `sdd-specify` | Define requirements, pending UAT and a binding prototype for UI changes |
 | `sdd-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
@@ -120,8 +121,9 @@ the workflow.
 
 ## `sdd-constitution`
 
-Creates or updates the project **constitution** — the guiding principles and
-optional repository-wide architecture boundary map that later phases honor. Its
+Creates or updates the project **constitution** — the guiding principles,
+the repository delivery phase, and the optional repository-wide architecture
+boundary map that later phases honor. Its
 architecture section is intentionally limited to stable `SYS-*`, `SUB-*`, and
 `CMP-*` system/subsystem/component responsibilities and boundaries. Product
 behavior, interface contracts, compatibility, failures, interaction sequences,
@@ -169,6 +171,24 @@ For a more general starting point:
 
 ```text
 sdd-constitution Create principles focused on code quality, testing standards, user experience consistency, and performance requirements.
+```
+
+### Delivery phase
+
+The owner declares one phase when the constitution is created. Specify and
+Tasks apply it, Implement follows the resulting tasks, and Analyze reports
+mismatches. An absent or unfilled declaration means `ONLINE_MAINTENANCE`.
+
+| Phase | Strategy | Effect |
+| --- | --- | --- |
+| `OFFLINE_ITERATION` | In-place upgrade | Only the latest version is supported. No legacy compatibility, migration, dual read/write, rollback, parallel deployment or mixed old/new client work is specified or planned. |
+| `ONLINE_MAINTENANCE` | Online compatibility | Behavior released at or after the `Compatibility Baseline` stays supported, and historical data is preserved. |
+
+Changing the phase is a MAJOR amendment. When nothing else changes, it needs
+the owner's explicit decision but no `constitution-sync` snapshot:
+
+```text
+sdd-constitution The product is now live. Switch the delivery phase to ONLINE_MAINTENANCE with v1.0.0 as the compatibility baseline.
 ```
 
 ## `sdd-specify`
@@ -382,3 +402,34 @@ The possible outcomes are:
 - `converged`: implementation satisfies the frozen contract, Constitution
   authority, and task outcomes; proceed to review without another implementation
   pass.
+
+## `sdd-cleanup`
+
+Invoke Cleanup directly, at any time, when retired content should leave the
+working tree. It is not a workflow step or hook, it neither calls nor is
+called by another Skill, and it is the only Skill that deletes retired
+content.
+
+Cleanup starts only from a clean Git state with a committed `HEAD`, so every
+deletion stays recoverable from Git history. It reads the constitution's
+delivery phase: under `OFFLINE_ITERATION`, legacy compatibility code and
+tests are residue; under `ONLINE_MAINTENANCE`, anything supporting releases
+at or after the compatibility baseline is kept. It presents a plan and
+deletes only tracked, wholly retired items you confirm. A partially retired
+specification is reported for a new `sdd-specify` revision instead. Cleanup
+never commits.
+
+```text
+sdd-cleanup Remove the specs, code and tests of the replaced legacy import flow.
+```
+
+The read-only project script reports the precondition, the effective phase,
+broken Markdown links and remaining references to retired tokens:
+
+```sh
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/cleanup_check.py --json --retired specs/003-legacy-import
+```
+
+The result is `CLEAN` only when no unexpected change, broken link or
+retired reference remains and the project's regression checks pass;
+otherwise it is `BLOCKED` with the exact residue.

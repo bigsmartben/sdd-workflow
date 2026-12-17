@@ -38,7 +38,13 @@ You **MUST** consider the user input before proceeding (if not empty).
      Check `AVAILABLE_DOCS` against the specification.
    - **Required**: `quickstart.md` for `UAT-*`, ordered user actions, expected
      results, requirement references, prototype references, and pending state
-   - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints
+   - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints, including the
+     `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`). Under
+     `OFFLINE_ITERATION`, schedule no legacy compatibility, migration, dual read/write,
+     rollback, parallel deployment or mixed old/new client work. Under `ONLINE_MAINTENANCE`,
+     schedule that work only where the frozen contract requires it. A contract obligation that
+     contradicts the phase is a blocking conflict for Specify or Constitution; never drop its
+     coverage silently. Never schedule standalone retirement or deletion work.
    - Treat `spec.md`, `prototype.html`, and `quickstart.md` as read-only
      authority. Task may create or replace only `tasks.md`; it must never
      "repair" the source contract or alter UAT expectations.
