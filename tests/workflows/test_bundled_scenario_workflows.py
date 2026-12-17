@@ -31,10 +31,11 @@ def test_bundled_workflows_are_strictly_five_scenarios_with_used_inputs() -> Non
         assert validate_workflow(definition) == [], wf_id
         assert definition.id == wf_id
         raw = yaml.safe_load(text)
-        expected_inputs = {
-            "accept": {"spec", "triage_verdict"},
-            "refactor": {"spec", "contract_verdict", "architecture_verdict"},
-        }.get(wf_id, {"spec"})
+        expected_inputs = (
+            {"spec", "contract_verdict", "architecture_verdict"}
+            if wf_id == "refactor"
+            else {"spec"}
+        )
         assert set(raw.get("inputs", {})).issubset(expected_inputs) and "spec" in raw.get("inputs", {}), wf_id
         assert "speckit_review" not in text
         assert "type: workflow" not in text

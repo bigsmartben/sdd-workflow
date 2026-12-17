@@ -46,7 +46,7 @@ EXPECTED_SCRIPTS = {
     "research": "resolve-template research-system-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
-    "triage": "check-prerequisites --json --require-contract --require-tasks --include-tasks --template acceptance-template",
+    "triage": "resolve-template acceptance-template --json",
 }
 
 ARTIFACT_TEMPLATES = (
@@ -234,10 +234,11 @@ def test_scenario_workflows_are_strictly_five_and_valid() -> None:
         raw_text = (WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8")
         data = yaml.safe_load(raw_text)
         assert data["workflow"]["id"] == name
-        expected_inputs = {
-            "accept": {"spec", "triage_verdict"},
-            "refactor": {"spec", "contract_verdict", "architecture_verdict"},
-        }.get(name, {"spec"})
+        expected_inputs = (
+            {"spec", "contract_verdict", "architecture_verdict"}
+            if name == "refactor"
+            else {"spec"}
+        )
         assert set(data["inputs"]).issubset(expected_inputs) and "spec" in data["inputs"], name
         assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == [], name
         assert "workflow: speckit" not in raw_text, name

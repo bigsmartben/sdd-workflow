@@ -164,13 +164,30 @@ def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None
     rendered = render_skill(COMMANDS_DIR / "triage.md", version="1.0.0")
     text = " ".join(rendered.content.split())
     assert rendered.name == "sdd-triage"
-    assert ("check_prerequisites.py --json --require-contract --require-tasks "
-            "--include-tasks --template acceptance-template") in text
-    for label in ("`MISSING`", "`DEFECT`", "`SPEC_CONFORMING`", "`UNSPECIFIED`", "`SUSPENDED`"):
+    assert "resolve_template.py acceptance-template --json" in text
+    for label in (
+        "`MISSING`",
+        "`DEFECT`",
+        "`SPEC_CONFORMING`",
+        "`UNSPECIFIED`",
+        "`CONTRACT_CONFLICT`",
+        "`ENVIRONMENT`",
+        "`REPRODUCED`",
+        "`NOT_REPRODUCED`",
+        "`FIX`",
+        "`CHANGE_REQUEST`",
+        "`CLARIFY`",
+        "`ENVIRONMENT_ACTION`",
+        "`DEFER`",
+        "`NO_CHANGE`",
+    ):
         assert label in text
+    assert "| `SUSPENDED` |" not in rendered.content
     assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
-    assert "Reproduce before classifying" in text
+    assert "Reproduce before assigning" in text or "Reproduce safely" in text
     assert "false UAT evidence" in text
+    assert "Escape Cause" in rendered.content
+    assert "sdd-wf-specify" in text
     assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
     assert "## Handoffs" not in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content

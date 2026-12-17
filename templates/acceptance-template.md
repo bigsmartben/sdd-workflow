@@ -1,83 +1,84 @@
-# Acceptance Findings: [FEATURE NAME]
+# Acceptance Record: [FEATURE OR PRODUCT NAME]
 
 <!--
-  Written by __SPECKIT_COMMAND_TRIAGE__. One file per feature. Append a new
-  `## Session` block for each acceptance session; never rewrite earlier
-  sessions or renumber findings. This record never changes spec.md,
-  prototype.html, uat.md or a UAT baseline.
+  Written by __SPECKIT_COMMAND_TRIAGE__ and updated by authorized acceptance
+  repair/verification steps. Append a new `## Session` or re-acceptance round
+  for each run; never rewrite earlier sessions or recycle F-### IDs.
+  This record NEVER modifies spec.md, prototype.html, or uat.md expectations.
 -->
 
-**Feature**: `[FEATURE_DIR]`
-**Contract**: spec.md, uat.md, prototype.html (when REQUIRED), tasks.md
+- **Product Version**: `[version_id]`
+- **Applicable Approved Contract**: `[contract_id@revision | N/A — unreliable/missing]`
+- **Session / Batch ID**: `[accept-batch-###]`
+- **Environment**: `[platform, runtime, deployment target, safe sample dataset]`
 
 ## Session [YYYY-MM-DD]
 
-**Environment**: [build or commit, platform, data set, account or role]
-**Reviewer input**: [verbatim observations as supplied]
+- **Reviewer Input**: `[verbatim reviewer observations or resumed F-### IDs]`
+- **Fix Authorization**: `[DEC-### FIX_AUTHORIZATION | PENDING]`
+- **Human Acceptance Signoff**: `[DEC-### ACCEPTANCE_SIGNOFF (ITEM|BATCH|RELEASE) | PENDING]`
 
 ### Summary
 
-| Finding | Severity | Class | Disposition | Contract refs | Status |
-| --- | --- | --- | --- | --- | --- |
-| F-001 | high | DEFECT | fix | FR-003, UAT-002 | open |
+| Finding | Severity | Nature | Reproduction | Recommended Disposition | Authorized Disposition | Contract / Version | Decision / Evidence | State |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| F-001 | high | DEFECT | REPRODUCED | FIX | FIX | contract@v1 FR-003 / UAT-002 | DEC-010 / EVD-020 | FIXED / VERIFIED |
 
 <!--
-  Severity: critical | high | medium | low
-  Class: MISSING | DEFECT | SPEC_CONFORMING | UNSPECIFIED | SUSPENDED
-  Disposition: fix | new-requirement | clarify | suspended
-  Status: open | fixed | verified | partial | failed | handed-off | suspended
+  finding_nature: MISSING | DEFECT | SPEC_CONFORMING | UNSPECIFIED | CONTRACT_CONFLICT | ENVIRONMENT | PENDING
+  reproduction_evidence: REPORTED | REPRODUCED | NOT_REPRODUCED | BLOCKED
+  disposition: FIX | CHANGE_REQUEST | CLARIFY | ENVIRONMENT_ACTION | DEFER | NO_CHANGE
+  State distinguishes FIXED (code updated), VERIFIED (EVD-### before/after regression passed),
+  and ACCEPTED (explicit human DEC-### signoff only; never agent-assigned).
 -->
 
 ### F-001: [short title]
 
-- **Observation**: [verbatim reviewer text]
-- **Expected by reviewer**: [what the reviewer expected]
-- **Severity**: [critical | high | medium | low] — [impact rationale]
+- **Reviewer Observation**: `[verbatim observation text]`
+- **Expected by Reviewer**: `[what the human expected]`
+- **Contract Reference & Expectation**: `[contract_id@revision — FR-### / SC-### / UAT-### / prototype anchor; note allowed responsive adaptations vs violations]`
+- **Severity**: `[critical | high | medium | low]` — `[impact rationale]`
+- **3D Classification**:
+  - `finding_nature`: `DEFECT`
+  - `reproduction_evidence`: `REPRODUCED`
+  - **Recommended Disposition**: `FIX`
+  - **Authorized Disposition**: `[FIX | DEFER | ... via DEC-###]`
 
-#### Reproduction
+#### Reproduction Evidence
 
-1. [step]
-2. [step]
+1. `[reproducible step]`
+2. `[reproducible step]`
 
-- **Commands or actions**: `[command]` or [manual steps]
-- **Actual result**: [observed output or state]
-- **Reproduced**: yes | no — [evidence path]
+- **Commands / Environment / Data**: `[command, OS/browser/device, safe sample dataset]`
+- **Actual Result**: `[observed runtime state and output]`
+- **Evidence**: `[EVD-### path — logs, screenshots, recordings]`
+- **Resume Requirements (when `NOT_REPRODUCED` or `BLOCKED`)**: `[exact device/log/recording/preconditions needed to continue under F-###]`
 
-#### Contract comparison
+#### Root Cause & Escape Cause (Fix Candidates)
 
-- **Contract refs**: [FR-### / SC-### / UAT-### / prototype anchor / T###]
-- **Contract says**: [quoted or precise reference]
-- **Class**: [MISSING | DEFECT | SPEC_CONFORMING | UNSPECIFIED | SUSPENDED]
-- **Rationale**: [why this class and not the adjacent ones]
+- **Root Cause (Why It Failed)**: `[hypothesis and path:line citations]` (`confidence: high | medium | low`)
+- **Escape Cause (Why Deliver Missed It)**: `[specification coverage gap | missing test fixture | UI state omission | false UAT evidence | ...]`
+- **Minimal Fix Shape**: `[bounded fix description; alternatives + trade-offs]`
+- **Files Likely to Change**: `[path/to/file]`
+- **Pre-Fix Failing Regression Check**: `[test or script failing on version X and passing on version Y]`
+- **Risks & Shared-Cause Scope Impact**: `[potential shared root-cause expansion requiring confirmation]`
 
-#### Root cause (fix dispositions only)
+#### Next-Action & Handoff Material (Non-Fix Dispositions)
 
-- **Fault location**: `path/to/file:line` — [why]
-- **Hypothesis**: [one paragraph]
-- **Confidence**: high | medium | low
-- **Origin**: specification gap | task planning gap | implementation error | false UAT evidence
+- **Change Request Draft (`CHANGE_REQUEST` for `sdd-wf-specify`)**: `[self-contained behavior change draft without editing contract]`
+- **Clarification Questions (`CLARIFY`)**: `[NEEDS CLARIFICATION: ...]`
+- **Environment Action (`ENVIRONMENT_ACTION`)**: `[setup / runtime / data remediation note]`
 
-#### Proposed fix (fix dispositions only)
+#### Verification & Regression (Agent Evidence Only)
 
-- **Preferred**: [shape of the change, no patch]
-- **Alternatives**: [optional alternative and trade-off]
-- **Files likely to change**: `path/to/file`
-- **Regression check**: [test or reproduction that fails before and passes after]
-- **Risks**: [API, data, performance, security]
-
-#### Hand-off (non-fix dispositions only)
-
-- **New requirement draft**: [request text ready for Deliver]
-- **Clarification questions**: [NEEDS CLARIFICATION: …]
-- **Information needed to resume**: [for SUSPENDED findings]
-
-#### Verification
-
-| Check | Command / action | Result | Notes |
+| Check | Command / Action | Result | Version & Evidence |
 | --- | --- | --- | --- |
-| Original reproduction (after fix) | `[command]` | pass / fail / skipped / not-run | |
-| Regression check | `[command]` | pass / fail / skipped / not-run | |
-| Existing regression suite | `[command]` | pass / fail / skipped / not-run | |
+| Original reproduction (after fix) | `[command]` | `PASSED / FAILED / NOT_RUN / SKIPPED` | `[version_id / EVD-###]` |
+| Regression check (before -> after) | `[command]` | `PASSED / FAILED / NOT_RUN / SKIPPED` | `[version_id / EVD-###]` |
+| Existing regression & contract/UAT suite | `[command]` | `PASSED / FAILED / NOT_RUN / SKIPPED` | `[version_id / EVD-###]` |
 
-- **Result**: verified | partial | failed
-- **Deviations from root cause**: [empty if none]
+- **Repair Status (`FIXED`)**: `[not_started | fixed | partial | blocked]`
+- **Verification Status (`VERIFIED`)**: `[unverified | verified | failed]` — `[requires actual EVD-### before/after evidence; zero false passes]`
+- **Human Signoff Status (`ACCEPTED`)**: `[PENDING | ITEM_ACCEPTED | BATCH_ACCEPTED | RELEASE_ACCEPTED via DEC-###]`
+- **Signoff Scope Notes**: `[Item signoff covers only listed F-### IDs; never implies release signoff]`
+- **Re-Acceptance Package**: `[fixed version_id, safe entrypoint, sample dataset, exact human verification path, open items]`
