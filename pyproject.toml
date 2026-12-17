@@ -54,6 +54,7 @@ packages = ["src/specify_cli"]
 "workflows/accept" = "specify_cli/core_pack/workflows/accept"
 "workflows/deliver" = "specify_cli/core_pack/workflows/deliver"
 "workflows/explore" = "specify_cli/core_pack/workflows/explore"
+"workflows/govern" = "specify_cli/core_pack/workflows/govern"
 "workflows/refactor" = "specify_cli/core_pack/workflows/refactor"
 "workflows/speckit" = "specify_cli/core_pack/workflows/speckit"
 

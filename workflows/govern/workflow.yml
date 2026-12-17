@@ -1,0 +1,78 @@
+schema_version: "1.0"
+workflow:
+  id: govern
+  name: Govern repository principles and boundaries
+  version: "1.0.0"
+  description: "Ratify or amend constitution principles, delivery phase and system boundaries with bounded source-evidence synchronization."
+  entry_input: spec
+
+inputs:
+  spec: {type: string, required: true}
+  governance_verdict: {type: string, default: ""}
+
+steps:
+  - id: constitution
+    command: speckit.constitution
+    outcomes: [RATIFIED, UNCHANGED, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
+    input:
+      args: "{{ inputs.spec }}"
+
+  - id: sync-evidence
+    type: while
+    condition: "{{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_EVIDENCE' }}"
+    max_iterations: 6
+    on_exhausted: fail
+    progress_key: "{{ [steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope), steps.recheck-constitution.output.result.record_sha256 | default(steps.constitution.output.result.record_sha256), steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths), steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps)] }}"
+    steps:
+      - id: collect-evidence
+        command: speckit.research
+        require_evidence: true
+        outcomes: [EVIDENCE_READY, INCOMPLETE, BLOCKED]
+        input:
+          args: >-
+            constitution-sync for scope {{ steps.recheck-constitution.output.result.scope | default(steps.constitution.output.result.scope) | default('sys-repository') }}
+            (mode: {{ steps.recheck-constitution.output.result.mode | default(steps.constitution.output.result.mode) | default('full') }}).
+            Roots: {{ (steps.recheck-constitution.output.result.roots | default(steps.constitution.output.result.roots) | default(['.'])) | to_json }}.
+            Gates: {{ (steps.recheck-constitution.output.result.gates | default(steps.constitution.output.result.gates) | default([])) | to_json }}.
+            Gaps: {{ (steps.recheck-constitution.output.result.gaps | default(steps.constitution.output.result.gaps) | default([])) | to_json }}.
+            Pending paths: {{ (steps.recheck-constitution.output.result.pending_paths | default(steps.constitution.output.result.pending_paths) | default([])) | to_json }}.
+      - id: check-evidence
+        type: switch
+        expression: "{{ steps.collect-evidence.output.result.outcome }}"
+        on_unmatched: fail
+        cases:
+          EVIDENCE_READY: []
+          INCOMPLETE: []
+      - id: recheck-constitution
+        command: speckit.constitution
+        outcomes: [RATIFIED, UNCHANGED, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
+        input:
+          args: "{{ inputs.spec }}"
+
+  - id: governance-decision
+    type: if
+    condition: "{{ (steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) == 'NEEDS_DECISION' }}"
+    then:
+      - id: review-governance
+        type: gate
+        verdict_input: governance_verdict
+        message: >-
+          Review the pending governance decision before ratifying .sdd/memory/constitution.md:
+          {{ steps.recheck-constitution.output.result.summary | default(steps.constitution.output.result.summary) | default('Explicit governance or delivery-phase decision required.') }}
+        options: [approve, reject]
+        on_reject: abort
+      - id: ratify-decision
+        command: speckit.constitution
+        require_evidence: true
+        outcomes: [RATIFIED, UNCHANGED, BLOCKED]
+        input:
+          args: >-
+            {{ inputs.spec }} (Approved governance decision: {{ inputs.governance_verdict }})
+
+  - id: verify-governance
+    type: switch
+    expression: "{{ steps.ratify-decision.output.result.outcome | default(steps.recheck-constitution.output.result.outcome | default(steps.constitution.output.result.outcome)) }}"
+    on_unmatched: fail
+    cases:
+      RATIFIED: []
+      UNCHANGED: []

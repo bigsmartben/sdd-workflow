@@ -168,7 +168,7 @@ def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
 
 
 def test_entries_install_upgrade_and_repair(project):
-    names = {"accept", "explore", "deliver", "refactor", "speckit"}
+    names = {"accept", "explore", "deliver", "govern", "refactor", "speckit"}
     skills = project / ".sdd/skills"
     for name in names:
         entry = skills / f"sdd-wf-{name}/SKILL.md"
@@ -473,3 +473,118 @@ def test_deliver_and_accept_gate_needs_decision_without_autonomous_bypass(projec
     assert accept.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify"
     assert accept.reply("verify")["request"]["step_id"] == "closeout"
     assert accept.reply("closeout")["type"] == "done"
+
+
+@pytest.mark.parametrize("outcome", ["RATIFIED", "UNCHANGED"])
+def test_govern_ratifies_directly_when_evidence_or_phase_is_ready(project, outcome):
+    driver = Driver(project, "govern", {"spec": "Set delivery phase to OFFLINE_ITERATION"})
+    assert driver.next()["request"]["skill"] == "sdd-constitution"
+    done = driver.reply("constitution", result={"outcome": outcome, "version": "1.0.0"})
+    assert done["type"] == "done"
+
+
+def test_govern_synchronizes_evidence_across_batches_with_restart_recovery(project):
+    driver = Driver(project, "govern", {"spec": "Ratify SYS-01 and SUB-02 boundaries"})
+    action = driver.reply(
+        "constitution",
+        result={
+            "outcome": "NEEDS_EVIDENCE",
+            "scope": "sys-repository",
+            "mode": "full",
+            "roots": ["src"],
+            "gaps": ["missing entrypoint coverage"],
+            "pending_paths": ["src/main.py", "src/api.py"],
+            "record_sha256": "sha-batch-0",
+        },
+    )
+    assert action["request"]["skill"] == "sdd-research"
+    assert "constitution-sync for scope sys-repository" in action["request"]["args"]
+    assert "src/main.py" in action["request"]["args"]
+
+    # Batch 1 makes partial progress (INCOMPLETE) -> recheck-constitution updates sha & pending_paths
+    action = driver.reply(
+        "collect-evidence",
+        result={"outcome": "INCOMPLETE", "record_sha256": "sha-batch-1"},
+    )
+    assert action["request"]["skill"] == "sdd-constitution"
+    assert action["request"]["step_id"].endswith("recheck-constitution")
+
+    # Simulate process restart mid-loop: reloaded state returns identical pending request
+    reloaded = next_action(RunState.load(driver.run, project))
+    assert reloaded["request"]["request_id"] == action["request"]["request_id"]
+
+    action = driver.reply(
+        "recheck-constitution",
+        result={
+            "outcome": "NEEDS_EVIDENCE",
+            "scope": "sys-repository",
+            "mode": "full",
+            "roots": ["src"],
+            "gaps": ["src/api.py still pending"],
+            "pending_paths": ["src/api.py"],
+            "record_sha256": "sha-batch-1",
+        },
+    )
+    assert action["request"]["skill"] == "sdd-research"
+    action = driver.reply(
+        "collect-evidence",
+        result={"outcome": "EVIDENCE_READY", "record_sha256": "sha-batch-2"},
+    )
+    assert action["request"]["skill"] == "sdd-constitution"
+    done = driver.reply(
+        "recheck-constitution",
+        result={"outcome": "RATIFIED", "version": "1.1.0", "record_sha256": "sha-batch-2"},
+    )
+    assert done["type"] == "done"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["approve_decision", "reject_decision", "research_blocked", "constitution_blocked", "no_progress"],
+)
+def test_govern_gates_decisions_and_halts_on_blocked_or_no_progress(project, case):
+    driver = Driver(project, "govern", {"spec": "Amend repository governance"})
+    if case in {"approve_decision", "reject_decision"}:
+        gate = driver.reply(
+            "constitution",
+            result={
+                "outcome": "NEEDS_DECISION",
+                "summary": "Declare OFFLINE_ITERATION or ONLINE_MAINTENANCE",
+            },
+        )
+        assert gate["type"] == "gate"
+        assert "OFFLINE_ITERATION" in gate["gate"]["message"]
+        verdict = "approve" if case == "approve_decision" else "reject"
+        resumed = driver.answer("governance_verdict", verdict)
+        if verdict == "reject":
+            assert resumed["status"] == "aborted" and resumed["type"] == "none"
+            return
+        assert resumed["request"]["skill"] == "sdd-constitution"
+        assert resumed["request"]["step_id"].endswith("ratify-decision")
+        assert driver.reply("ratify-decision", result={"outcome": "RATIFIED"})["type"] == "done"
+        return
+
+    if case == "constitution_blocked":
+        halted = driver.reply("constitution", result={"outcome": "BLOCKED"})
+        assert halted["status"] == "failed" and halted["type"] == "resume"
+        return
+
+    gap_payload = {
+        "outcome": "NEEDS_EVIDENCE",
+        "scope": "sys-repository",
+        "mode": "full",
+        "roots": ["."],
+        "gaps": ["missing src/core.py"],
+        "pending_paths": ["src/core.py"],
+        "record_sha256": "sha-stalled",
+    }
+    driver.reply("constitution", result=gap_payload)
+    if case == "research_blocked":
+        halted = driver.reply("collect-evidence", result={"outcome": "BLOCKED"})
+        assert halted["status"] == "failed" and halted["type"] == "resume"
+        return
+
+    driver.reply("collect-evidence", result={"outcome": "INCOMPLETE"})
+    halted = driver.reply("recheck-constitution", result=gap_payload)
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+    assert "no progress" in halted["error"].lower()

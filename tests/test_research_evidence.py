@@ -128,3 +128,58 @@ def test_scoped_refresh_includes_external_interface_and_config(tmp_path, project
     for name in changed["stale"]:
         project["files"][name].update(sha256=changed["hashes"][name], anchor=(tmp_path / name).read_text())
     assert check(tmp_path, project)["meets_minimum"]
+
+
+def test_producer_agnostic_evidence_contract_accepts_valid_and_rejects_narrow_or_stale(tmp_path):
+    """Any compliant producer's evidence passes without producer tags; narrow/stale fails."""
+    (tmp_path / ".sdd/memory/research/evidence").mkdir(parents=True)
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "other_pkg").mkdir()
+    (tmp_path / "pkg/core.py").write_text("class CoreEngine: pass\n", encoding="utf-8")
+    (tmp_path / "other_pkg/worker.py").write_text("def run_worker(): pass\n", encoding="utf-8")
+
+    # Narrower scope record covers pkg/ only; fails when evaluated against repository-wide root '.'
+    narrow = {
+        "policy": "source-ssot-v1",
+        "mode": "full",
+        "roots": ["pkg"],
+        "exclude": {},
+        "entrypoints": ["pkg/core.py"],
+        "files": {"pkg/core.py": {"kind": "source"}},
+    }
+    digest = check(tmp_path, narrow)["hashes"]["pkg/core.py"]
+    narrow["files"]["pkg/core.py"].update(sha256=digest, anchor="class CoreEngine:")
+    assert check(tmp_path, narrow)["meets_minimum"]
+
+    repo_wide_from_narrow = {**narrow, "roots": ["."]}
+    widened_report = check(tmp_path, repo_wide_from_narrow)
+    assert widened_report["unknown"] == ["other_pkg/worker.py"]
+    assert not widened_report["meets_minimum"]
+
+    # Independent compliant producer computes SHA-256 directly with no producer identity tag
+    import hashlib
+
+    worker_digest = hashlib.sha256((tmp_path / "other_pkg/worker.py").read_bytes()).hexdigest()
+    compliant = {
+        "policy": "source-ssot-v1",
+        "mode": "full",
+        "roots": ["."],
+        "exclude": {},
+        "entrypoints": ["pkg/core.py", "other_pkg/worker.py"],
+        "files": {
+            "pkg/core.py": {"kind": "source", "sha256": digest, "anchor": "class CoreEngine:"},
+            "other_pkg/worker.py": {
+                "kind": "source",
+                "sha256": worker_digest,
+                "anchor": "def run_worker():",
+            },
+        },
+    }
+    accepted = check(tmp_path, compliant)
+    assert accepted["meets_minimum"] and accepted["record_sha256"]
+
+    # Stale digest after source mutation is rejected
+    (tmp_path / "other_pkg/worker.py").write_text("def run_worker(v2): pass\n", encoding="utf-8")
+    stale_report = check(tmp_path, compliant)
+    assert stale_report["stale"] == ["other_pkg/worker.py"]
+    assert not stale_report["meets_minimum"]
