@@ -188,8 +188,10 @@ instruction. Code still changes only through Converge and Implement.
 ## Freeze Boundary
 
 Core also distributes `sdd-align`, `sdd-research` and `sdd-triage` as
-separately invoked Skills. `sdd-align` maintains project-owned
-`.sdd/memory/domain.md` after confirmed alignment; `sdd-research` produces
+separately invoked Skills. `sdd-align` maintains the project-owned structured
+repository DSL corpus `.sdd/memory/domain.md` and outputs structured
+Requirement/Solution DSL alignment contracts strictly on explicit invocation
+(not loaded or updated by other Skills); `sdd-research` produces
 Constitution-governed, non-authoritative research snapshots across four
 architectural granularities (`SYS/SUB/CMP/MOD`: Data Models, API Contracts,
 Interface Sequence Diagrams, and test/coverage blind spots) plus orthogonal

@@ -35,20 +35,22 @@ The workflow saves progress. During review, try a filter that matches 83 orders 
 
 ### Explore the request
 
-**`sdd-align` · The team uses the same term in different ways**
+**`sdd-align` · Align a requirement using the repository DSL corpus**
 
 ```text
-Use the orders screen and existing use cases to show how exporting the
-current page, selected rows, and all matching orders differ. Once I confirm
-the wording, record it in the project glossary.
+Use the orders screen and existing use cases to output a structured Requirement
+Alignment Contract distinguishing exporting the current page, selected rows,
+and all matching orders. Once I confirm, record the agreed DSL symbols in
+.sdd/memory/domain.md.
 ```
 
-**`sdd-align` · You want to walk through a proposed solution**
+**`sdd-align` · Align a proposed solution across component boundaries**
 
 ```text
-Use the project's component names to walk me through direct download and
-background file generation. Starting at the Export click, explain how data
-moves, what the agent sees while waiting, and how retries work.
+Output a structured Solution Alignment Contract comparing direct download and
+background file generation using the repository DSL and Constitution component
+IDs. Starting at the Export action, trace data flow, waiting state, and failure
+retry behavior.
 ```
 
 **`sdd-research` · You need to know which parts of the existing system you can reuse**

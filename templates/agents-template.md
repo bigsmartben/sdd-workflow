@@ -19,7 +19,7 @@
 
 - **Global entrypoint**: `AGENTS.md` (this file) — supreme repository governance entrypoint, Agent collaboration boundaries, and routing index.
 - **Principles & system boundaries**: `.sdd/memory/constitution.md` — repository principles and approved `SYS/SUB/CMP` responsibility boundaries (managed via `__SPECKIT_COMMAND_CONSTITUTION__`).
-- **Domain terminology**: `.sdd/memory/domain.md` — single source of truth for confirmed project terminology when present (maintained only on explicit `__SPECKIT_COMMAND_ALIGN__` invocation).
+- **Domain DSL corpus (Align-only)**: `.sdd/memory/domain.md` — structured repository DSL corpus used and maintained **only** on explicit `__SPECKIT_COMMAND_ALIGN__` invocation (not loaded automatically by other Skills or general-domain conversations).
 - **Core pin & engine**: `.sdd/core.json` — pinned `source` and `engine` invocation (`uvx --from <source> sdd`).
 - **Authoritative docs**: [REPOSITORY_DOC_INDEX]
 
@@ -32,7 +32,7 @@
   - `__SPECKIT_COMMAND_TASKS__` derives traceable work packages (`tasks.md`) without prescribing implementation design.
   - `__SPECKIT_COMMAND_IMPLEMENT__` chooses the technical approach, executes work and UAT, and records verifiable evidence without rewriting the frozen contract.
   - `__SPECKIT_COMMAND_RESEARCH__` is invoked on demand for Constitution-governed repository grounding (`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams, coverage blind spots) and technical option evaluation (`TECH`) as non-authoritative snapshots without advancing the workflow.
-  - `__SPECKIT_COMMAND_ALIGN__` is opt-in only (explicit user invocation, never a hook) and never advances the workflow.
+  - `__SPECKIT_COMMAND_ALIGN__` is opt-in only (explicit user invocation, never a hook); it maintains `.sdd/memory/domain.md` as the repository DSL corpus, outputs structured Requirement/Solution DSL alignment contracts in conversation, and never advances the workflow.
 - **Managed assets & overrides**: Never hand-edit Core-managed files under `.sdd/` (`core status --json` tracks them). Put project template overrides under `.sdd/templates/overrides/`.
 - **Agent & Harness rules**: [AGENT_COLLABORATION_AND_HARNESS_NOTES]
 
