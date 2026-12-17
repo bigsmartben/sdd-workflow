@@ -43,9 +43,9 @@ uv sync --extra test
 .\.venv\Scripts\python.exe -m pytest <affected-test-paths> -q
 ```
 
-Add the required manual workflow evidence for Skill behavior and
-evidence from Windows for platform-specific Python behavior. Do not run tests from
-another checkout's editable install.
+Run affected tests on Windows 11 and Ubuntu 24.04 on WSL, each with its
+own environment. Include manual workflow evidence for Skill behavior.
+Leave cross-platform regression to the maintainer at release time.
 
 ## Tags and Installation
 

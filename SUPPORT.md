@@ -39,19 +39,19 @@ The minimum Python version is declared by `requires-python` in
 [`pyproject.toml`](./pyproject.toml). Support does not mean every supported
 Python and operating system combination is tested on every change:
 
-| Python version | Pull requests and pushes to `main` | Weekly schedule | Manual dispatch |
+| Python version | Pull requests and pushes to `main` | Weekly and default manual runs | Manual release regression |
 | --- | --- | --- | --- |
 | Minimum supported version (3.11) | Linux | Linux | Linux, Windows, macOS |
-| Newest stable version in CI (3.15) | Linux, Windows, macOS | Linux, Windows, macOS | Linux, Windows, macOS |
-| Other tested versions (3.12–3.14) | Not run | Linux, Windows, macOS | Linux, Windows, macOS |
+| Newest stable version in CI (3.15) | Linux | Linux | Linux, Windows, macOS |
+| Other tested versions (3.12–3.14) | Not run | Linux | Linux, Windows, macOS |
 
-Routine CI covers the minimum Python version on Linux and the newest stable
-version across all three runner platforms. Scheduled and manual runs cover
-the intermediate versions. Regressions on older
+Routine pytest jobs use hosted Ubuntu 24.04. Local validation covers Windows 11
+and Ubuntu 24.04 on WSL. Only the maintainer's manual release run with
+`release_compatibility` enabled adds Windows and macOS runners. Regressions on older
 supported versions are addressed as needed when discovered through CI or user
 reports, rather than through proactive fixes for hypothetical problems.
 The exact versions tested are configured in the
-[Test & Lint Python workflow](./.github/workflows/test.yml).
+[Test Python workflow](./.github/workflows/test.yml).
 
 The [Python Developer's Guide version status](https://devguide.python.org/versions/)
 provides the current upstream lifecycle status for each version. For branches
