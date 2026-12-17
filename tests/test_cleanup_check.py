@@ -48,9 +48,9 @@ def repo(tmp_path):
     return tmp_path
 
 
-def check(root, *extra, error=False):
+def check(root, *extra, error=False, script=SCRIPT):
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--json", *extra], check=False, cwd=root,
+        [sys.executable, str(script), "--json", *extra], check=False, cwd=root,
         env={**os.environ, "SPECIFY_INIT_DIR": str(root)}, capture_output=True, text=True,
     )
     if error:
@@ -70,6 +70,23 @@ def test_clean_repository_reports_declared_phase_and_no_residue(repo):
         "phase_source": "declared", "compatibility_baseline": None,
         "broken_links": [], "retired_references": [], "residue_free": True,
     }
+
+
+def test_first_run_of_installed_check_leaves_clean_repository_unchanged(repo, monkeypatch):
+    installed_dir = repo / ".sdd/scripts/python"
+    installed_dir.mkdir(parents=True)
+    installed_script = installed_dir / SCRIPT.name
+    shutil.copyfile(SCRIPT, installed_script)
+    shutil.copyfile(SCRIPT.with_name("common.py"), installed_dir / "common.py")
+    commit(repo, "install project scripts")
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+
+    result = check(repo, script=installed_script)
+
+    assert result["dirty"] == []
+    assert result["clean"] and result["residue_free"]
+    assert not (installed_dir / "__pycache__").exists()
 
 
 def test_dirty_tree_includes_untracked_and_renamed_paths(repo):

@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-from common import get_repo_root
-
 PHASES = ("OFFLINE_ITERATION", "ONLINE_MAINTENANCE")
 DEFAULT_PHASE = "ONLINE_MAINTENANCE"
 MAX_TEXT_BYTES = 1_000_000
@@ -146,6 +144,10 @@ def retired_references(name, text, tokens):
 
 
 def main():
+    # Importing an installed helper must not create an untracked file before git status.
+    sys.dont_write_bytecode = True
+    from common import get_repo_root
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", required=True)
     parser.add_argument("--retired", action="append", default=[], metavar="TOKEN",
