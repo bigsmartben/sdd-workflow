@@ -109,14 +109,16 @@ with stable typed symbol IDs:
      unambiguous documented meaning used in the discussion, and do not sweep
      unrelated repository documentation into the corpus. No separate "save
      this" request is needed once alignment is confirmed.
-   - Reread the latest `.sdd/memory/domain.md` before writing. If it cannot be
-     read, stop and report the error without writing.
-   - Merge only established DSL entries into the structured sections while
-     preserving unrelated human notes, existing confirmed IDs, and manual
-     edits (including any legacy prose notes already in the file). If
-     `.sdd/memory/domain.md` does not exist, create it directly with the
-     structured DSL sections populated with the first confirmed entries. Do not
-     create a second glossary or DSL file.
+   - Before writing confirmed changes, check `.sdd/memory/domain.md` again:
+     - If it does not exist, create it with the structured DSL sections
+       populated with the first confirmed entries. Do not create a second
+       glossary or DSL file.
+     - If it exists but cannot be read, stop and report the error without
+       writing. Do the same if its existence cannot be determined.
+     - If it exists and is readable, reread the latest contents and merge
+       only established DSL entries into the structured sections, preserving
+       unrelated human notes, existing confirmed IDs, and manual edits
+       (including legacy prose).
    - For a conflict, establish whether it is a replacement (record the old term
      in `## Deprecated & Disambiguation` pointing to the canonical ID), a
      separate context/scope, or a one-off exception. Leave unresolved entries

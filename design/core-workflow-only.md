@@ -195,7 +195,8 @@ deletes only tracked, wholly retired items after user confirmation. It
 reports partially retired contracts for a new Specify revision instead of
 rewriting them. It never commits. The read-only `cleanup_check.py` reports
 the clean state, the effective phase, broken Markdown links and remaining
-references to retired items.
+references to retired items. Cleanup excludes the Align-only DSL corpus
+`.sdd/memory/domain.md` before reading files but scans other project memory.
 
 ## Acceptance triage contract
 
@@ -233,8 +234,9 @@ instruction. Code still changes only through Converge and Implement.
 ## Freeze Boundary
 
 Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
-`sdd-cleanup` as separately invoked Skills. `sdd-align` maintains the project-owned structured
-repository DSL corpus `.sdd/memory/domain.md` and outputs structured
+`sdd-cleanup` as separately invoked Skills. `sdd-align` maintains the
+project-owned repository DSL corpus `.sdd/memory/domain.md` after confirmed
+alignment and outputs structured
 Requirement/Solution DSL alignment contracts strictly on explicit invocation
 (not loaded or updated by other Skills); `sdd-research` produces
 Constitution-governed, non-authoritative research snapshots across four

@@ -68,7 +68,10 @@ purposes on explicit invocation:
 Align is strictly opt-in and isolated: `.sdd/memory/domain.md` is read and
 updated **only** when the user explicitly invokes `sdd-align`. Ordinary
 conversation and other Skills do not load or update it, avoiding intrusion on
-general-domain descriptions elsewhere. Alignment replies stay in the
+general-domain descriptions elsewhere. Before saving confirmed changes, Align
+creates a missing corpus or rereads and merges into a readable one. If it
+cannot determine whether the file exists or cannot read an existing file,
+it reports the error without writing. Alignment replies stay in the
 conversation (no alignment report file is created) and never advance or approve
 the delivery workflow. Non-authoritative research snapshots
 (`.sdd/memory/research/*`), draft proposals, and unresolved conflicts do not
@@ -432,7 +435,8 @@ tests are residue; under `ONLINE_MAINTENANCE`, anything supporting releases
 at or after the compatibility baseline is kept. It presents a plan and
 deletes only tracked, wholly retired items you confirm. A partially retired
 specification is reported for a new `sdd-specify` revision instead. Cleanup
-never commits.
+never commits. It scans other project memory but never reads or changes
+`.sdd/memory/domain.md`: deprecated aliases there are intentional, not residue.
 
 ```text
 sdd-cleanup Remove the specs, code and tests of the replaced legacy import flow.

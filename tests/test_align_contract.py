@@ -54,6 +54,19 @@ def test_align_command_defines_repository_dsl_corpus_and_scope_guard() -> None:
     assert "impose a fixed schema" not in text
 
 
+def test_align_checks_corpus_state_before_confirmed_writes() -> None:
+    text = render_skill(ALIGN_CMD, version="0.1.0").content
+    _, heading, body = text.partition("3. **Update `.sdd/memory/domain.md` after confirmed alignment**:")
+    assert heading
+    update = " ".join(body.partition("## Done When")[0].split())
+    assert "explicitly confirmed by the user" in update
+    assert "unambiguously defined in an adopted repository document **and actively used" in update
+    assert "If it does not exist, create it with the structured DSL sections" in update
+    assert "If it exists but cannot be read, stop and report the error without writing" in update
+    assert "If it exists and is readable, reread the latest contents and merge" in update
+    assert "preserving unrelated human notes, existing confirmed IDs, and manual edits" in update
+
+
 def test_align_template_defines_structured_requirement_and_solution_contracts() -> None:
     text = ALIGN_TEMPLATE.read_text(encoding="utf-8")
 
@@ -103,6 +116,12 @@ def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> No
     agents_text = AGENTS_TEMPLATE.read_text(encoding="utf-8")
     assert "not loaded automatically by other Skills" in agents_text
 
+    cleanup = render_skill(COMMANDS_DIR / "cleanup.md", version="0.1.0").content
+    assert (
+        "`.sdd/memory/domain.md` belongs exclusively to Align. Never read, modify or delete it."
+        in " ".join(cleanup.split())
+    )
+
 
 def test_rendered_align_skill_preserves_paths_script_and_no_handoffs() -> None:
     rendered = render_skill(ALIGN_CMD, version="0.1.0")
@@ -134,7 +153,7 @@ def test_align_template_resolution_default_override_and_missing(tmp_path: Path) 
     override_dir = templates_dir / "overrides"
     override_dir.mkdir(parents=True, exist_ok=True)
     custom = "# Custom DSL Alignment Contract\n"
-    (override_dir / "align-template.md").write_text(custom, encoding="utf-8")
+    (override_dir / "align-template.md").write_text(custom, encoding="utf-8", newline="\n")
     res_override = run(
         py_cmd(repo, "resolve-template", "align-template", "--json"), repo, env
     )
