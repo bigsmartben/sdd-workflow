@@ -102,6 +102,22 @@ reported eight failures and one passing control. The follow-up suite
 exercises the actual Engine, installed scripts and validators with scripted
 Harness responses. `E2E-07` remains **UNVERIFIED**.
 
+### Follow-up results on 2026-12-17
+
+Both full suites ran against code commit
+`8533311c2450d92d4279abe6c1c4fcc835155d02` in separate checkout-local
+`.venv` environments and included the wheel tests.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 4 tests -q --tb=short` | **2,707 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,130 passed**, 176 skipped |
+
+The first Windows run reported the previously observed fan-out checkpoint
+failure in the unchanged Engine composition test. That test passed when run
+in isolation and during the subsequent full Windows run. The FileHelper
+migration guard, Ruff, Markdownlint and `git diff --check` passed.
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
