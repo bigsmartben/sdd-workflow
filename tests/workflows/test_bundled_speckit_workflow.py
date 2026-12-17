@@ -38,16 +38,18 @@ def test_bundled_speckit_workflow_has_no_unused_scope_input() -> None:
 def test_bundled_sequence_has_only_the_spec_review_gate() -> None:
     raw = yaml.safe_load(BUNDLED.read_text(encoding="utf-8"))
 
-    assert raw["workflow"]["version"] == "2.0.0"
+    assert raw["workflow"]["version"] == "3.0.0"
     assert [step["id"] for step in raw["steps"]] == [
         "specify",
         "review-spec",
         "tasks",
         "implement",
+        "resolve-gaps",
+        "verify-implement",
     ]
     assert [
         step["command"]
-        for step in raw["steps"]
+        for step in raw["steps"][:4]
         if step.get("type") != "gate"
     ] == ["speckit.specify", "speckit.tasks", "speckit.implement"]
     assert "speckit_review_plan_verdict" not in raw["inputs"]

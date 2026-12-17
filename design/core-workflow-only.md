@@ -38,9 +38,11 @@ The refactor must not:
 - change or simplify the current `specify -> review gate -> tasks -> implement`
   main workflow;
 - remove or merge any current core instruction;
-- change current command names or handoff relationships;
+- change current command names;
 - change Specify authority or extend Task and Implement beyond the
-  [research task contract](#research-task-contract) approved below;
+  [research task contract](#research-task-contract) and
+  [centralized orchestration contract](#vertical-skill-independence-and-centralized-orchestration)
+  approved below;
 - replace the Spec Kit workflow engine with Harness-owned orchestration;
 - move Harness-specific adapter code into Core;
 - reinterpret an extension, preset, bundle, integration, or community package
@@ -66,7 +68,7 @@ instructions, including:
 
 - `workflows/speckit/workflow.yml`;
 - the existing workflow sequence, dependencies, and expressions;
-- current core Skill contents and handoffs;
+- current core Skill domain semantics and artifact contracts;
 - `spec.md`, `prototype.html`, `quickstart.md`, and `tasks.md` contracts;
 - the core artifact templates;
 - prerequisite, path-resolution, and template-resolution scripts;
@@ -80,7 +82,9 @@ The frozen workflow remains available as `speckit`. Deliver calls it as
 a bound child. Explore explicitly requests Research. Refactor uses the same
 contract, Tasks and Implement responsibilities. Accept triages human
 acceptance findings with Triage, then reuses Converge and Implement under the
-[acceptance triage contract](#acceptance-triage-contract). Each bundled
+[acceptance triage contract](#acceptance-triage-contract). Govern coordinates
+repository constitution ratification, `constitution-sync` source evidence, and
+human governance decisions through Constitution and Research. Each bundled
 definition declares its entry input. The shared launcher reads engine actions
 and never duplicates the YAML graph. The twelve atomic Skills remain
 independent.
@@ -96,8 +100,7 @@ describes the user-facing protocol, trust and manual fallback.
 This Skill-level amendment supersedes the original two-type checklist,
 earlier-ID restriction and blanket ban on reading research in Task. It applies
 to Tasks, Analyze, Implement, Research and their artifact templates. Existing
-BUILD/UAT lists remain valid. The engine, CLI, JSON contracts and frozen
-Specify inputs stay unchanged.
+BUILD/UAT lists remain valid. Frozen Specify inputs stay unchanged.
 
 Task alone plans work. It matches feature and repository evidence by subject,
 source refs and constraints, cites reusable findings, and schedules only
@@ -108,11 +111,15 @@ distinction and the entire dependency graph.
 
 For example, with T007 as the highest ID, a selected T003 BUILD may require
 T008 CMP and then T009 TECH. Task adds edges so T003 depends on T009 and
-T009 on T008. IDs remain stable. The Harness dispatches these prerequisites
-in dependency order inside the open Implement request. No other delivery or
-acceptance task enters scope. Task owns the graph, Research owns its snapshot,
-and Implement records execution and citations in `tasks.md`. Resume from that
-record and the original selection, checking saved evidence before dispatch.
+T009 on T008. IDs remain stable. In a workflow run, the workflow definition
+and engine route incremental planning (`sdd-tasks`), prerequisite
+investigations (`sdd-research`), and resumed execution (`sdd-implement`) over
+structured domain results while keeping the original selection in engine
+state. No other delivery or acceptance task enters scope. Task owns the task
+graph, Research owns its snapshot, Implement owns checkbox completion and
+verified citations in `tasks.md`, and the engine owns run checkpoints. In a
+standalone invocation, each Skill checks saved evidence and reports any
+remaining gap without dispatching another Skill or starting a workflow run.
 
 Implement decides within Constitution, frozen outcomes and Harness permissions.
 A conclusive negative finding completes research. Without a viable alternative,
@@ -231,6 +238,59 @@ Accept differs from the removed upstream `bugfix` workflow. It depends on no
 `bug` extension, slug directory or hook, and it adds no fix or test
 instruction. Code still changes only through Converge and Implement.
 
+## Vertical Skill independence and centralized orchestration
+
+Vertical Skills remain independent in control flow and caller identity. Only
+Workflow Definitions (`workflows/*/workflow.yml`) and the Workflow Engine own
+cross-Skill sequencing, conditional routing, bounded evidence loops,
+no-progress termination, and human gates:
+
+| Layer | Responsibility |
+| --- | --- |
+| Workflow Definition | Exclusively declares cross-Skill order, conditions, bounded loops, retries, no-progress keys, and human review gates. |
+| Workflow Engine | Evaluates declared transitions, validates domain-result envelopes, and persists requests, checkpoints, attempts, and loop progress fingerprints without hardcoding SDD business judgments or launching agents. |
+| Workflow Skill / Harness | Drives `workflow run / next / complete / resume`, verifies produced artifacts, and reports actual execution status and domain results without inventing routing. |
+| Vertical Skill | Validates preconditions, performs domain judgment and work, writes authorized fields of owned artifacts, and reports a factual domain result without identifying its caller, naming a next executor, or dispatching another Skill directly or through the Harness. |
+
+Vertical Skill instructions distinguish three categories:
+
+1. **Explanatory references (preserved)** — artifact ownership statements,
+   upstream/downstream phase boundaries, missing-prerequisite explanations
+   when a standalone call stops without dispatching work, and invocations of
+   internal `.sdd/scripts/python/` tools.
+2. **Domain judgments (preserved in vertical Skills)** — precondition checks,
+   coverage/freshness/anchor/graph validation, feasibility evaluation,
+   authorized artifact updates, and producer-agnostic evidence acceptance.
+   Identical inputs and repository artifacts yield the same domain result in
+   both standalone and workflow invocations.
+3. **Runtime caller-identity coupling and nested dispatch (prohibited)** —
+   branching on who invoked the Skill, asking the Harness to invoke another
+   Skill while keeping an open request, storing ephemeral session-recovery
+   pointers inside `tasks.md`, embedding routing directives (`next_skill`,
+   `CALL_RESEARCH`) inside domain results, and static frontmatter `handoffs`.
+
+Collaboration across vertical Skills uses three contracts:
+
+- **Artifact contract**: durable domain facts with explicit authority,
+  producer-agnostic validity checks, and field-level write ownership. In
+  `tasks.md`, the task graph (`sdd-tasks`, plus append-only remediation in
+  `sdd-converge`), task completion checkboxes (`sdd-implement` only), and
+  durable research citations (`sdd-tasks` and `sdd-implement`) are separated
+  from Engine run checkpoints (`.sdd/workflows/runs/`). `.sdd/memory/domain.md`
+  remains isolated to explicit `sdd-align` invocations.
+- **Input contract**: scope/selection, target task IDs, constraints, and
+  evidence references passed through the existing request `args` without
+  mandatory intermediate request files.
+- **Domain result contract**: separates Harness execution status
+  (`completed` vs `failed`) from domain outcome codes (`COMPLETE`,
+  `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`,
+  `BLOCKED`, `TASKS_READY`, `EVIDENCE_REUSED`, `FEASIBLE`, `INFEASIBLE`,
+  `UNRESOLVED`, `EVIDENCE_READY`, `INCOMPLETE`, `RATIFIED`, `UNCHANGED`,
+  `CONVERGED`, `TASKS_APPENDED`, `EXISTING_TASKS_PENDING`, `FIX_REQUIRED`,
+  `NO_FIX_REQUIRED`). Identifying `NEEDS_EVIDENCE` or concluding `INFEASIBLE`
+  is a `completed` Skill execution whose domain outcome drives workflow
+  routing rather than silently certifying feature delivery.
+
 ## Freeze Boundary
 
 Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
@@ -246,15 +306,20 @@ technical option evaluation (`TECH`) for Greenfield, Brownfield, or Hybrid
 repositories; `sdd-triage` writes the acceptance findings record defined
 above. `sdd-cleanup` follows the
 [delivery phase and cleanup contract](#delivery-phase-and-cleanup-contract).
-None is a stage of the frozen `speckit` cycle, gate, or automatic hook.
+`sdd-align` and `sdd-cleanup` never appear as automatic workflow steps or
+hooks.
 
 For `constitution-sync`, Constitution sets scope and evidence gates and owns
-ratification. The Harness dispatches Research to maintain the repository
-snapshot and a project-owned inspection record per scope. The read-only
-`research_evidence.py` compares recorded anchors and digests with the working
-tree, propagates invalidations and computes coverage. Research performs the
-semantic review. Constitution checks provenance and decisive source anchors.
-Only production code and executable configuration establish observed facts.
+ratification. Research maintains the repository snapshot and project-owned
+inspection record per scope. The read-only `research_evidence.py` compares
+recorded anchors and digests with the working tree, propagates invalidations
+and computes coverage. Research performs the semantic review. Constitution
+checks provenance and decisive source anchors without checking producer
+identity. In the `govern` workflow, the engine routes `NEEDS_EVIDENCE` to
+Research and pauses at a human gate for `NEEDS_DECISION`; in standalone
+invocation, Constitution accepts valid existing evidence or stops fail-closed
+reporting the exact gap without dispatching Research. Only production code
+and executable configuration establish observed facts.
 
 "Unchanged" means unchanged SDD semantics, not byte-identical files. Core
 removes community hooks and ships one Python implementation of its project
@@ -263,19 +328,26 @@ scripts.
 Frozen:
 
 - the eight command names and their `speckit.<name>` operation names;
-- the `speckit` workflow's step ids, order, command references, gate message,
-  gate options, `verdict_input`, and `on_reject` behavior;
-- every instruction in the eight command templates, subject to the research task,
-  prototype delivery, and delivery phase and cleanup contracts above and the
-  removable blocks listed below;
+- the `speckit` workflow's initial four top-level steps (`specify`,
+  `review-spec`, `tasks`, `implement`), command references, gate message,
+  gate options, `verdict_input`, and `on_reject` behavior, with post-`implement`
+  gap resolution activating only when `implement` reports an incomplete domain
+  outcome;
+- every domain obligation in the eight command templates, subject to the
+  research task, prototype delivery, delivery phase and cleanup, and
+  centralized orchestration contracts above and the removable blocks listed
+  below;
 - the `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, constitution,
   and checklist artifact templates under those contracts;
 - the arguments, environment variables, exit codes, and JSON output of the
-  Python core scripts;
-- the handoff relationships declared in command frontmatter.
+  Python core scripts.
 
-Removable, because they exist only to connect Core to removed subsystems:
+Removable, because they exist only to connect Core to removed subsystems or
+superseded prompt-owned routing:
 
+- static `handoffs` declarations in command frontmatter, rendered `## Handoffs`
+  blocks, caller-identity branches, and nested Harness-dispatch instructions in
+  vertical Skill templates once workflow definitions own those transitions;
 - the "Check for extension hooks" blocks (`before_*` and `after_*`) and every
   `.specify/extensions.yml` reference in the original command templates;
 - the note in `specify.md` that a `before_specify` hook from the git extension
@@ -306,16 +378,21 @@ to own deterministic orchestration:
 - step ordering and dependencies;
 - gate prompting, rejection, and approval;
 - pause, checkpoint, resume, gate `on_reject: retry`, and interruption;
-- loop-step (`while`, `do-while`) continuation and termination;
+- loop-step (`while`, `do-while`) continuation, `on_exhausted` termination, and
+  persisted `progress_key` no-progress detection;
+- strict `switch` matching (`on_unmatched: fail`) and step-level `outcomes`
+  whitelists;
 - step status, failure propagation, and run state;
 - structured results required by later steps;
 - the Harness handoff request and outcome records defined in
   [Harness Execution Protocol](#harness-execution-protocol).
 
-The `speckit` workflow runs `implement` as a single command step; the
-Implement command's internal task loop belongs to the Implement Skill. The
-engine keeps its general loop capability but does not add a new loop to the
-frozen workflow.
+Within a single `implement` invocation, the Implement Skill executes ready,
+unblocked tasks in its selected scope. When material evidence gaps require
+incremental task planning or research snapshots, the workflow's bounded loop
+dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implement` passes
+until the selected scope reaches `COMPLETE` or halts on `BLOCKED`, `PARTIAL`,
+no progress, or a human gate.
 
 Retained built-in step types: `command`, `prompt`, `gate`, `shell`, `if`,
 `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`.
@@ -368,7 +445,7 @@ Core Workflow Engine
 Harness
     -> executes the Skill with its native capabilities
 Harness
-    -> returns status, output, and evidence
+    -> returns status, output, domain result, and evidence
 Core Workflow Engine
     -> checkpoints the result and advances, pauses, retries, or fails
 ```
@@ -406,13 +483,17 @@ pinned engine invocation `uvx --from <source> sdd` defined in
 
    ```text
    <engine> workflow complete <run_id> --request <request_id> \
-     --status completed|failed [--output-file <file>] [--evidence <path>]...
+     --status completed|failed [--output-file <file>] \
+     [--result <json>|--result-file <file>] [--evidence <path>]...
    ```
 
    The engine validates that the request is the run's current pending request,
-   stores `status`, `output`, `evidence`, and `error` as the step result
-   (`steps.<id>.output` in expressions), checkpoints, and continues until the
-   next pause or the end of the run.
+   preserves raw `--output-file` text in `output`, stores any validated
+   structured domain result (`{"outcome": "<CODE>", ...}`) in `result`
+   (including auto-projecting JSON `--output-file` objects that declare
+   `outcome` without altering raw `output`), stores `status`, `evidence`, and
+   `error` in `steps.<id>.output`, checkpoints, and continues until the next
+   pause or the end of the run.
 4. A gate pauses exactly as today. The Harness shows the gate message to the
    user and passes only the user's decision back with
    `<engine> workflow resume <run_id> --input <verdict_input>=<option>`.
@@ -421,11 +502,14 @@ pinned engine invocation `uvx --from <source> sdd` defined in
 
 Protocol rules:
 
-- Request ids are single-use. A stale, duplicate, or mismatched `complete`
-  fails without changing run state.
-- A `failed` outcome follows the existing step failure propagation.
-- The engine stores evidence paths as given; it does not judge Implement
-  completion. Tests, UAT, and recorded evidence remain the basis for that.
+- Request ids are single-use. A stale, duplicate, mismatched, unknown-outcome,
+  or routing-polluted `complete` fails without changing run state.
+- A `failed` outcome follows the existing step failure propagation; a
+  `completed` outcome settles execution while `result.outcome` drives declared
+  workflow branches and loops.
+- The engine stores evidence paths as given; it does not hardcode SDD domain
+  judgments. Tests, UAT, scripts, and recorded evidence remain the basis for
+  domain results.
 - Core holds no Harness names, invocation prefixes, or launch commands. A
   generic process launcher is out of scope for this restructuring.
 
@@ -444,8 +528,8 @@ Harness-neutral Skill set that follows the open Agent Skills layout:
 - `__SPECKIT_COMMAND_<NAME>__` references resolve to the neutral skill name
   `sdd-<name>`, without a Harness-specific invocation prefix.
 - Frontmatter contains `name`, `description`, and Core provenance metadata.
-  Command handoffs are preserved as Core-owned data and rendered into the
-  Skill without a Harness-specific format.
+  Static command `handoffs` are omitted; cross-Skill transitions belong to
+  workflow definitions and user-facing capability indexes.
 
 The rendered atomic SDD Skills do not call the engine; they call only the `.sdd/`
 scripts. `sdd-init` places the rendered Skills; it does not re-render or
@@ -718,6 +802,7 @@ The restructuring is complete only when:
 | D5 | Only the `speckit` workflow and the general built-in step types listed above are retained. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
+| D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |
 
 ## Relationship to Other Design Documents
 

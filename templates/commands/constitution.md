@@ -1,9 +1,5 @@
 ---
 description: Create or update repository principles and the system boundary map by reviewing Research source evidence and user governance decisions.
-handoffs:
-  - label: Build Specification
-    agent: speckit.specify
-    prompt: Implement the feature specification against the updated constitution and system boundaries. I want to build...
 script: scripts/python/resolve_template.py constitution-template --json
 ---
 
@@ -44,10 +40,10 @@ downstream commands are not modified here.
   dependencies, and source-file details to their owning specification or design artifacts.
 - Feature artifacts may reference stable boundary IDs but must not redefine repository-wide
   system, subsystem, or component responsibilities.
-- After completing the constitution update, include a `Next Actions` section for each deferred
-  intent. List the original intent and suggest the appropriate follow-up Spec Kit command, such
-  as `__SPECKIT_COMMAND_SPECIFY__`, without invoking it.
-- If there are no deferred intents, omit the `Next Actions` section.
+- Record any extracted non-governance requests in a `Deferred Intents` section of the summary,
+  preserving the original intent and noting its artifact layer (such as feature contracts owned
+  by `__SPECKIT_COMMAND_SPECIFY__`), without invoking or routing to another Skill.
+- If there are no deferred intents, omit the `Deferred Intents` section.
 
 ## Outline
 
@@ -64,17 +60,25 @@ Follow this execution flow:
      also apply the existing constitution, including stricter evidence gates.
    - Delivery phase: only an explicit user decision sets or changes `## Delivery Phase`. Never
      infer it from releases, device usage, existing data or repository content. In Bootstrap,
-     ask the user to choose `OFFLINE_ITERATION` (in-place upgrade) or `ONLINE_MAINTENANCE`
+     require the user to choose `OFFLINE_ITERATION` (in-place upgrade) or `ONLINE_MAINTENANCE`
      (online compatibility) and, for the latter, the compatibility baseline release. In
      Governed mode, an absent or unfilled phase means `ONLINE_MAINTENANCE`; report that
-     default and ask the user to declare the phase, without writing a guessed value.
+     default and require an explicit phase declaration without writing a guessed value. When
+     this decision is missing from `$ARGUMENTS`, stop before writing and report `NEEDS_DECISION`
+     with a `delivery_phase` decision kind if the phase is absent. If the phase
+     is explicitly online and the baseline is missing or does not identify an
+     applicable release, use `compatibility_baseline` and explain what needs
+     correcting. Apply the latest explicitly confirmed baseline for that phase.
+     An empty value supplies no decision.
    - Classify the amendment. A **phase-only** amendment changes nothing but the
      `## Delivery Phase` section and the version line. Every other amendment is
      **evidence-backed**, including any principle or boundary change made alongside it.
    - Constitution owns policy, scope, evidence acceptance, stable IDs and ratification.
-     `__SPECKIT_COMMAND_RESEARCH__` owns inventory, classification, source inspection,
-     dependency analysis, coverage accounting, candidate boundaries and drift reporting.
-     The Harness owns dispatch. Never perform a second repository survey here.
+     `__SPECKIT_COMMAND_RESEARCH__` (or any compliant evidence producer) owns inventory,
+     classification, source inspection, dependency analysis, coverage accounting, candidate
+     boundaries and drift reporting under `.sdd/memory/research/`. Never invoke or delegate to
+     another Skill, identify a caller, start or advance a workflow run, or perform a second
+     repository survey here.
    - Only production / main source code and executable project manifests and engineering
      configurations establish current facts within their respective domains. Tests and
      comments / docstrings are supporting evidence only (`main > test`). Prose documents,
@@ -87,17 +91,18 @@ Follow this execution flow:
      the user's decision and its date as the authority instead. If the draft would change any
      other section, reclassify it as evidence-backed and apply this step in full.
    - Select a repository-level `constitution-sync` scope (e.g. `sys-repository`) under
-     `.sdd/memory/research/`. Require the matching snapshot and `evidence/<scope>.json`.
-     For existing evidence run
+     `.sdd/memory/research/`. Accept valid matching snapshots and `evidence/<scope>.json`
+     records regardless of producer (`__SPECKIT_COMMAND_RESEARCH__` or pre-existing compliant
+     evidence). For existing evidence run
      `uv run --no-project --python ">=3.11" python -X utf8 scripts/python/research_evidence.py sys-repository --json`
      substituting the scope slug. Match `record_sha256` to the snapshot and reject
      incomplete reports, stale records and provisional entrypoint claims. Check the actual roots, exclusions, classifications,
      entrypoints, direct interfaces and mode against the mandate. A narrower record cannot
      establish repository-wide coverage. A digest confirms content identity only.
-   - For missing, unverifiable, mismatched or insufficient evidence, request
-     `__SPECKIT_COMMAND_RESEARCH__ constitution-sync` through the Harness with scope, roots,
-     full/incremental mode, gates, applicable IDs and specific gaps. Resume at this step
-     after Research returns. If dispatch is unavailable, report that request and stop.
+   - For missing, unverifiable, mismatched or insufficient evidence, do **not** invoke another
+     Skill and do **not** write `.sdd/memory/constitution.md`; stop and report domain outcome
+     `NEEDS_EVIDENCE` with `scope`, `roots`, `mode` (`full` or `incremental`), `gates`,
+     `applicable_ids`, `gaps`, `pending_paths`, and current `record_sha256` (if any).
      For changed files or drift, require updated affected findings even when aggregate
      coverage still passes. Do not hand-edit evidence, advance a workflow or start a loop.
    - **Greenfield** requires verified absence of production files in the governed scope.
@@ -112,12 +117,14 @@ Follow this execution flow:
    - Require successful validation, no unknown or removed paths, `meets_minimum: true`
      and all applicable stricter gates. Review evidence provenance and the link between
      each retained boundary and current anchors. Directly read the decisive source at
-     added, changed, disputed or uncertain anchors. Resolve discrepancies through targeted
-     Research. A passing count alone cannot establish correctness or authorize a boundary.
-   - On failure report scope, missing evidence, exact shortfall and pending paths where
-     available. Request batch completion or explicit user approval for a narrower mandate.
-     Record any approved limitation in `ARCHITECTURE_BOUNDARY_SCOPE` with remaining open
-     decisions. Until resolved do **not** write `.sdd/memory/constitution.md`.
+     added, changed, disputed or uncertain anchors. Report discrepancies as `NEEDS_EVIDENCE`
+     gaps instead of performing ad-hoc surveys or cross-Skill calls. A passing count alone
+     cannot establish correctness or authorize a boundary.
+   - On failure report `NEEDS_EVIDENCE` with scope, missing evidence, exact shortfall and
+     `pending_paths` where available (or `NEEDS_DECISION` when explicit user approval for a
+     narrower mandate is required). Record any approved limitation in
+     `ARCHITECTURE_BOUNDARY_SCOPE` with remaining open decisions. Until resolved do **not**
+     write `.sdd/memory/constitution.md`.
 
 3. Resolve the constitution scaffold before changing the output:
    - Run `{SCRIPT}` from the repository root and parse `TEMPLATE_CONTENT` as the active template
@@ -236,7 +243,8 @@ Follow this execution flow:
      application files.
 
 10. Output a final summary to the user with:
-    - New constitution version and bump rationale, or an explicit `unchanged` / `blocked` result.
+    - Domain outcome (`RATIFIED`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `BLOCKED`),
+      new constitution version and bump rationale.
     - Amendment class (phase-only or evidence-backed) and the effective delivery phase.
     - Evidence coverage summary (mode, scope, exact `inspected/total` percentage, top-level
       entrypoint coverage, exclusions, and any uninspected blind spots), or the recorded user
@@ -245,7 +253,36 @@ Follow this execution flow:
     - Governance/boundary migrations, deferred contract or design details, placeholders, and
       follow-up TODOs.
     - Suggested commit message (for example, `docs: amend constitution and system boundaries to vX.Y.Z`).
-    - A `Next Actions` section for deferred non-governance intents.
+    - A `Deferred Intents` section for any non-governance intents extracted from user input.
+
+## Domain Result Contract
+
+Produce identical domain results for the same inputs and repository state
+regardless of caller; never branch on caller identity, start or advance a
+workflow run, or emit routing fields (`next_skill`, `next_command`,
+`next_step`, `dispatch`, `invoke`, `target_skill`):
+
+- `RATIFIED`: `.sdd/memory/constitution.md` was validated and written
+  (`version`, `amendment_class`, `delivery_phase`, `scope`, `record_sha256` if
+  evidence-backed, `deferred_intents`, `summary`).
+- `UNCHANGED`: current `.sdd/memory/constitution.md` already satisfies the
+  mandate without edits (`version`, `delivery_phase`, `summary`).
+- `NEEDS_EVIDENCE`: source evidence under `.sdd/memory/research/` is missing,
+  stale, narrower than the mandate, or fails coverage/anchor validation;
+  `.sdd/memory/constitution.md` was **not** written (`scope`, `mode`, `roots`,
+  `gates`, `applicable_ids`, `gaps`, `pending_paths`, `record_sha256`,
+  `summary`).
+- `NEEDS_DECISION`: explicit human authority is required before drafting or
+  ratifying (such as declaring `## Delivery Phase`, approving a narrower
+  mandate, or resolving a principle/boundary contradiction);
+  `.sdd/memory/constitution.md` was **not** written. Report `decision_kind` as
+  `delivery_phase` for a missing phase, `compatibility_baseline` for a missing or invalid online baseline, and `governance` for other decisions.
+  For every decision give the exact `question`, an `options` list of distinct strings
+  including `reject`, and a `summary`. A recorded human choice applies only to the
+  question presented with it.
+- `BLOCKED`: template resolution failed, inputs contradict ratified authority
+  without an actionable choice, or validation cannot be satisfied (`blockers`,
+  `summary`).
 
 Formatting & Style Requirements:
 

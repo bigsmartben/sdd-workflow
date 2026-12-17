@@ -7,14 +7,14 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 
 | Type | Main fields | Behavior |
 | --- | --- | --- |
-| `command` | `command`, `input` | Request a logical operation from the Harness |
-| `prompt` | `prompt` | Request free-form work from the Harness |
-| `gate` | `message`, `options`, `verdict_input`, `on_reject` | Wait for an operator's decision |
+| `command` | `command`, `input`, `require_evidence`, `outcomes` | Request a logical operation from the Harness |
+| `prompt` | `prompt`, `require_evidence`, `outcomes` | Request free-form work from the Harness |
+| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
 | `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
-| `switch` | `expression`, `cases`, `default` | Select a branch by matching the expression's value |
-| `while` | `condition`, `steps`, `max_iterations` | Repeat while a condition holds |
-| `do-while` | `condition`, `steps`, `max_iterations` | Execute once, then evaluate the condition before repeating |
+| `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
+| `while` | `condition`, `steps`, `max_iterations`, `on_exhausted`, `progress_key` | Repeat while a condition holds |
+| `do-while` | `condition`, `steps`, `max_iterations`, `on_exhausted`, `progress_key` | Execute once, then evaluate the condition before repeating |
 | `fan-out` | `items`, `step`, `max_concurrency` | Run a template once per item |
 | `fan-in` | `wait_for`, `output` | Aggregate the outputs of named steps |
 | `workflow` | `workflow`, `input` | Call a project-local workflow in the current run |
@@ -24,6 +24,7 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 ```yaml
 - id: tasks
   command: speckit.tasks
+  outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
   input:
     args: "{{ inputs.spec }}"
 - id: audit
@@ -34,8 +35,11 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 The engine resolves the inputs and checkpoints a request. It does not launch
 an agent process. The Harness reads the request with `workflow next --json`
 and submits its result with `workflow complete`. Later steps can reference
-the submitted text as `steps.<id>.output.output` and the evidence paths as
-`steps.<id>.output.evidence`. There is no integration, model,
+the submitted text as `steps.<id>.output.output`, any structured domain result
+(`{"outcome": "<CODE>", ...}`) as `steps.<id>.output.result`, and the evidence
+paths as `steps.<id>.output.evidence`. When `outcomes` is declared, a
+`completed` report without one of the listed domain outcome codes is rejected
+without advancing the run. There is no integration, model,
 or capture configuration; the Harness owns invocation and evidence. Command
 and prompt steps cannot appear inside fan-out, even via a child workflow:
 there is only one pending Harness request per run.
@@ -64,10 +68,21 @@ steps:
 Use `workflow resume <run-id> --input verdict=approve --json`. The verdict
 must be a declared input. It matches options case-insensitively; invalid or
 non-string values fail. `output.choice` preserves the configured option
-spelling. The default `on_reject: abort` stops the run. `skip` proceeds and
+spelling. An `options` expression can resolve choices from earlier workflow output. The
+resolved list must include `reject` or `abort`. Use `allow_text: true` when the message
+asks for a free-text response, with a named rejection in `options`. Such a gate
+reports `allow_text: true` and records the non-empty single-line response in `output.choice`.
+The default `on_reject: abort` stops the run. `skip` proceeds and
 `retry` pauses again; a retry consumes a bound rejection by resetting that
 input to `""`. If it has an enum, include `""`. The canonical `review-spec`
 gate aborts on rejection. Verdict-bound gates cannot run inside fan-out.
+
+Use `record_decisions: true` for a gate that can ask distinct questions in a
+loop. It returns a `gate_id` for the pending occurrence. Submit only its
+answer with `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json`.
+A stale ID or invalid answer leaves the checkpoint untouched. The gate
+keeps accepted choices in `output.decisions` with their question and ID.
+These gates cannot use `verdict_input` or execute inside fan-out.
 
 ## Shell step
 
@@ -103,7 +118,13 @@ See [interpolation and shell safety](../workflows/expressions.md#interpolation-a
 ## Branches, loops, and aggregation
 
 Branch and loop conditions use [expressions](../workflows/expressions.md).
-Keep loops bounded with `max_iterations`. Fan-out `items` must resolve to
+`switch` skips cleanly when no case matches by default; set `on_unmatched: fail`
+(without `default`) to fail the run on an unexpected value. Keep loops bounded
+with `max_iterations`. Set `on_exhausted: fail` when reaching `max_iterations`
+with a still-truthy condition means the loop failed to converge, and supply
+`progress_key: "{{ ... }}"` to persist a JSON-serialized progress fingerprint
+across iterations and resumes so repeated or oscillating states halt immediately
+as `failed`. Fan-out `items` must resolve to
 a list. Each `step` receives its current `item`; `max_concurrency` defaults
 to one and results stay in item order. Reference the fan-out step by its
 declared `id` in `wait_for`, not by a generated item alias. Its results are

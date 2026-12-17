@@ -9,7 +9,6 @@ import yaml
 
 from specify_cli._assets import _repo_root
 from specify_cli.core.render import (
-    render_handoffs,
     render_skill,
     render_skills,
     resolve_command_refs,
@@ -80,22 +79,21 @@ def test_script_placeholder_requires_a_command(tmp_path: Path, frontmatter: str)
         render_skill(template)
 
 
-def test_handoffs_render_as_neutral_markdown() -> None:
-    section = render_handoffs(
-        {
-            "handoffs": [
-                {"label": "Build tasks", "agent": "speckit.tasks", "prompt": "Go", "send": True},
-                {"label": "Clarify", "agent": "speckit.clarify"},
-                {"label": "Ignored without agent"},
-            ]
-        }
+def test_atomic_skill_renderer_rejects_static_handoffs(tmp_path: Path) -> None:
+    template = _write_template(
+        tmp_path,
+        "coupled",
+        "---\n"
+        "description: Coupled\n"
+        "handoffs:\n"
+        "  - label: Build tasks\n"
+        "    agent: speckit.tasks\n"
+        "    send: true\n"
+        "---\n"
+        "Body\n",
     )
-
-    assert section.startswith("## Handoffs\n")
-    assert '- **Build tasks**: `sdd-tasks` with prompt "Go" (may run without further confirmation)' in section
-    assert "- **Clarify**: `sdd-clarify`\n" in section
-    assert "Ignored" not in section
-    assert render_handoffs({}) == ""
+    with pytest.raises(ValueError, match="static 'handoffs' are disallowed"):
+        render_skill(template)
 
 
 def test_command_refs_and_paths_are_neutral() -> None:
@@ -143,14 +141,23 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
     tasks = skill("tasks")
     assert ".sdd/memory/research/" in tasks and "<FEATURE_DIR>/research/" in tasks
     assert "reuse the existing ID" in tasks
+    assert "`TASKS_READY`" in tasks and "`EVIDENCE_REUSED`" in tasks
     implement = skill("implement")
     assert "sdd-tasks" in implement and "sdd-research" in implement
     assert "never auto-select a BUILD or UAT" in implement
     assert "original selection" in implement and "resume" in implement
+    assert "`NEEDS_PREREQUISITES`" in implement and "`NEEDS_EVIDENCE`" in implement
     research = skill("research")
     assert "Mode takes precedence over the task ID" in research
     assert "`FEASIBLE`" in research and "`UNRESOLVED`" in research
     assert "STRICTLY READ-ONLY elsewhere" in research
+    for rendered_text in (tasks, implement, research):
+        for forbidden in (
+            "ask the Harness to invoke",
+            "On a request from",
+            "Keep the current Implement request open",
+        ):
+            assert forbidden.lower() not in rendered_text.lower()
 
 
 def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None:
@@ -164,8 +171,8 @@ def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None
     assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
     assert "Reproduce before classifying" in text
     assert "false UAT evidence" in text
-    assert "- **Append Corrective Work**: `sdd-converge`" in rendered.content
-    assert "- **Start a New Requirement**: `sdd-specify`" in rendered.content
+    assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
+    assert "## Handoffs" not in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content
 
 

@@ -57,6 +57,21 @@ class DoWhileStep(StepBase):
                 ),
             )
 
+        on_exhausted = config.get("on_exhausted", "complete")
+        if on_exhausted not in ("complete", "fail"):
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={
+                    "condition": condition,
+                    "max_iterations": max_iterations,
+                    "loop_type": "do-while",
+                },
+                error=(
+                    f"Do-while step {config.get('id', '?')!r}: 'on_exhausted' must "
+                    f"be 'complete' or 'fail', got {on_exhausted!r}."
+                ),
+            )
+
         # Always execute body at least once; the engine layer evaluates
         # `condition` after each iteration to decide whether to loop.
         return StepResult(
@@ -146,6 +161,24 @@ class DoWhileStep(StepBase):
                 errors.append(
                     f"Do-while step {config.get('id', '?')!r}: "
                     f"'max_iterations' must be an integer >= 1."
+                )
+        on_exhausted = config.get("on_exhausted", "complete")
+        if on_exhausted not in ("complete", "fail"):
+            errors.append(
+                f"Do-while step {config.get('id', '?')!r}: "
+                "'on_exhausted' must be 'complete' or 'fail'."
+            )
+        if "progress_key" in config and config["progress_key"] is not None:
+            pk = config["progress_key"]
+            if not isinstance(pk, str) or "{{" not in pk:
+                errors.append(
+                    f"Do-while step {config.get('id', '?')!r}: "
+                    "'progress_key' must be a string containing at least one '{{ }}' expression."
+                )
+            elif condition_has_malformed_expression_block(pk):
+                errors.append(
+                    f"Do-while step {config.get('id', '?')!r}: "
+                    "'progress_key' contains an unclosed '{{' expression block."
                 )
         if "steps" not in config:
             # This step's own docstring promises "The first invocation always

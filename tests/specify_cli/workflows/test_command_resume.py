@@ -98,6 +98,35 @@ steps:
         assert resumed["run_id"] == rid
         assert resumed["status"] == "paused"
 
+    def test_recorded_gate_requires_the_pending_id_and_rejects_invalid_answers(self, project_dir):
+        wf = self._write_wf(
+            project_dir, self._WF.replace("    message:", "    record_decisions: true\n    message:", 1),
+            "recorded-gate",
+        )
+        started = json.loads(
+            self._invoke(project_dir, ["workflow", "run", str(wf), "--json"]).stdout
+        )
+        rid = started["run_id"]
+        gate_id = started["gate"]["gate_id"]
+        path = project_dir / ".sdd" / "workflows" / "runs" / rid / "state.json"
+        checkpoint = path.read_bytes()
+        for response in ("no-equals", "other-id=approve", f"{gate_id}=unknown"):
+            bad = self._invoke(
+                project_dir, ["workflow", "resume", rid, "--gate-response", response, "--json"]
+            )
+            assert bad.exit_code == 1
+            assert not bad.stdout and "Error:" in bad.stderr
+            assert path.read_bytes() == checkpoint
+        approved = self._invoke(
+            project_dir, ["workflow", "resume", rid, "--gate-response", f"{gate_id}=approve", "--json"]
+        )
+        assert approved.exit_code == 0, approved.stderr
+        assert json.loads(approved.stdout)["status"] == "completed"
+        state = json.loads(path.read_bytes())
+        assert state["step_results"]["ask"]["output"]["decisions"] == [
+            {"gate_id": gate_id, "choice": "approve", "question": "Review"}
+        ]
+
     def test_resume_json_step_exception_reports_failed_run(self, project_dir):
         wf = self._write_wf(project_dir, self._WF_RAISE, "raise")
         rid = json.loads(

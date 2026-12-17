@@ -76,6 +76,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-wf-accept",
         "sdd-wf-deliver",
         "sdd-wf-explore",
+        "sdd-wf-govern",
         "sdd-wf-refactor",
         "sdd-wf-speckit",
     ]

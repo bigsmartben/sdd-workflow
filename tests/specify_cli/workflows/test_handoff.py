@@ -284,6 +284,31 @@ class TestEngineHandoff:
 
 
 class TestContracts:
+    def test_outcome_schema_defines_domain_result_and_forbids_routing_directives(self):
+        import re
+
+        outcome_schema = json.loads(
+            (CONTRACTS / "step-outcome.schema.json").read_text(encoding="utf-8")
+        )
+        assert outcome_schema["required"] == [
+            "request_id",
+            "status",
+            "output",
+            "evidence",
+            "error",
+        ]
+        result_schema = outcome_schema["properties"]["result"]
+        null_branch, obj_branch = result_schema["oneOf"]
+        assert null_branch == {"type": "null"}
+        assert obj_branch["required"] == ["outcome"]
+        pattern = re.compile(obj_branch["properties"]["outcome"]["pattern"])
+        for valid in ("COMPLETE", "NEEDS_EVIDENCE", "NEEDS_PLANNING", "FEASIBLE", "INFEASIBLE", "RATIFIED"):
+            assert pattern.fullmatch(valid), valid
+        for invalid in ("CALL_RESEARCH", "INVOKE_TASKS", "GOTO_SPECIFY", "RUN_NEXT", "lowercase", ""):
+            assert not pattern.fullmatch(invalid), invalid
+        for routing_key in ("next_skill", "next_command", "next_step", "dispatch", "invoke", "target_skill"):
+            assert obj_branch["properties"][routing_key] is False
+
     def test_request_and_outcome_match_schemas(self, project_dir):
         jsonschema = pytest.importorskip("jsonschema")
         request_schema = json.loads(

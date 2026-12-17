@@ -12,8 +12,12 @@ description: "Traceable work-package template for the frozen Specify contract"
 - [quickstart.md](./quickstart.md)
 
 **Authority**: Specify defines what must be delivered. Task translates that
-frozen contract into independently deliverable, verifiable work. Implement
-chooses the technical approach, repository paths, and testing mechanisms.
+frozen contract into independently deliverable, verifiable work and owns the
+task graph (`T###`, `Mode`, `Refs`, `Depends`, `Done when`, `Contract Coverage`;
+Converge may only append a `Convergence` phase). Implement chooses the technical
+approach, repository paths, and testing mechanisms, and exclusively owns task
+completion checkboxes (`- [ ]` / `- [X]`). Workflow run continuation belongs to
+Engine checkpoints under `.sdd/workflows/runs/`, never to `tasks.md`.
 
 **Task types**:
 - `[RESEARCH]`: evidence needed to resolve a material question (optional)
@@ -91,8 +95,10 @@ Implement MUST leave a failed or blocked UAT task unchecked.
 
 ## Research evidence
 
-<!-- Omit when unused. Keep citations outside task descriptions. Use one row
-per question and consumer set. Preserve prior evidence on refresh. -->
+<!-- Omit when unused. Keep citations outside task descriptions. Record durable
+domain citations and findings only (never runtime continuation pointers or
+workflow session state). Use one row per question and consumer set. Preserve
+prior evidence on refresh. -->
 | Consumers | Research ID or reuse | Subject and refs | Snapshot, anchor and version/date | Finding and decision |
 |-----------|----------------------|------------------|----------------------------------|----------------------|
 | [consumer IDs] | [ID or reuse] | [question and refs] | [source and scope] | [pending or evidenced conclusion, chosen approach or blocker] |

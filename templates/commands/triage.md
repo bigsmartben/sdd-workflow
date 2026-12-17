@@ -1,12 +1,5 @@
 ---
 description: Triage human acceptance findings against the frozen feature contract. Record, reproduce, classify, and root-cause each finding in acceptance.md without changing business code or the contract.
-handoffs:
-  - label: Append Corrective Work
-    agent: speckit.converge
-    prompt: Append corrective work for the approved fix findings in acceptance.md
-  - label: Start a New Requirement
-    agent: speckit.specify
-    prompt: Specify the new requirement drafted in acceptance.md
 script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks --template acceptance-template
 ---
 
@@ -135,24 +128,38 @@ For every `MISSING` and `DEFECT` finding:
 
 Keep each proposal within the contract. Do not bundle unrelated refactoring.
 
-### 7. Prepare hand-offs
+### 7. Record non-fix dispositions
 
-- `SPEC_CONFORMING`: write a self-contained new requirement draft suitable as
-  input to `sdd-wf-deliver`. Do not edit the contract.
-- `UNSPECIFIED`: write the precise clarification questions.
-- `SUSPENDED`: list the information needed to resume.
+- `SPEC_CONFORMING`: write a self-contained new requirement draft in
+  `acceptance.md` without editing the contract.
+- `UNSPECIFIED`: write the precise clarification questions in `acceptance.md`.
+- `SUSPENDED`: list the information needed to resume reproduction.
 
 ### 8. Summarize
 
 Fill the session summary table. Leave every Verification section unfilled;
 verification happens after the fix. Report:
 
+- domain outcome (`FIX_REQUIRED`, `NO_FIX_REQUIRED`, or `BLOCKED`) and canonical
+  disposition summary (`fix` when at least one finding has disposition `fix`,
+  otherwise `none`), identically regardless of caller;
 - the path to `acceptance.md` and evidence;
 - counts per class and the IDs with disposition `fix`;
 - any finding whose classification depends on an open question.
 
-When a workflow request asks for a textual result, supply exactly `fix` when at
-least one finding has disposition `fix`; otherwise supply exactly `none`.
+## Domain Result Contract
+
+Produce identical domain results for the same inputs and repository state
+regardless of caller; never branch on caller identity, invoke another Skill,
+start or advance a workflow run, or emit routing fields (`next_skill`,
+`next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
+
+- `FIX_REQUIRED`: at least one reproduced finding was classified `MISSING` or
+  `DEFECT` (disposition `fix`); textual summary token `fix`.
+- `NO_FIX_REQUIRED`: zero findings have disposition `fix` (`SPEC_CONFORMING`,
+  `UNSPECIFIED`, or `SUSPENDED` only); textual summary token `none`.
+- `BLOCKED`: prerequisite contract artifacts or `tasks.md` are missing or
+  unparseable.
 
 ## Guardrails
 

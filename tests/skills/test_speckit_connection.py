@@ -44,8 +44,8 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     def bind():
         guard("bind", token, run)
 
-    def complete(request):
-        return workflow("complete", run, "--request", request["request_id"], "--status", "completed")
+    def complete(request, *args):
+        return workflow("complete", run, "--request", request["request_id"], "--status", "completed", *args)
 
     def check_stop(request):
         before = state.read_bytes()
@@ -69,7 +69,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    assert complete(implement)["status"] == "completed"
+    assert complete(implement, "--result", '{"outcome":"COMPLETE"}')["status"] == "completed"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 

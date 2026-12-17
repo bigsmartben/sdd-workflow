@@ -299,14 +299,21 @@ Append to the **end** of `tasks.md`, per the append contract:
   contract, Constitution authority, and tasks."**
 - Include the summary counts of what was checked.
 
-### 8. Provide Next Actions (Handoff)
+### 8. Domain Result Contract
 
-- On `tasks_appended`: state how many tasks were appended under which phase, and
-  recommend running `__SPECKIT_COMMAND_IMPLEMENT__` to complete them and
-  re-execute the original mapped `[UAT]` tasks after corrective work. Note that
-  a follow-up converge run will find fewer or no remaining items.
-- On `existing_tasks_pending`: recommend running
-  `__SPECKIT_COMMAND_IMPLEMENT__` only for the exact existing task IDs listed;
-  do not ask the user to run a duplicate Convergence task.
-- On `converged`: recommend proceeding to review / opening a PR. No further implement pass
-  is needed for this feature's specified scope and Constitution principles and boundaries.
+Produce identical domain results for the same inputs and repository state
+regardless of caller; never branch on caller identity, invoke another Skill,
+start or advance a workflow run, or emit routing fields (`next_skill`,
+`next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
+
+- `TASKS_APPENDED` (`tasks_appended`): state how many `[BUILD]` tasks were
+  appended under which `Convergence` phase in `tasks.md` and which existing
+  mapped `[UAT]` task IDs remain pending re-execution (owned by
+  `__SPECKIT_COMMAND_IMPLEMENT__`).
+- `EXISTING_TASKS_PENDING` (`existing_tasks_pending`): list the exact existing
+  unchecked or failed task IDs (owned by `__SPECKIT_COMMAND_IMPLEMENT__`)
+  without appending duplicate Convergence tasks.
+- `CONVERGED` (`converged`): report zero remaining gaps against the frozen
+  Specify contract, Constitution principles and boundaries, and `tasks.md`.
+- `BLOCKED`: prerequisite contract artifacts or `tasks.md` are missing or
+  structurally invalid.

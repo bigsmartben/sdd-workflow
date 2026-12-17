@@ -1113,7 +1113,7 @@ class TestExpressions:
         from specify_cli.workflows.expressions import _REGISTERED_FILTERS
 
         assert set(_REGISTERED_FILTERS) == {
-            "default",
+            "default", "get",
             "join",
             "map",
             "contains",
@@ -2665,6 +2665,14 @@ steps:
         assert str(review) in out
         assert result.status == StepStatus.COMPLETED
         assert result.output["choice"] == "approve"
+
+    @pytest.mark.parametrize("response", ["v1.2.3", "1", "reject"])
+    def test_text_gate_prompt_preserves_release_labels_and_named_rejection(self, monkeypatch, response):
+        from specify_cli.workflows.step.gate import GateStep
+
+        answers = iter(["", response])
+        monkeypatch.setattr("builtins.input", lambda _: next(answers))
+        assert GateStep._prompt("Enter the baseline.", ["reject"], allow_text=True) == response
 
     def test_interactive_prompt_rejects_non_decimal_digit(self, monkeypatch, capsys):
         """A Unicode digit int() can't parse — e.g. the superscript '²', which

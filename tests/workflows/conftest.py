@@ -40,7 +40,10 @@ def bundled_review(monkeypatch, project_dir):
         tty = False
 
         def execute_command(self, config, context):
-            commands.append(config["command"])
+            command = config["command"]
+            commands.append(command)
+            if command == "speckit.implement":
+                return StepResult(StepStatus.COMPLETED, output={"result": {"outcome": "COMPLETE"}})
             return StepResult(status=StepStatus.COMPLETED)
 
         def approve_previous_review(message, options):

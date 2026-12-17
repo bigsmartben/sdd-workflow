@@ -12,11 +12,20 @@ can register step types or expression functions.
   shared across concurrent workers; keep them stateless and keep run data
   in `StepContext` or the engine's persisted occurrence records.
 - `command` and `prompt` return a paused Harness request, never a subprocess.
-  `gate` prompts only in interactive mode or reads a declared verdict input;
-  `shell` runs explicitly authored shell commands. Core must not add
-  Harness-specific command building or dispatch.
+  They settle from a validated Harness outcome carrying execution status
+  (`completed` or `failed`), raw `output` text, `evidence` paths, and an
+  optional structured domain `result` (`{"outcome": "<CODE>", ...}`). Steps
+  may declare `outcomes` to require a specific set of domain outcome codes,
+  and the handoff layer rejects routing instructions disguised as domain
+  results. `gate` prompts only in interactive mode or reads a declared verdict
+  input; `shell` runs explicitly authored shell commands. Core must not add
+  Harness-specific command building, dispatch, or SDD business rules.
 - `if`, `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`
   use the execution tree for branching, iteration, scoped calls, and replay.
+  `switch` supports `on_unmatched: fail` so unexpected outcomes cannot fall
+  through silently. `while` and `do-while` support `on_exhausted: fail` and
+  persisted `progress_key` checks so non-converging loops terminate
+  deterministically across interruptions and resumes.
   The engine checkpoints the bound child definition and private inputs
   before executing a call. Imported definitions are not live dependencies
   once bound. Preserve scoped results during resume.

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import _commands as cli
+
+if TYPE_CHECKING:
+    from .step.gate import GateResponse
 
 
 def resume_run(
@@ -13,6 +16,7 @@ def resume_run(
     *,
     json_output: bool,
     outcome: dict[str, Any] | None = None,
+    gate_response: GateResponse | None = None,
 ) -> None:
     """Resume *run_id*, optionally settling its pending request, and report."""
     from .engine import RunState, WorkflowEngine
@@ -59,7 +63,9 @@ def resume_run(
 
     try:
         with cli._stdout_to_stderr_when(json_output):
-            if outcome is None:
+            if gate_response is not None:
+                state = engine.resume(run_id, inputs or None, outcome=outcome, gate_response=gate_response)
+            elif outcome is None:
                 state = engine.resume(run_id, inputs or None)
             else:
                 state = engine.resume(run_id, inputs or None, outcome=outcome)

@@ -24,6 +24,12 @@ def _filter_default(value: Any, default_value: Any = "") -> Any:
     return value
 
 
+def _filter_get(value: Any, key: str) -> Any:
+    if not isinstance(key, str):
+        raise ValueError("get: expected a string key")
+    return value.get(key) if isinstance(value, dict) else None
+
+
 def _filter_join(value: Any, separator: str = ", ") -> str:
     """Join a list into a string with *separator*.
 
@@ -302,6 +308,7 @@ def call_form_ok(spec: FilterSpec, arg_count: int, has_parens: bool) -> bool:
 
 FILTER_TABLE: Mapping[str, FilterSpec] = MappingProxyType({
     "default": FilterSpec(_filter_default, 0, 1, "default or default('x')"),
+    "get": FilterSpec(_filter_get, 1, 1, "get('key')"),
     "join": FilterSpec(_filter_join, 1, 1, "join('sep')"),
     "map": FilterSpec(_filter_map, 1, 1, "map('attr')"),
     "contains": FilterSpec(_filter_contains, 1, 1, "contains('s')"),

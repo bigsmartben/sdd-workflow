@@ -23,16 +23,26 @@ arguments, never evaluate a string as a shell command.
      work and evidence. Reconcile any unreported result before acting.
      Perform only outstanding work. For command requests invoke the named
      Skill with its args, for prompt requests follow the resolved prompt.
-     Stay within this request even if a Skill suggests another handoff.
+     Stay within this request even if a Skill reports a gap or suggests
+     another handoff; never invoke another Skill inside this request.
      Verify actual outcomes. Supply requested textual results via UTF-8
-     `--output-file <file>` and repeat `--evidence <path>` for artifacts. Attach evidence on every successful scenario request.
+     `--output-file <file>`, structured JSON domain results (`{"outcome": ...}`)
+     via `--result-file <file>` or `--result '<json>'` when the step or Skill
+     produces one, and repeat `--evidence <path>` for artifacts. Attach evidence
+     on every successful scenario request.
      Run `ENGINE workflow complete <run_id> --request <request_id> --status completed --json`
-     only on verified success. On known failure report `--status failed --error "<reason>"`.
+     when the Skill executed within its boundaries (including when its domain
+     outcome reports a gap such as `NEEDS_EVIDENCE` or `INFEASIBLE`). On
+     execution, tool, or protocol failure report `--status failed --error "<reason>"`.
      Read next even on nonzero exit or lost reply. Never replay a stale ID.
    - **gate** — Present the message, evidence and all options. Wait for a
-     real human reply. Match step ID and scope in the saved definition to
-     its verdict_input and root input mapping. Pass only that answer with
-     `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
+     real human reply. When the gate reports `allow_text: true`, collect the text
+     requested in its message or the user's named rejection. If the gate
+     returns a `gate_id`, pass the answer for exactly that occurrence with
+     `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`. Read the current gate again
+     before asking or answering a later question. For a gate without `gate_id`,
+     match its step ID and scope in the saved definition to the verdict input
+     and root mapping, then use `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
      Rebind and immediately inspect next.
    - **resume** — Explain the error or interruption. Retry deliberately
      with `ENGINE workflow resume <run_id> --json` only after resolving it.

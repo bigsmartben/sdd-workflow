@@ -22,6 +22,16 @@ def workflow_complete(
         "--output-file",
         help="UTF-8 file whose text becomes the step's output (max 1 MiB).",
     ),
+    result_json: str | None = cli.typer.Option(
+        None,
+        "--result",
+        help="Structured JSON domain result object declaring 'outcome'.",
+    ),
+    result_file: Path | None = cli.typer.Option(
+        None,
+        "--result-file",
+        help="UTF-8 JSON file containing the structured domain result (max 1 MiB).",
+    ),
     evidence: list[str] | None = cli.typer.Option(
         None, "--evidence", help="Path to an artifact the work produced (repeatable)."
     ),
@@ -39,9 +49,19 @@ def workflow_complete(
 
     err = cli._error_console(json_output)
     try:
+        if result_json is not None and result_file is not None:
+            raise HandoffError("Specify at most one of --result or --result-file.")
         output = read_output_file(output_file) if output_file is not None else None
+        raw_result = (
+            read_output_file(result_file) if result_file is not None else result_json
+        )
         outcome = build_outcome(
-            request_id, status, output=output, evidence=evidence or (), error=error
+            request_id,
+            status,
+            output=output,
+            result=raw_result,
+            evidence=evidence or (),
+            error=error,
         )
     except HandoffError as exc:
         err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")

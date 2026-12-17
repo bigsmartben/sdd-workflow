@@ -1,13 +1,5 @@
 ---
 description: Create a specification and pending UAT baseline, including a binding HTML prototype for every UI or interaction change.
-handoffs:
-  - label: Build Task Work Packages
-    agent: speckit.tasks
-    prompt: Translate the frozen specification, applicable prototype, and UAT contract into work packages
-  - label: Clarify Spec Requirements
-    agent: speckit.clarify
-    prompt: Clarify specification requirements
-    send: true
 script: scripts/python/resolve_template.py spec-template --json
 ---
 

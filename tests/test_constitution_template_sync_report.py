@@ -134,3 +134,18 @@ def test_constitution_enforces_brownfield_evidence_coverage_gate():
     assert "do **not** write `.sdd/memory/constitution.md`" in normalized
     assert "evidence coverage summary" in normalized
     assert "greenfield" in normalized
+
+
+def test_constitution_is_decoupled_from_research_dispatch():
+    content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
+    normalized = " ".join(content.split())
+
+    for outcome in ("`RATIFIED`", "`UNCHANGED`", "`NEEDS_EVIDENCE`", "`NEEDS_DECISION`", "`BLOCKED`"):
+        assert outcome in normalized
+    assert "regardless of producer" in normalized
+    for forbidden in (
+        "The Harness owns dispatch",
+        "through the Harness",
+        "Resume at this step after Research returns",
+    ):
+        assert forbidden.lower() not in normalized.lower()

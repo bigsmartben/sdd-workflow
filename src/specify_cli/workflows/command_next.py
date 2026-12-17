@@ -78,9 +78,11 @@ def workflow_next(
         if gate.get("options"):
             options = ", ".join(cli._escape_markup(o) for o in gate["options"])
             cli.console.print(f"Options: {options}")
-        cli.console.print(
-            f"Decide with: [cyan]workflow resume {rid} --input <name>=<choice>[/cyan]"
-        )
+        if gate_id := gate.get("gate_id"):
+            response = f"--gate-response {cli._escape_markup(gate_id)}=<choice>"
+        else:
+            response = "--input <name>=<choice>"
+        cli.console.print(f"Decide with: [cyan]workflow resume {rid} {response}[/cyan]")
     elif kind == "resume":
         if action.get("error"):
             cli.console.print(f"[red]Error:[/red] {cli._escape_markup(action['error'])}")

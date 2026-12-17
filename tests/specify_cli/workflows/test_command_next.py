@@ -25,12 +25,13 @@ def _next(project_dir: Path, run_id: str) -> dict:
     return json.loads(result.stdout)
 
 
-def _complete(project_dir: Path, run_id: str, request_id: str) -> dict:
+def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
+    result_args = ["--result", '{"outcome":"COMPLETE"}'] if request["skill"] == "sdd-implement" else []
     result = _invoke(
         project_dir,
         [
-            "workflow", "complete", run_id, "--request", request_id,
-            "--status", "completed", "--json",
+            "workflow", "complete", run_id, "--request", request["request_id"],
+            "--status", "completed", *result_args, "--json",
         ],
     )
     return json.loads(result.stdout)
@@ -51,7 +52,7 @@ def test_interrupted_harness_continues_from_next(project_dir):
         seen.append(action["type"])
         if action["type"] == "request":
             assert action["request"] == run.get("request") or run.get("request") is None
-            run = _complete(project_dir, run_id, action["request"]["request_id"])
+            run = _complete(project_dir, run_id, action["request"])
         elif action["type"] == "gate":
             assert action["gate"]["options"] == ["approve", "reject"]
             run = json.loads(

@@ -1,14 +1,5 @@
 ---
 description: Translate the frozen Specify contract into traceable, dependency-ordered work packages in tasks.md.
-handoffs:
-  - label: Analyze For Consistency
-    agent: speckit.analyze
-    prompt: Run a project analysis for consistency
-    send: true
-  - label: Implement Project
-    agent: speckit.implement
-    prompt: Start the implementation in phases
-    send: true
 script: scripts/python/setup_tasks.py --json
 ---
 
@@ -76,8 +67,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 4. **Derive work packages**:
    - Apply Research planning below after source validation. Read existing
      `tasks.md` before assigning IDs. On reruns match unchanged obligations
-     by exact refs and outcome, retaining IDs, completion and evidence. For an Implement handoff use incremental
-     planning only, even when the original template predates research.
+     by exact refs and outcome, retaining IDs, completion and evidence. When the
+     input specifies incremental prerequisite gaps or affected task IDs against
+     an existing `tasks.md`, apply incremental prerequisite updates only, even
+     when the existing file predates research.
    - Translate user stories and requirements into independently deliverable
      outcomes in priority order.
    - Use `[BUILD]` tasks for delivery obligations and `[UAT]` tasks for one
@@ -139,10 +132,10 @@ validate the combined result. Do not regenerate unrelated phases.
 1. Match each material unknown to frozen refs and a stable subject (boundary,
    module or decision question). Inspect relevant snapshots in
    `.sdd/memory/research/` and `<FEATURE_DIR>/research/` even if absent from
-   `AVAILABLE_DOCS`. Treat them as evidence only. Verify cited anchors,
-   versions, applicable constraints and scope against current sources. Read
-   only what is needed for verification. Never derive requirements or
-   prescribe implementation from these sources.
+   `AVAILABLE_DOCS`, regardless of which producer created them. Treat them as
+   evidence only. Verify cited anchors, versions, applicable constraints and
+   scope against current sources. Read only what is needed for verification.
+   Never derive requirements or prescribe implementation from these sources.
 2. Record sufficient evidence in the Research evidence section of `tasks.md`
    against its consumers. For partial, stale or conflicting evidence isolate
    the disputed or missing facts. A missing snapshot alone does not justify
@@ -156,25 +149,40 @@ validate the combined result. Do not regenerate unrelated phases.
    constraints. Link BUILD to it via `Depends`. Research may depend on prior
    research, never on delivery. Keep UAT dependencies BUILD-only.
 
-### Incremental planning
+### Incremental prerequisite updates
 
-On a request from `__SPECKIT_COMMAND_IMPLEMENT__`, check the original selection,
-affected IDs, refs, observed blocker and evidence against the current file.
-For a matching pending question reuse the existing ID. For a completed answer
-that has gone stale, retain its history and add one refresh linked to its
-prior evidence. When a finding leads to TECH, make the evaluation depend on
-the investigation and the affected BUILD depend on the evaluation.
-Replace only affected pending dependency edges, updating
-their evidence links and order notes. If fresh evidence resolves the gap,
-return its citation without adding work. Preserve all other tasks, IDs,
-checkboxes, UAT records and evidence. Revalidate the whole graph and coverage
-before applying the delta. On conflict leave the file intact and report the
-blocker. Return changed IDs, prerequisite edges and citations to the Harness
-for the same invocation. Do not start another workflow or fan out handoffs.
+When `$ARGUMENTS` specifies incremental evidence gaps or affected task IDs
+against an existing `tasks.md` (regardless of caller identity), check the
+supplied selection, affected IDs, refs, observed blocker and evidence against
+the current file. For a matching pending question reuse the existing ID. For a
+completed answer that has gone stale, retain its history and add one refresh
+linked to its prior evidence. When a finding leads to TECH, make the evaluation
+depend on the investigation and the affected BUILD depend on the evaluation.
+Replace only affected pending dependency edges, updating their evidence links
+and order notes. If fresh verified evidence already resolves the gap, record
+its citation in `tasks.md` without adding work (`outcome: "EVIDENCE_REUSED"`).
+Preserve all other tasks, IDs, checkboxes, UAT records and evidence. Revalidate
+the whole graph and coverage before applying the delta. On conflict leave the
+file intact and report `outcome: "BLOCKED"`. Never invoke another Skill,
+identify a caller, or start or advance a workflow run.
+
+## Domain Result Contract
+
+Produce identical domain results in standalone and workflow invocations (never
+include routing directives such as `next_skill`):
+
+- `TASKS_READY`: `tasks.md` was generated or incrementally updated; include
+  `changed_tasks`, `updated_edges`, `reused_evidence`, and any pending
+  `research_tasks` (`[{id, mode, question, refs, done_when}]`).
+- `EVIDENCE_REUSED`: existing verified snapshots resolved the incremental gap
+  and were cited in `tasks.md` without adding new `[RESEARCH]` tasks.
+- `BLOCKED`: missing, contradictory, or unresolvable contract/graph state
+  prevented writing `tasks.md`; include exact `blockers` and source locations.
 
 ## Completion Report
 
-Output path to generated tasks.md and summary:
+Output path to generated tasks.md, domain outcome (`TASKS_READY`,
+`EVIDENCE_REUSED`, or `BLOCKED`), and summary:
 - Total task count
 - Task count by `[RESEARCH]`, `[BUILD]` and `[UAT]`, with reused evidence and gaps
 - Task count per user story and cross-story work

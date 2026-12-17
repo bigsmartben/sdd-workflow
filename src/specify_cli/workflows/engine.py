@@ -25,6 +25,7 @@ import yaml
 
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
+from .step.gate import GateResponse, resolve_choice
 
 
 # -- Safe parsing ---------------------------------------------------------
@@ -430,6 +431,10 @@ def _validate_steps(
         # names at both initial run and resume. Only check a non-empty string;
         # malformed shapes are already reported by ``GateStep.validate()``.
         if step_type == "gate":
+            if inside_fan_out and step_config.get("record_decisions") is True:
+                errors.append(
+                    f"Gate step {step_id!r}: 'record_decisions' is not supported inside fan-out templates."
+                )
             verdict_input = step_config.get("verdict_input")
             if isinstance(verdict_input, str) and verdict_input:
                 if inside_fan_out:
@@ -1098,6 +1103,7 @@ class WorkflowEngine:
         inputs: dict[str, Any] | None = None,
         *,
         outcome: dict[str, Any] | None = None,
+        gate_response: GateResponse | None = None,
     ) -> RunState:
         """Resume a paused or failed workflow run.
 
@@ -1110,7 +1116,8 @@ class WorkflowEngine:
         ``outcome`` is a Harness result built by
         :func:`~specify_cli.workflows.handoff.build_outcome`. It must settle
         the run's pending step request; otherwise ``HandoffError`` is raised
-        before the run state changes.
+        before the run state changes. A gate response must name the current
+        gate occurrence and is validated before it can settle that occurrence.
         """
         from ..file_helper import FileHelper
 
@@ -1122,10 +1129,11 @@ class WorkflowEngine:
         with FileHelper(self.project_root) as files:
             files.stat(storage / "runs" / run_id / "state.json")
             with files.exclusive_lock(storage / f".{run_id}.lock"):
-                return self._resume_locked(run_id, inputs, outcome)
+                return self._resume_locked(run_id, inputs, outcome, gate_response)
 
     def _resume_locked(
         self, run_id: str, inputs: dict[str, Any] | None, outcome: dict[str, Any] | None,
+        gate_response: GateResponse | None,
     ) -> RunState:
         state = RunState.load(run_id, self.project_root)
         self._execution_state.set(state)
@@ -1136,6 +1144,11 @@ class WorkflowEngine:
         if state.status not in (RunStatus.PAUSED, RunStatus.FAILED):
             msg = f"Cannot resume run {run_id!r} with status {state.status.value!r}."
             raise ValueError(msg)
+
+        if gate_response is not None:
+            if inputs or outcome is not None:
+                raise ValueError("A gate response must be submitted by itself.")
+            gate_response = self._validate_gate_response(state, gate_response)
 
         # Load the workflow definition — try the persisted copy in the
         # run directory first so resume works even if the original
@@ -1206,6 +1219,7 @@ class WorkflowEngine:
                 step_offset=step_offset,
                 rebind=bool(inputs),
                 handoff=outcome,
+                gate_response=gate_response,
             )
         except KeyboardInterrupt:
             state.status = RunStatus.PAUSED
@@ -1238,6 +1252,7 @@ class WorkflowEngine:
         step_offset: int = 0,
         rebind: bool = False,
         handoff: dict[str, Any] | None = None,
+        gate_response: GateResponse | None = None,
     ) -> None:
         """Execute or resume the persisted tree (legacy indices adapt once)."""
         from ._execution import Execution, active_step, new_execution
@@ -1248,7 +1263,9 @@ class WorkflowEngine:
             state.save()
         context.steps = deepcopy(state.execution.get("initial", {}))
         tree = state.execution["sequence"]
-        executor = Execution(self, state, registry, rebind=rebind, handoff=handoff)
+        executor = Execution(
+            self, state, registry, rebind=rebind, handoff=handoff, gate_response=gate_response,
+        )
         try:
             outcome, error = executor.run(
                 tree, context, (state.workflow_id,), root=True
@@ -1259,6 +1276,22 @@ class WorkflowEngine:
                 state.current_step_id = active[2]
         state.status = RunStatus.RUNNING if outcome == "completed" else RunStatus(outcome)
         state.error = error
+
+    @staticmethod
+    def _validate_gate_response(state: RunState, response: GateResponse) -> GateResponse:
+        from ._execution import active_step
+
+        active = active_step(state.execution) if state.execution is not None else None
+        record = (active[1].get("result") or {}) if active is not None else {}
+        output = record.get("output", {})
+        if record.get("type") != "gate" or not response.gate_id or output.get("gate_id") != response.gate_id:
+            raise ValueError("The gate response does not match the pending gate. Read workflow next.")
+        if not isinstance(response.choice, str):
+            raise ValueError("A gate response must be text.")
+        choice = resolve_choice(response.choice, output["options"], output.get("allow_text", False))
+        if choice is None:
+            raise ValueError("Invalid gate response. Submit a displayed option or the requested text.")
+        return GateResponse(response.gate_id, choice)
 
     def _resolve_inputs(
         self,

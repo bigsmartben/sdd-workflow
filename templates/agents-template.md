@@ -25,8 +25,8 @@
 
 ## Agent Collaboration & Responsibility Boundaries
 
-- **Engine vs. Harness**: The Core workflow engine owns deterministic state transitions, checkpoints, and gates. Agents execute requested Skills, perform repository work, run verification, and report actual outcomes through the handoff protocol (`workflow run` / `next` / `complete` / `resume`; see `docs/workflows/cli.md` at the pinned source in `.sdd/core.json`).
-- **Human governance gate**: Present gate prompts (`review-spec`) and options verbatim to the user and submit only the user's explicit decision. Never approve, reject, or resolve ambiguous requirements on the user's behalf.
+- **Engine vs. Harness**: Scenario workflows (`sdd-wf-govern`, `sdd-wf-explore`, `sdd-wf-deliver`, `sdd-wf-refactor`, `sdd-wf-accept`, `sdd-wf-speckit`) and the Core workflow engine own cross-Skill sequencing, bounded evidence loops, checkpoints, and human gates. Atomic Skills remain single-responsibility and caller-neutral: Agents execute the requested Skill, perform repository work, run verification, and report domain outcomes through the handoff protocol (`workflow run` / `next` / `complete` / `resume`; see `docs/workflows/cli.md` at the pinned source in `.sdd/core.json`).
+- **Human governance gate**: Present gate prompts (`review-spec`, `review-governance`, `review-triage`, etc.) and options verbatim to the user and submit only the user's explicit decision. Never approve, reject, or resolve ambiguous requirements on the user's behalf.
 - **SDD phase ownership**:
   - `__SPECKIT_COMMAND_SPECIFY__` freezes requirements and UAT (`spec.md`, `quickstart.md`). Any UI or interaction change also requires a binding `prototype.html`. Only a justified `NOT_APPLICABLE` permits its absence.
   - `__SPECKIT_COMMAND_TASKS__` derives traceable work packages (`tasks.md`) without prescribing implementation design.

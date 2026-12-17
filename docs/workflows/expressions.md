@@ -33,6 +33,7 @@ This is a dedicated expression language, not full Jinja2 or Python.
 | Filter   | Example                                    | Behavior                                                                                        |
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `default`| `{{ val \| default('fb') }}`               | Fallback for `None` or an empty string                                                                  |
+| `get` | `{{ result \| get('outcome') }}` | Dictionary field, or `None` for a missing key or a non-dictionary value |
 | `join`   | `{{ list \| join(', ') }}`                 | Join list elements into a string                                                                   |
 | `contains`| `{{ text \| contains('sub') }}`           | Substring or membership check                                                                      |
 | `map`    | `{{ list \| map('attr') }}`                | Extract an attribute from each item                                                                |
