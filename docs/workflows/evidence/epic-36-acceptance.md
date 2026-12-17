@@ -36,7 +36,7 @@ final release candidate still needs the `IMPL-08` platform matrix and the
 | E2E Case | Verification Scope | Automated Test / Evidence | Result |
 | --- | --- | --- | --- |
 | `E2E-01` | Hanzi retry lifecycle (`Explore` -> `Specify` -> `Deliver` -> `Accept` -> `Refactor`) on `reference_product`, zero auto-chaining, unchanged `uat.md`, connected traceability bundle | [`test_e2e_01_hanzi_product_lifecycle`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED (scripted outcomes + real engine & `contract_check.py`)** |
-| `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + 5 scenario entries and 12 vertical Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py) | **PASSED** |
+| `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + 5 scenario entries and 12 vertical Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py), [installed Refactor work-package regression](#pr-48-review-regressions) | **PASSED (automated)** |
 | `E2E-03` | Interruption & cross-session recovery across fresh `WorkflowEngine` instances (pre-report, pre-written artifact, gate pending/submitted, replay `HandoffError`, unknown side-effect verification check) | [`test_e2e_03_interruption_and_cross_session_recovery`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
@@ -72,6 +72,23 @@ final release candidate still needs the `IMPL-08` platform matrix and the
 | UAT execution metadata | `test_markdown_uat_execution_fields_are_rejected_consistently` checks valid expectations and rejects execution state in metadata and scenario fields with both validators |
 | Refactor already satisfied | `test_already_satisfied_refactor_passes_the_installed_closeout_validator` exercises the installed check-state CLI |
 
+### Results on 2026-12-17
+
+All 20 new regression cases failed against the original PR head (`ed04318ecf71867b4ce70397531df02f98f6de52`).
+Both full suites below included the new regressions and the two wheel tests.
+They ran against repair commit `3fbc9e7cb8700183903eefe6fc106e05c25821e8` in separate checkout-local
+`.venv` environments.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 4 tests -q --tb=short` | **2,694 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,117 passed**, 176 skipped |
+
+An earlier Windows run with eight workers reported one fan-out checkpoint failure
+in the unchanged Engine composition test. The final four-worker full run passed
+that test. The FileHelper migration guard, Ruff, and `git diff --check` passed
+for the repair. Live Harness verification remains **UNVERIFIED** (`E2E-07`).
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
@@ -80,7 +97,7 @@ The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../te
 1. `wrong-char-retry@v1` (`SPEC`/`FR-001`, `FR-002`, `US1`, `SC-001`, prototype anchor `retry-entry`, expectation-only `UAT-001`, `UAT-002`)
 2. Human `REVIEW_APPROVAL` (`DEC-001`) -> `DELIVERY_AUTHORIZATION` (`DEC-002`) -> task package `T001`
 3. Product build `1.0.0` + `EVD-010` (`UAT_EXECUTION` `PASSED` without editing `v1/uat.md`)
-4. Acceptance finding `F-001` (`DEFECT` / `REPRODUCED` / `FIX`) -> human `FIX_AUTHORIZATION` (`DEC-010`) -> build `1.0.1` + `EVD-020` (`REGRESSION_CHECK` `before_after` `FAILED -> PASSED`) -> `ACCEPTANCE_SIGNOFF` (`DEC-011` `ITEM` granularity)
+4. Acceptance finding `F-001` (`DEFECT` / `REPRODUCED` / `FIX`) -> human `FIX_AUTHORIZATION` (`DEC-010`) -> build `1.0.1` + `EVD-020` (`REGRESSION_CHECK` `before_after` `FAILED -> PASSED`). Human signoff remains pending in this run.
 5. Cross-component refactor `REF-001` (`RESPONSIBILITY_ALIGNMENT`, human `REFACTOR_AUTHORIZATION` `DEC-030`) -> `EVD-030` (`BEHAVIOR_BASELINE`) + `EVD-031` (`REFACTOR_TARGET_CHECK`) on build `refactor-after-1`
 
 ## How to Re-Run Automated Checks & Close Open `UNVERIFIED` Items
