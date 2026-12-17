@@ -279,15 +279,44 @@ The approved spec and UAT hashes matched throughout both runs. The Accept
 sample also exposed a triage guidance gap. The intermittent report was
 written as `finding_nature: PENDING` after the Skill requested a pending or
 unconfirmed nature. The machine state validator returned
-`INVALID_FINDING_NATURE` for that value. Closeout validated F-001 alone and
-preserved the deferred observations in `acceptance.md`, so mixed-batch
-machine-state validation remains open.
+`INVALID_FINDING_NATURE` for that value. That closeout validated F-001 alone
+and preserved the deferred observations in `acceptance.md`. The regression
+below restores the complete mixed state.
 
 The recorded WSL observations now corroborate nine of the ten `HC` cases
 across their stated configurations. `HC-005` remains unverified. The native
 report for this follow-up returned `automatic=false`; it covers the two
 native cases above. Overall `E2E-07` remains **UNVERIFIED** given the remaining
 client and end-to-end coverage gaps.
+
+#### Accept deferred finding state regression
+
+The installed `check-state` regression on
+`d4be384875d6cf6bb5e8b63a659782ae579be982` rejected F-003 with
+`INVALID_FINDING_NATURE`. The fix accepts `PENDING` with `NOT_REPRODUCED`
+or `BLOCKED` evidence and a `CLARIFY` or `DEFER` disposition. The
+scenario-state schema and validator enforce the same rule.
+
+| Scenario | Observed result |
+| --- | --- |
+| Mixed state with only F-001 authorized | The installed validator accepts F-001 with confirmed regression evidence alongside deferred F-002 and F-003. The human reacceptance state remains `PENDING`. |
+| Pending classification with invalid action or reproduction | The validator rejects a pending item marked `FIX` or `NO_CHANGE` and rejects `PENDING` with confirmed reproduction. The Schema also rejects a pending fix. |
+| Replay of real WSL Accept sample `438e59ed` | Rebuilt the mixed state from the saved live findings. The previous validator rejected the identical input and the repaired validator and JSON Schema accepted it. The original state, evidence and recorded `DEC-002` were preserved. |
+| Authorization scope | The same `DEC-002` authorizes F-001 before and after the repair. Both validators reject F-002 and F-003 individually and when requested alongside F-001. |
+
+Both full suites ran against code commit
+`034e654876089bd8ecd34ba624f9229ccfdfd1f6` in separate checkout-local
+`.venv` environments with wheel tests and optional `jsonschema 4.26.0`
+validation enabled.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 build 26200, Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 3 tests -q --tb=short` | **2,715 passed**, 597 skipped |
+| WSL Ubuntu 24.04.5 LTS, Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,138 passed**, 174 skipped |
+
+Ruff, the FileHelper migration guard, Markdownlint and `git diff --check`
+passed. This replay uses the previously recorded live Accept artifacts.
+Overall `E2E-07` remains **UNVERIFIED**.
 
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
