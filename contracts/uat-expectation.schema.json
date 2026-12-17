@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/uat-expectation.schema.json",
+  "title": "SDD Single UAT Expectation Contract",
+  "description": "Expectation-only UAT acceptance baseline (uat.md). Written solely by Specify; Deliver, Accept, and Refactor only reference it. Execution results, evidence, deviations, and human signoff are strictly forbidden.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "artifact",
+    "contract_id",
+    "contract_revision",
+    "scenarios"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "artifact": {"const": "uat-expectation"},
+    "contract_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "contract_revision": {
+      "type": "string",
+      "pattern": "^v[1-9][0-9]*$"
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "uat_id",
+          "title",
+          "role",
+          "preconditions",
+          "actions",
+          "expected_results",
+          "pass_criteria",
+          "requirement_refs",
+          "prototype_refs"
+        ],
+        "properties": {
+          "uat_id": {
+            "type": "string",
+            "pattern": "^UAT-[0-9]{3,}$"
+          },
+          "title": {"type": "string", "minLength": 1},
+          "role": {"type": "string", "minLength": 1},
+          "preconditions": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1}
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "expected_results": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "pass_criteria": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "requirement_refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,})$"
+            }
+          },
+          "prototype_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+            },
+            "description": "Exact data-spec-ref anchors when exercising a REQUIRED UI scope; empty array for non-UI scenarios."
+          },
+          "subjective_judgments": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "description": "Observable cues that must remain reserved for human judgment."
+          },
+          "status": false,
+          "execution_status": false,
+          "actual_result": false,
+          "evidence": false,
+          "evidence_refs": false,
+          "deviation": false,
+          "signoff": false,
+          "verdict": false,
+          "executed_at": false
+        },
+        "additionalProperties": false
+      }
+    },
+    "status": false,
+    "execution_status": false,
+    "actual_result": false,
+    "evidence": false,
+    "evidence_refs": false,
+    "deviation": false,
+    "signoff": false,
+    "verdict": false,
+    "executed_at": false
+  },
+  "additionalProperties": false
+}

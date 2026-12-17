@@ -1,0 +1,78 @@
+{
+  "scenario": "specify",
+  "contract_v1_approved": {
+    "schema_version": "1.0",
+    "contract_id": "wrong-char-retry",
+    "revision": "v1",
+    "lifecycle_state": "APPROVED",
+    "mode": "CREATE",
+    "spec_path": "specs/001-wrong-char-retry/v1/spec.md",
+    "uat_path": "specs/001-wrong-char-retry/v1/uat.md",
+    "prototype": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v1/prototype.html",
+      "anchors": ["retry-entry", "retry-list", "score-keep"]
+    },
+    "ids": {
+      "stories": ["US1"],
+      "requirements": ["FR-001", "FR-002"],
+      "success_criteria": ["SC-001"],
+      "uats": ["UAT-001", "UAT-002"]
+    },
+    "retired_ids": [],
+    "content_digests": {
+      "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+      "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+      "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+    }
+  },
+  "contract_v2_draft": {
+    "schema_version": "1.0",
+    "contract_id": "wrong-char-retry",
+    "revision": "v2",
+    "lifecycle_state": "DRAFT",
+    "mode": "REVISE",
+    "supersedes": "v1",
+    "spec_path": "specs/001-wrong-char-retry/v2/spec.md",
+    "uat_path": "specs/001-wrong-char-retry/v2/uat.md",
+    "prototype": {
+      "applicability": "NOT_APPLICABLE",
+      "reason": "Filter logic runs via backend query parameter on existing list; UI prototype unchanged in this draft."
+    },
+    "ids": {
+      "stories": ["US1", "US2"],
+      "requirements": ["FR-001", "FR-002", "FR-003"],
+      "success_criteria": ["SC-001", "SC-002"],
+      "uats": ["UAT-001", "UAT-002", "UAT-003"]
+    },
+    "retired_ids": [],
+    "content_digests": {
+      "specs/001-wrong-char-retry/v2/spec.md": "sha256:fa37ab283d5dbe8e1b3bdb9d9616cca3a4db17491c320e790a1ee949d64ee5b0",
+      "specs/001-wrong-char-retry/v2/uat.md": "sha256:c65b396abce5bf35f017f97c48dd4053b2a01b0b10012609025cf2c71fff16bc"
+    }
+  },
+  "non_ui_contract": {
+    "schema_version": "1.0",
+    "contract_id": "api-health",
+    "revision": "v1",
+    "lifecycle_state": "DRAFT",
+    "mode": "CREATE",
+    "spec_path": "specs/001-api-health/v1/spec.md",
+    "uat_path": "specs/001-api-health/v1/uat.md",
+    "prototype": {
+      "applicability": "NOT_APPLICABLE",
+      "reason": "Pure JSON CLI diagnostic command with no visual UI or interactive screen changes."
+    },
+    "ids": {
+      "stories": [],
+      "requirements": ["FR-001"],
+      "success_criteria": ["SC-001"],
+      "uats": ["UAT-001"]
+    },
+    "retired_ids": [],
+    "content_digests": {
+      "specs/001-api-health/v1/spec.md": "sha256:bb3c64f3f9fcf16ac3328020be99e25835ec4d1b236c6e4f2e4b075efae56a82",
+      "specs/001-api-health/v1/uat.md": "sha256:49978fe3b6bbe4f60fbd6fcdb23aa35e8ebfbef975d61c9e8f7f35cdb9117820"
+    }
+  }
+}

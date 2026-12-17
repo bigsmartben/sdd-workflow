@@ -68,7 +68,14 @@ def test_wheel_contains_only_core(wheel):
         "commands", "contracts", "scripts", "skills", "templates", "workflows",
     }
     assert {p for p in assets if p.startswith("contracts/")} == {
-        "contracts/step-outcome.schema.json", "contracts/step-request.schema.json",
+        "contracts/asset-ownership.json",
+        "contracts/evidence-record.schema.json",
+        "contracts/human-decision.schema.json",
+        "contracts/requirement-contract.schema.json",
+        "contracts/scenario-state.schema.json",
+        "contracts/step-outcome.schema.json",
+        "contracts/step-request.schema.json",
+        "contracts/uat-expectation.schema.json",
     }
     assert {p for p in assets if p.startswith("workflows/")} == {
         "workflows/entry.md", "workflows/speckit/workflow.yml", "workflows/accept/workflow.yml",
@@ -77,7 +84,7 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
-            "check_prerequisites", "cleanup_check", "common", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
+            "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
@@ -152,6 +159,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         assert resolved["TEMPLATE_CONTENT"] == (
             project / ".sdd" / "templates" / f"{template_name}.md"
         ).read_text(encoding="utf-8")
+    assert (project / ".sdd" / "contracts" / "asset-ownership.json").is_file()
+    assert "validate-contract" in run(
+        "uv", "run", "--no-project", "--python", ">=3.11", "python", "-X", "utf8",
+        ".sdd/scripts/python/contract_check.py", "--help", cwd=project, env=env,
+    )
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
     assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
         "sdd-wf-accept",

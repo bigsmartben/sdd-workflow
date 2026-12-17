@@ -59,6 +59,7 @@ class CoreAssets:
     templates: Path
     scripts: Path
     workflows: Path
+    contracts: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,7 @@ def locate_core_assets() -> CoreAssets:
             templates=core_pack / "templates",
             scripts=core_pack / "scripts",
             workflows=core_pack / "workflows",
+            contracts=core_pack / "contracts",
         )
     root = _repo_root()
     return CoreAssets(
@@ -117,6 +119,7 @@ def locate_core_assets() -> CoreAssets:
         templates=root / "templates",
         scripts=root / "scripts",
         workflows=root / "workflows",
+        contracts=root / "contracts",
     )
 
 
@@ -145,6 +148,21 @@ def plan_core_files(
                 if stat.S_ISREG(mode):
                     rel = src.relative_to(scripts.root).as_posix()
                     planned.append(PlannedFile(f".sdd/scripts/{rel}", scripts.read_bytes(src), mode & 0o777))
+
+        if assets.contracts is not None:
+            with FileHelper(assets.contracts) as contracts:
+                for src in sorted(
+                    contracts.iterdir(
+                        ".", select=lambda name: name.endswith(".json") and not name.startswith("."),
+                    )
+                ):
+                    if stat.S_ISREG(contracts.stat(src).st_mode):
+                        planned.append(
+                            PlannedFile(
+                                f".sdd/contracts/{src.name}",
+                                contracts.read_bytes(src),
+                            )
+                        )
 
         skills = render_skills(assets.commands, version=version)
         names = {skill.name for skill in skills}

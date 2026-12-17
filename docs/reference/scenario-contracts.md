@@ -1,0 +1,205 @@
+# Scenario Contracts Reference
+
+This reference defines the shared artifact, authorization, state, and evidence
+contracts for SDD Workflow's five target scenarios (`explore`, `specify`,
+`deliver`, `accept`, `refactor`) and `govern`. All rules are backed by the
+JSON definitions in `.sdd/contracts/` and checked deterministically by
+`.sdd/scripts/python/contract_check.py`.
+
+## 1. Capability Inventory and Six Asset Categories
+
+`contracts/asset-ownership.json` defines 12 vertical Skills (`sdd-constitution`,
+`sdd-align`, `sdd-research`, `sdd-specify`, `sdd-clarify`, `sdd-checklist`,
+`sdd-tasks`, `sdd-analyze`, `sdd-implement`, `sdd-converge`, `sdd-triage`,
+`sdd-cleanup`) alongside `workflow-engine`, `human`, `explore-experiment`, and
+`external-producer`.
+
+| Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
+| --- | --- | --- | --- |
+| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `.sdd/memory/research/`, `.sdd/memory/domain.md`, `.sdd/contracts/*.json` | Constitution governs principles/phase; research records non-authoritative source evidence; `.sdd/contracts/` is read-only Core policy | `.sdd/memory/domain.md` is strictly isolated to explicit `sdd-align` reads and writes |
+| `requirement_contract` | `specs/<feature>/spec.md`, `prototype.html` (if `REQUIRED`), `uat.md` | Authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
+| `product_implementation` | Target repository source, config, build, and migration paths | Follows target repository layout (`project-layout`); implements approved contracts | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
+| `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests guard regressions; experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
+| `delivery_acceptance_records` | `tasks.md`, `DEC-###`, `EVD-###`, `acceptance.md` (`F-###`), `REF-###` | Version-bound execution records, human decisions, and triage history | Separate from `uat.md` expectations; `tasks.md` forbids runtime continuation pointers |
+| `engine_runtime_state` | `.sdd/workflows/runs/<run_id>/state.json` and `.sdd/workflows/.*.lock` | Single source of truth for workflow execution and deduplication | Writable exclusively by `workflow-engine`; vertical Skills never read/write run state |
+
+### Field-Level Write Ownership on Shared Artifacts
+
+- **`specs/<feature>/uat.md`**: writable only by `sdd-specify` in `DRAFT` or
+  `IN_REVIEW`; Deliver, Accept, and Refactor only reference it; all execution and
+  signoff fields (`status`, `execution_status`, `actual_result`, `evidence`,
+  `evidence_refs`, `deviation`, `signoff`, `verdict`, `executed_at`) are
+  forbidden.
+- **`specs/<feature>/tasks.md`**: `sdd-tasks` owns `task_graph`; `sdd-converge`
+  may only append to the `Convergence` phase; `sdd-implement` exclusively owns
+  completion checkboxes; `sdd-tasks` and `sdd-implement` share
+  `research_evidence_table`; runtime continuation pointers are forbidden.
+- **`specs/<feature>/acceptance.md`**: `sdd-triage` appends new session
+  findings, reproductions, contract comparisons, root causes, proposed fixes,
+  and handoff drafts without rewriting prior sessions or renumbering `F-###`;
+  only a verified `human` records fix authorizations and signoffs; verification
+  results belong in version-bound `EVD-###` evidence records.
+
+## 2. Single UAT Expectation Contract and Test Promotion
+
+`contracts/uat-expectation.schema.json` separates UAT into four layers:
+
+1. **Expectation** (`specs/<feature>/uat.md`): `UAT-###`, role, preconditions,
+   actions, expected results, pass criteria, `requirement_refs`, and exact
+   `prototype_refs` (`[]` when UI is `NOT_APPLICABLE`). Written solely by
+   Specify.
+2. **Methods & fixtures**: stored in `test_assets` referencing `(contract_id,
+   revision, UAT-###)`.
+3. **Execution results & evidence**: stored in `EVD-###` records
+   (`contracts/evidence-record.schema.json`) bound to `product_version`,
+   `contract_ref`, and `environment`. Multiple UAT runs never mutate `uat.md`.
+4. **Human signoff**: stored as an `ACCEPTANCE_SIGNOFF` record
+   (`contracts/human-decision.schema.json`) with `ITEM`, `BATCH`, or `RELEASE`
+   granularity.
+
+Experimental Explore assets (`EXP-###`) transition from `EXPERIMENTAL` to
+`PROMOTED` (`TST-###`) only with an explicit `promotion_record`,
+`desensitized: true`, `method.reproducible: true`, explicit `contract_or_finding_refs`,
+and an explicit CI tier (`routine_ci`, `nightly_ci`, or `manual_release`).
+Retiring a test requires `retirement_reason` or `superseded_by`; valid failing
+tests must never be deleted to hide failures.
+
+## 3. Stable IDs, Scopes, and Cross-Version Traceability
+
+| Prefix | Scope | Example | Rules |
+| --- | --- | --- | --- |
+| `vN` | Per `contract_id` | `v1`, `v2` | Monotonic; `v1 APPROVED` and `v2 DRAFT` coexist; old `APPROVED` becomes `SUPERSEDED` only when replacement is approved |
+| `US#`, `FR-###`, `SC-###`, `UAT-###` | Per `contract_id` | `FR-001`, `UAT-001` | Preserved across revisions for unchanged items; `retired_ids` cannot be recycled |
+| Prototype `data-spec-ref` | Per `contract_id` | `retry-entry` | Lowercase identifier; non-visual anchor linking `spec.md`, `prototype.html`, and `uat.md` |
+| `T###`, `F-###` | Feature / acceptance log | `T001`, `F-001` | Append-only (`max + 1`); never renumbered across iterations or sessions |
+| `EXP-###`, `TST-###`, `DEC-###`, `EVD-###`, `REF-###` | Repository | `DEC-002`, `REF-001` | Repo-unique; `REF-###` supports system-wide refactors without inventing a fake single feature |
+
+`contract_check.py check-traceability` verifies complete reference chains
+(such as `FR-###` -> `data-spec-ref` -> `UAT-###` -> `T###` -> `product_version`
+-> `F-###` -> `EVD-###` -> `TST-###`) and rejects dangling IDs, starting new
+deliveries on `DRAFT`/`SUPERSEDED` revisions, or evaluating a `v1` product build
+against a `v2` contract revision.
+
+## 4. Human Decisions and Minimal Cross-Session Flow
+
+`contracts/human-decision.schema.json` recognizes six non-transferable decision
+kinds:
+
+- `REVIEW_APPROVAL` — approves a requirement contract revision (`v1`), **not**
+  implementation.
+- `DELIVERY_AUTHORIZATION` — authorizes implementation for a specific
+  `APPROVED` revision and scope; requires a matching `REVIEW_APPROVAL`
+  prerequisite with identical `content_digests`. Pass the review record with
+  `--prerequisite` so the validator can verify it.
+- `FIX_AUTHORIZATION` — approves a specific subset (`included` vs `excluded`) of
+  reproduced findings for remediation without changing requirements.
+- `ACCEPTANCE_SIGNOFF` — human acceptance at `ITEM`, `BATCH`, or `RELEASE`
+  granularity (`ITEM`/`BATCH` never implies `RELEASE`).
+- `REFACTOR_AUTHORIZATION` — confirms allowed refactor scope, primary/composite
+  types, and verifiable targets.
+- `GOVERNANCE_DECISION` — ratifies repository delivery phase and major
+  constitution amendments.
+
+Both `actor.actor_kind == "human"` and `source.trust_level == "verified_human"`
+are mandatory. Matching `content_digests` proves artifact bytes did not change,
+but **never** grants authority when the actor is an agent, script, CI job, or
+silent default. Modifying any byte of `spec.md`, `prototype.html`, or `uat.md`
+immediately causes `CONTENT_DIGEST_MISMATCH`.
+
+Minimal cross-session sequence (exercised in
+`tests/fixtures/contracts/minimal_cross_session.json`):
+
+1. Session 1 (`sdd-wf-specify`): `REVIEW_APPROVAL` (`DEC-001`) approves `v1`
+   and ends without generating tasks or writing code.
+2. Session 2 (`sdd-wf-deliver`): `DELIVERY_AUTHORIZATION` (`DEC-002`)
+   references `DEC-001` and starts delivery for `v1` without the first session.
+3. Tampering with `spec.md` or substituting an agent-claimed approval fails
+   `verify-authorization` fail-closed.
+
+## 5. Three-Dimensional State Separation and Shared Run Fields
+
+Step outcomes separate three orthogonal axes:
+
+1. **Engine execution status**: `completed` or `failed` (`contracts/step-outcome.schema.json`).
+2. **Domain outcome** (`result.outcome`): factual state per scenario (`explore`,
+   `specify`, `deliver`, `accept`, `refactor`, `govern`), never encoding routing
+   verbs (`CALL_*`, `INVOKE_*`, `GOTO_*`, `RUN_*`) or routing keys.
+3. **Human decision state**: `NOT_REQUIRED`, `PENDING`, `APPROVED`,
+   `PARTIAL_APPROVED`, `REJECTED`, `REQUEST_CHANGES`, `DEFERRED`, `ABANDONED`,
+   `INVALIDATED`.
+
+Legal and enforced rules in `contracts/scenario-state.schema.json`:
+
+- `(completed, INFEASIBLE, NOT_REQUIRED)` is valid only with executed
+  falsification or verified constraint evidence (`NOT_RUN`/`UNVERIFIABLE`
+  cannot masquerade as `INFEASIBLE`).
+- `(completed, READY_FOR_ACCEPTANCE, PENDING)` and `(completed, VERIFIED,
+  PENDING)` are valid when all required passing evidence exists and human
+  signoff has not yet occurred; `ACCEPTED` requires verified `ACCEPTANCE_SIGNOFF`.
+- `execution_status == "failed"` cannot pair with conclusive outcomes.
+- Shared optional `result` fields (`scope`, `evidence_refs`, `blockers`,
+  `remaining_items`, `recovery_refs`, `progress`, `budget`, `side_effects`,
+  `human_decision_state`) integrate directly with `#35` Engine checkpoints;
+  `side_effects` entries with `status == "unknown"` flag
+  `requires_side_effect_verification: true` before replay.
+- Accept findings separate `finding_nature` (`MISSING`, `DEFECT`,
+  `SPEC_CONFORMING`, `UNSPECIFIED`, `CONTRACT_CONFLICT`, `ENVIRONMENT`),
+  `reproduction_evidence` (`REPORTED`, `REPRODUCED`, `NOT_REPRODUCED`,
+  `BLOCKED`), and `disposition` (`FIX`, `CHANGE_REQUEST`, `CLARIFY`,
+  `ENVIRONMENT_ACTION`, `DEFER`, `NO_CHANGE`).
+
+## 6. Evidence Contract and Shared Verification Evaluation
+
+`contracts/evidence-record.schema.json` requires every key evidence record to
+bind `subject`, `version_binding` (product version, contract revision, live file
+digests), `environment` (`contains_sensitive_data: false`), `input`, `method`,
+`recorded_at`, `execution_status` (`PASSED`, `FAILED`, `FALSIFIED` for
+experiments only, `NOT_RUN`, `UNVERIFIABLE`), and `actual_result`. Consumers
+validate structure, freshness, and binding identically regardless of `producer`.
+Defect regression fixes require `before_after` (`FAILED` -> `PASSED` under
+`comparable_conditions: true`). For `REFACTOR_VERIFIED`, both the linked
+`BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be `PASSED` and match the
+refactor ID and product version under verification. A state declares these
+with `domain_result.scope.object_id` and `product_version` and links the
+records in `domain_result.evidence_refs`. A traceability bundle uses each
+refactor's `refactor_id`, `product_version`, and `evidence_ids`.
+
+**Shared Verification Responsibility Evaluation (Deliver / Accept / Refactor)**:
+Deterministic verification across Deliver, Accept, and Refactor — contract
+integrity, authorization provenance and digest checks, six-category write
+ownership, evidence freshness/before-after/double-baseline checks, and 3D state
+consistency — is consolidated into `.sdd/contracts/*.json` plus
+`.sdd/scripts/python/contract_check.py`. Domain-specific semantic checks (UAT
+execution in Deliver, reproduction and root-cause verification in Accept, and
+equivalence/target judgment in Refactor) stay inside existing vertical
+capabilities and workflow steps rather than pre-creating an extra `sdd-verify`
+Skill before `#39`/`#40`/`#42` execute.
+
+## Deterministic Validation CLI
+
+Run `.sdd/scripts/python/contract_check.py` (read-only; exit `0` when valid,
+`1` with JSON `violations` on stdout, `2` on stderr for unreadable/unsafe
+inputs). `check-state` verifies live file digests for evidence and decisions
+by default.
+
+```bash
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  validate-contract --contract contract.json --uat specs/001/uat.md --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  verify-authorization --decision dec-002.json --required-kind DELIVERY_AUTHORIZATION \
+  --object-id wrong-char-retry --version v1 --prerequisite dec-001.json --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  check-ownership --actor sdd-implement --path specs/001/uat.md --operation write --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  check-evidence --evidence evd-001.json --product-version 1.0.0 --contract-id wrong-char-retry \
+  --contract-revision v1 --require-before-after --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  check-state --state state.json --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  check-traceability --bundle bundle.json --json
+```

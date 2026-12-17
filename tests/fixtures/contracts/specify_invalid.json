@@ -1,0 +1,53 @@
+{
+  "uat_with_execution_fields": {
+    "schema_version": "1.0",
+    "artifact": "uat-expectation",
+    "contract_id": "wrong-char-retry",
+    "contract_revision": "v1",
+    "scenarios": [
+      {
+        "uat_id": "UAT-001",
+        "title": "Retry wrong characters",
+        "role": "Learner",
+        "preconditions": ["Finished quiz"],
+        "actions": ["Click retry"],
+        "expected_results": ["Shows 3 wrong characters"],
+        "pass_criteria": ["Original score stays 7/10"],
+        "requirement_refs": ["FR-001"],
+        "prototype_refs": ["retry-entry"],
+        "status": "PASS"
+      }
+    ]
+  },
+  "recycled_retired_id_contract": {
+    "schema_version": "1.0",
+    "contract_id": "wrong-char-retry",
+    "revision": "v2",
+    "lifecycle_state": "DRAFT",
+    "spec_path": "specs/001-wrong-char-retry/v2/spec.md",
+    "uat_path": "specs/001-wrong-char-retry/v2/uat.md",
+    "prototype": {
+      "applicability": "NOT_APPLICABLE",
+      "reason": "Backend filter update only."
+    },
+    "ids": {
+      "stories": ["US1", "US2"],
+      "requirements": ["FR-001", "FR-002", "FR-003"],
+      "success_criteria": ["SC-001", "SC-002"],
+      "uats": ["UAT-001", "UAT-002", "UAT-003"]
+    },
+    "retired_ids": ["FR-002"],
+    "content_digests": {
+      "specs/001-wrong-char-retry/v2/spec.md": "sha256:fa37ab283d5dbe8e1b3bdb9d9616cca3a4db17491c320e790a1ee949d64ee5b0",
+      "specs/001-wrong-char-retry/v2/uat.md": "sha256:c65b396abce5bf35f017f97c48dd4053b2a01b0b10012609025cf2c71fff16bc"
+    }
+  },
+  "mutate_approved_v1_ownership": {
+    "actor": "sdd-specify",
+    "path": "specs/001-wrong-char-retry/v1/spec.md",
+    "operation": "write",
+    "asset_category": "requirement_contract",
+    "artifact_kind": "spec",
+    "contract_state": "APPROVED"
+  }
+}

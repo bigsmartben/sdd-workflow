@@ -1,0 +1,2047 @@
+#!/usr/bin/env python3
+"""Read-only deterministic validator for SDD five-scenario contracts."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import stat
+import sys
+from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
+from typing import Any, NoReturn
+
+
+def _load_get_repo_root():
+    sys.dont_write_bytecode = True
+    try:
+        from common import get_repo_root
+    except ImportError:  # pragma: no cover - direct execution from unusual cwd
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from common import get_repo_root
+    return get_repo_root
+
+CONTRACT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+REVISION_RE = re.compile(r"^v[1-9][0-9]*$")
+US_RE = re.compile(r"^US[1-9][0-9]*$")
+FR_RE = re.compile(r"^FR-[0-9]{3,}$")
+SC_RE = re.compile(r"^SC-[0-9]{3,}$")
+UAT_RE = re.compile(r"^UAT-[0-9]{3,}$")
+PROTO_ANCHOR_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]*$")
+TASK_RE = re.compile(r"^T[0-9]{3,}$")
+FINDING_RE = re.compile(r"^F-[0-9]{3,}$")
+EXP_RE = re.compile(r"^EXP-[0-9]{3,}$")
+TEST_RE = re.compile(r"^(?:EXP|TST)-[0-9]{3,}$")
+DECISION_RE = re.compile(r"^DEC-[0-9]{3,}$")
+EVIDENCE_RE = re.compile(r"^EVD-[0-9]{3,}$")
+REFACTOR_RE = re.compile(r"^REF-[0-9]{3,}$")
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+RFC3339_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+)
+DOMAIN_OUTCOME_RE = re.compile(r"^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$")
+ROUTING_OUTCOME_PREFIX_RE = re.compile(r"^(?:CALL|INVOKE|GOTO|RUN)_")
+FORBIDDEN_ROUTING_KEYS = frozenset(
+    {"next_skill", "next_command", "next_step", "dispatch", "invoke", "target_skill"}
+)
+FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
+    {
+        "status",
+        "execution_status",
+        "actual_result",
+        "evidence",
+        "evidence_refs",
+        "deviation",
+        "signoff",
+        "verdict",
+        "executed_at",
+    }
+)
+CONTRACT_LIFECYCLE_STATES = frozenset(
+    {"DRAFT", "IN_REVIEW", "APPROVED", "SUPERSEDED", "ABANDONED"}
+)
+DECISION_KINDS = frozenset(
+    {
+        "REVIEW_APPROVAL",
+        "DELIVERY_AUTHORIZATION",
+        "FIX_AUTHORIZATION",
+        "ACCEPTANCE_SIGNOFF",
+        "REFACTOR_AUTHORIZATION",
+        "GOVERNANCE_DECISION",
+    }
+)
+DECISION_VERDICTS = frozenset(
+    {"APPROVE", "PARTIAL_APPROVE", "REJECT", "REQUEST_CHANGES", "DEFER", "ABANDON"}
+)
+ACTOR_KINDS = frozenset({"human", "agent", "script", "ci", "automation"})
+TRUST_LEVELS = frozenset({"verified_human", "unverified", "automated", "silent_default"})
+SIGNOFF_GRANULARITY_RANK = {"ITEM": 1, "BATCH": 2, "RELEASE": 3}
+EVIDENCE_KINDS = frozenset(
+    {
+        "EXPERIMENT_RUN",
+        "UAT_EXECUTION",
+        "REGRESSION_CHECK",
+        "REPRODUCTION",
+        "BEHAVIOR_BASELINE",
+        "REFACTOR_TARGET_CHECK",
+        "SOURCE_INSPECTION",
+    }
+)
+EVIDENCE_STATUSES = frozenset({"PASSED", "FAILED", "FALSIFIED", "NOT_RUN", "UNVERIFIABLE"})
+HUMAN_DECISION_STATES = frozenset(
+    {
+        "NOT_REQUIRED",
+        "PENDING",
+        "APPROVED",
+        "PARTIAL_APPROVED",
+        "REJECTED",
+        "REQUEST_CHANGES",
+        "DEFERRED",
+        "ABANDONED",
+        "INVALIDATED",
+    }
+)
+SCENARIO_OUTCOMES: dict[str, frozenset[str]] = {
+    "explore": frozenset(
+        {"FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE", "BLOCKED", "NEEDS_DECISION", "NEEDS_EVIDENCE"}
+    ),
+    "specify": frozenset(
+        {"CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"}
+    ),
+    "deliver": frozenset(
+        {"READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
+    ),
+    "accept": frozenset(
+        {"VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
+    ),
+    "refactor": frozenset(
+        {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
+    ),
+    "govern": frozenset(
+        {"RATIFIED", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED"}
+    ),
+}
+CONCLUSIVE_OUTCOMES = frozenset(
+    {
+        "FEASIBLE",
+        "CONDITIONALLY_FEASIBLE",
+        "INFEASIBLE",
+        "COMPLETE",
+        "READY_FOR_ACCEPTANCE",
+        "VERIFIED",
+        "CONTRACT_APPROVED",
+        "REFACTOR_VERIFIED",
+    }
+)
+FINDING_NATURES = frozenset(
+    {"MISSING", "DEFECT", "SPEC_CONFORMING", "UNSPECIFIED", "CONTRACT_CONFLICT", "ENVIRONMENT"}
+)
+REPRODUCTION_EVIDENCES = frozenset({"REPORTED", "REPRODUCED", "NOT_REPRODUCED", "BLOCKED"})
+FINDING_DISPOSITIONS = frozenset(
+    {"FIX", "CHANGE_REQUEST", "CLARIFY", "ENVIRONMENT_ACTION", "DEFER", "NO_CHANGE"}
+)
+TEST_LIFECYCLE_STATES = frozenset(
+    {"EXPERIMENTAL", "PROMOTED", "DEPRECATED", "RETIRED", "DISCARDED"}
+)
+CI_TIERS = frozenset({"routine_ci", "nightly_ci", "manual_release"})
+
+_MARKDOWN_UAT_HEADING_RE = re.compile(r"^###\s+(UAT-[0-9]{3,})\b")
+_MARKDOWN_FIELD_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<name>[^*]+)\*\*\s*:\s*(?P<value>.*?)\s*$")
+_DATA_SPEC_REF_RE = re.compile(r"""data-spec-ref\s*=\s*["']([^"']+)["']""")
+_PLACEHOLDER_REASON_RE = re.compile(r"^(?:N/A|TBD|TODO|\[.*\])$", re.IGNORECASE)
+
+
+class ContractIOError(ValueError):
+    """Raised when an input file, path, or JSON payload cannot be safely read."""
+
+
+def _violation(code: str, path: str, message: str) -> dict[str, str]:
+    return {"code": code, "path": path, "message": message}
+
+
+def _result(violations: list[dict[str, str]], **extra: Any) -> dict[str, Any]:
+    return {"valid": not violations, "violations": violations, **extra}
+
+
+def _is_symlink_or_reparse(path: Path) -> bool:
+    info = path.lstat()
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return bool(
+        stat.S_ISLNK(info.st_mode)
+        or (reparse_flag and (getattr(info, "st_file_attributes", 0) & reparse_flag))
+    )
+
+
+def validate_rel_path(name: Any) -> str:
+    if not isinstance(name, str) or not name:
+        raise ContractIOError(f"Expected a non-empty project-relative path: {name!r}")
+    if PureWindowsPath(name).anchor or Path(name).is_absolute():
+        raise ContractIOError(f"Expected a project-relative path, not absolute: {name!r}")
+    if "\\" in name or ":" in name:
+        raise ContractIOError(f"Unsafe path separators in {name!r}")
+    parts = name.split("/")
+    if any(part in {"", ".", ".."} or part.rstrip(" .") != part for part in parts):
+        raise ContractIOError(f"Unsafe path segment in {name!r}")
+    return name
+
+
+def checked_regular_file(root: Path, rel_path: str) -> Path:
+    validate_rel_path(rel_path)
+    current = root
+    if _is_symlink_or_reparse(current):
+        raise ContractIOError(f"Project root is a symlink: {current}")
+    parts = rel_path.split("/")
+    for part in parts[:-1]:
+        current = current / part
+        if _is_symlink_or_reparse(current):
+            raise ContractIOError(f"Linked directory in path: {rel_path}")
+        if not stat.S_ISDIR(current.lstat().st_mode):
+            raise ContractIOError(f"Expected directory before {rel_path}")
+    target = current / parts[-1]
+    if _is_symlink_or_reparse(target):
+        raise ContractIOError(f"Linked file is not allowed: {rel_path}")
+    mode = target.lstat().st_mode
+    if not stat.S_ISREG(mode):
+        raise ContractIOError(f"Expected regular file: {rel_path}")
+    resolved_root = root.resolve()
+    resolved_target = target.resolve()
+    try:
+        resolved_target.relative_to(resolved_root)
+    except ValueError as exc:
+        raise ContractIOError(f"Path escapes project root: {rel_path}") from exc
+    return target
+
+
+def checked_cli_file(project_root: Path, raw_path: str) -> Path:
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        return checked_regular_file(project_root, validate_rel_path(candidate.as_posix()))
+    try:
+        rel = candidate.relative_to(project_root)
+    except ValueError:
+        if not candidate.exists() and not candidate.is_symlink():
+            raise ContractIOError(f"Input file not found: {raw_path}")
+        if _is_symlink_or_reparse(candidate):
+            raise ContractIOError(f"Linked file is not allowed: {raw_path}")
+        if not stat.S_ISREG(candidate.lstat().st_mode):
+            raise ContractIOError(f"Expected regular file: {raw_path}")
+        return candidate
+    return checked_regular_file(project_root, validate_rel_path(rel.as_posix()))
+
+
+def _unique_json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ContractIOError(f"Duplicate JSON key: {key!r}")
+        seen[key] = value
+    return seen
+
+
+def _reject_json_constant(value: str) -> NoReturn:
+    raise ContractIOError(f"Non-standard JSON constant is not allowed: {value}")
+
+
+def load_strict_json(path: Path) -> Any:
+    try:
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_json_pairs,
+            parse_constant=_reject_json_constant,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContractIOError(f"Cannot parse JSON file {path}: {exc}") from exc
+
+
+def sha256_digest(path: Path) -> str:
+    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+
+
+def _parse_rfc3339(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not RFC3339_RE.fullmatch(value):
+        return None
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+
+
+def resolve_project_root(explicit_root: str | None) -> Path:
+    if explicit_root:
+        candidate = Path(explicit_root)
+        if not candidate.exists() and not candidate.is_symlink():
+            raise ContractIOError(f"Project root does not exist: {explicit_root}")
+        if _is_symlink_or_reparse(candidate):
+            raise ContractIOError(f"Project root must not be a symlink: {explicit_root}")
+        if not stat.S_ISDIR(candidate.lstat().st_mode):
+            raise ContractIOError(f"Project root is not a directory: {explicit_root}")
+        return candidate.resolve()
+    root = _load_get_repo_root()(Path(__file__))
+    if _is_symlink_or_reparse(root):
+        raise ContractIOError(f"Project root must not be a symlink: {root}")
+    return root
+
+
+def load_ownership_matrix(project_root: Path) -> dict[str, Any]:
+    installed = project_root / ".sdd" / "contracts" / "asset-ownership.json"
+    if installed.exists() or installed.is_symlink():
+        path = checked_regular_file(project_root, ".sdd/contracts/asset-ownership.json")
+        data = load_strict_json(path)
+    else:
+        repo_contracts = Path(__file__).resolve().parents[2] / "contracts"
+        path = checked_regular_file(repo_contracts, "asset-ownership.json")
+        data = load_strict_json(path)
+    if not isinstance(data, dict) or "capabilities" not in data:
+        raise ContractIOError("Invalid asset-ownership.json structure")
+    return data
+
+
+def _verify_digests_map(
+    project_root: Path,
+    digests: Any,
+    violations: list[dict[str, str]],
+    *,
+    field_path: str,
+    missing_code: str,
+    mismatch_code: str,
+) -> None:
+    if not isinstance(digests, dict) or not digests:
+        violations.append(_violation(missing_code, field_path, f"{field_path} must be a non-empty digest map."))
+        return
+    for rel_path, expected in digests.items():
+        if not isinstance(expected, str) or not DIGEST_RE.fullmatch(expected):
+            violations.append(
+                _violation(mismatch_code, f"{field_path}.{rel_path}", f"Invalid SHA-256 digest format for {rel_path!r}.")
+            )
+            continue
+        try:
+            target = checked_regular_file(project_root, rel_path)
+        except (OSError, ContractIOError) as exc:
+            violations.append(
+                _violation(missing_code, rel_path, f"Bound artifact {rel_path!r} missing or unsafe: {exc}")
+            )
+            continue
+        if target.stat().st_size == 0:
+            violations.append(
+                _violation(missing_code, rel_path, f"Bound artifact {rel_path!r} is empty.")
+            )
+            continue
+        actual = sha256_digest(target)
+        if actual != expected:
+            violations.append(
+                _violation(
+                    mismatch_code,
+                    rel_path,
+                    f"Content digest mismatch for {rel_path!r}: expected {expected}, got {actual}.",
+                )
+            )
+
+
+def _check_markdown_uat(
+    text: str,
+    *,
+    path_label: str,
+    contract_ids: dict[str, set[str]],
+    proto_anchors: set[str],
+    proto_applicable: bool,
+    violations: list[dict[str, str]],
+) -> set[str]:
+    seen_uats: set[str] = set()
+    current_uat: str | None = None
+    body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
+    fence = ""
+    for line_no, raw_line in enumerate(body_no_comments.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", raw_line):
+                fence = ""
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", raw_line)
+        if opening:
+            fence = opening[1]
+            continue
+
+        heading = _MARKDOWN_UAT_HEADING_RE.match(stripped)
+        if heading:
+            uat_id = heading[1]
+            if uat_id in seen_uats:
+                violations.append(
+                    _violation("DUPLICATE_UAT_ID", f"{path_label}:{line_no}", f"Duplicate UAT ID {uat_id!r}.")
+                )
+            seen_uats.add(uat_id)
+            current_uat = uat_id
+            continue
+
+        field = _MARKDOWN_FIELD_RE.match(raw_line)
+        if not field:
+            continue
+        key = field["name"].strip().lower().replace(" ", "_")
+        val = field["value"].strip()
+        if key in FORBIDDEN_UAT_EXECUTION_FIELDS or key in {"baseline_status", "signoff_decision", "actual_results"}:
+            violations.append(
+                _violation(
+                    "UAT_CONTAINS_EXECUTION_STATE",
+                    f"{path_label}:{line_no}",
+                    f"UAT expectation file must not declare execution/signoff field {field['name']!r} (value: {val!r}).",
+                )
+            )
+            continue
+        if current_uat and key == "requirement_refs":
+            refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
+            known = contract_ids["stories"] | contract_ids["requirements"] | contract_ids["success_criteria"]
+            if not refs:
+                violations.append(
+                    _violation("MISSING_REQUIREMENT_REF", f"{path_label}:{line_no}", f"{current_uat} has no Requirement Refs.")
+                )
+            for ref in refs:
+                if ref not in known:
+                    violations.append(
+                        _violation("DANGLING_REFERENCE", f"{path_label}:{line_no}", f"{current_uat} references unknown requirement {ref!r}.")
+                    )
+        elif current_uat and key == "prototype_refs":
+            raw_refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
+            refs = [ref for ref in raw_refs if ref.upper() != "N/A"]
+            if not proto_applicable and refs:
+                violations.append(
+                    _violation("PROTOTYPE_REF_ON_NON_UI", f"{path_label}:{line_no}", f"{current_uat} cites prototype refs {refs!r} while prototype is NOT_APPLICABLE.")
+                )
+            for ref in refs:
+                if ref not in proto_anchors:
+                    violations.append(
+                        _violation("DANGLING_REFERENCE", f"{path_label}:{line_no}", f"{current_uat} references unknown prototype anchor {ref!r}.")
+                    )
+
+    if not seen_uats:
+        violations.append(
+            _violation("MISSING_UAT_SCENARIOS", path_label, "UAT expectation document defines no UAT-### scenarios.")
+        )
+    return seen_uats
+
+
+def _check_json_uat(
+    uat_data: Any,
+    *,
+    path_label: str,
+    contract_id: str,
+    revision: str,
+    contract_ids: dict[str, set[str]],
+    proto_anchors: set[str],
+    proto_applicable: bool,
+    violations: list[dict[str, str]],
+) -> set[str]:
+    seen_uats: set[str] = set()
+    if not isinstance(uat_data, dict):
+        violations.append(_violation("INVALID_UAT_SCHEMA", path_label, "UAT payload must be a JSON object."))
+        return seen_uats
+    if uat_data.get("artifact") != "uat-expectation":
+        violations.append(_violation("INVALID_UAT_SCHEMA", f"{path_label}.artifact", "UAT artifact must equal 'uat-expectation'."))
+    if uat_data.get("contract_id") != contract_id or uat_data.get("contract_revision") != revision:
+        violations.append(
+            _violation(
+                "WRONG_VERSION_REFERENCE",
+                path_label,
+                f"UAT binding ({uat_data.get('contract_id')}, {uat_data.get('contract_revision')}) does not match contract ({contract_id}, {revision}).",
+            )
+        )
+    for forbidden in FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(uat_data):
+        violations.append(
+            _violation("UAT_CONTAINS_EXECUTION_STATE", f"{path_label}.{forbidden}", f"UAT expectation contract must not contain {forbidden!r}.")
+        )
+    scenarios = uat_data.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        violations.append(_violation("MISSING_UAT_SCENARIOS", f"{path_label}.scenarios", "UAT must declare at least one scenario."))
+        return seen_uats
+
+    known_reqs = contract_ids["stories"] | contract_ids["requirements"] | contract_ids["success_criteria"]
+    for idx, scenario in enumerate(scenarios):
+        sp = f"{path_label}.scenarios[{idx}]"
+        if not isinstance(scenario, dict):
+            violations.append(_violation("INVALID_UAT_SCHEMA", sp, "Scenario must be an object."))
+            continue
+        for forbidden in FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(scenario):
+            violations.append(
+                _violation("UAT_CONTAINS_EXECUTION_STATE", f"{sp}.{forbidden}", f"Scenario must not contain execution/signoff field {forbidden!r}.")
+            )
+        uat_id = scenario.get("uat_id")
+        if not isinstance(uat_id, str) or not UAT_RE.fullmatch(uat_id):
+            violations.append(_violation("INVALID_ID", f"{sp}.uat_id", f"Invalid UAT ID: {uat_id!r}."))
+        elif uat_id in seen_uats:
+            violations.append(_violation("DUPLICATE_UAT_ID", f"{sp}.uat_id", f"Duplicate UAT ID {uat_id!r}."))
+        else:
+            seen_uats.add(uat_id)
+        for req_list_key in ("actions", "expected_results", "pass_criteria", "requirement_refs"):
+            items = scenario.get(req_list_key)
+            if not isinstance(items, list) or not items or not all(isinstance(x, str) and x.strip() for x in items):
+                violations.append(_violation("INVALID_UAT_SCHEMA", f"{sp}.{req_list_key}", f"{req_list_key} must be a non-empty string list."))
+        for ref in scenario.get("requirement_refs", []) if isinstance(scenario.get("requirement_refs"), list) else []:
+            if ref not in known_reqs:
+                violations.append(_violation("DANGLING_REFERENCE", f"{sp}.requirement_refs", f"{uat_id or sp} references unknown requirement {ref!r}."))
+        proto_refs = scenario.get("prototype_refs")
+        if not isinstance(proto_refs, list):
+            violations.append(_violation("INVALID_UAT_SCHEMA", f"{sp}.prototype_refs", "prototype_refs must be a list."))
+        else:
+            if not proto_applicable and proto_refs:
+                violations.append(
+                    _violation("PROTOTYPE_REF_ON_NON_UI", f"{sp}.prototype_refs", f"{uat_id or sp} cannot cite prototype_refs when prototype is NOT_APPLICABLE.")
+                )
+            for ref in proto_refs:
+                if ref not in proto_anchors:
+                    violations.append(_violation("DANGLING_REFERENCE", f"{sp}.prototype_refs", f"{uat_id or sp} references unknown prototype anchor {ref!r}."))
+    return seen_uats
+
+
+def validate_contract(
+    project_root: Path,
+    contract_data: Any,
+    *,
+    uat_data: Any = None,
+    uat_markdown: str | None = None,
+    previous_contract: Any = None,
+    verify_digests: bool = True,
+) -> dict[str, Any]:
+    violations: list[dict[str, str]] = []
+    if not isinstance(contract_data, dict):
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "contract", "Contract must be a JSON object."))
+        return _result(violations)
+
+    if contract_data.get("schema_version") != "1.0":
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "schema_version", "schema_version must be '1.0'."))
+    contract_id = contract_data.get("contract_id", "")
+    if not isinstance(contract_id, str) or not CONTRACT_ID_RE.fullmatch(contract_id):
+        violations.append(_violation("INVALID_ID", "contract_id", f"Invalid contract_id: {contract_id!r}."))
+    revision = contract_data.get("revision", "")
+    if not isinstance(revision, str) or not REVISION_RE.fullmatch(revision):
+        violations.append(_violation("INVALID_REVISION", "revision", f"Invalid revision: {revision!r}."))
+    state = contract_data.get("lifecycle_state")
+    if state not in CONTRACT_LIFECYCLE_STATES:
+        violations.append(_violation("INVALID_LIFECYCLE_STATE", "lifecycle_state", f"Unknown lifecycle_state: {state!r}."))
+
+    spec_path = contract_data.get("spec_path")
+    uat_path = contract_data.get("uat_path")
+    for field, val in (("spec_path", spec_path), ("uat_path", uat_path)):
+        try:
+            validate_rel_path(val)
+        except ContractIOError as exc:
+            violations.append(_violation("INVALID_PATH", field, str(exc)))
+
+    proto = contract_data.get("prototype")
+    proto_applicable = False
+    proto_anchors: set[str] = set()
+    proto_path: str | None = None
+    if not isinstance(proto, dict):
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "prototype", "prototype must be an object."))
+    else:
+        app = proto.get("applicability")
+        if app == "REQUIRED":
+            proto_applicable = True
+            proto_path = proto.get("path")
+            try:
+                validate_rel_path(proto_path)
+            except ContractIOError as exc:
+                violations.append(_violation("MISSING_PROTOTYPE", "prototype.path", str(exc)))
+            raw_anchors = proto.get("anchors")
+            if not isinstance(raw_anchors, list) or not raw_anchors:
+                violations.append(_violation("MISSING_PROTOTYPE_ANCHOR", "prototype.anchors", "REQUIRED prototype must declare at least one anchor."))
+            else:
+                for anchor in raw_anchors:
+                    if not isinstance(anchor, str) or not PROTO_ANCHOR_RE.fullmatch(anchor):
+                        violations.append(_violation("INVALID_ID", "prototype.anchors", f"Invalid prototype anchor: {anchor!r}."))
+                    elif anchor in proto_anchors:
+                        violations.append(_violation("DUPLICATE_ID", "prototype.anchors", f"Duplicate prototype anchor: {anchor!r}."))
+                    else:
+                        proto_anchors.add(anchor)
+        elif app == "NOT_APPLICABLE":
+            if "path" in proto and proto["path"] is not None:
+                violations.append(_violation("UNEXPECTED_PROTOTYPE_PATH", "prototype.path", "NOT_APPLICABLE prototype must not define 'path'."))
+            reason = proto.get("reason")
+            if not isinstance(reason, str) or not reason.strip() or _PLACEHOLDER_REASON_RE.fullmatch(reason.strip()):
+                violations.append(_violation("INVALID_PROTOTYPE_EXEMPTION", "prototype.reason", "NOT_APPLICABLE prototype requires a concrete non-placeholder reason."))
+        else:
+            violations.append(_violation("INVALID_CONTRACT_SCHEMA", "prototype.applicability", f"Invalid applicability: {app!r}."))
+
+    ids_block = contract_data.get("ids")
+    parsed_ids: dict[str, set[str]] = {"stories": set(), "requirements": set(), "success_criteria": set(), "uats": set()}
+    id_patterns = {"stories": US_RE, "requirements": FR_RE, "success_criteria": SC_RE, "uats": UAT_RE}
+    if not isinstance(ids_block, dict):
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "ids", "ids block must be an object."))
+    else:
+        for cat, pattern in id_patterns.items():
+            values = ids_block.get(cat)
+            if not isinstance(values, list):
+                violations.append(_violation("INVALID_CONTRACT_SCHEMA", f"ids.{cat}", f"ids.{cat} must be a list."))
+                continue
+            for item in values:
+                if not isinstance(item, str) or not pattern.fullmatch(item):
+                    violations.append(_violation("INVALID_ID", f"ids.{cat}", f"Invalid ID {item!r} in ids.{cat}."))
+                elif item in parsed_ids[cat]:
+                    violations.append(_violation("DUPLICATE_ID", f"ids.{cat}", f"Duplicate ID {item!r} in ids.{cat}."))
+                else:
+                    parsed_ids[cat].add(item)
+
+    retired_raw = contract_data.get("retired_ids", [])
+    retired_set: set[str] = set()
+    if not isinstance(retired_raw, list) or not all(isinstance(x, str) and x.strip() for x in retired_raw):
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "retired_ids", "retired_ids must be a list of non-empty strings."))
+    else:
+        retired_set = set(retired_raw)
+    all_active_ids = parsed_ids["stories"] | parsed_ids["requirements"] | parsed_ids["success_criteria"] | parsed_ids["uats"] | proto_anchors
+    for recycled in sorted(all_active_ids & retired_set):
+        violations.append(_violation("RETIRED_ID_RECYCLED", "retired_ids", f"Retired ID {recycled!r} cannot be reused in active contract IDs."))
+
+    digests = contract_data.get("content_digests")
+    if isinstance(digests, dict):
+        for required_path in (spec_path, uat_path, proto_path if proto_applicable else None):
+            if isinstance(required_path, str) and required_path not in digests:
+                violations.append(_violation("MISSING_CONTENT_DIGEST", f"content_digests.{required_path}", f"content_digests must bind {required_path!r}."))
+    if verify_digests:
+        _verify_digests_map(
+            project_root,
+            digests,
+            violations,
+            field_path="content_digests",
+            missing_code="MISSING_BOUND_ARTIFACT",
+            mismatch_code="CONTENT_DIGEST_MISMATCH",
+        )
+        if isinstance(spec_path, str) and not proto_applicable:
+            try:
+                spec_rel = validate_rel_path(spec_path)
+                sibling_proto = Path(spec_rel).parent.as_posix() + "/prototype.html"
+                sibling_proto = sibling_proto.lstrip("/")
+                if (project_root / sibling_proto).exists() or (project_root / sibling_proto).is_symlink():
+                    violations.append(
+                        _violation("CONFLICTING_PROTOTYPE_FILE", sibling_proto, "prototype.html exists despite NOT_APPLICABLE prototype contract.")
+                    )
+            except ContractIOError:
+                pass
+        if proto_applicable and isinstance(proto_path, str):
+            try:
+                proto_file = checked_regular_file(project_root, proto_path)
+                html = proto_file.read_text(encoding="utf-8")
+                found_anchors = set(_DATA_SPEC_REF_RE.findall(html))
+                for missing_anchor in sorted(proto_anchors - found_anchors):
+                    violations.append(
+                        _violation("MISSING_PROTOTYPE_ANCHOR", proto_path, f"Declared anchor {missing_anchor!r} missing from prototype HTML data-spec-ref attributes.")
+                    )
+            except (OSError, UnicodeDecodeError, ContractIOError):
+                pass
+        if uat_data is None and uat_markdown is None and isinstance(uat_path, str):
+            try:
+                uat_file = checked_regular_file(project_root, uat_path)
+                if uat_file.suffix.lower() == ".json":
+                    uat_data = load_strict_json(uat_file)
+                else:
+                    uat_markdown = uat_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError, ContractIOError):
+                pass
+
+    if uat_data is not None:
+        seen_uats = _check_json_uat(
+            uat_data,
+            path_label=str(uat_path or "uat"),
+            contract_id=str(contract_id),
+            revision=str(revision),
+            contract_ids=parsed_ids,
+            proto_anchors=proto_anchors,
+            proto_applicable=proto_applicable,
+            violations=violations,
+        )
+        if parsed_ids["uats"] and seen_uats != parsed_ids["uats"]:
+            violations.append(
+                _violation(
+                    "UAT_ID_MISMATCH",
+                    str(uat_path or "uat"),
+                    f"UAT IDs in contract {sorted(parsed_ids['uats'])} differ from UAT scenarios {sorted(seen_uats)}.",
+                )
+            )
+    elif uat_markdown is not None:
+        seen_uats = _check_markdown_uat(
+            uat_markdown,
+            path_label=str(uat_path or "uat.md"),
+            contract_ids=parsed_ids,
+            proto_anchors=proto_anchors,
+            proto_applicable=proto_applicable,
+            violations=violations,
+        )
+        if parsed_ids["uats"] and seen_uats != parsed_ids["uats"]:
+            violations.append(
+                _violation(
+                    "UAT_ID_MISMATCH",
+                    str(uat_path or "uat.md"),
+                    f"UAT IDs in contract {sorted(parsed_ids['uats'])} differ from uat.md {sorted(seen_uats)}.",
+                )
+            )
+
+    if previous_contract is not None:
+        if not isinstance(previous_contract, dict):
+            violations.append(_violation("INVALID_CONTRACT_SCHEMA", "previous", "Previous contract must be a JSON object."))
+        else:
+            if previous_contract.get("contract_id") != contract_id:
+                violations.append(_violation("CONTRACT_ID_MISMATCH", "contract_id", "Revised contract_id must match previous contract."))
+            if previous_contract.get("revision") == revision and previous_contract.get("lifecycle_state") == "APPROVED":
+                violations.append(
+                    _violation("MUTATING_APPROVED_REVISION", "revision", f"Cannot modify APPROVED revision {revision!r} in place; create a new revision.")
+                )
+            prev_retired = set(previous_contract.get("retired_ids", []) or [])
+            for recycled in sorted(all_active_ids & prev_retired):
+                violations.append(
+                    _violation("RETIRED_ID_RECYCLED", "retired_ids", f"ID {recycled!r} retired in previous revision cannot be recycled.")
+                )
+            prev_ids = previous_contract.get("ids") or {}
+            prev_all: set[str] = set()
+            for cat in ("stories", "requirements", "success_criteria", "uats"):
+                prev_all.update(prev_ids.get(cat, []) or [])
+            for dropped in sorted(prev_all - (all_active_ids | retired_set)):
+                violations.append(
+                    _violation(
+                        "UNEXPLAINED_ID_REMOVAL",
+                        "ids",
+                        f"Previous ID {dropped!r} was dropped without keeping its stable ID or declaring it in retired_ids.",
+                    )
+                )
+
+    return _result(violations, contract_id=contract_id, revision=revision, lifecycle_state=state)
+
+
+def verify_authorization(
+    project_root: Path,
+    decision_data: Any,
+    *,
+    required_kind: str | None = None,
+    object_id: str | None = None,
+    version: str | None = None,
+    requested_scope: tuple[str, ...] = (),
+    signoff_granularity: str | None = None,
+    prerequisites: tuple[Any, ...] = (),
+    now: datetime | None = None,
+    verify_digests: bool = True,
+) -> dict[str, Any]:
+    violations: list[dict[str, str]] = []
+    if not isinstance(decision_data, dict):
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "decision", "Decision record must be a JSON object."))
+        return _result(violations, already_authorized=False)
+
+    if decision_data.get("schema_version") != "1.0":
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "schema_version", "schema_version must be '1.0'."))
+    decision_id = decision_data.get("decision_id", "")
+    if not isinstance(decision_id, str) or not DECISION_RE.fullmatch(decision_id):
+        violations.append(_violation("INVALID_ID", "decision_id", f"Invalid decision_id: {decision_id!r}."))
+    kind = decision_data.get("decision_kind")
+    if kind not in DECISION_KINDS:
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "decision_kind", f"Unknown decision_kind: {kind!r}."))
+    if required_kind is not None and kind != required_kind:
+        violations.append(_violation("DECISION_KIND_MISMATCH", "decision_kind", f"Expected {required_kind!r}, got {kind!r}."))
+
+    verdict = decision_data.get("verdict")
+    if verdict not in DECISION_VERDICTS:
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "verdict", f"Unknown verdict: {verdict!r}."))
+    elif verdict not in {"APPROVE", "PARTIAL_APPROVE"}:
+        violations.append(_violation("DECISION_NOT_APPROVED", "verdict", f"Decision verdict {verdict!r} does not grant authorization."))
+
+    actor = decision_data.get("actor")
+    if not isinstance(actor, dict) or not isinstance(actor.get("actor_id"), str) or not actor["actor_id"].strip():
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "actor", "Decision actor must identify actor_id, actor_kind, and role."))
+    elif actor.get("actor_kind") != "human":
+        violations.append(
+            _violation(
+                "NON_HUMAN_DECISION_ACTOR",
+                "actor.actor_kind",
+                f"Actor kind {actor.get('actor_kind')!r} cannot approve or sign off; only a human actor may decide.",
+            )
+        )
+
+    source = decision_data.get("source")
+    if not isinstance(source, dict):
+        violations.append(_violation("UNAUTHORIZED_DECISION_SOURCE", "source", "Decision source metadata is missing."))
+    else:
+        trust = source.get("trust_level")
+        channel = source.get("channel")
+        ref = source.get("reference")
+        if (
+            trust != "verified_human"
+            or channel in {"agent_claimed", "automation_default", None}
+            or not isinstance(ref, str)
+            or not ref.strip()
+        ):
+            violations.append(
+                _violation(
+                    "UNAUTHORIZED_DECISION_SOURCE",
+                    "source",
+                    f"Decision source (channel={channel!r}, trust_level={trust!r}) is not a verified human authority.",
+                )
+            )
+
+    if decision_data.get("superseded_by"):
+        violations.append(
+            _violation("DECISION_SUPERSEDED", "superseded_by", f"Decision {decision_id!r} was superseded by {decision_data['superseded_by']!r}.")
+        )
+
+    decided_at = _parse_rfc3339(decision_data.get("decided_at"))
+    if decided_at is None:
+        violations.append(_violation("INVALID_TIMESTAMP", "decided_at", "decided_at must be a valid RFC 3339 timestamp."))
+    expires_raw = decision_data.get("expires_at")
+    if expires_raw is not None:
+        expires_at = _parse_rfc3339(expires_raw)
+        if expires_at is None:
+            violations.append(_violation("INVALID_TIMESTAMP", "expires_at", "expires_at must be a valid RFC 3339 timestamp."))
+        else:
+            ref_now = now or datetime.now(timezone.utc)
+            if expires_at <= ref_now:
+                violations.append(_violation("DECISION_EXPIRED", "expires_at", f"Decision {decision_id!r} expired at {expires_raw}."))
+
+    target = decision_data.get("target")
+    target_digests: dict[str, str] = {}
+    if not isinstance(target, dict):
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "target", "Decision target is required."))
+    else:
+        if object_id is not None and target.get("object_id") != object_id:
+            violations.append(_violation("OBJECT_MISMATCH", "target.object_id", f"Expected object_id {object_id!r}, got {target.get('object_id')!r}."))
+        if version is not None and target.get("version") != version:
+            violations.append(_violation("VERSION_MISMATCH", "target.version", f"Expected version {version!r}, got {target.get('version')!r}."))
+        raw_digests = target.get("content_digests")
+        if verify_digests:
+            _verify_digests_map(
+                project_root,
+                raw_digests,
+                violations,
+                field_path="target.content_digests",
+                missing_code="MISSING_BOUND_ARTIFACT",
+                mismatch_code="CONTENT_DIGEST_MISMATCH",
+            )
+        elif not isinstance(raw_digests, dict) or not raw_digests:
+            violations.append(_violation("MISSING_BOUND_ARTIFACT", "target.content_digests", "target.content_digests must be a non-empty digest map."))
+        if isinstance(raw_digests, dict):
+            target_digests = {str(k): str(v) for k, v in raw_digests.items()}
+
+    scope = decision_data.get("scope")
+    if not isinstance(scope, dict):
+        violations.append(_violation("INVALID_DECISION_SCHEMA", "scope", "Decision scope must be an object."))
+    else:
+        included = scope.get("included")
+        excluded = scope.get("excluded")
+        if not isinstance(included, list) or not included or not all(isinstance(x, str) and x.strip() for x in included):
+            violations.append(_violation("INVALID_DECISION_SCHEMA", "scope.included", "scope.included must be a non-empty list of strings."))
+            included = []
+        if not isinstance(excluded, list) or not all(isinstance(x, str) and x.strip() for x in excluded):
+            violations.append(_violation("INVALID_DECISION_SCHEMA", "scope.excluded", "scope.excluded must be a list of strings."))
+            excluded = []
+        overlap = sorted(set(included) & set(excluded))
+        if overlap:
+            violations.append(_violation("CONFLICTING_AUTHORIZATION_SCOPE", "scope", f"Scope items appear in both included and excluded: {overlap}."))
+        if verdict == "PARTIAL_APPROVE" and "ALL" in included:
+            violations.append(_violation("PARTIAL_APPROVE_CANNOT_CLAIM_ALL", "scope.included", "PARTIAL_APPROVE cannot include 'ALL'."))
+        for item in requested_scope:
+            if item in excluded or ("ALL" not in included and item not in included):
+                violations.append(
+                    _violation("OUT_OF_AUTHORIZED_SCOPE", "scope", f"Requested item {item!r} is outside decision {decision_id!r} scope.")
+                )
+        if kind == "ACCEPTANCE_SIGNOFF":
+            granularity = scope.get("signoff_granularity")
+            if granularity not in SIGNOFF_GRANULARITY_RANK:
+                violations.append(_violation("MISSING_SIGNOFF_GRANULARITY", "scope.signoff_granularity", "ACCEPTANCE_SIGNOFF requires scope.signoff_granularity (ITEM, BATCH, or RELEASE)."))
+            elif signoff_granularity is not None:
+                if signoff_granularity not in SIGNOFF_GRANULARITY_RANK:
+                    violations.append(_violation("INVALID_SIGNOFF_GRANULARITY", "signoff_granularity", f"Unknown required signoff granularity: {signoff_granularity!r}."))
+                elif SIGNOFF_GRANULARITY_RANK[granularity] < SIGNOFF_GRANULARITY_RANK[signoff_granularity]:
+                    violations.append(
+                        _violation(
+                            "SIGNOFF_SCOPE_INSUFFICIENT",
+                            "scope.signoff_granularity",
+                            f"Signoff granularity {granularity!r} does not grant {signoff_granularity!r} acceptance.",
+                        )
+                    )
+
+    if kind == "DELIVERY_AUTHORIZATION":
+        prereq_ids = decision_data.get("prerequisites")
+        if not isinstance(prereq_ids, list) or not prereq_ids or not all(isinstance(x, str) and DECISION_RE.fullmatch(x) for x in prereq_ids):
+            violations.append(
+                _violation("MISSING_REVIEW_APPROVAL", "prerequisites", "DELIVERY_AUTHORIZATION requires prerequisite REVIEW_APPROVAL decision IDs.")
+            )
+        else:
+            prereq_by_id = {
+                p.get("decision_id"): p for p in prerequisites if isinstance(p, dict) and p.get("decision_id")
+            }
+            matched_review = False
+            for pid in prereq_ids:
+                p_doc = prereq_by_id.get(pid)
+                if p_doc is None:
+                    violations.append(_violation("PREREQUISITE_INVALID", "prerequisites", f"Missing prerequisite decision {pid!r}."))
+                    continue
+                p_res = verify_authorization(
+                    project_root,
+                    p_doc,
+                    required_kind="REVIEW_APPROVAL",
+                    object_id=target.get("object_id") if isinstance(target, dict) else None,
+                    version=target.get("version") if isinstance(target, dict) else None,
+                    now=now,
+                    verify_digests=verify_digests,
+                )
+                if not p_res["valid"]:
+                    violations.append(
+                        _violation(
+                            "PREREQUISITE_INVALID",
+                            f"prerequisites.{pid}",
+                            f"Prerequisite REVIEW_APPROVAL {pid!r} is invalid: {p_res['violations'][0]['code']}.",
+                        )
+                    )
+                elif p_doc.get("target", {}).get("content_digests") != target_digests:
+                    violations.append(
+                        _violation(
+                            "CONTENT_DIGEST_MISMATCH",
+                            f"prerequisites.{pid}.target.content_digests",
+                            f"DELIVERY_AUTHORIZATION {decision_id!r} digests do not match REVIEW_APPROVAL {pid!r}.",
+                        )
+                    )
+                else:
+                    matched_review = True
+            if not matched_review:
+                violations.append(
+                    _violation("MISSING_REVIEW_APPROVAL", "prerequisites", "No valid REVIEW_APPROVAL prerequisite matches target version and digests.")
+                )
+
+    return _result(
+        violations,
+        decision_id=decision_id,
+        decision_kind=kind,
+        already_authorized=not violations,
+    )
+
+
+def check_ownership(
+    matrix: dict[str, Any],
+    *,
+    actor: str,
+    path: str,
+    operation: str = "write",
+    asset_category: str | None = None,
+    artifact_kind: str | None = None,
+    field: str | None = None,
+    contract_state: str | None = None,
+) -> dict[str, Any]:
+    violations: list[dict[str, str]] = []
+    if operation not in {"read", "write", "append", "delete"}:
+        raise ContractIOError(f"Unsupported operation {operation!r}; expected read, write, append, or delete.")
+    norm_path = validate_rel_path(path) if path != "project-layout" else path
+    capabilities = matrix.get("capabilities", {})
+    if actor not in capabilities:
+        violations.append(_violation("UNKNOWN_ACTOR", norm_path, f"Unknown actor {actor!r} not in asset-ownership capabilities."))
+        return _result(violations, actor=actor, path=norm_path, operation=operation)
+
+    isolation = matrix.get("isolation_rules", {})
+    align_rule = isolation.get("align_corpus", {})
+    if norm_path == align_rule.get("path") or artifact_kind == "domain_corpus":
+        allowed = align_rule.get("allowed_readers" if operation == "read" else "allowed_writers", [])
+        if actor not in allowed:
+            violations.append(
+                _violation("ALIGN_CORPUS_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Align DSL corpus {norm_path!r}.")
+            )
+
+    asset_categories = matrix.get("asset_categories", {})
+    policy_path = norm_path.casefold() if sys.platform == "win32" else norm_path
+    core_contracts = asset_categories.get("governance", {}).get("artifacts", {}).get("core_contracts", {})
+    is_core_contract_path = any(
+        policy_path == prefix.rstrip("/") or policy_path.startswith(prefix)
+        for prefix in core_contracts.get("paths", [])
+    )
+    if is_core_contract_path and operation != "read" and actor not in core_contracts.get("writers", []):
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} read-only Core contract {norm_path!r}.")
+        )
+
+    engine_rule = isolation.get("engine_runtime_state", {})
+    is_engine_path = (
+        any(
+            policy_path == prefix.rstrip("/") or policy_path.startswith(prefix)
+            for prefix in engine_rule.get("path_prefixes", [])
+        )
+        or (policy_path.startswith(".sdd/workflows/") and policy_path.endswith(".lock"))
+        or asset_category == "engine_runtime_state"
+    )
+    if is_engine_path:
+        checkpoints = asset_categories.get("engine_runtime_state", {}).get("artifacts", {}).get("run_checkpoints", {})
+        allowed = checkpoints.get("readers", []) if operation == "read" else engine_rule.get("allowed_writers", [])
+        if actor not in allowed:
+            violations.append(
+                _violation("ENGINE_STATE_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Engine runtime state {norm_path!r}.")
+            )
+
+    explore_rule = isolation.get("explore_experiment", {})
+    if actor == "explore-experiment" and operation != "read":
+        allowed_prefixes = tuple(explore_rule.get("allowed_write_prefixes", []))
+        is_allowed_explore = (
+            norm_path.startswith(allowed_prefixes)
+            or artifact_kind in {"explore_experiments", "evidence_records"}
+        )
+        if not is_allowed_explore or asset_category in set(explore_rule.get("forbidden_categories", [])) or artifact_kind == "formal_tests":
+            violations.append(
+                _violation(
+                    "EXPERIMENT_ISOLATION_VIOLATION",
+                    norm_path,
+                    f"Explore experiment cannot {operation} non-experimental asset {norm_path!r} ({asset_category or artifact_kind or 'unspecified'}).",
+                )
+            )
+
+    if artifact_kind is None:
+        if norm_path.endswith("/spec.md") or norm_path == "spec.md":
+            artifact_kind = "spec"
+        elif norm_path.endswith("/prototype.html") or norm_path == "prototype.html":
+            artifact_kind = "prototype"
+        elif norm_path.endswith("/uat.md") or norm_path == "uat.md":
+            artifact_kind = "uat_expectation"
+        elif "/checklists/" in f"/{norm_path}":
+            artifact_kind = "checklists"
+        elif norm_path.endswith("/tasks.md") or norm_path == "tasks.md":
+            artifact_kind = "tasks"
+        elif norm_path.endswith("/acceptance.md") or norm_path == "acceptance.md":
+            artifact_kind = "acceptance_findings"
+        elif norm_path == ".sdd/memory/constitution.md":
+            artifact_kind = "constitution"
+        elif norm_path.startswith("tests/explore/"):
+            artifact_kind = "explore_experiments"
+        elif norm_path.startswith(".sdd/memory/research/"):
+            artifact_kind = "research_evidence"
+
+    is_req_contract = asset_category == "requirement_contract" or artifact_kind in {
+        "spec",
+        "prototype",
+        "uat_expectation",
+        "checklists",
+    }
+    if is_req_contract and operation != "read":
+        req_rules = matrix.get("field_ownership", {}).get("requirement_contract", {})
+        forbidden_uat_fields = set(req_rules.get("fields", {}).get("uat_execution_fields", {}).get("forbidden_fields", []))
+        if field in forbidden_uat_fields or (artifact_kind == "uat_expectation" and field == "uat_execution_fields"):
+            violations.append(
+                _violation(
+                    "UAT_EXPECTATION_WRITE_VIOLATION",
+                    norm_path,
+                    f"Execution/signoff field {field!r} cannot be written into UAT expectation contract by any actor.",
+                )
+            )
+        if contract_state in set(req_rules.get("immutable_states", [])):
+            violations.append(
+                _violation(
+                    "IMMUTABLE_APPROVED_REVISION",
+                    norm_path,
+                    f"Contract revision in state {contract_state!r} is immutable; {actor!r} cannot {operation} {norm_path!r}.",
+                )
+            )
+        allowed_req_writers = {
+            "spec": {"sdd-specify", "sdd-clarify"},
+            "prototype": {"sdd-specify"},
+            "uat_expectation": {"sdd-specify"},
+            "checklists": {"sdd-specify", "sdd-clarify", "sdd-checklist"},
+        }
+        kind_key = artifact_kind if artifact_kind in allowed_req_writers else "spec"
+        if actor not in allowed_req_writers[kind_key]:
+            code = "UAT_EXPECTATION_WRITE_VIOLATION" if kind_key == "uat_expectation" else "OWNERSHIP_VIOLATION"
+            violations.append(
+                _violation(code, norm_path, f"Actor {actor!r} cannot {operation} requirement contract artifact {kind_key!r} ({norm_path!r}).")
+            )
+
+    if artifact_kind == "tasks" and operation != "read":
+        if field == "runtime_continuation_pointers":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Runtime continuation pointers must live in Engine checkpoints, never tasks.md.")
+            )
+        elif field == "checkboxes" and actor != "sdd-implement":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-implement' may update task checkboxes, not {actor!r}.")
+            )
+        elif field == "task_graph":
+            if actor == "sdd-converge" and operation != "append":
+                violations.append(
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "sdd-converge may only append to the Convergence phase of tasks.md.")
+                )
+            elif actor not in {"sdd-tasks", "sdd-converge"}:
+                violations.append(
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify task_graph in tasks.md.")
+                )
+        elif field == "convergence_phase" and actor not in {"sdd-tasks", "sdd-converge"}:
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase in tasks.md.")
+            )
+        elif field == "research_evidence_table" and actor not in {"sdd-tasks", "sdd-implement"}:
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence_table in tasks.md.")
+            )
+        elif field is None and actor not in {"sdd-tasks", "sdd-converge", "sdd-implement"}:
+            violations.append(
+                _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.md.")
+            )
+
+    if artifact_kind == "acceptance_findings" and operation != "read":
+        if field in {"fix_authorization", "acceptance_signoff"} and actor != "human":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only a verified human may record {field!r}, not {actor!r}.")
+            )
+        elif field == "verification_results":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Verification execution results belong in version-bound evidence records, not expectation contracts.")
+            )
+        elif actor not in {"sdd-triage", "human"}:
+            violations.append(
+                _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify acceptance.md.")
+            )
+
+    if artifact_kind == "constitution" and operation != "read" and actor != "sdd-constitution":
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-constitution' may update constitution.md, not {actor!r}.")
+        )
+
+    if (artifact_kind == "human_decision" or field == "decision_record") and operation != "read" and actor != "human":
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only a verified human actor may write human decision records, not {actor!r}.")
+        )
+
+    if operation != "read" and asset_category and not violations:
+        cat_spec = asset_categories.get(asset_category, {})
+        artifacts_spec = cat_spec.get("artifacts", {})
+        if artifact_kind and artifact_kind in artifacts_spec:
+            allowed_writers = set(artifacts_spec[artifact_kind].get("writers", []))
+            if actor not in allowed_writers:
+                violations.append(
+                    _violation(
+                        "OWNERSHIP_VIOLATION",
+                        norm_path,
+                        f"Actor {actor!r} lacks write ownership for {asset_category}.{artifact_kind}.",
+                    )
+                )
+        else:
+            cap_writes = set(capabilities[actor].get("writes", []))
+            cat_match = any(
+                entry == asset_category or entry.startswith(f"{asset_category}.")
+                for entry in cap_writes
+            )
+            if not cat_match:
+                violations.append(
+                    _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} lacks write ownership for asset category {asset_category!r}.")
+                )
+
+    return _result(violations, actor=actor, path=norm_path, operation=operation)
+
+
+def check_evidence(
+    project_root: Path,
+    evidence_data: Any,
+    *,
+    product_version: str | None = None,
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    expected_target_refs: tuple[str, ...] = (),
+    expected_os: str | None = None,
+    expected_runtime: str | None = None,
+    require_before_after: bool = False,
+    require_runnable_demo: bool = False,
+    check_promotion: bool = False,
+    verify_files: bool = True,
+) -> dict[str, Any]:
+    """Validate and evaluate evidence reusability without inspecting producer identity."""
+    violations: list[dict[str, str]] = []
+    if not isinstance(evidence_data, dict):
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "evidence", "Evidence record must be a JSON object."))
+        return _result(violations, reusable=False)
+
+    if evidence_data.get("schema_version") != "1.0":
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "schema_version", "schema_version must be '1.0'."))
+    evidence_id = evidence_data.get("evidence_id", "")
+    if not isinstance(evidence_id, str) or not EVIDENCE_RE.fullmatch(evidence_id):
+        violations.append(_violation("INVALID_ID", "evidence_id", f"Invalid evidence_id: {evidence_id!r}."))
+    kind = evidence_data.get("evidence_kind")
+    if kind not in EVIDENCE_KINDS:
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "evidence_kind", f"Unknown evidence_kind: {kind!r}."))
+
+    subject = evidence_data.get("subject")
+    target_refs: list[str] = []
+    if not isinstance(subject, dict) or not isinstance(subject.get("object_id"), str) or not subject["object_id"].strip():
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "subject", "subject.object_id is required."))
+    else:
+        raw_refs = subject.get("target_refs")
+        if not isinstance(raw_refs, list) or not raw_refs or not all(isinstance(x, str) and x.strip() for x in raw_refs):
+            violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "subject.target_refs", "subject.target_refs must be a non-empty list."))
+        else:
+            target_refs = raw_refs
+
+    for ref in expected_target_refs:
+        if ref not in target_refs:
+            violations.append(_violation("SCOPE_MISMATCH", "subject.target_refs", f"Evidence {evidence_id!r} does not cover target ref {ref!r}."))
+
+    binding = evidence_data.get("version_binding")
+    if not isinstance(binding, dict):
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "version_binding", "version_binding is required."))
+    else:
+        pv = binding.get("product_version")
+        if product_version is not None:
+            if not isinstance(pv, dict) or pv.get("version_id") != product_version:
+                actual_pv = pv.get("version_id") if isinstance(pv, dict) else None
+                violations.append(
+                    _violation("VERSION_MISMATCH", "version_binding.product_version", f"Expected product_version {product_version!r}, got {actual_pv!r}.")
+                )
+        cref = binding.get("contract_ref")
+        if contract_id is not None:
+            if not isinstance(cref, dict) or cref.get("contract_id") != contract_id:
+                violations.append(
+                    _violation("CONTRACT_MISMATCH", "version_binding.contract_ref", f"Evidence contract_id does not match {contract_id!r}.")
+                )
+        if contract_revision is not None:
+            if not isinstance(cref, dict) or cref.get("revision") != contract_revision:
+                violations.append(
+                    _violation(
+                        "WRONG_VERSION_REFERENCE",
+                        "version_binding.contract_ref.revision",
+                        f"Expected contract revision {contract_revision!r}, got {cref.get('revision') if isinstance(cref, dict) else None!r}.",
+                    )
+                )
+        if verify_files:
+            if isinstance(cref, dict) and isinstance(cref.get("content_digests"), dict) and cref["content_digests"]:
+                _verify_digests_map(
+                    project_root,
+                    cref["content_digests"],
+                    violations,
+                    field_path="version_binding.contract_ref.content_digests",
+                    missing_code="STALE_EVIDENCE",
+                    mismatch_code="STALE_EVIDENCE",
+                )
+            src_digests = binding.get("source_digests")
+            if isinstance(src_digests, dict) and src_digests:
+                _verify_digests_map(
+                    project_root,
+                    src_digests,
+                    violations,
+                    field_path="version_binding.source_digests",
+                    missing_code="STALE_EVIDENCE",
+                    mismatch_code="STALE_EVIDENCE",
+                )
+
+    env = evidence_data.get("environment")
+    if not isinstance(env, dict):
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "environment", "environment metadata is required."))
+    else:
+        for req_key in ("os", "runtime", "deployment_target", "data_profile"):
+            if not isinstance(env.get(req_key), str) or not env[req_key].strip():
+                violations.append(_violation("INVALID_EVIDENCE_SCHEMA", f"environment.{req_key}", f"environment.{req_key} is required."))
+        if env.get("contains_sensitive_data") is not False:
+            violations.append(_violation("SENSITIVE_DATA_FORBIDDEN", "environment.contains_sensitive_data", "Evidence and test assets must never store sensitive data."))
+        if expected_os is not None and env.get("os") != expected_os:
+            violations.append(_violation("ENVIRONMENT_MISMATCH", "environment.os", f"Expected OS {expected_os!r}, got {env.get('os')!r}."))
+        if expected_runtime is not None and env.get("runtime") != expected_runtime:
+            violations.append(_violation("ENVIRONMENT_MISMATCH", "environment.runtime", f"Expected runtime {expected_runtime!r}, got {env.get('runtime')!r}."))
+
+    inp = evidence_data.get("input")
+    if not isinstance(inp, dict) or not isinstance(inp.get("summary"), str) or not inp["summary"].strip():
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "input", "input.summary is required."))
+    method = evidence_data.get("method")
+    if not isinstance(method, dict) or not isinstance(method.get("command_or_steps"), str) or not method["command_or_steps"].strip():
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "method", "method.command_or_steps is required."))
+    if _parse_rfc3339(evidence_data.get("recorded_at")) is None:
+        violations.append(_violation("INVALID_TIMESTAMP", "recorded_at", "recorded_at must be a valid RFC 3339 timestamp."))
+
+    producer = evidence_data.get("producer")
+    if (
+        not isinstance(producer, dict)
+        or not isinstance(producer.get("producer_kind"), str)
+        or not producer["producer_kind"].strip()
+        or not isinstance(producer.get("producer_id"), str)
+        or not producer["producer_id"].strip()
+    ):
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "producer", "producer metadata requires producer_kind and producer_id."))
+
+    exec_status = evidence_data.get("execution_status")
+    if exec_status not in EVIDENCE_STATUSES:
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "execution_status", f"Invalid execution_status: {exec_status!r}."))
+    elif exec_status == "FALSIFIED" and kind != "EXPERIMENT_RUN":
+        violations.append(_violation("INVALID_FALSIFIED_STATUS", "execution_status", "FALSIFIED status is valid only for EXPERIMENT_RUN evidence."))
+    elif exec_status in {"NOT_RUN", "UNVERIFIABLE"}:
+        violations.append(_violation("EVIDENCE_NOT_EXECUTED", "execution_status", f"Evidence {evidence_id!r} has status {exec_status!r} and cannot verify an outcome."))
+
+    actual = evidence_data.get("actual_result")
+    if not isinstance(actual, dict) or not isinstance(actual.get("summary"), str) or not actual["summary"].strip():
+        violations.append(_violation("INVALID_EVIDENCE_SCHEMA", "actual_result", "actual_result.summary is required."))
+    else:
+        if require_before_after:
+            ba = actual.get("before_after")
+            if (
+                not isinstance(ba, dict)
+                or ba.get("before_status") != "FAILED"
+                or ba.get("after_status") != "PASSED"
+                or ba.get("comparable_conditions") is not True
+            ):
+                violations.append(
+                    _violation(
+                        "INVALID_BEFORE_AFTER_EVIDENCE",
+                        "actual_result.before_after",
+                        "Fix regression evidence must prove before_status='FAILED', after_status='PASSED', and comparable_conditions=true.",
+                    )
+                )
+        if require_runnable_demo:
+            artifacts = actual.get("artifacts")
+            if (
+                actual.get("demo_runnable") is not True
+                or not isinstance(artifacts, list)
+                or not artifacts
+                or exec_status not in {"PASSED", "FALSIFIED"}
+            ):
+                violations.append(
+                    _violation(
+                        "DEMO_NOT_RUNNABLE",
+                        "actual_result.demo_runnable",
+                        "Requested Demo cannot be marked complete without runnable demo_runnable=true, artifacts, and executed outcome.",
+                    )
+                )
+
+    test_asset = evidence_data.get("test_asset")
+    if check_promotion and not isinstance(test_asset, dict):
+        violations.append(_violation("MISSING_TEST_ASSET_METADATA", "test_asset", "test_asset metadata is required for promotion/CI check."))
+    elif isinstance(test_asset, dict):
+        tid = test_asset.get("test_id", "")
+        if not isinstance(tid, str) or not TEST_RE.fullmatch(tid):
+            violations.append(_violation("INVALID_ID", "test_asset.test_id", f"Invalid test_id: {tid!r}."))
+        lstate = test_asset.get("lifecycle_state")
+        if lstate not in TEST_LIFECYCLE_STATES:
+            violations.append(_violation("INVALID_TEST_LIFECYCLE", "test_asset.lifecycle_state", f"Unknown lifecycle_state: {lstate!r}."))
+        ci_disc = test_asset.get("ci_discovery")
+        reverse_imports = test_asset.get("reverse_imports", [])
+        if reverse_imports and lstate == "EXPERIMENTAL":
+            violations.append(
+                _violation("EXPERIMENT_REVERSE_DEPENDENCY", "test_asset.reverse_imports", "Production code must never depend on experimental test assets.")
+            )
+        if lstate == "EXPERIMENTAL" and ci_disc != "excluded":
+            violations.append(
+                _violation("EXPERIMENT_NOT_EXCLUDED_FROM_CI", "test_asset.ci_discovery", "Experimental assets must declare ci_discovery='excluded'.")
+            )
+        if lstate == "PROMOTED":
+            promo = test_asset.get("promotion_record")
+            if (
+                not isinstance(promo, dict)
+                or promo.get("desensitized") is not True
+                or not isinstance(method, dict)
+                or method.get("reproducible") is not True
+                or not isinstance(env, dict)
+                or env.get("contains_sensitive_data") is not False
+                or promo.get("target_ci_tier") not in CI_TIERS
+                or ci_disc != promo.get("target_ci_tier")
+                or not isinstance(promo.get("contract_or_finding_refs"), list)
+                or not promo["contract_or_finding_refs"]
+            ):
+                violations.append(
+                    _violation("INVALID_TEST_PROMOTION", "test_asset.promotion_record", "Promoted test asset requires explicit promotion_record, desensitized data, reproducible method, CI tier, and contract/finding refs.")
+                )
+        if lstate == "RETIRED" and not test_asset.get("retirement_reason") and not test_asset.get("superseded_by"):
+            violations.append(
+                _violation("INVALID_TEST_RETIREMENT", "test_asset.retirement_reason", "Retiring a test asset requires retirement_reason or superseded_by.")
+            )
+
+    reusable = (not violations) and exec_status in {"PASSED", "FALSIFIED"}
+    return _result(
+        violations,
+        evidence_id=evidence_id,
+        evidence_kind=kind,
+        execution_status=exec_status,
+        reusable=reusable,
+    )
+
+
+def _check_routing_cleanliness(domain_result: Any, violations: list[dict[str, str]]) -> None:
+    if not isinstance(domain_result, dict):
+        violations.append(_violation("INVALID_STATE_SCHEMA", "domain_result", "domain_result must be an object."))
+        return
+    outcome = domain_result.get("outcome")
+    if not isinstance(outcome, str) or not outcome.strip():
+        violations.append(_violation("INVALID_STATE_SCHEMA", "domain_result.outcome", "domain_result.outcome is required."))
+    elif ROUTING_OUTCOME_PREFIX_RE.match(outcome) or not DOMAIN_OUTCOME_RE.fullmatch(outcome):
+        violations.append(_violation("ROUTING_DIRECTIVE_FORBIDDEN", "domain_result.outcome", f"Outcome {outcome!r} violates domain outcome rules."))
+
+    stack: list[Any] = [domain_result]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            forbidden = sorted(FORBIDDEN_ROUTING_KEYS.intersection(cur))
+            if forbidden:
+                violations.append(
+                    _violation("ROUTING_DIRECTIVE_FORBIDDEN", "domain_result", f"Routing key(s) forbidden in domain_result: {forbidden}.")
+                )
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+
+
+def _validate_finding_3d(finding: Any, path_prefix: str, violations: list[dict[str, str]]) -> None:
+    if not isinstance(finding, dict):
+        violations.append(_violation("INVALID_FINDING_SCHEMA", path_prefix, "Finding must be an object."))
+        return
+    fid = finding.get("finding_id", "")
+    if not isinstance(fid, str) or not FINDING_RE.fullmatch(fid):
+        violations.append(_violation("INVALID_ID", f"{path_prefix}.finding_id", f"Invalid finding_id: {fid!r}."))
+    nature = finding.get("finding_nature")
+    repro = finding.get("reproduction_evidence")
+    disp = finding.get("disposition")
+    if nature not in FINDING_NATURES:
+        violations.append(_violation("INVALID_FINDING_NATURE", f"{path_prefix}.finding_nature", f"Invalid finding_nature: {nature!r}."))
+    if repro not in REPRODUCTION_EVIDENCES:
+        violations.append(_violation("INVALID_REPRODUCTION_EVIDENCE", f"{path_prefix}.reproduction_evidence", f"Invalid reproduction_evidence: {repro!r}."))
+    if disp not in FINDING_DISPOSITIONS:
+        violations.append(_violation("INVALID_FINDING_DISPOSITION", f"{path_prefix}.disposition", f"Invalid disposition: {disp!r}."))
+    if repro == "NOT_REPRODUCED" and disp == "FIX":
+        violations.append(_violation("FIX_WITHOUT_REPRODUCTION", path_prefix, f"Finding {fid!r} cannot have disposition='FIX' when NOT_REPRODUCED."))
+    if nature == "SPEC_CONFORMING" and disp == "FIX":
+        violations.append(_violation("CHANGE_REQUEST_MASKED_AS_FIX", path_prefix, f"Finding {fid!r} is SPEC_CONFORMING and must become CHANGE_REQUEST/NO_CHANGE/DEFER, not FIX."))
+    if nature in {"UNSPECIFIED", "CONTRACT_CONFLICT"} and disp == "FIX":
+        violations.append(_violation("AMBIGUITY_MASKED_AS_FIX", path_prefix, f"Finding {fid!r} has nature {nature!r} and must route to CLARIFY/DEFER, not FIX."))
+
+
+def _has_bound_refactor_evidence(
+    records_by_id: dict[str, dict[str, Any]],
+    evidence_ids: Any,
+    refactor_id: Any,
+    product_version: Any,
+) -> bool:
+    if (
+        not isinstance(refactor_id, str)
+        or not REFACTOR_RE.fullmatch(refactor_id)
+        or not isinstance(product_version, str)
+        or not product_version.strip()
+        or not isinstance(evidence_ids, list)
+        or not all(isinstance(eid, str) for eid in evidence_ids)
+    ):
+        return False
+
+    passed_kinds = set()
+    for evidence_id in evidence_ids:
+        record = records_by_id.get(evidence_id)
+        if record is None or record.get("execution_status") != "PASSED":
+            continue
+        subject = record.get("subject")
+        if (
+            not isinstance(subject, dict)
+            or subject.get("object_kind") != "refactor_scope"
+            or subject.get("object_id") != refactor_id
+        ):
+            continue
+        binding = record.get("version_binding")
+        version = binding.get("product_version") if isinstance(binding, dict) else None
+        if isinstance(version, dict) and version.get("version_id") == product_version:
+            passed_kinds.add(record.get("evidence_kind"))
+
+    return {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} <= passed_kinds
+
+
+def check_state(project_root: Path, state_data: Any, *, verify_files: bool = True) -> dict[str, Any]:
+    violations: list[dict[str, str]] = []
+    if not isinstance(state_data, dict):
+        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "State payload must be a JSON object."))
+        return _result(violations)
+
+    exec_status = state_data.get("execution_status")
+    if exec_status not in {"completed", "failed"}:
+        violations.append(_violation("INVALID_STATE_SCHEMA", "execution_status", f"Invalid execution_status: {exec_status!r}."))
+
+    domain_result = state_data.get("domain_result")
+    _check_routing_cleanliness(domain_result, violations)
+    outcome = domain_result.get("outcome") if isinstance(domain_result, dict) else None
+
+    scenario = state_data.get("scenario")
+    if scenario is not None:
+        allowed = SCENARIO_OUTCOMES.get(scenario)
+        if allowed is None:
+            violations.append(_violation("UNKNOWN_SCENARIO", "scenario", f"Unknown scenario: {scenario!r}."))
+        elif isinstance(outcome, str) and outcome not in allowed:
+            violations.append(_violation("UNKNOWN_DOMAIN_OUTCOME", "domain_result.outcome", f"Outcome {outcome!r} is not valid for scenario {scenario!r}."))
+
+    human_state = state_data.get("human_decision_state")
+    if human_state is None and isinstance(domain_result, dict):
+        human_state = domain_result.get("human_decision_state")
+    if human_state is not None and human_state not in HUMAN_DECISION_STATES:
+        violations.append(_violation("INVALID_HUMAN_DECISION_STATE", "human_decision_state", f"Unknown human_decision_state: {human_state!r}."))
+
+    if exec_status == "failed" and outcome in CONCLUSIVE_OUTCOMES:
+        violations.append(
+            _violation(
+                "EXECUTION_FAILURE_MASKED_AS_CONCLUSION",
+                "execution_status",
+                f"execution_status='failed' cannot be reported with conclusive domain outcome {outcome!r}.",
+            )
+        )
+
+    evidence_records = state_data.get("evidence_records", [])
+    if not isinstance(evidence_records, list):
+        violations.append(_violation("INVALID_STATE_SCHEMA", "evidence_records", "evidence_records must be a list."))
+        evidence_records = []
+
+    falsified_experiments = 0
+    passed_by_id: dict[str, dict[str, Any]] = {}
+    for idx, ev in enumerate(evidence_records):
+        ev_res = check_evidence(project_root, ev, verify_files=verify_files)
+        ev_status = ev.get("execution_status") if isinstance(ev, dict) else None
+        ev_kind = ev.get("evidence_kind") if isinstance(ev, dict) else None
+        if not ev_res["valid"]:
+            for v in ev_res["violations"]:
+                violations.append(_violation(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"]))
+        else:
+            if ev_status == "PASSED":
+                passed_by_id[ev["evidence_id"]] = ev
+            elif ev_status == "FALSIFIED" and ev_kind == "EXPERIMENT_RUN":
+                falsified_experiments += 1
+
+    if outcome == "INFEASIBLE" and falsified_experiments == 0 and not passed_by_id:
+        violations.append(
+            _violation("UNEXECUTED_MASKED_AS_FALSIFIED", "domain_result.outcome", "INFEASIBLE requires executed falsification or verified constraint evidence, not NOT_RUN/UNVERIFIABLE.")
+        )
+
+    if outcome in {"READY_FOR_ACCEPTANCE", "VERIFIED"} and not passed_by_id:
+        violations.append(
+            _violation("INSUFFICIENT_VERIFICATION_EVIDENCE", "domain_result.outcome", f"{outcome!r} requires at least one passing, non-stale evidence record.")
+        )
+
+    human_decision = state_data.get("human_decision")
+    if outcome == "ACCEPTED":
+        if human_state != "APPROVED" or not isinstance(human_decision, dict):
+            violations.append(
+                _violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "ACCEPTED requires human_decision_state='APPROVED' and a verified ACCEPTANCE_SIGNOFF decision record.")
+            )
+        else:
+            dec_res = verify_authorization(project_root, human_decision, required_kind="ACCEPTANCE_SIGNOFF", verify_digests=verify_files)
+            if not dec_res["valid"]:
+                for v in dec_res["violations"]:
+                    violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", f"human_decision.{v['path']}", v["message"]))
+
+    if outcome == "CONTRACT_APPROVED":
+        if human_state != "APPROVED" or not isinstance(human_decision, dict):
+            violations.append(
+                _violation("UNVERIFIED_CONTRACT_APPROVAL", "human_decision", "CONTRACT_APPROVED requires human_decision_state='APPROVED' and a verified REVIEW_APPROVAL record.")
+            )
+        else:
+            dec_res = verify_authorization(project_root, human_decision, required_kind="REVIEW_APPROVAL", verify_digests=verify_files)
+            if not dec_res["valid"]:
+                for v in dec_res["violations"]:
+                    violations.append(_violation("UNVERIFIED_CONTRACT_APPROVAL", f"human_decision.{v['path']}", v["message"]))
+
+    if outcome == "REFACTOR_VERIFIED":
+        scope = domain_result.get("scope")
+        refactor_id = scope.get("object_id") if isinstance(scope, dict) else None
+        if not _has_bound_refactor_evidence(
+            passed_by_id, domain_result.get("evidence_refs"), refactor_id, state_data.get("product_version"),
+        ):
+            violations.append(
+                _violation(
+                    "INCOMPLETE_REFACTOR_EVIDENCE",
+                    "evidence_records",
+                    "REFACTOR_VERIFIED requires linked passing behavior and target evidence for scope.object_id and product_version.",
+                )
+            )
+
+    side_effects = state_data.get("side_effects")
+    if side_effects is None and isinstance(domain_result, dict):
+        side_effects = domain_result.get("side_effects")
+    requires_side_effect_verification = False
+    if isinstance(side_effects, list):
+        for idx, se in enumerate(side_effects):
+            if isinstance(se, dict) and se.get("status") == "unknown":
+                requires_side_effect_verification = True
+                violations.append(
+                    _violation(
+                        "UNVERIFIED_SIDE_EFFECT",
+                        f"side_effects[{idx}]",
+                        f"Side effect {se.get('idempotency_key')!r} has status='unknown'; verify external state before replaying or completing.",
+                    )
+                )
+
+    findings = state_data.get("findings")
+    if isinstance(findings, list):
+        for idx, finding in enumerate(findings):
+            _validate_finding_3d(finding, f"findings[{idx}]", violations)
+
+    return _result(
+        violations,
+        execution_status=exec_status,
+        outcome=outcome,
+        human_decision_state=human_state,
+        requires_side_effect_verification=requires_side_effect_verification,
+    )
+
+
+def check_traceability(
+    project_root: Path,
+    bundle_data: Any,
+    *,
+    verify_digests: bool = True,
+) -> dict[str, Any]:
+    violations: list[dict[str, str]] = []
+    if not isinstance(bundle_data, dict):
+        violations.append(_violation("INVALID_BUNDLE_SCHEMA", "bundle", "Traceability bundle must be a JSON object."))
+        return _result(violations)
+
+    uats_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for uat in bundle_data.get("uats", []) or []:
+        if isinstance(uat, dict) and uat.get("contract_id") and uat.get("contract_revision"):
+            uats_by_key[(uat["contract_id"], uat["contract_revision"])] = uat
+
+    contracts_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    approved_by_contract: dict[str, list[str]] = {}
+    known_ids_by_key: dict[tuple[str, str], set[str]] = {}
+    global_ids: set[str] = set()
+
+    contracts = bundle_data.get("contracts", []) or []
+    sorted_contracts = sorted(
+        (c for c in contracts if isinstance(c, dict)),
+        key=lambda c: (str(c.get("contract_id", "")), int(str(c.get("revision", "v0"))[1:]) if REVISION_RE.fullmatch(str(c.get("revision", ""))) else 0),
+    )
+    previous_by_id: dict[str, dict[str, Any]] = {}
+    for contract in sorted_contracts:
+        cid = str(contract.get("contract_id", ""))
+        rev = str(contract.get("revision", ""))
+        key = (cid, rev)
+        if key in contracts_by_key:
+            violations.append(_violation("DUPLICATE_CONTRACT_REVISION", f"{cid}.{rev}", f"Duplicate contract revision {key}."))
+            continue
+        contracts_by_key[key] = contract
+        res = validate_contract(
+            project_root,
+            contract,
+            uat_data=uats_by_key.get(key),
+            previous_contract=previous_by_id.get(cid),
+            verify_digests=verify_digests,
+        )
+        previous_by_id[cid] = contract
+        for v in res["violations"]:
+            violations.append(_violation(v["code"], f"contracts[{cid}@{rev}].{v['path']}", v["message"]))
+        if contract.get("lifecycle_state") == "APPROVED":
+            approved_by_contract.setdefault(cid, []).append(rev)
+        ids_set: set[str] = set()
+        for cat in ("stories", "requirements", "success_criteria", "uats"):
+            ids_set.update((contract.get("ids") or {}).get(cat, []) or [])
+        ids_set.update((contract.get("prototype") or {}).get("anchors", []) or [])
+        known_ids_by_key[key] = ids_set
+        global_ids.update(ids_set)
+
+    for cid, revs in approved_by_contract.items():
+        if len(revs) > 1:
+            violations.append(
+                _violation("MULTIPLE_ACTIVE_APPROVED_REVISIONS", f"contracts.{cid}", f"Contract {cid!r} has multiple APPROVED revisions {revs}; mark prior revision SUPERSEDED.")
+            )
+
+    decisions_by_id: dict[str, dict[str, Any]] = {}
+    for dec in bundle_data.get("decisions", []) or []:
+        if not isinstance(dec, dict):
+            continue
+        did = dec.get("decision_id")
+        if not isinstance(did, str) or not DECISION_RE.fullmatch(did):
+            violations.append(_violation("INVALID_ID", "decisions", f"Invalid decision_id: {did!r}."))
+            continue
+        if did in decisions_by_id:
+            violations.append(_violation("DUPLICATE_ID", f"decisions.{did}", f"Duplicate decision_id {did!r}."))
+            continue
+        decisions_by_id[did] = dec
+        global_ids.add(did)
+
+    for did, dec in decisions_by_id.items():
+        prereqs = tuple(decisions_by_id[pid] for pid in dec.get("prerequisites", []) or [] if pid in decisions_by_id)
+        d_res = verify_authorization(project_root, dec, prerequisites=prereqs, verify_digests=verify_digests)
+        if not d_res["valid"] and dec.get("verdict") in {"APPROVE", "PARTIAL_APPROVE"}:
+            for v in d_res["violations"]:
+                violations.append(_violation(v["code"], f"decisions.{did}.{v['path']}", v["message"]))
+
+    for idx, delivery in enumerate(bundle_data.get("deliveries", []) or []):
+        if not isinstance(delivery, dict):
+            continue
+        dp = f"deliveries[{idx}]"
+        cid = delivery.get("contract_id", "")
+        rev = delivery.get("contract_revision", "")
+        contract = contracts_by_key.get((cid, rev))
+        if contract is None:
+            violations.append(_violation("DANGLING_REFERENCE", dp, f"Delivery references missing contract ({cid}, {rev})."))
+        else:
+            lstate = contract.get("lifecycle_state")
+            if lstate == "SUPERSEDED":
+                violations.append(_violation("SUPERSEDED_CONTRACT_FOR_NEW_DELIVERY", dp, f"Cannot start new delivery on SUPERSEDED revision {cid}@{rev}."))
+            elif lstate != "APPROVED":
+                violations.append(_violation("INVALID_CONTRACT_STATE", dp, f"Cannot start delivery on contract in state {lstate!r}; APPROVED required."))
+        did = delivery.get("decision_id")
+        dec = decisions_by_id.get(did) if isinstance(did, str) else None
+        if dec is None:
+            violations.append(_violation("UNAUTHORIZED_DELIVERY", f"{dp}.decision_id", f"Delivery references unknown decision {did!r}."))
+        else:
+            prereqs = tuple(decisions_by_id[pid] for pid in dec.get("prerequisites", []) or [] if pid in decisions_by_id)
+            auth = verify_authorization(
+                project_root,
+                dec,
+                required_kind="DELIVERY_AUTHORIZATION",
+                object_id=cid,
+                version=rev,
+                prerequisites=prereqs,
+                verify_digests=verify_digests,
+            )
+            if not auth["valid"]:
+                for v in auth["violations"]:
+                    violations.append(_violation(v["code"], f"{dp}.{v['path']}", v["message"]))
+
+    products_by_id: dict[str, dict[str, Any]] = {}
+    for pv in bundle_data.get("product_versions", []) or []:
+        if not isinstance(pv, dict) or not isinstance(pv.get("version_id"), str) or not pv["version_id"].strip():
+            violations.append(_violation("INVALID_BUNDLE_SCHEMA", "product_versions", "Product version requires version_id."))
+            continue
+        vid = pv["version_id"]
+        products_by_id[vid] = pv
+        cid = pv.get("contract_id")
+        rev = pv.get("contract_revision")
+        if cid and rev and (cid, rev) not in contracts_by_key:
+            violations.append(_violation("DANGLING_REFERENCE", f"product_versions.{vid}", f"Product {vid!r} references missing contract ({cid}, {rev})."))
+        ddid = pv.get("delivery_decision_id")
+        if ddid and ddid not in decisions_by_id:
+            violations.append(_violation("DANGLING_REFERENCE", f"product_versions.{vid}.delivery_decision_id", f"Missing delivery decision {ddid!r}."))
+
+    task_deps: dict[str, list[str]] = {}
+    for task in bundle_data.get("tasks", []) or []:
+        if not isinstance(task, dict):
+            continue
+        tid = task.get("task_id", "")
+        if not isinstance(tid, str) or not TASK_RE.fullmatch(tid):
+            violations.append(_violation("INVALID_ID", "tasks", f"Invalid task_id: {tid!r}."))
+            continue
+        if tid in task_deps:
+            violations.append(_violation("DUPLICATE_ID", f"tasks.{tid}", f"Duplicate task_id {tid!r}."))
+            continue
+        global_ids.add(tid)
+        cid = task.get("contract_id", "")
+        rev = task.get("contract_revision", "")
+        valid_ids = known_ids_by_key.get((cid, rev))
+        if valid_ids is None:
+            violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}", f"Task {tid!r} references missing contract ({cid}, {rev})."))
+        else:
+            for ref in [*(task.get("refs") or []), *(task.get("uat_refs") or [])]:
+                if ref not in valid_ids:
+                    violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}.refs", f"Task {tid!r} references unknown ID {ref!r} in ({cid}, {rev})."))
+        deps = list(task.get("depends") or [])
+        if tid in deps:
+            violations.append(_violation("TASK_DEPENDENCY_CYCLE", f"tasks.{tid}.depends", f"Task {tid!r} cannot depend on itself."))
+        task_deps[tid] = deps
+
+    for tid, deps in task_deps.items():
+        for dep in deps:
+            if dep not in task_deps:
+                violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}.depends", f"Task {tid!r} depends on missing task {dep!r}."))
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def _has_cycle(node: str) -> bool:
+        if node in visiting:
+            return True
+        if node in visited:
+            return False
+        visiting.add(node)
+        for dep in task_deps.get(node, []):
+            if dep in task_deps and _has_cycle(dep):
+                return True
+        visiting.remove(node)
+        visited.add(node)
+        return False
+
+    for tid in task_deps:
+        if _has_cycle(tid):
+            violations.append(_violation("TASK_DEPENDENCY_CYCLE", f"tasks.{tid}", f"Cycle detected involving task {tid!r}."))
+            break
+
+    seen_findings: set[str] = set()
+    for finding in bundle_data.get("findings", []) or []:
+        if not isinstance(finding, dict):
+            continue
+        fid = str(finding.get("finding_id", ""))
+        if fid in seen_findings:
+            violations.append(_violation("DUPLICATE_ID", f"findings.{fid}", f"Duplicate finding_id {fid!r}."))
+        seen_findings.add(fid)
+        global_ids.add(fid)
+        _validate_finding_3d(finding, f"findings.{fid}", violations)
+        pver = finding.get("product_version")
+        pv_doc = products_by_id.get(pver) if isinstance(pver, str) else None
+        if pver and pv_doc is None:
+            violations.append(_violation("DANGLING_REFERENCE", f"findings.{fid}.product_version", f"Finding {fid!r} references unknown product_version {pver!r}."))
+        cid = finding.get("contract_id")
+        rev = finding.get("contract_revision")
+        if pv_doc and cid and rev and (cid != pv_doc.get("contract_id") or rev != pv_doc.get("contract_revision")):
+            violations.append(
+                _violation(
+                    "WRONG_VERSION_REFERENCE",
+                    f"findings.{fid}.contract_revision",
+                    f"Finding {fid!r} compares product {pver!r} (built for {pv_doc.get('contract_id')}@{pv_doc.get('contract_revision')}) against wrong contract {cid}@{rev}.",
+                )
+            )
+        if cid and rev:
+            valid_ids = known_ids_by_key.get((cid, rev))
+            if valid_ids is None:
+                violations.append(_violation("DANGLING_REFERENCE", f"findings.{fid}", f"Finding {fid!r} references missing contract ({cid}, {rev})."))
+            else:
+                for ref in finding.get("contract_refs", []) or []:
+                    if ref not in valid_ids:
+                        violations.append(_violation("DANGLING_REFERENCE", f"findings.{fid}.contract_refs", f"Finding {fid!r} references unknown contract ID {ref!r}."))
+
+    for exp in bundle_data.get("experiments", []) or []:
+        if isinstance(exp, dict) and isinstance(exp.get("experiment_id"), str):
+            eid = exp["experiment_id"]
+            if not EXP_RE.fullmatch(eid):
+                violations.append(_violation("INVALID_ID", "experiments", f"Invalid experiment_id: {eid!r}."))
+            global_ids.add(eid)
+
+    for ta in bundle_data.get("test_assets", []) or []:
+        if not isinstance(ta, dict) or not isinstance(ta.get("test_id"), str):
+            continue
+        tid = ta["test_id"]
+        global_ids.add(tid)
+        if ta.get("lifecycle_state") == "EXPERIMENTAL":
+            if ta.get("reverse_imports"):
+                violations.append(
+                    _violation("EXPERIMENT_REVERSE_DEPENDENCY", f"test_assets.{tid}.reverse_imports", f"Experimental test asset {tid!r} must not be imported by product code.")
+                )
+            if ta.get("ci_discovery") != "excluded":
+                violations.append(
+                    _violation("EXPERIMENT_NOT_EXCLUDED_FROM_CI", f"test_assets.{tid}.ci_discovery", f"Experimental test asset {tid!r} must declare ci_discovery='excluded'.")
+                )
+
+    for ref_doc in bundle_data.get("refactors", []) or []:
+        if isinstance(ref_doc, dict) and isinstance(ref_doc.get("refactor_id"), str):
+            rid = ref_doc["refactor_id"]
+            if not REFACTOR_RE.fullmatch(rid):
+                violations.append(_violation("INVALID_ID", "refactors", f"Invalid refactor_id: {rid!r}."))
+            global_ids.add(rid)
+
+    ev_by_id: dict[str, dict[str, Any]] = {}
+    for ev in bundle_data.get("evidence_records", []) or []:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("evidence_id", ""))
+        ev_by_id[eid] = ev
+        ev_res = check_evidence(project_root, ev, verify_files=verify_digests)
+        if not ev_res["valid"]:
+            for v in ev_res["violations"]:
+                violations.append(_violation(v["code"], f"evidence_records.{eid}.{v['path']}", v["message"]))
+        vb = ev.get("version_binding") or {}
+        pv_ref = vb.get("product_version")
+        cref = vb.get("contract_ref")
+        if isinstance(pv_ref, dict) and isinstance(pv_ref.get("version_id"), str):
+            pv_doc = products_by_id.get(pv_ref["version_id"])
+            if pv_doc and isinstance(cref, dict):
+                if (cref.get("contract_id"), cref.get("revision")) != (pv_doc.get("contract_id"), pv_doc.get("contract_revision")):
+                    violations.append(
+                        _violation(
+                            "WRONG_VERSION_REFERENCE",
+                            f"evidence_records.{eid}.version_binding",
+                            f"Evidence {eid!r} mixes product {pv_ref['version_id']!r} with wrong contract {cref.get('contract_id')}@{cref.get('revision')}.",
+                        )
+                    )
+        if isinstance(cref, dict):
+            c_key = (cref.get("contract_id"), cref.get("revision"))
+            if c_key not in contracts_by_key:
+                violations.append(_violation("DANGLING_REFERENCE", f"evidence_records.{eid}.contract_ref", f"Evidence {eid!r} references missing contract {c_key}."))
+            else:
+                known_scope = known_ids_by_key[c_key] | global_ids
+                for tref in (ev.get("subject") or {}).get("target_refs", []) or []:
+                    if tref not in known_scope:
+                        violations.append(_violation("DANGLING_REFERENCE", f"evidence_records.{eid}.subject.target_refs", f"Evidence {eid!r} references unknown target {tref!r}."))
+
+    for ref_doc in bundle_data.get("refactors", []) or []:
+        if not isinstance(ref_doc, dict):
+            continue
+        rid = str(ref_doc.get("refactor_id", ""))
+        for cid, rev in ref_doc.get("affected_contracts", []) or []:
+            if (cid, rev) not in contracts_by_key:
+                violations.append(_violation("DANGLING_REFERENCE", f"refactors.{rid}.affected_contracts", f"Refactor {rid!r} references missing contract ({cid}, {rev})."))
+        did = ref_doc.get("decision_id")
+        if not isinstance(did, str) or did not in decisions_by_id:
+            violations.append(_violation("UNAUTHORIZED_REFACTOR", f"refactors.{rid}.decision_id", f"Refactor {rid!r} requires a valid REFACTOR_AUTHORIZATION decision."))
+        else:
+            auth = verify_authorization(
+                project_root,
+                decisions_by_id[did],
+                required_kind="REFACTOR_AUTHORIZATION",
+                object_id=rid,
+                verify_digests=verify_digests,
+            )
+            if not auth["valid"]:
+                for v in auth["violations"]:
+                    violations.append(_violation(v["code"], f"refactors.{rid}.{v['path']}", v["message"]))
+        if ref_doc.get("outcome") == "REFACTOR_VERIFIED" and not _has_bound_refactor_evidence(
+            ev_by_id, ref_doc.get("evidence_ids"), rid, ref_doc.get("product_version"),
+        ):
+            violations.append(
+                _violation("INCOMPLETE_REFACTOR_EVIDENCE", f"refactors.{rid}.evidence_ids", f"Refactor {rid!r} must link passing behavior and target evidence for its product_version.")
+            )
+
+    return _result(
+        violations,
+        contracts_checked=len(contracts_by_key),
+        decisions_checked=len(decisions_by_id),
+        tasks_checked=len(task_deps),
+        findings_checked=len(seen_findings),
+        evidence_checked=len(ev_by_id),
+    )
+
+
+def _emit_json(payload: dict[str, Any]) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True, separators=(",", ":")) + "\n")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    def add_common(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--project-root", help="Explicit project root directory")
+        sub.add_argument("--json", action="store_true", required=True, help="Emit single-line JSON output")
+
+    p_contract = subparsers.add_parser("validate-contract", help="Validate requirement contract and single UAT expectations.")
+    add_common(p_contract)
+    p_contract.add_argument("--contract", required=True, help="Requirement contract JSON path")
+    p_contract.add_argument("--uat", help="Optional UAT expectation path (.json or .md)")
+    p_contract.add_argument("--previous", help="Optional prior revision JSON path")
+    p_contract.add_argument("--no-verify-digests", action="store_true", help="Skip live disk digest checks")
+
+    p_auth = subparsers.add_parser("verify-authorization", help="Verify human decision authority, scope, and content digests.")
+    add_common(p_auth)
+    p_auth.add_argument("--decision", required=True, help="Human decision JSON path")
+    p_auth.add_argument("--required-kind", choices=sorted(DECISION_KINDS))
+    p_auth.add_argument("--object-id")
+    p_auth.add_argument("--version")
+    p_auth.add_argument("--scope", action="append", default=[], help="Requested scope item (repeatable)")
+    p_auth.add_argument("--signoff-granularity", choices=sorted(SIGNOFF_GRANULARITY_RANK))
+    p_auth.add_argument("--prerequisite", action="append", default=[], help="Prerequisite decision JSON path (repeatable)")
+    p_auth.add_argument("--now", help="Reference RFC 3339 timestamp for expiry checks")
+    p_auth.add_argument("--no-verify-digests", action="store_true")
+
+    p_own = subparsers.add_parser("check-ownership", help="Check read/write/append/delete ownership against asset-ownership.json.")
+    add_common(p_own)
+    p_own.add_argument("--actor", required=True)
+    p_own.add_argument("--path", required=True)
+    p_own.add_argument("--operation", default="write", choices=["read", "write", "append", "delete"])
+    p_own.add_argument("--asset-category")
+    p_own.add_argument("--artifact-kind")
+    p_own.add_argument("--field")
+    p_own.add_argument("--contract-state")
+
+    p_ev = subparsers.add_parser("check-evidence", help="Validate evidence freshness, binding, promotion, and producer neutrality.")
+    add_common(p_ev)
+    p_ev.add_argument("--evidence", required=True, help="Evidence record JSON path")
+    p_ev.add_argument("--product-version")
+    p_ev.add_argument("--contract-id")
+    p_ev.add_argument("--contract-revision")
+    p_ev.add_argument("--target-ref", action="append", default=[])
+    p_ev.add_argument("--expected-os")
+    p_ev.add_argument("--expected-runtime")
+    p_ev.add_argument("--require-before-after", action="store_true")
+    p_ev.add_argument("--require-runnable-demo", action="store_true")
+    p_ev.add_argument("--check-promotion", action="store_true")
+    p_ev.add_argument("--no-verify-files", action="store_true")
+
+    p_state = subparsers.add_parser("check-state", help="Validate 3D state combinations, findings, and unknown side effects.")
+    add_common(p_state)
+    p_state.add_argument("--state", required=True, help="State payload JSON path")
+    p_state.add_argument("--verify-files", action="store_true", default=True, help="Verify live evidence and decision digests (enabled by default)")
+
+    p_trace = subparsers.add_parser("check-traceability", help="Validate cross-version IDs, approvals, and traceability.")
+    add_common(p_trace)
+    p_trace.add_argument("--bundle", required=True, help="Traceability bundle JSON path")
+    p_trace.add_argument("--no-verify-digests", action="store_true")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    sys.dont_write_bytecode = True
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 2
+        return 0 if code == 0 else 2
+
+    try:
+        root = resolve_project_root(args.project_root)
+        if args.command == "validate-contract":
+            contract_data = load_strict_json(checked_cli_file(root, args.contract))
+            uat_data = None
+            uat_markdown = None
+            if args.uat:
+                uat_file = checked_cli_file(root, args.uat)
+                if uat_file.suffix.lower() == ".json":
+                    uat_data = load_strict_json(uat_file)
+                else:
+                    uat_markdown = uat_file.read_text(encoding="utf-8")
+            prev = load_strict_json(checked_cli_file(root, args.previous)) if args.previous else None
+            payload = validate_contract(
+                root,
+                contract_data,
+                uat_data=uat_data,
+                uat_markdown=uat_markdown,
+                previous_contract=prev,
+                verify_digests=not args.no_verify_digests,
+            )
+        elif args.command == "verify-authorization":
+            decision_data = load_strict_json(checked_cli_file(root, args.decision))
+            prereqs = tuple(
+                load_strict_json(checked_cli_file(root, p)) for p in args.prerequisite
+            )
+            now_dt = None
+            if args.now:
+                now_dt = _parse_rfc3339(args.now)
+                if now_dt is None:
+                    raise ContractIOError(f"Invalid --now RFC 3339 timestamp: {args.now!r}")
+            payload = verify_authorization(
+                root,
+                decision_data,
+                required_kind=args.required_kind,
+                object_id=args.object_id,
+                version=args.version,
+                requested_scope=tuple(args.scope),
+                signoff_granularity=args.signoff_granularity,
+                prerequisites=prereqs,
+                now=now_dt,
+                verify_digests=not args.no_verify_digests,
+            )
+        elif args.command == "check-ownership":
+            matrix = load_ownership_matrix(root)
+            payload = check_ownership(
+                matrix,
+                actor=args.actor,
+                path=args.path,
+                operation=args.operation,
+                asset_category=args.asset_category,
+                artifact_kind=args.artifact_kind,
+                field=args.field,
+                contract_state=args.contract_state,
+            )
+        elif args.command == "check-evidence":
+            evidence_data = load_strict_json(checked_cli_file(root, args.evidence))
+            payload = check_evidence(
+                root,
+                evidence_data,
+                product_version=args.product_version,
+                contract_id=args.contract_id,
+                contract_revision=args.contract_revision,
+                expected_target_refs=tuple(args.target_ref),
+                expected_os=args.expected_os,
+                expected_runtime=args.expected_runtime,
+                require_before_after=args.require_before_after,
+                require_runnable_demo=args.require_runnable_demo,
+                check_promotion=args.check_promotion,
+                verify_files=not args.no_verify_files,
+            )
+        elif args.command == "check-state":
+            state_data = load_strict_json(checked_cli_file(root, args.state))
+            payload = check_state(root, state_data, verify_files=args.verify_files)
+        elif args.command == "check-traceability":
+            bundle_data = load_strict_json(checked_cli_file(root, args.bundle))
+            payload = check_traceability(root, bundle_data, verify_digests=not args.no_verify_digests)
+        else:  # pragma: no cover
+            raise ContractIOError(f"Unsupported command: {args.command}")
+    except (OSError, UnicodeDecodeError, ContractIOError, ValueError, KeyError, TypeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    _emit_json(payload)
+    return 0 if payload["valid"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

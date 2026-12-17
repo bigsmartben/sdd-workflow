@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/human-decision.schema.json",
+  "title": "SDD Human Decision and Authorization Record",
+  "description": "Session-independent, digest-bound human decision record separating authority, decision scope, and content integrity.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "decision_id",
+    "decision_kind",
+    "verdict",
+    "actor",
+    "source",
+    "target",
+    "scope",
+    "decided_at"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "decision_id": {
+      "type": "string",
+      "pattern": "^DEC-[0-9]{3,}$"
+    },
+    "decision_kind": {
+      "enum": [
+        "REVIEW_APPROVAL",
+        "DELIVERY_AUTHORIZATION",
+        "FIX_AUTHORIZATION",
+        "ACCEPTANCE_SIGNOFF",
+        "REFACTOR_AUTHORIZATION",
+        "GOVERNANCE_DECISION"
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "APPROVE",
+        "PARTIAL_APPROVE",
+        "REJECT",
+        "REQUEST_CHANGES",
+        "DEFER",
+        "ABANDON"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "required": ["actor_id", "actor_kind", "role"],
+      "properties": {
+        "actor_id": {"type": "string", "minLength": 1},
+        "actor_kind": {
+          "enum": ["human", "agent", "script", "ci", "automation"]
+        },
+        "role": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "required": ["channel", "trust_level", "reference"],
+      "properties": {
+        "channel": {
+          "enum": ["workflow_gate", "cli_signed_record", "pr_review", "interactive_session", "agent_claimed", "automation_default"]
+        },
+        "trust_level": {
+          "enum": ["verified_human", "unverified", "automated", "silent_default"]
+        },
+        "reference": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "required": ["object_kind", "object_id", "version", "content_digests"],
+      "properties": {
+        "object_kind": {
+          "enum": [
+            "requirement_contract",
+            "product_release",
+            "acceptance_batch",
+            "refactor_proposal",
+            "constitution"
+          ]
+        },
+        "object_id": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "content_digests": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "required": ["included", "excluded"],
+      "properties": {
+        "included": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "excluded": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "signoff_granularity": {
+          "enum": ["ITEM", "BATCH", "RELEASE"]
+        },
+        "refactor_type": {
+          "enum": [
+            "RESPONSIBILITY_ALIGNMENT",
+            "DATA_FLOW_ALIGNMENT",
+            "ALGORITHM_OPTIMIZATION",
+            "INFRASTRUCTURE_MIGRATION",
+            "COMPOSITE"
+          ]
+        },
+        "refactor_targets": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": false
+    },
+    "prerequisites": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^DEC-[0-9]{3,}$"},
+      "description": "Prior verified decisions required by this authorization (e.g. REVIEW_APPROVAL before DELIVERY_AUTHORIZATION)."
+    },
+    "decided_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "expires_at": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "superseded_by": {
+      "type": ["string", "null"],
+      "pattern": "^DEC-[0-9]{3,}$"
+    },
+    "rationale": {"type": "string"}
+  },
+  "additionalProperties": false
+}

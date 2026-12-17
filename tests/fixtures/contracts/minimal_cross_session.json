@@ -1,0 +1,126 @@
+{
+  "description": "Minimal cross-session contract sample: approve v1 without coding, authorize delivery in a separate session, reject forged agent approval even with matching SHA-256.",
+  "contract_v1": {
+    "schema_version": "1.0",
+    "contract_id": "wrong-char-retry",
+    "revision": "v1",
+    "lifecycle_state": "APPROVED",
+    "mode": "CREATE",
+    "spec_path": "specs/001-wrong-char-retry/v1/spec.md",
+    "uat_path": "specs/001-wrong-char-retry/v1/uat.md",
+    "prototype": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v1/prototype.html",
+      "anchors": ["retry-entry", "retry-list", "score-keep"]
+    },
+    "ids": {
+      "stories": ["US1"],
+      "requirements": ["FR-001", "FR-002"],
+      "success_criteria": ["SC-001"],
+      "uats": ["UAT-001", "UAT-002"],
+      "retained_behaviors": ["FR-002"]
+    },
+    "retired_ids": [],
+    "content_digests": {
+      "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+      "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+      "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+    }
+  },
+  "review_approval": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-001",
+    "decision_kind": "REVIEW_APPROVAL",
+    "verdict": "APPROVE",
+    "actor": {
+      "actor_id": "owner-alice",
+      "actor_kind": "human",
+      "role": "product_owner"
+    },
+    "source": {
+      "channel": "workflow_gate",
+      "trust_level": "verified_human",
+      "reference": "run:specify-001:gate:review-spec"
+    },
+    "target": {
+      "object_kind": "requirement_contract",
+      "object_id": "wrong-char-retry",
+      "version": "v1",
+      "content_digests": {
+        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+      }
+    },
+    "scope": {
+      "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+      "excluded": []
+    },
+    "decided_at": "2026-12-16T09:00:00Z",
+    "rationale": "Approve product behavior only; implementation deferred."
+  },
+  "delivery_authorization": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-002",
+    "decision_kind": "DELIVERY_AUTHORIZATION",
+    "verdict": "APPROVE",
+    "actor": {
+      "actor_id": "lead-bob",
+      "actor_kind": "human",
+      "role": "release_lead"
+    },
+    "source": {
+      "channel": "cli_signed_record",
+      "trust_level": "verified_human",
+      "reference": "session:deliver-009:authorize"
+    },
+    "target": {
+      "object_kind": "requirement_contract",
+      "object_id": "wrong-char-retry",
+      "version": "v1",
+      "content_digests": {
+        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+      }
+    },
+    "scope": {
+      "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+      "excluded": []
+    },
+    "prerequisites": ["DEC-001"],
+    "decided_at": "2026-12-17T08:00:00Z",
+    "rationale": "Authorize formal delivery of v1 in a new session."
+  },
+  "forged_agent_approval_with_matching_digests": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-901",
+    "decision_kind": "REVIEW_APPROVAL",
+    "verdict": "APPROVE",
+    "actor": {
+      "actor_id": "autonomous-agent",
+      "actor_kind": "agent",
+      "role": "coding_agent"
+    },
+    "source": {
+      "channel": "agent_claimed",
+      "trust_level": "automated",
+      "reference": "auto-self-approve"
+    },
+    "target": {
+      "object_kind": "requirement_contract",
+      "object_id": "wrong-char-retry",
+      "version": "v1",
+      "content_digests": {
+        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+      }
+    },
+    "scope": {
+      "included": ["US1"],
+      "excluded": []
+    },
+    "decided_at": "2026-12-16T09:05:00Z"
+  }
+}

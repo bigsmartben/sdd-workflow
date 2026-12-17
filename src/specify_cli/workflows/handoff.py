@@ -88,6 +88,172 @@ def _reject_routing_keys(value: Any) -> None:
             stack.extend(current)
 
 
+_HUMAN_DECISION_STATES = frozenset(
+    {
+        "NOT_REQUIRED",
+        "PENDING",
+        "APPROVED",
+        "PARTIAL_APPROVED",
+        "REJECTED",
+        "REQUEST_CHANGES",
+        "DEFERRED",
+        "ABANDONED",
+        "INVALIDATED",
+    }
+)
+_SIDE_EFFECT_STATUSES = frozenset({"applied", "pending", "unknown", "verified"})
+_REVISION_PATTERN = re.compile(r"^v[1-9][0-9]*$")
+
+
+def _require_non_empty_str_list(value: Any, field: str) -> None:
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
+        raise HandoffError(f"Domain result '{field}' must be a list of non-empty strings.")
+
+
+def _require_non_empty_str(value: Any, field: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise HandoffError(f"Domain result '{field}' must be a non-empty string.")
+
+
+def _validate_shared_result_fields(parsed: dict[str, Any]) -> None:
+    if "scope" in parsed:
+        scope = parsed["scope"]
+        if isinstance(scope, str):
+            _require_non_empty_str(scope, "scope")
+        elif isinstance(scope, dict):
+            _require_non_empty_str(scope.get("object_id"), "scope.object_id")
+            if "contract_revision" in scope and (
+                not isinstance(scope["contract_revision"], str)
+                or not _REVISION_PATTERN.fullmatch(scope["contract_revision"])
+            ):
+                raise HandoffError(
+                    "Domain result 'scope.contract_revision' must match 'v<positive-int>'."
+                )
+            for key in ("included", "excluded"):
+                if key in scope:
+                    _require_non_empty_str_list(scope[key], f"scope.{key}")
+        else:
+            raise HandoffError(
+                "Domain result 'scope' must be a non-empty string or scope object."
+            )
+
+    for key in ("evidence_refs", "remaining_items"):
+        if key in parsed:
+            _require_non_empty_str_list(parsed[key], key)
+
+    if "blockers" in parsed:
+        blockers = parsed["blockers"]
+        if not isinstance(blockers, list):
+            raise HandoffError("Domain result 'blockers' must be a list.")
+        for idx, item in enumerate(blockers):
+            if isinstance(item, str):
+                _require_non_empty_str(item, f"blockers[{idx}]")
+            elif isinstance(item, dict):
+                _require_non_empty_str(item.get("summary"), f"blockers[{idx}].summary")
+                for str_key in ("code", "recovery_condition"):
+                    if str_key in item:
+                        _require_non_empty_str(item[str_key], f"blockers[{idx}].{str_key}")
+                for list_key in ("affected_items", "missing_artifacts"):
+                    if list_key in item:
+                        _require_non_empty_str_list(
+                            item[list_key], f"blockers[{idx}].{list_key}"
+                        )
+            else:
+                raise HandoffError(
+                    f"Domain result 'blockers[{idx}]' must be a non-empty string or object."
+                )
+
+    if "recovery_refs" in parsed:
+        refs = parsed["recovery_refs"]
+        if not isinstance(refs, dict):
+            raise HandoffError("Domain result 'recovery_refs' must be a JSON object.")
+        for str_key in ("contract_ref", "idempotency_key"):
+            if str_key in refs:
+                _require_non_empty_str(refs[str_key], f"recovery_refs.{str_key}")
+        for list_key in ("checkpoint_artifacts", "external_side_effects"):
+            if list_key in refs:
+                _require_non_empty_str_list(refs[list_key], f"recovery_refs.{list_key}")
+
+    if "progress" in parsed:
+        progress = parsed["progress"]
+        if not isinstance(progress, dict):
+            raise HandoffError("Domain result 'progress' must be a JSON object.")
+        if "fingerprint" in progress:
+            _require_non_empty_str(progress["fingerprint"], "progress.fingerprint")
+        for count_key in ("completed_count", "remaining_count", "gap_count"):
+            if count_key in progress:
+                count = progress[count_key]
+                if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                    raise HandoffError(
+                        f"Domain result 'progress.{count_key}' must be a non-negative integer."
+                    )
+        for list_key in ("new_evidence_ids", "decision_ids"):
+            if list_key in progress:
+                _require_non_empty_str_list(progress[list_key], f"progress.{list_key}")
+
+    if "budget" in parsed:
+        budget = parsed["budget"]
+        if not isinstance(budget, dict):
+            raise HandoffError("Domain result 'budget' must be a JSON object.")
+        if "used_attempts" in budget:
+            val = budget["used_attempts"]
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                raise HandoffError(
+                    "Domain result 'budget.used_attempts' must be a non-negative integer."
+                )
+        if "max_attempts" in budget:
+            val = budget["max_attempts"]
+            if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+                raise HandoffError(
+                    "Domain result 'budget.max_attempts' must be an integer >= 1."
+                )
+        if "elapsed_units" in budget:
+            val = budget["elapsed_units"]
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0:
+                raise HandoffError(
+                    "Domain result 'budget.elapsed_units' must be a non-negative number."
+                )
+        if "cost_note" in budget and not isinstance(budget["cost_note"], str):
+            raise HandoffError("Domain result 'budget.cost_note' must be a string.")
+        if "exhausted" in budget and not isinstance(budget["exhausted"], bool):
+            raise HandoffError("Domain result 'budget.exhausted' must be a boolean.")
+
+    if "side_effects" in parsed:
+        effects = parsed["side_effects"]
+        if not isinstance(effects, list):
+            raise HandoffError("Domain result 'side_effects' must be a list.")
+        for idx, item in enumerate(effects):
+            if not isinstance(item, dict):
+                raise HandoffError(
+                    f"Domain result 'side_effects[{idx}]' must be a JSON object."
+                )
+            _require_non_empty_str(
+                item.get("idempotency_key"), f"side_effects[{idx}].idempotency_key"
+            )
+            status = item.get("status")
+            if not isinstance(status, str) or status not in _SIDE_EFFECT_STATUSES:
+                raise HandoffError(
+                    f"Domain result 'side_effects[{idx}].status' must be one of "
+                    f"{', '.join(sorted(_SIDE_EFFECT_STATUSES))}."
+                )
+            for str_key in ("kind", "target", "verification_hint"):
+                if str_key in item:
+                    _require_non_empty_str(item[str_key], f"side_effects[{idx}].{str_key}")
+
+    if "human_decision_state" in parsed:
+        decision_state = parsed["human_decision_state"]
+        if (
+            not isinstance(decision_state, str)
+            or decision_state not in _HUMAN_DECISION_STATES
+        ):
+            raise HandoffError(
+                "Domain result 'human_decision_state' must be one of "
+                f"{', '.join(sorted(_HUMAN_DECISION_STATES))}."
+            )
+
+
 def normalize_domain_result(
     raw: Any, *, strict: bool = True
 ) -> dict[str, Any] | None:
@@ -121,6 +287,7 @@ def normalize_domain_result(
         raise HandoffError(f"Domain result must be JSON-safe: {exc}") from exc
     _validate_outcome_code(parsed.get("outcome"), source="Domain result")
     _reject_routing_keys(parsed)
+    _validate_shared_result_fields(parsed)
     return deepcopy(parsed)
 
 

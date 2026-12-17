@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/evidence-record.schema.json",
+  "title": "SDD Verification and Experiment Evidence Record",
+  "description": "Producer-agnostic, version-bound, environment-bound evidence record separating executed, failed, falsified, unexecuted, and unverifiable outcomes.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "evidence_id",
+    "evidence_kind",
+    "subject",
+    "version_binding",
+    "environment",
+    "input",
+    "method",
+    "recorded_at",
+    "execution_status",
+    "actual_result",
+    "producer"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^EVD-[0-9]{3,}$"
+    },
+    "evidence_kind": {
+      "enum": [
+        "EXPERIMENT_RUN",
+        "UAT_EXECUTION",
+        "REGRESSION_CHECK",
+        "REPRODUCTION",
+        "BEHAVIOR_BASELINE",
+        "REFACTOR_TARGET_CHECK",
+        "SOURCE_INSPECTION"
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "required": ["object_kind", "object_id", "target_refs"],
+      "properties": {
+        "object_kind": {
+          "enum": [
+            "experiment",
+            "uat_scenario",
+            "finding",
+            "task",
+            "refactor_scope",
+            "product_slice",
+            "repository_scope"
+          ]
+        },
+        "object_id": {"type": "string", "minLength": 1},
+        "target_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": false
+    },
+    "version_binding": {
+      "type": "object",
+      "required": ["product_version", "contract_ref", "source_digests"],
+      "properties": {
+        "product_version": {
+          "type": ["object", "null"],
+          "required": ["version_id"],
+          "properties": {
+            "version_id": {"type": "string", "minLength": 1},
+            "vcs_commit": {"type": "string", "minLength": 1},
+            "build_id": {"type": "string", "minLength": 1},
+            "artifact_ref": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "contract_ref": {
+          "type": ["object", "null"],
+          "required": ["contract_id", "revision", "content_digests"],
+          "properties": {
+            "contract_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+            "revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+            "content_digests": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "source_digests": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "required": ["os", "runtime", "deployment_target", "data_profile", "contains_sensitive_data"],
+      "properties": {
+        "os": {"type": "string", "minLength": 1},
+        "runtime": {"type": "string", "minLength": 1},
+        "deployment_target": {"type": "string", "minLength": 1},
+        "data_profile": {"type": "string", "minLength": 1},
+        "contains_sensitive_data": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "required": ["summary", "sample_refs", "parameters"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 1},
+        "sample_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "parameters": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "method": {
+      "type": "object",
+      "required": ["kind", "command_or_steps", "reproducible"],
+      "properties": {
+        "kind": {
+          "enum": ["automated_test", "live_product_run", "demo_execution", "benchmark", "architecture_check", "manual_observation", "static_analysis"]
+        },
+        "command_or_steps": {"type": "string", "minLength": 1},
+        "reproducible": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "recorded_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "execution_status": {
+      "enum": ["PASSED", "FAILED", "FALSIFIED", "NOT_RUN", "UNVERIFIABLE"]
+    },
+    "actual_result": {
+      "type": "object",
+      "required": ["summary", "metrics", "artifacts"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 1},
+        "metrics": {"type": "object"},
+        "artifacts": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "demo_runnable": {"type": "boolean"},
+        "before_after": {
+          "type": "object",
+          "required": ["before_status", "after_status", "comparable_conditions"],
+          "properties": {
+            "before_status": {"enum": ["PASSED", "FAILED", "NOT_RUN", "UNVERIFIABLE"]},
+            "after_status": {"enum": ["PASSED", "FAILED", "NOT_RUN", "UNVERIFIABLE"]},
+            "before_product_version": {"type": "string", "minLength": 1},
+            "after_product_version": {"type": "string", "minLength": 1},
+            "comparable_conditions": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "producer": {
+      "type": "object",
+      "description": "Provenance metadata only; consumer validation and reuse MUST be producer-agnostic.",
+      "required": ["producer_kind", "producer_id"],
+      "properties": {
+        "producer_kind": {"type": "string", "minLength": 1},
+        "producer_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "test_asset": {
+      "type": "object",
+      "required": ["test_id", "asset_path", "lifecycle_state", "ci_discovery"],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "pattern": "^(?:EXP|TST)-[0-9]{3,}$"
+        },
+        "asset_path": {"type": "string", "minLength": 1},
+        "lifecycle_state": {
+          "enum": ["EXPERIMENTAL", "PROMOTED", "DEPRECATED", "RETIRED", "DISCARDED"]
+        },
+        "ci_discovery": {
+          "enum": ["excluded", "routine_ci", "nightly_ci", "manual_release"]
+        },
+        "reverse_imports": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "description": "Production files that import this asset; MUST be empty for experimental assets."
+        },
+        "promotion_record": {
+          "type": "object",
+          "required": ["promoted_from", "promoted_at", "target_ci_tier", "contract_or_finding_refs", "desensitized"],
+          "properties": {
+            "promoted_from": {"type": "string", "pattern": "^EXP-[0-9]{3,}$"},
+            "promoted_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+            },
+            "target_ci_tier": {"enum": ["routine_ci", "nightly_ci", "manual_release"]},
+            "contract_or_finding_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "minLength": 1}
+            },
+            "desensitized": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
+        "retirement_reason": {"type": "string", "minLength": 1},
+        "superseded_by": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

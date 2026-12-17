@@ -1,0 +1,49 @@
+{
+  "behavior_only_missing_target_check": {
+    "scenario": "refactor",
+    "execution_status": "completed",
+    "product_version": "refactor-after-1",
+    "domain_result": {
+      "outcome": "REFACTOR_VERIFIED",
+      "scope": {"object_id": "REF-001"},
+      "evidence_refs": ["EVD-030"]
+    },
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-030",
+        "evidence_kind": "BEHAVIOR_BASELINE",
+        "subject": {
+          "object_kind": "refactor_scope",
+          "object_id": "REF-001",
+          "target_refs": ["REF-001"]
+        },
+        "version_binding": {
+          "product_version": {"version_id": "refactor-after-1"},
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "pytest",
+          "data_profile": "characterization-suite",
+          "contains_sensitive_data": false
+        },
+        "input": {"summary": "External behavior baseline suite", "sample_refs": [], "parameters": {}},
+        "method": {"kind": "automated_test", "command_or_steps": "pytest -q", "reproducible": true},
+        "recorded_at": "2026-12-17T11:20:00Z",
+        "execution_status": "PASSED",
+        "actual_result": {"summary": "Tests pass, but responsibility check not performed.", "metrics": {}, "artifacts": []},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+      }
+    ]
+  },
+  "align_corpus_read_by_research": {
+    "actor": "sdd-research",
+    "path": ".sdd/memory/domain.md",
+    "operation": "read",
+    "asset_category": "governance",
+    "artifact_kind": "domain_corpus"
+  }
+}
