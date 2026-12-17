@@ -1,0 +1,184 @@
+{
+  "scenario": "explore",
+  "ownership_check": {
+    "actor": "explore-experiment",
+    "path": "tests/explore/EXP-001-speech-offline/demo.py",
+    "operation": "write",
+    "asset_category": "test_assets",
+    "artifact_kind": "explore_experiments"
+  },
+  "evidence": {
+    "schema_version": "1.0",
+    "evidence_id": "EVD-001",
+    "evidence_kind": "EXPERIMENT_RUN",
+    "subject": {
+      "object_kind": "experiment",
+      "object_id": "EXP-001",
+      "target_refs": ["EXP-001", "FR-001"]
+    },
+    "version_binding": {
+      "product_version": null,
+      "contract_ref": null,
+      "source_digests": {
+        "tests/explore/EXP-001-speech-offline/demo.py": "sha256:9dc77e648e342320e396e27ea69515da2fa9854bb93cbf257b1af147a7521f26"
+      }
+    },
+    "environment": {
+      "os": "Ubuntu 24.04",
+      "runtime": "Python 3.12",
+      "deployment_target": "isolated-local-probe",
+      "data_profile": "desensitized-synthetic-audio",
+      "contains_sensitive_data": false
+    },
+    "input": {
+      "summary": "10 synthetic single-syllable Mandarin audio clips",
+      "sample_refs": ["tests/explore/EXP-001-speech-offline/README.md"],
+      "parameters": {"memory_limit_mb": 256}
+    },
+    "method": {
+      "kind": "demo_execution",
+      "command_or_steps": "python3 tests/explore/EXP-001-speech-offline/demo.py",
+      "reproducible": true
+    },
+    "recorded_at": "2026-12-16T08:30:00Z",
+    "execution_status": "FALSIFIED",
+    "actual_result": {
+      "summary": "Runnable demo proved peak memory 640MB exceeds 256MB constraint.",
+      "metrics": {"peak_memory_mb": 640},
+      "artifacts": ["tests/explore/EXP-001-speech-offline/demo.py"],
+      "demo_runnable": true
+    },
+    "producer": {
+      "producer_kind": "isolated_experiment_actor",
+      "producer_id": "explore-experiment",
+      "session_id": "sess-explore-01"
+    },
+    "test_asset": {
+      "test_id": "EXP-001",
+      "asset_path": "tests/explore/EXP-001-speech-offline/demo.py",
+      "lifecycle_state": "EXPERIMENTAL",
+      "ci_discovery": "excluded",
+      "reverse_imports": []
+    }
+  },
+  "state": {
+    "scenario": "explore",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "INFEASIBLE",
+      "evidence_refs": ["EVD-001"],
+      "human_decision_state": "NOT_REQUIRED"
+    },
+    "human_decision_state": "NOT_REQUIRED",
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-001",
+        "evidence_kind": "EXPERIMENT_RUN",
+        "subject": {
+          "object_kind": "experiment",
+          "object_id": "EXP-001",
+          "target_refs": ["EXP-001"]
+        },
+        "version_binding": {
+          "product_version": null,
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "isolated-local-probe",
+          "data_profile": "desensitized-synthetic-audio",
+          "contains_sensitive_data": false
+        },
+        "input": {
+          "summary": "10 synthetic clips",
+          "sample_refs": [],
+          "parameters": {}
+        },
+        "method": {
+          "kind": "demo_execution",
+          "command_or_steps": "python3 tests/explore/EXP-001-speech-offline/demo.py",
+          "reproducible": true
+        },
+        "recorded_at": "2026-12-16T08:30:00Z",
+        "execution_status": "FALSIFIED",
+        "actual_result": {
+          "summary": "Peak memory 640MB > 256MB budget.",
+          "metrics": {"peak_memory_mb": 640},
+          "artifacts": ["tests/explore/EXP-001-speech-offline/demo.py"],
+          "demo_runnable": true
+        },
+        "producer": {
+          "producer_kind": "isolated_experiment_actor",
+          "producer_id": "explore-experiment"
+        },
+        "test_asset": {
+          "test_id": "EXP-001",
+          "asset_path": "tests/explore/EXP-001-speech-offline/demo.py",
+          "lifecycle_state": "EXPERIMENTAL",
+          "ci_discovery": "excluded",
+          "reverse_imports": []
+        }
+      }
+    ]
+  },
+  "promoted_evidence": {
+    "schema_version": "1.0",
+    "evidence_id": "EVD-002",
+    "evidence_kind": "REGRESSION_CHECK",
+    "subject": {
+      "object_kind": "task",
+      "object_id": "TST-001",
+      "target_refs": ["FR-002", "SC-001"]
+    },
+    "version_binding": {
+      "product_version": {"version_id": "1.0.0"},
+      "contract_ref": null,
+      "source_digests": {}
+    },
+    "environment": {
+      "os": "Ubuntu 24.04",
+      "runtime": "Python 3.12",
+      "deployment_target": "pytest",
+      "data_profile": "desensitized-quiz-sample",
+      "contains_sensitive_data": false
+    },
+    "input": {
+      "summary": "10 items, 3 wrong (indices 3, 5, 8)",
+      "sample_refs": [],
+      "parameters": {}
+    },
+    "method": {
+      "kind": "automated_test",
+      "command_or_steps": ".venv/bin/python -m pytest tests/test_retry.py -q",
+      "reproducible": true
+    },
+    "recorded_at": "2026-12-16T12:00:00Z",
+    "execution_status": "PASSED",
+    "actual_result": {
+      "summary": "Promoted regression test passes deterministically.",
+      "metrics": {"passed": 1},
+      "artifacts": ["tests/test_retry.py"]
+    },
+    "producer": {
+      "producer_kind": "vertical_skill",
+      "producer_id": "sdd-implement"
+    },
+    "test_asset": {
+      "test_id": "TST-001",
+      "asset_path": "tests/test_retry.py",
+      "lifecycle_state": "PROMOTED",
+      "ci_discovery": "routine_ci",
+      "reverse_imports": [],
+      "promotion_record": {
+        "promoted_from": "EXP-001",
+        "promoted_at": "2026-12-16T12:00:00Z",
+        "target_ci_tier": "routine_ci",
+        "contract_or_finding_refs": ["FR-002", "SC-001"],
+        "desensitized": true
+      }
+    }
+  }
+}

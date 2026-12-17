@@ -1,0 +1,125 @@
+{
+  "scenario": "deliver",
+  "ownership_checks": [
+    {
+      "actor": "sdd-tasks",
+      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "operation": "write",
+      "asset_category": "delivery_acceptance_records",
+      "artifact_kind": "tasks",
+      "field": "task_graph"
+    },
+    {
+      "actor": "sdd-implement",
+      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "operation": "write",
+      "asset_category": "delivery_acceptance_records",
+      "artifact_kind": "tasks",
+      "field": "checkboxes"
+    },
+    {
+      "actor": "sdd-implement",
+      "path": "src/hanzi_practice/retry.py",
+      "operation": "write",
+      "asset_category": "product_implementation"
+    }
+  ],
+  "state_ready_for_acceptance": {
+    "scenario": "deliver",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "READY_FOR_ACCEPTANCE",
+      "scope": {
+        "object_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+        "excluded": []
+      },
+      "evidence_refs": ["EVD-010"],
+      "remaining_items": [],
+      "recovery_refs": {
+        "contract_ref": "wrong-char-retry@v1",
+        "checkpoint_artifacts": ["specs/001-wrong-char-retry/v1/tasks.md"],
+        "idempotency_key": "deliver-wrong-char-retry-v1-final"
+      },
+      "progress": {
+        "fingerprint": "deliver:v1:2/2",
+        "completed_count": 2,
+        "remaining_count": 0,
+        "gap_count": 0,
+        "new_evidence_ids": ["EVD-010"],
+        "decision_ids": ["DEC-002"]
+      },
+      "budget": {
+        "used_attempts": 1,
+        "max_attempts": 6,
+        "exhausted": false
+      },
+      "side_effects": [
+        {
+          "idempotency_key": "build-v1.0.0",
+          "status": "verified",
+          "kind": "local_build",
+          "target": "dist/hanzi-1.0.0"
+        }
+      ],
+      "human_decision_state": "PENDING"
+    },
+    "human_decision_state": "PENDING",
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-010",
+        "evidence_kind": "UAT_EXECUTION",
+        "subject": {
+          "object_kind": "uat_scenario",
+          "object_id": "UAT-001",
+          "target_refs": ["UAT-001", "UAT-002", "FR-001", "FR-002", "SC-001"]
+        },
+        "version_binding": {
+          "product_version": {"version_id": "1.0.0"},
+          "contract_ref": {
+            "contract_id": "wrong-char-retry",
+            "revision": "v1",
+            "content_digests": {
+              "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+              "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+              "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+            }
+          },
+          "source_digests": {
+            "src/hanzi_practice/retry.py": "sha256:e392c5d03bf377dd4217e88a627ae5dc1227a6bae58f762d3cf7af631adddd4f"
+          }
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "local-web-app",
+          "data_profile": "sample-10-chars-3-wrong",
+          "contains_sensitive_data": false
+        },
+        "input": {
+          "summary": "10 characters with mistakes at indices 3, 5, 8",
+          "sample_refs": [],
+          "parameters": {"total": 10, "wrong_indices": [3, 5, 8]}
+        },
+        "method": {
+          "kind": "live_product_run",
+          "command_or_steps": "Run hanzi quiz with 10-char sample, fail items 3,5,8, click retry, verify only 3,5,8 presented and score stays 7/10; repeat with 10/10 and confirm retry button hidden.",
+          "reproducible": true
+        },
+        "recorded_at": "2026-12-17T08:30:00Z",
+        "execution_status": "PASSED",
+        "actual_result": {
+          "summary": "UAT-001 and UAT-002 passed on build 1.0.0; discoverability left for human acceptance.",
+          "metrics": {"retried_items": 3, "original_score": "7/10"},
+          "artifacts": ["src/hanzi_practice/retry.py"]
+        },
+        "producer": {
+          "producer_kind": "vertical_skill",
+          "producer_id": "sdd-implement"
+        }
+      }
+    ]
+  }
+}

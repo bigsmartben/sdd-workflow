@@ -54,3 +54,4 @@ docs/dev
 .grok/
 .sdd/
 specs/
+!/tests/fixtures/**/specs/

@@ -1,0 +1,115 @@
+{
+  "triage_writing_product_code": {
+    "actor": "sdd-triage",
+    "path": "src/hanzi_practice/retry.py",
+    "operation": "write",
+    "asset_category": "product_implementation"
+  },
+  "agent_signing_acceptance": {
+    "actor": "sdd-implement",
+    "path": "specs/001-wrong-char-retry/v1/acceptance.md",
+    "operation": "write",
+    "asset_category": "delivery_acceptance_records",
+    "artifact_kind": "acceptance_findings",
+    "field": "acceptance_signoff"
+  },
+  "accepted_without_human_signoff": {
+    "scenario": "accept",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "ACCEPTED",
+      "human_decision_state": "PENDING"
+    },
+    "human_decision_state": "PENDING",
+    "human_decision": null
+  },
+  "invalid_3d_findings": {
+    "scenario": "accept",
+    "execution_status": "completed",
+    "domain_result": {"outcome": "FIX_REQUIRED"},
+    "findings": [
+      {
+        "finding_id": "F-004",
+        "finding_nature": "SPEC_CONFORMING",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "FIX"
+      },
+      {
+        "finding_id": "F-006",
+        "finding_nature": "DEFECT",
+        "reproduction_evidence": "NOT_REPRODUCED",
+        "disposition": "FIX"
+      }
+    ]
+  },
+  "wrong_version_bundle": {
+    "contracts": [
+      {
+        "schema_version": "1.0",
+        "contract_id": "wrong-char-retry",
+        "revision": "v1",
+        "lifecycle_state": "APPROVED",
+        "spec_path": "specs/001-wrong-char-retry/v1/spec.md",
+        "uat_path": "specs/001-wrong-char-retry/v1/uat.md",
+        "prototype": {
+          "applicability": "REQUIRED",
+          "path": "specs/001-wrong-char-retry/v1/prototype.html",
+          "anchors": ["retry-entry", "retry-list", "score-keep"]
+        },
+        "ids": {
+          "stories": ["US1"],
+          "requirements": ["FR-001", "FR-002"],
+          "success_criteria": ["SC-001"],
+          "uats": ["UAT-001", "UAT-002"]
+        },
+        "content_digests": {
+          "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+          "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
+          "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        }
+      },
+      {
+        "schema_version": "1.0",
+        "contract_id": "wrong-char-retry",
+        "revision": "v2",
+        "lifecycle_state": "DRAFT",
+        "supersedes": "v1",
+        "spec_path": "specs/001-wrong-char-retry/v2/spec.md",
+        "uat_path": "specs/001-wrong-char-retry/v2/uat.md",
+        "prototype": {
+          "applicability": "NOT_APPLICABLE",
+          "reason": "Filter logic only."
+        },
+        "ids": {
+          "stories": ["US1", "US2"],
+          "requirements": ["FR-001", "FR-002", "FR-003"],
+          "success_criteria": ["SC-001", "SC-002"],
+          "uats": ["UAT-001", "UAT-002", "UAT-003"]
+        },
+        "content_digests": {
+          "specs/001-wrong-char-retry/v2/spec.md": "sha256:fa37ab283d5dbe8e1b3bdb9d9616cca3a4db17491c320e790a1ee949d64ee5b0",
+          "specs/001-wrong-char-retry/v2/uat.md": "sha256:c65b396abce5bf35f017f97c48dd4053b2a01b0b10012609025cf2c71fff16bc"
+        }
+      }
+    ],
+    "product_versions": [
+      {
+        "version_id": "1.0.0",
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v1"
+      }
+    ],
+    "findings": [
+      {
+        "finding_id": "F-001",
+        "product_version": "1.0.0",
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v2",
+        "finding_nature": "DEFECT",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "FIX",
+        "contract_refs": ["FR-003"]
+      }
+    ]
+  }
+}

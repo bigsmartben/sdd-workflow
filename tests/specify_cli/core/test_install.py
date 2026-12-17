@@ -94,6 +94,18 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
     assert (specify / "scripts" / "python" / "common.py").is_file()
+    assert (specify / "scripts" / "python" / "contract_check.py").is_file()
+    for contract_name in (
+        "asset-ownership.json",
+        "evidence-record.schema.json",
+        "human-decision.schema.json",
+        "requirement-contract.schema.json",
+        "scenario-state.schema.json",
+        "step-outcome.schema.json",
+        "step-request.schema.json",
+        "uat-expectation.schema.json",
+    ):
+        assert (specify / "contracts" / contract_name).is_file(), contract_name
     assert (specify / "workflows" / "speckit" / "workflow.yml").is_file()
     assert (specify / "memory" / "constitution.md").is_file()
     assert not (specify / "memory" / "domain.md").exists()
@@ -107,6 +119,8 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert state["script"] == "py"
     assert result.constitution_created
     assert TASKS_SKILL in result.written
+    assert ".sdd/contracts/asset-ownership.json" in result.written
+    assert ".sdd/scripts/python/contract_check.py" in result.written
     assert (specify / "core.manifest.json").is_file()
 
 

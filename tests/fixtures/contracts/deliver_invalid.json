@@ -1,0 +1,65 @@
+{
+  "out_of_bounds_checks": [
+    {
+      "actor": "sdd-implement",
+      "path": "specs/001-wrong-char-retry/v1/spec.md",
+      "operation": "write",
+      "asset_category": "requirement_contract",
+      "artifact_kind": "spec"
+    },
+    {
+      "actor": "sdd-implement",
+      "path": "specs/001-wrong-char-retry/v1/uat.md",
+      "operation": "write",
+      "asset_category": "requirement_contract",
+      "artifact_kind": "uat_expectation"
+    },
+    {
+      "actor": "sdd-tasks",
+      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "operation": "write",
+      "asset_category": "delivery_acceptance_records",
+      "artifact_kind": "tasks",
+      "field": "checkboxes"
+    },
+    {
+      "actor": "sdd-implement",
+      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "operation": "write",
+      "asset_category": "delivery_acceptance_records",
+      "artifact_kind": "tasks",
+      "field": "runtime_continuation_pointers"
+    },
+    {
+      "actor": "sdd-implement",
+      "path": ".sdd/workflows/runs/run-1/state.json",
+      "operation": "write",
+      "asset_category": "engine_runtime_state"
+    }
+  ],
+  "missing_evidence_for_ready": {
+    "scenario": "deliver",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "READY_FOR_ACCEPTANCE",
+      "human_decision_state": "PENDING"
+    },
+    "evidence_records": []
+  },
+  "unknown_side_effect_state": {
+    "scenario": "deliver",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "PARTIAL",
+      "side_effects": [
+        {
+          "idempotency_key": "deploy-staging-v1",
+          "status": "unknown",
+          "kind": "external_deploy",
+          "target": "staging",
+          "verification_hint": "Inspect staging release tag before retrying."
+        }
+      ]
+    }
+  }
+}

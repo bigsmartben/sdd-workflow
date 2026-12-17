@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/requirement-contract.schema.json",
+  "title": "SDD Requirement Contract Metadata",
+  "description": "Versioned, content-bound product behavior contract combining spec.md, applicable prototype.html, and expectation-only uat.md.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "contract_id",
+    "revision",
+    "lifecycle_state",
+    "spec_path",
+    "uat_path",
+    "prototype",
+    "ids",
+    "content_digests"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "contract_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Stable feature/contract identifier across revisions."
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^v[1-9][0-9]*$",
+      "description": "Monotonic contract revision label (v1, v2, ...)."
+    },
+    "lifecycle_state": {
+      "enum": ["DRAFT", "IN_REVIEW", "APPROVED", "SUPERSEDED", "ABANDONED"]
+    },
+    "mode": {
+      "enum": ["CREATE", "REVISE", "BASELINE"],
+      "description": "Authoring mode under sdd-wf-specify."
+    },
+    "supersedes": {
+      "type": ["string", "null"],
+      "pattern": "^v[1-9][0-9]*$"
+    },
+    "superseded_by": {
+      "type": ["string", "null"],
+      "pattern": "^v[1-9][0-9]*$"
+    },
+    "spec_path": {"type": "string", "minLength": 1},
+    "uat_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the single expectation-only UAT contract (uat.md or JSON representation)."
+    },
+    "prototype": {
+      "type": "object",
+      "required": ["applicability"],
+      "properties": {
+        "applicability": {"enum": ["REQUIRED", "NOT_APPLICABLE"]},
+        "path": {"type": "string", "minLength": 1},
+        "reason": {"type": "string", "minLength": 1},
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"applicability": {"const": "REQUIRED"}}},
+          "then": {"required": ["path", "anchors"]}
+        },
+        {
+          "if": {"properties": {"applicability": {"const": "NOT_APPLICABLE"}}},
+          "then": {
+            "required": ["reason"],
+            "properties": {"path": false}
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "ids": {
+      "type": "object",
+      "required": ["stories", "requirements", "success_criteria", "uats"],
+      "properties": {
+        "stories": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^US[1-9][0-9]*$"}
+        },
+        "requirements": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^FR-[0-9]{3,}$"}
+        },
+        "success_criteria": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^SC-[0-9]{3,}$"}
+        },
+        "uats": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^UAT-[0-9]{3,}$"}
+        },
+        "retained_behaviors": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^FR-[0-9]{3,}$"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "retired_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,}|UAT-[0-9]{3,}|[a-z0-9][a-z0-9._:-]*)$"
+      },
+      "description": "Retired IDs that MUST NOT be recycled in subsequent revisions."
+    },
+    "content_digests": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      },
+      "description": "Project-relative contract file paths mapped to live SHA-256 digests."
+    },
+    "producer": {
+      "type": "object",
+      "properties": {
+        "producer_kind": {"type": "string", "minLength": 1},
+        "producer_id": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

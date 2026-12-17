@@ -1,0 +1,638 @@
+"""Tests for #44 unified five-scenario artifact, authorization, state, and evidence contracts."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import shutil
+import subprocess
+import sys
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONTRACTS_DIR = REPO_ROOT / "contracts"
+FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "contracts"
+REF_PRODUCT_DIR = FIXTURES_DIR / "reference_product"
+VALIDATOR_SCRIPT = REPO_ROOT / "scripts" / "python" / "contract_check.py"
+
+sys.path.insert(0, str(VALIDATOR_SCRIPT.parent))
+_PREV_DONT_WRITE_BYTECODE = sys.dont_write_bytecode
+sys.dont_write_bytecode = True
+try:
+    import contract_check  # noqa: E402
+finally:
+    sys.dont_write_bytecode = _PREV_DONT_WRITE_BYTECODE
+
+
+def _load_fixture(name: str) -> dict:
+    return json.loads((FIXTURES_DIR / name).read_text(encoding="utf-8"))
+
+
+def _copy_ref_product(tmp_path: Path) -> Path:
+    dest = tmp_path / "project"
+    shutil.copytree(REF_PRODUCT_DIR, dest)
+    return dest
+
+
+def _run_validator(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(VALIDATOR_SCRIPT), *args, "--project-root", str(project_root), "--json"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _violation_codes(result: dict) -> set[str]:
+    return {item["code"] for item in result["violations"]}
+
+
+def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> None:
+    expected = {
+        "asset-ownership.json",
+        "evidence-record.schema.json",
+        "human-decision.schema.json",
+        "requirement-contract.schema.json",
+        "scenario-state.schema.json",
+        "step-outcome.schema.json",
+        "step-request.schema.json",
+        "uat-expectation.schema.json",
+    }
+    assert {p.name for p in CONTRACTS_DIR.glob("*.json")} == expected
+    for path in CONTRACTS_DIR.glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert isinstance(data, dict)
+
+    ownership = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    assert set(ownership["asset_categories"]) == {
+        "governance",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records",
+        "engine_runtime_state",
+    }
+    expected_skills = {
+        "sdd-constitution",
+        "sdd-align",
+        "sdd-research",
+        "sdd-specify",
+        "sdd-clarify",
+        "sdd-checklist",
+        "sdd-tasks",
+        "sdd-analyze",
+        "sdd-implement",
+        "sdd-converge",
+        "sdd-triage",
+        "sdd-cleanup",
+    }
+    assert expected_skills <= set(ownership["capabilities"])
+    assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["sdd-align"]
+    assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["sdd-align"]
+    assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
+
+
+def test_fixtures_validate_with_optional_jsonschema() -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    req_schema = json.loads((CONTRACTS_DIR / "requirement-contract.schema.json").read_text(encoding="utf-8"))
+    dec_schema = json.loads((CONTRACTS_DIR / "human-decision.schema.json").read_text(encoding="utf-8"))
+    ev_schema = json.loads((CONTRACTS_DIR / "evidence-record.schema.json").read_text(encoding="utf-8"))
+    minimal = _load_fixture("minimal_cross_session.json")
+    jsonschema.validate(minimal["contract_v1"], req_schema)
+    jsonschema.validate(minimal["review_approval"], dec_schema)
+    jsonschema.validate(minimal["delivery_authorization"], dec_schema)
+    jsonschema.validate(_load_fixture("explore_valid.json")["evidence"], ev_schema)
+
+
+def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    minimal = _load_fixture("minimal_cross_session.json")
+
+    contract_res = contract_check.validate_contract(project, minimal["contract_v1"])
+    assert contract_res["valid"], contract_res
+
+    review_res = contract_check.verify_authorization(
+        project,
+        minimal["review_approval"],
+        required_kind="REVIEW_APPROVAL",
+        object_id="wrong-char-retry",
+        version="v1",
+        requested_scope=("US1", "FR-001"),
+    )
+    assert review_res["valid"] and review_res["already_authorized"]
+
+    # Spec approval alone never grants delivery authorization.
+    wrong_kind = contract_check.verify_authorization(
+        project,
+        minimal["review_approval"],
+        required_kind="DELIVERY_AUTHORIZATION",
+        object_id="wrong-char-retry",
+        version="v1",
+    )
+    assert not wrong_kind["valid"]
+    assert "DECISION_KIND_MISMATCH" in _violation_codes(wrong_kind)
+
+    # Separate session authorizes delivery for v1 using DEC-001 as prerequisite.
+    deliver_res = contract_check.verify_authorization(
+        project,
+        minimal["delivery_authorization"],
+        required_kind="DELIVERY_AUTHORIZATION",
+        object_id="wrong-char-retry",
+        version="v1",
+        requested_scope=("FR-001", "UAT-001"),
+        prerequisites=(minimal["review_approval"],),
+    )
+    assert deliver_res["valid"] and deliver_res["already_authorized"]
+
+    # Agent-claimed approval with matching SHA-256 digests is still rejected.
+    forged_res = contract_check.verify_authorization(
+        project,
+        minimal["forged_agent_approval_with_matching_digests"],
+        required_kind="REVIEW_APPROVAL",
+    )
+    assert not forged_res["valid"]
+    assert {"NON_HUMAN_DECISION_ACTOR", "UNAUTHORIZED_DECISION_SOURCE"} <= _violation_codes(forged_res)
+
+    # Changing 1 byte in spec.md immediately invalidates both approvals.
+    spec_file = project / "specs/001-wrong-char-retry/v1/spec.md"
+    spec_file.write_text(spec_file.read_text(encoding="utf-8") + "\n- extra rule\n", encoding="utf-8")
+    tampered_review = contract_check.verify_authorization(
+        project,
+        minimal["review_approval"],
+        required_kind="REVIEW_APPROVAL",
+        object_id="wrong-char-retry",
+        version="v1",
+    )
+    assert not tampered_review["valid"]
+    assert "CONTENT_DIGEST_MISMATCH" in _violation_codes(tampered_review)
+
+    tampered_deliver = contract_check.verify_authorization(
+        project,
+        minimal["delivery_authorization"],
+        required_kind="DELIVERY_AUTHORIZATION",
+        object_id="wrong-char-retry",
+        version="v1",
+        prerequisites=(minimal["review_approval"],),
+    )
+    assert not tampered_deliver["valid"]
+    assert "CONTENT_DIGEST_MISMATCH" in _violation_codes(tampered_deliver)
+
+
+def test_v1_approved_v2_draft_v1_acceptance_coexist_and_repeated_uat_preserves_expectations(
+    tmp_path: Path,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    minimal = _load_fixture("minimal_cross_session.json")
+    spec_fix = _load_fixture("specify_valid.json")
+    accept_fix = _load_fixture("accept_valid.json")
+
+    v1_uat_before = (project / "specs/001-wrong-char-retry/v1/uat.md").read_bytes()
+
+    bundle = {
+        "contracts": [spec_fix["contract_v1_approved"], spec_fix["contract_v2_draft"]],
+        "decisions": [minimal["review_approval"], minimal["delivery_authorization"]],
+        "deliveries": [
+            {
+                "delivery_id": "DEL-001",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "decision_id": "DEC-002",
+                "product_version": "1.0.0",
+            }
+        ],
+        "product_versions": [
+            {
+                "version_id": "1.0.0",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "delivery_decision_id": "DEC-002",
+            },
+            {
+                "version_id": "1.0.1",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "delivery_decision_id": "DEC-002",
+            },
+        ],
+        "tasks": [
+            {
+                "task_id": "T001",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "refs": ["US1", "FR-001", "FR-002", "SC-001", "retry-entry", "retry-list", "score-keep"],
+                "uat_refs": ["UAT-001", "UAT-002"],
+                "depends": [],
+            }
+        ],
+        "findings": [
+            {
+                "finding_id": "F-001",
+                "product_version": "1.0.0",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "finding_nature": "DEFECT",
+                "reproduction_evidence": "REPRODUCED",
+                "disposition": "FIX",
+                "contract_refs": ["FR-002", "UAT-001"],
+            }
+        ],
+        "evidence_records": [
+            _load_fixture("deliver_valid.json")["state_ready_for_acceptance"]["evidence_records"][0],
+            accept_fix["regression_evidence"],
+        ],
+    }
+
+    res = contract_check.check_traceability(project, bundle)
+    assert res["valid"], res
+    assert (project / "specs/001-wrong-char-retry/v1/uat.md").read_bytes() == v1_uat_before
+
+    # Starting delivery on v2 DRAFT fails; checking v1 product against v2 draft fails.
+    bad_bundle = deepcopy(bundle)
+    bad_bundle["deliveries"].append(
+        {
+            "delivery_id": "DEL-002",
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v2",
+            "decision_id": "DEC-002",
+        }
+    )
+    bad_bundle["findings"][0]["contract_revision"] = "v2"
+    bad_bundle["findings"][0]["contract_refs"] = ["FR-003"]
+    bad_res = contract_check.check_traceability(project, bad_bundle)
+    assert not bad_res["valid"]
+    assert {"INVALID_CONTRACT_STATE", "WRONG_VERSION_REFERENCE"} <= _violation_codes(bad_res)
+
+
+def test_producer_agnostic_evidence_equivalence(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    base_ev = _load_fixture("deliver_valid.json")["state_ready_for_acceptance"]["evidence_records"][0]
+    outputs = []
+    for kind, pid, sess in (
+        ("vertical_skill", "sdd-implement", "s1"),
+        ("vertical_skill", "sdd-research", "s2"),
+        ("human_authority", "owner-alice", "s3"),
+        ("external_verified_producer", "ci-runner-9", "s4"),
+    ):
+        ev = deepcopy(base_ev)
+        ev["producer"] = {"producer_kind": kind, "producer_id": pid, "session_id": sess}
+        res = contract_check.check_evidence(
+            project,
+            ev,
+            product_version="1.0.0",
+            contract_id="wrong-char-retry",
+            contract_revision="v1",
+            expected_target_refs=("UAT-001", "FR-001"),
+            expected_os="Ubuntu 24.04",
+            expected_runtime="Python 3.12",
+        )
+        assert res["valid"] and res["reusable"]
+        outputs.append(res)
+    assert all(item == outputs[0] for item in outputs)
+
+
+def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    matrix = contract_check.load_ownership_matrix(project)
+
+    # 1. Explore positive & negative
+    exp_ok = _load_fixture("explore_valid.json")
+    assert contract_check.check_ownership(matrix, **exp_ok["ownership_check"])["valid"]
+    assert contract_check.check_evidence(project, exp_ok["evidence"], require_runnable_demo=True, check_promotion=True)["valid"]
+    assert contract_check.check_state(project, exp_ok["state"])["valid"]
+    assert contract_check.check_evidence(project, exp_ok["promoted_evidence"], check_promotion=True)["valid"]
+
+    exp_bad = _load_fixture("explore_invalid.json")
+    assert "EXPERIMENT_ISOLATION_VIOLATION" in _violation_codes(
+        contract_check.check_ownership(matrix, **exp_bad["out_of_bounds_write_to_product"])
+    )
+    ci_bad = contract_check.check_evidence(
+        project, exp_bad["routine_ci_discovery_on_experiment"], require_runnable_demo=True, check_promotion=True, verify_files=False
+    )
+    assert {"EXPERIMENT_NOT_EXCLUDED_FROM_CI", "EXPERIMENT_REVERSE_DEPENDENCY", "DEMO_NOT_RUNNABLE"} <= _violation_codes(ci_bad)
+    assert "UNEXECUTED_MASKED_AS_FALSIFIED" in _violation_codes(
+        contract_check.check_state(project, exp_bad["unexecuted_masked_as_infeasible"])
+    )
+
+    # 2. Specify positive & negative (including non-UI NOT_APPLICABLE)
+    spec_ok = _load_fixture("specify_valid.json")
+    assert contract_check.validate_contract(project, spec_ok["contract_v1_approved"])["valid"]
+    assert contract_check.validate_contract(
+        project, spec_ok["contract_v2_draft"], previous_contract=spec_ok["contract_v1_approved"]
+    )["valid"]
+    assert contract_check.validate_contract(project, spec_ok["non_ui_contract"])["valid"]
+
+    spec_bad = _load_fixture("specify_invalid.json")
+    uat_bad = contract_check.validate_contract(
+        project, spec_ok["contract_v1_approved"], uat_data=spec_bad["uat_with_execution_fields"]
+    )
+    assert "UAT_CONTAINS_EXECUTION_STATE" in _violation_codes(uat_bad)
+    assert "RETIRED_ID_RECYCLED" in _violation_codes(
+        contract_check.validate_contract(project, spec_bad["recycled_retired_id_contract"])
+    )
+    assert "IMMUTABLE_APPROVED_REVISION" in _violation_codes(
+        contract_check.check_ownership(matrix, **spec_bad["mutate_approved_v1_ownership"])
+    )
+
+    # 3. Deliver positive & negative
+    del_ok = _load_fixture("deliver_valid.json")
+    for check in del_ok["ownership_checks"]:
+        assert contract_check.check_ownership(matrix, **check)["valid"], check
+    assert contract_check.check_state(project, del_ok["state_ready_for_acceptance"], verify_files=True)["valid"]
+
+    del_bad = _load_fixture("deliver_invalid.json")
+    expected_codes = [
+        "OWNERSHIP_VIOLATION",
+        "UAT_EXPECTATION_WRITE_VIOLATION",
+        "FIELD_OWNERSHIP_VIOLATION",
+        "FIELD_OWNERSHIP_VIOLATION",
+        "ENGINE_STATE_ISOLATION_VIOLATION",
+    ]
+    for check, code in zip(del_bad["out_of_bounds_checks"], expected_codes):
+        res = contract_check.check_ownership(matrix, **check)
+        assert not res["valid"] and code in _violation_codes(res), (check, res)
+    assert "INSUFFICIENT_VERIFICATION_EVIDENCE" in _violation_codes(
+        contract_check.check_state(project, del_bad["missing_evidence_for_ready"])
+    )
+    unknown_se = contract_check.check_state(project, del_bad["unknown_side_effect_state"])
+    assert unknown_se["requires_side_effect_verification"] is True
+    assert "UNVERIFIED_SIDE_EFFECT" in _violation_codes(unknown_se)
+
+    # 4. Accept positive & negative
+    acc_ok = _load_fixture("accept_valid.json")
+    assert contract_check.verify_authorization(
+        project,
+        acc_ok["fix_authorization"],
+        required_kind="FIX_AUTHORIZATION",
+        requested_scope=("F-001", "F-002"),
+    )["valid"]
+    # Excluded finding F-003 cannot be fixed under partial authorization.
+    assert "OUT_OF_AUTHORIZED_SCOPE" in _violation_codes(
+        contract_check.verify_authorization(
+            project,
+            acc_ok["fix_authorization"],
+            required_kind="FIX_AUTHORIZATION",
+            requested_scope=("F-003",),
+        )
+    )
+    # ITEM signoff cannot pass for RELEASE signoff.
+    assert "SIGNOFF_SCOPE_INSUFFICIENT" in _violation_codes(
+        contract_check.verify_authorization(
+            project,
+            acc_ok["item_signoff"],
+            required_kind="ACCEPTANCE_SIGNOFF",
+            signoff_granularity="RELEASE",
+        )
+    )
+    assert contract_check.check_evidence(
+        project, acc_ok["regression_evidence"], require_before_after=True
+    )["valid"]
+    assert contract_check.check_state(project, acc_ok["state_verified_pending_human"])["valid"]
+
+    acc_bad = _load_fixture("accept_invalid.json")
+    assert "OWNERSHIP_VIOLATION" in _violation_codes(
+        contract_check.check_ownership(matrix, **acc_bad["triage_writing_product_code"])
+    )
+    assert "FIELD_OWNERSHIP_VIOLATION" in _violation_codes(
+        contract_check.check_ownership(matrix, **acc_bad["agent_signing_acceptance"])
+    )
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(
+        contract_check.check_state(project, acc_bad["accepted_without_human_signoff"])
+    )
+    bad_findings = contract_check.check_state(project, acc_bad["invalid_3d_findings"])
+    assert {"CHANGE_REQUEST_MASKED_AS_FIX", "FIX_WITHOUT_REPRODUCTION"} <= _violation_codes(bad_findings)
+    assert "WRONG_VERSION_REFERENCE" in _violation_codes(
+        contract_check.check_traceability(project, acc_bad["wrong_version_bundle"])
+    )
+
+    # 5. Refactor positive & negative (including cross-module REF-001 without fake feature and Align isolation)
+    ref_ok = _load_fixture("refactor_valid.json")
+    assert contract_check.verify_authorization(
+        project, ref_ok["refactor_authorization"], required_kind="REFACTOR_AUTHORIZATION", object_id="REF-001"
+    )["valid"]
+    assert contract_check.check_state(project, ref_ok["state_dual_verified"])["valid"]
+    cross_module_bundle = {
+        "contracts": [],
+        "decisions": [ref_ok["refactor_authorization"]],
+        "evidence_records": ref_ok["state_dual_verified"]["evidence_records"],
+        "refactors": [
+            {
+                "refactor_id": "REF-001",
+                "decision_id": "DEC-030",
+                "refactor_type": "RESPONSIBILITY_ALIGNMENT",
+                "outcome": "REFACTOR_VERIFIED",
+                "affected_contracts": [],
+                "evidence_ids": ["EVD-030", "EVD-031"],
+            }
+        ],
+    }
+    assert contract_check.check_traceability(project, cross_module_bundle)["valid"]
+
+    ref_bad = _load_fixture("refactor_invalid.json")
+    assert "INCOMPLETE_REFACTOR_EVIDENCE" in _violation_codes(
+        contract_check.check_state(project, ref_bad["behavior_only_missing_target_check"])
+    )
+    assert "ALIGN_CORPUS_ISOLATION_VIOLATION" in _violation_codes(
+        contract_check.check_ownership(matrix, **ref_bad["align_corpus_read_by_research"])
+    )
+    # Explicit sdd-align invocation is permitted to read/write .sdd/memory/domain.md.
+    assert contract_check.check_ownership(
+        matrix,
+        actor="sdd-align",
+        path=".sdd/memory/domain.md",
+        operation="write",
+        asset_category="governance",
+        artifact_kind="domain_corpus",
+    )["valid"]
+
+
+def test_execution_failure_routing_directives_and_stale_evidence_are_rejected(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    failed_conclusion = contract_check.check_state(
+        project,
+        {
+            "scenario": "explore",
+            "execution_status": "failed",
+            "domain_result": {"outcome": "INFEASIBLE"},
+        },
+    )
+    assert "EXECUTION_FAILURE_MASKED_AS_CONCLUSION" in _violation_codes(failed_conclusion)
+
+    routing_bad = contract_check.check_state(
+        project,
+        {
+            "scenario": "deliver",
+            "execution_status": "completed",
+            "domain_result": {"outcome": "CALL_RESEARCH", "next_skill": "sdd-research"},
+        },
+    )
+    assert "ROUTING_DIRECTIVE_FORBIDDEN" in _violation_codes(routing_bad)
+
+    # Stale source_digests fails check_evidence when source file mutates.
+    source_file = project / "src/hanzi_practice/retry.py"
+    source_file.write_text("def changed(): pass\n", encoding="utf-8")
+    ev = _load_fixture("deliver_valid.json")["state_ready_for_acceptance"]["evidence_records"][0]
+    stale = contract_check.check_evidence(project, ev)
+    assert not stale["valid"] and not stale["reusable"]
+    assert "STALE_EVIDENCE" in _violation_codes(stale)
+
+    # Expired decision fails verify_authorization.
+    dec = deepcopy(_load_fixture("minimal_cross_session.json")["review_approval"])
+    dec["expires_at"] = "2026-12-16T08:00:00Z"
+    expired = contract_check.verify_authorization(
+        project,
+        dec,
+        required_kind="REVIEW_APPROVAL",
+        now=datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc),
+    )
+    assert not expired["valid"]
+    assert "DECISION_EXPIRED" in _violation_codes(expired)
+
+
+def test_validator_cli_exit_codes_security_and_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    minimal = _load_fixture("minimal_cross_session.json")
+
+    contract_file = project / "contract.json"
+    decision_file = project / "decision.json"
+    prereq_file = project / "review.json"
+    state_file = project / "state.json"
+    bundle_file = project / "bundle.json"
+
+    contract_file.write_text(json.dumps(minimal["contract_v1"]), encoding="utf-8")
+    decision_file.write_text(json.dumps(minimal["delivery_authorization"]), encoding="utf-8")
+    prereq_file.write_text(json.dumps(minimal["review_approval"]), encoding="utf-8")
+    state_file.write_text(
+        json.dumps(_load_fixture("deliver_valid.json")["state_ready_for_acceptance"]),
+        encoding="utf-8",
+    )
+    bundle_file.write_text(
+        json.dumps({"contracts": [minimal["contract_v1"]], "decisions": [minimal["review_approval"]]}),
+        encoding="utf-8",
+    )
+
+    assert _run_validator(project, "validate-contract", "--contract", "contract.json").returncode == 0
+    assert _run_validator(
+        project,
+        "verify-authorization",
+        "--decision",
+        "decision.json",
+        "--required-kind",
+        "DELIVERY_AUTHORIZATION",
+        "--object-id",
+        "wrong-char-retry",
+        "--version",
+        "v1",
+        "--prerequisite",
+        "review.json",
+    ).returncode == 0
+    assert _run_validator(
+        project,
+        "check-ownership",
+        "--actor",
+        "sdd-specify",
+        "--path",
+        "specs/001-wrong-char-retry/v2/uat.md",
+        "--operation",
+        "write",
+    ).returncode == 0
+    assert _run_validator(project, "check-state", "--state", "state.json").returncode == 0
+    assert _run_validator(project, "check-traceability", "--bundle", "bundle.json").returncode == 0
+
+    # Violation returns exit code 1 with JSON payload on stdout.
+    bad_own = _run_validator(
+        project,
+        "check-ownership",
+        "--actor",
+        "sdd-implement",
+        "--path",
+        "specs/001-wrong-char-retry/v1/uat.md",
+        "--operation",
+        "write",
+    )
+    assert bad_own.returncode == 1
+    assert json.loads(bad_own.stdout)["violations"][0]["code"] == "UAT_EXPECTATION_WRITE_VIOLATION"
+
+    # Unreadable, duplicate-key JSON, or traversal returns exit code 2 with ERROR: on stderr.
+    dup_json = project / "dup.json"
+    dup_json.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+    dup_proc = _run_validator(project, "check-state", "--state", "dup.json")
+    assert dup_proc.returncode == 2 and not dup_proc.stdout and "ERROR:" in dup_proc.stderr
+
+    esc_proc = _run_validator(project, "check-state", "--state", "../outside.json")
+    assert esc_proc.returncode == 2 and not esc_proc.stdout and "ERROR:" in esc_proc.stderr
+
+    # Symlink rejection test.
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    link = project / "link.json"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pass
+    else:
+        sym_proc = _run_validator(project, "check-state", "--state", "link.json")
+        assert sym_proc.returncode == 2 and not sym_proc.stdout and "ERROR:" in sym_proc.stderr
+
+    # Read-only guarantee: no __pycache__ created next to installed scripts when importing common.
+    isolated = tmp_path / "isolated_ro"
+    installed_dir = isolated / ".sdd" / "scripts" / "python"
+    contracts_dir = isolated / ".sdd" / "contracts"
+    installed_dir.mkdir(parents=True)
+    contracts_dir.mkdir(parents=True)
+    installed_script = installed_dir / VALIDATOR_SCRIPT.name
+    shutil.copyfile(VALIDATOR_SCRIPT, installed_script)
+    shutil.copyfile(VALIDATOR_SCRIPT.with_name("common.py"), installed_dir / "common.py")
+    shutil.copyfile(CONTRACTS_DIR / "asset-ownership.json", contracts_dir / "asset-ownership.json")
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    ro_proc = subprocess.run(
+        [
+            sys.executable,
+            str(installed_script),
+            "check-ownership",
+            "--actor",
+            "sdd-specify",
+            "--path",
+            "specs/001-wrong-char-retry/v2/uat.md",
+            "--operation",
+            "write",
+            "--json",
+        ],
+        cwd=isolated,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ro_proc.returncode == 0, ro_proc.stderr
+    assert not (installed_dir / "__pycache__").exists()
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
+def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef")
+
+    res = subprocess.run(
+        shlex.split(
+            'uv run --no-project --python ">=3.11" python -X utf8 '
+            ".sdd/scripts/python/contract_check.py check-ownership "
+            "--actor sdd-tasks --path .sdd/memory/domain.md --operation read --json"
+        ),
+        cwd=project,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 1, res.stderr
+    payload = json.loads(res.stdout)
+    assert payload["violations"][0]["code"] == "ALIGN_CORPUS_ISOLATION_VIOLATION"

@@ -40,6 +40,11 @@ Execution status and domain results are separate:
   `target_skill`, or `CALL_*` / `INVOKE_*` / `GOTO_*` / `RUN_*` outcome codes)
   are rejected. Stale, duplicate, mismatched, or undeclared outcomes are
   rejected without advancing the run.
+- Optional shared protocol fields on `result` (`scope`, `evidence_refs`,
+  `blockers`, `remaining_items`, `recovery_refs`, `progress`, `budget`,
+  `side_effects`, `human_decision_state`) are type-checked by the Engine and
+  share checkpoint state across resumptions; see
+  [Scenario contracts](../reference/scenario-contracts.md).
 
 For `review-spec` and other human gates, ask the user for their decision and
 resume with `--gate-response "<gate_id>=<choice>"` when a gate ID is returned,

@@ -291,6 +291,61 @@ Collaboration across vertical Skills uses three contracts:
   is a `completed` Skill execution whose domain outcome drives workflow
   routing rather than silently certifying feature delivery.
 
+## Unified Scenario Contracts (Epic #36 / #44)
+
+Under Epic `#36` and cross-cutting contract foundation `#44`, the five
+independent scenario workflows (`explore`, `specify`, `deliver`, `accept`,
+`refactor`) and `govern` share one machine-verifiable protocol installed under
+`.sdd/contracts/` and checked deterministically by
+`.sdd/scripts/python/contract_check.py`:
+
+- **Capability inventory & six asset categories**
+  (`contracts/asset-ownership.json`): separates `governance`,
+  `requirement_contract`, `product_implementation`, `test_assets`,
+  `delivery_acceptance_records`, and `engine_runtime_state` with field-level
+  ownership, project-layout neutrality, strict `.sdd/memory/domain.md`
+  isolation for explicit `sdd-align`, strict `.sdd/workflows/runs/` isolation
+  for the Workflow Engine, and isolated `tests/explore/` storage excluded from
+  routine CI.
+- **Expectation vs. fact & versioned contracts**
+  (`contracts/requirement-contract.schema.json`,
+  `contracts/uat-expectation.schema.json`): freezes `uat.md` as the single
+  expectation-only UAT contract authored solely by Specify. Execution results,
+  evidence, deviations, and human signoffs are forbidden inside `uat.md` and
+  recorded separately in version-bound `EVD-###` evidence records and `DEC-###`
+  human decision records. Approved `v1` and draft `v2` revisions coexist without
+  mutating `v1`.
+- **Content-bound human authorization**
+  (`contracts/human-decision.schema.json`): requires verified human provenance
+  (`actor.actor_kind == "human"` and `source.trust_level == "verified_human"`),
+  target revision, scope/exclusions, and live SHA-256 digests. Content hash
+  integrity alone never substitutes for human authority, and `REVIEW_APPROVAL`
+  never authorizes delivery (`DELIVERY_AUTHORIZATION`), requirement change
+  (`FIX_AUTHORIZATION`), or full-release acceptance (`ACCEPTANCE_SIGNOFF`).
+- **Three-dimensional state & evidence separation**
+  (`contracts/scenario-state.schema.json`,
+  `contracts/evidence-record.schema.json`, `contracts/step-outcome.schema.json`):
+  separates Engine execution status, scenario domain outcome, and human
+  decision state; adds generic optional protocol fields (`scope`,
+  `evidence_refs`, `blockers`, `remaining_items`, `recovery_refs`, `progress`,
+  `budget`, `side_effects`, `human_decision_state`) shared with Engine
+  checkpoints; and requires producer-agnostic evidence checks.
+
+Per `IMPL-01`, the following earlier frozen baseline constraints are explicitly
+superseded as each scenario cuts over in Epic `#36` (with `#44` publishing the
+authoritative contract definitions and deterministic checks first, while keeping
+existing bundled `speckit` workflows functional until `#37`–`#42`):
+
+| Superseded frozen constraint | Replacement under Epic `#36` / `#44` | Rationale |
+| --- | --- | --- |
+| `quickstart.md` combines UAT expectations with Implement execution fields (`Status`, `Actual Result`, `Evidence`, `Deviation`) | Expectation-only `uat.md` authored by Specify; version-bound `EVD-###` evidence records and `ACCEPTANCE_SIGNOFF` records stored separately (cutover in `#38`/`#39`) | Prevents repeated UAT or delivery runs from mutating or invalidating approved expectations |
+| `speckit` couples spec review approval (`review-spec`) directly to task generation and coding | Separate `REVIEW_APPROVAL` (ends Specify) and explicit `DELIVERY_AUTHORIZATION` (starts Deliver across sessions) | Confirming how the product should work does not authorize immediate implementation |
+| Explore outputs stored under `.sdd/memory/research/` | Explore demos, samples, benchmarks, and conclusions stored in isolated `test_assets` (`tests/explore/`) excluded from routine CI until promoted (cutover in `#37`) | Keeps experimental code/artifacts isolated from project memory, formal contracts, and product code |
+| `acceptance-template.md` mixes `SUSPENDED` into finding class | Three-dimensional Accept finding model (`finding_nature` × `reproduction_evidence` × `disposition`, cutover in `#40`) | Distinguishes inability to reproduce from whether a behavior violates the contract |
+
+See [Scenario contracts](../docs/reference/scenario-contracts.md) for the
+normative schemas, ownership matrix, and CLI validation reference.
+
 ## Freeze Boundary
 
 Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
@@ -570,7 +625,7 @@ uvx --from <source> sdd install [--dest <dir>]
 | --- | --- |
 | `<engine> version` | Report the Core version and pinned source. |
 | `<engine> check` | Check Core prerequisites (`uv`, `git`, and a script runtime), without Agent CLIs. |
-| `<engine> core install` | Materialize `.sdd/` (templates, scripts, workflow, memory) and the rendered Skill set into `.sdd/skills/`, and record the pinned source in the Core manifest. |
+| `<engine> core install` | Materialize `.sdd/` (templates, scripts, contracts, workflow, memory) and the rendered Skill set into `.sdd/skills/`, and record the pinned source in the Core manifest. |
 | `<engine> core status` | Report installed, modified, and missing Core files against the manifest. |
 | `<engine> core uninstall` | Remove unmodified Core-managed files, keeping user-modified files unless forced. |
 | `<engine> workflow run / resume / status / list / info` | Existing engine commands, without integration options. |
@@ -694,7 +749,7 @@ They map to repository paths as follows:
 | `skills/sdd-init/` | `skills/sdd-init/SKILL.md` |
 | `templates/` | `templates/*-template.md` |
 | `scripts/` | `scripts/python/` |
-| `contracts/` | Step request and outcome schemas, Core manifest format |
+| `contracts/` | Step request/outcome schemas, six-category asset ownership matrix, requirement/UAT/decision/evidence/state schemas, Core manifest format |
 
 ## Components to Remove from Core
 
@@ -803,6 +858,7 @@ The restructuring is complete only when:
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |
+| D9 | Five-scenario workflows share normative `.sdd/contracts/` schemas, six-category field-level asset ownership, expectation-only `uat.md`, digest-bound verified human authorization records, 3D state separation, producer-agnostic evidence checks, and deterministic validation via `.sdd/scripts/python/contract_check.py`. | *confirmed* |
 
 ## Relationship to Other Design Documents
 

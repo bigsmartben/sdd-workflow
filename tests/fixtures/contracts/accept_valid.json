@@ -1,0 +1,206 @@
+{
+  "scenario": "accept",
+  "fix_authorization": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-010",
+    "decision_kind": "FIX_AUTHORIZATION",
+    "verdict": "PARTIAL_APPROVE",
+    "actor": {
+      "actor_id": "owner-alice",
+      "actor_kind": "human",
+      "role": "product_owner"
+    },
+    "source": {
+      "channel": "workflow_gate",
+      "trust_level": "verified_human",
+      "reference": "run:accept-001:gate:review-triage"
+    },
+    "target": {
+      "object_kind": "acceptance_batch",
+      "object_id": "accept-batch-001",
+      "version": "1.0.0",
+      "content_digests": {
+        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4"
+      }
+    },
+    "scope": {
+      "included": ["F-001", "F-002"],
+      "excluded": ["F-003", "F-004", "F-005", "F-006"]
+    },
+    "decided_at": "2026-12-17T09:00:00Z",
+    "rationale": "Approve fixing F-001 and F-002 only; defer F-003 and keep non-fix dispositions out of code changes."
+  },
+  "item_signoff": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-011",
+    "decision_kind": "ACCEPTANCE_SIGNOFF",
+    "verdict": "PARTIAL_APPROVE",
+    "actor": {
+      "actor_id": "owner-alice",
+      "actor_kind": "human",
+      "role": "product_owner"
+    },
+    "source": {
+      "channel": "interactive_session",
+      "trust_level": "verified_human",
+      "reference": "session:accept-002:signoff"
+    },
+    "target": {
+      "object_kind": "product_release",
+      "object_id": "wrong-char-retry",
+      "version": "1.0.1",
+      "content_digests": {
+        "src/hanzi_practice/retry.py": "sha256:e392c5d03bf377dd4217e88a627ae5dc1227a6bae58f762d3cf7af631adddd4f"
+      }
+    },
+    "scope": {
+      "included": ["F-001", "F-002"],
+      "excluded": ["F-003"],
+      "signoff_granularity": "ITEM"
+    },
+    "decided_at": "2026-12-17T10:30:00Z",
+    "rationale": "Sign off fixed items F-001 and F-002 while F-003 remains open."
+  },
+  "regression_evidence": {
+    "schema_version": "1.0",
+    "evidence_id": "EVD-020",
+    "evidence_kind": "REGRESSION_CHECK",
+    "subject": {
+      "object_kind": "finding",
+      "object_id": "F-001",
+      "target_refs": ["F-001", "UAT-001", "FR-002"]
+    },
+    "version_binding": {
+      "product_version": {"version_id": "1.0.1"},
+      "contract_ref": {
+        "contract_id": "wrong-char-retry",
+        "revision": "v1",
+        "content_digests": {
+          "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+          "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        }
+      },
+      "source_digests": {
+        "src/hanzi_practice/retry.py": "sha256:e392c5d03bf377dd4217e88a627ae5dc1227a6bae58f762d3cf7af631adddd4f"
+      }
+    },
+    "environment": {
+      "os": "Ubuntu 24.04",
+      "runtime": "Python 3.12",
+      "deployment_target": "local-web-app",
+      "data_profile": "sample-10-chars-3-wrong",
+      "contains_sensitive_data": false
+    },
+    "input": {
+      "summary": "Re-run F-001 reproduction on 1.0.1",
+      "sample_refs": [],
+      "parameters": {}
+    },
+    "method": {
+      "kind": "automated_test",
+      "command_or_steps": ".venv/bin/python -m pytest tests/test_f001_regression.py -q",
+      "reproducible": true
+    },
+    "recorded_at": "2026-12-17T09:45:00Z",
+    "execution_status": "PASSED",
+    "actual_result": {
+      "summary": "Original reproduction failed on 1.0.0 and passes on 1.0.1 under identical conditions.",
+      "metrics": {},
+      "artifacts": ["tests/test_f001_regression.py"],
+      "before_after": {
+        "before_status": "FAILED",
+        "after_status": "PASSED",
+        "before_product_version": "1.0.0",
+        "after_product_version": "1.0.1",
+        "comparable_conditions": true
+      }
+    },
+    "producer": {
+      "producer_kind": "vertical_skill",
+      "producer_id": "sdd-implement"
+    }
+  },
+  "state_verified_pending_human": {
+    "scenario": "accept",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "VERIFIED",
+      "evidence_refs": ["EVD-020"],
+      "human_decision_state": "PENDING"
+    },
+    "human_decision_state": "PENDING",
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-020",
+        "evidence_kind": "REGRESSION_CHECK",
+        "subject": {
+          "object_kind": "finding",
+          "object_id": "F-001",
+          "target_refs": ["F-001", "UAT-001"]
+        },
+        "version_binding": {
+          "product_version": {"version_id": "1.0.1"},
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "local-web-app",
+          "data_profile": "sample-10-chars-3-wrong",
+          "contains_sensitive_data": false
+        },
+        "input": {"summary": "Regression input", "sample_refs": [], "parameters": {}},
+        "method": {"kind": "automated_test", "command_or_steps": "pytest", "reproducible": true},
+        "recorded_at": "2026-12-17T09:45:00Z",
+        "execution_status": "PASSED",
+        "actual_result": {
+          "summary": "Passed",
+          "metrics": {},
+          "artifacts": [],
+          "before_after": {"before_status": "FAILED", "after_status": "PASSED", "comparable_conditions": true}
+        },
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+      }
+    ],
+    "findings": [
+      {
+        "finding_id": "F-001",
+        "finding_nature": "DEFECT",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "FIX"
+      },
+      {
+        "finding_id": "F-002",
+        "finding_nature": "MISSING",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "FIX"
+      },
+      {
+        "finding_id": "F-003",
+        "finding_nature": "DEFECT",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "DEFER"
+      },
+      {
+        "finding_id": "F-004",
+        "finding_nature": "SPEC_CONFORMING",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "CHANGE_REQUEST"
+      },
+      {
+        "finding_id": "F-005",
+        "finding_nature": "UNSPECIFIED",
+        "reproduction_evidence": "REPRODUCED",
+        "disposition": "CLARIFY"
+      },
+      {
+        "finding_id": "F-006",
+        "finding_nature": "ENVIRONMENT",
+        "reproduction_evidence": "NOT_REPRODUCED",
+        "disposition": "ENVIRONMENT_ACTION"
+      }
+    ]
+  }
+}

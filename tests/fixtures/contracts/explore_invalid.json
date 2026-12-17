@@ -1,0 +1,112 @@
+{
+  "out_of_bounds_write_to_product": {
+    "actor": "explore-experiment",
+    "path": "src/hanzi_practice/retry.py",
+    "operation": "write",
+    "asset_category": "product_implementation"
+  },
+  "routine_ci_discovery_on_experiment": {
+    "schema_version": "1.0",
+    "evidence_id": "EVD-901",
+    "evidence_kind": "EXPERIMENT_RUN",
+    "subject": {
+      "object_kind": "experiment",
+      "object_id": "EXP-001",
+      "target_refs": ["EXP-001"]
+    },
+    "version_binding": {
+      "product_version": null,
+      "contract_ref": null,
+      "source_digests": {}
+    },
+    "environment": {
+      "os": "Ubuntu 24.04",
+      "runtime": "Python 3.12",
+      "deployment_target": "local",
+      "data_profile": "synthetic",
+      "contains_sensitive_data": false
+    },
+    "input": {
+      "summary": "Probe clip",
+      "sample_refs": [],
+      "parameters": {}
+    },
+    "method": {
+      "kind": "demo_execution",
+      "command_or_steps": "python3 demo.py",
+      "reproducible": true
+    },
+    "recorded_at": "2026-12-16T08:30:00Z",
+    "execution_status": "PASSED",
+    "actual_result": {
+      "summary": "Ran probe",
+      "metrics": {},
+      "artifacts": ["tests/explore/EXP-001-speech-offline/demo.py"],
+      "demo_runnable": false
+    },
+    "producer": {
+      "producer_kind": "isolated_experiment_actor",
+      "producer_id": "explore-experiment"
+    },
+    "test_asset": {
+      "test_id": "EXP-001",
+      "asset_path": "tests/explore/EXP-001-speech-offline/demo.py",
+      "lifecycle_state": "EXPERIMENTAL",
+      "ci_discovery": "routine_ci",
+      "reverse_imports": ["src/hanzi_practice/retry.py"]
+    }
+  },
+  "unexecuted_masked_as_infeasible": {
+    "scenario": "explore",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "INFEASIBLE",
+      "human_decision_state": "NOT_REQUIRED"
+    },
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-902",
+        "evidence_kind": "EXPERIMENT_RUN",
+        "subject": {
+          "object_kind": "experiment",
+          "object_id": "EXP-001",
+          "target_refs": ["EXP-001"]
+        },
+        "version_binding": {
+          "product_version": null,
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "local",
+          "data_profile": "synthetic",
+          "contains_sensitive_data": false
+        },
+        "input": {
+          "summary": "Not executed due to missing SDK",
+          "sample_refs": [],
+          "parameters": {}
+        },
+        "method": {
+          "kind": "demo_execution",
+          "command_or_steps": "python3 demo.py",
+          "reproducible": true
+        },
+        "recorded_at": "2026-12-16T08:35:00Z",
+        "execution_status": "NOT_RUN",
+        "actual_result": {
+          "summary": "Blocked before running.",
+          "metrics": {},
+          "artifacts": []
+        },
+        "producer": {
+          "producer_kind": "isolated_experiment_actor",
+          "producer_id": "explore-experiment"
+        }
+      }
+    ]
+  }
+}

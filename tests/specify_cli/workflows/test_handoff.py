@@ -324,3 +324,53 @@ class TestContracts:
         jsonschema.validate(outcome, outcome_schema)
         resumed = _engine(project_dir).resume(state.run_id, outcome=outcome)
         jsonschema.validate(pending_request(resumed), request_schema)
+
+    def test_outcome_schema_and_normalizer_support_shared_scenario_result_fields(self):
+        from specify_cli.workflows.handoff import normalize_domain_result
+
+        outcome_schema = json.loads(
+            (CONTRACTS / "step-outcome.schema.json").read_text(encoding="utf-8")
+        )
+        obj_props = outcome_schema["properties"]["result"]["oneOf"][1]["properties"]
+        for expected_field in (
+            "scope",
+            "evidence_refs",
+            "blockers",
+            "remaining_items",
+            "recovery_refs",
+            "progress",
+            "budget",
+            "side_effects",
+            "human_decision_state",
+        ):
+            assert expected_field in obj_props, expected_field
+
+        payload = {
+            "outcome": "READY_FOR_ACCEPTANCE",
+            "scope": {
+                "object_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "included": ["US1", "FR-001"],
+                "excluded": ["FR-003"],
+            },
+            "evidence_refs": ["EVD-010"],
+            "blockers": [{"code": "NONE", "summary": "Awaiting human signoff"}],
+            "remaining_items": [],
+            "recovery_refs": {"contract_ref": "wrong-char-retry@v1", "idempotency_key": "k1"},
+            "progress": {"fingerprint": "deliver:v1:2/2", "completed_count": 2, "remaining_count": 0},
+            "budget": {"used_attempts": 1, "max_attempts": 6, "exhausted": False},
+            "side_effects": [{"idempotency_key": "build-1", "status": "verified", "kind": "build"}],
+            "human_decision_state": "PENDING",
+        }
+        assert normalize_domain_result(payload) == payload
+        assert normalize_domain_result({"outcome": "NEEDS_EVIDENCE", "scope": "sys-repository"})["scope"] == "sys-repository"
+
+        for bad_payload in (
+            {"outcome": "PARTIAL", "human_decision_state": "BOGUS"},
+            {"outcome": "PARTIAL", "side_effects": [{"idempotency_key": "k1", "status": "mystery"}]},
+            {"outcome": "PARTIAL", "budget": {"used_attempts": True}},
+            {"outcome": "PARTIAL", "evidence_refs": [""]},
+            {"outcome": "PARTIAL", "scope": 123},
+        ):
+            with pytest.raises(HandoffError):
+                normalize_domain_result(bad_payload)

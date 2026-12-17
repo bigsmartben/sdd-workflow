@@ -38,6 +38,144 @@
               "pattern": "^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$",
               "description": "Domain outcome code (e.g. COMPLETE, NEEDS_EVIDENCE, FEASIBLE, INFEASIBLE, RATIFIED). Must not encode routing commands."
             },
+            "scope": {
+              "description": "Scope identifier (e.g. 'sys-repository') or structured scope summary for the work.",
+              "oneOf": [
+                {"type": "string", "minLength": 1},
+                {
+                  "type": "object",
+                  "required": ["object_id"],
+                  "properties": {
+                    "object_id": {"type": "string", "minLength": 1},
+                    "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+                    "included": {
+                      "type": "array",
+                      "items": {"type": "string", "minLength": 1}
+                    },
+                    "excluded": {
+                      "type": "array",
+                      "items": {"type": "string", "minLength": 1}
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "evidence_refs": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1},
+              "description": "Durable evidence IDs or artifact references supporting this result."
+            },
+            "blockers": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {"type": "string", "minLength": 1},
+                  {
+                    "type": "object",
+                    "required": ["summary"],
+                    "properties": {
+                      "code": {"type": "string", "minLength": 1},
+                      "summary": {"type": "string", "minLength": 1},
+                      "affected_items": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1}
+                      },
+                      "recovery_condition": {"type": "string", "minLength": 1},
+                      "missing_artifacts": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1}
+                      }
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "description": "Concrete blockers preventing completion, with recovery conditions."
+            },
+            "remaining_items": {
+              "type": "array",
+              "items": {"type": "string", "minLength": 1},
+              "description": "Authorized work items still outstanding after this step."
+            },
+            "recovery_refs": {
+              "type": "object",
+              "description": "Cross-session recovery pointers shared with Engine checkpoints.",
+              "properties": {
+                "contract_ref": {"type": "string", "minLength": 1},
+                "checkpoint_artifacts": {
+                  "type": "array",
+                  "items": {"type": "string", "minLength": 1}
+                },
+                "idempotency_key": {"type": "string", "minLength": 1},
+                "external_side_effects": {
+                  "type": "array",
+                  "items": {"type": "string", "minLength": 1}
+                }
+              },
+              "additionalProperties": true
+            },
+            "progress": {
+              "type": "object",
+              "description": "Bounded-loop progress metadata used with Engine progress_key.",
+              "properties": {
+                "fingerprint": {"type": "string", "minLength": 1},
+                "completed_count": {"type": "integer", "minimum": 0},
+                "remaining_count": {"type": "integer", "minimum": 0},
+                "gap_count": {"type": "integer", "minimum": 0},
+                "new_evidence_ids": {
+                  "type": "array",
+                  "items": {"type": "string", "minLength": 1}
+                },
+                "decision_ids": {
+                  "type": "array",
+                  "items": {"type": "string", "minLength": 1}
+                }
+              },
+              "additionalProperties": true
+            },
+            "budget": {
+              "type": "object",
+              "description": "Execution budget and retry accounting shared with Engine loops.",
+              "properties": {
+                "used_attempts": {"type": "integer", "minimum": 0},
+                "max_attempts": {"type": "integer", "minimum": 1},
+                "elapsed_units": {"type": "number", "minimum": 0},
+                "cost_note": {"type": "string"},
+                "exhausted": {"type": "boolean"}
+              },
+              "additionalProperties": true
+            },
+            "side_effects": {
+              "type": "array",
+              "description": "External or stateful side-effect records for idempotent resume verification.",
+              "items": {
+                "type": "object",
+                "required": ["idempotency_key", "status"],
+                "properties": {
+                  "idempotency_key": {"type": "string", "minLength": 1},
+                  "status": {"enum": ["applied", "pending", "unknown", "verified"]},
+                  "kind": {"type": "string", "minLength": 1},
+                  "target": {"type": "string", "minLength": 1},
+                  "verification_hint": {"type": "string", "minLength": 1}
+                },
+                "additionalProperties": true
+              }
+            },
+            "human_decision_state": {
+              "enum": [
+                "NOT_REQUIRED",
+                "PENDING",
+                "APPROVED",
+                "PARTIAL_APPROVED",
+                "REJECTED",
+                "REQUEST_CHANGES",
+                "DEFERRED",
+                "ABANDONED",
+                "INVALIDATED"
+              ],
+              "description": "Orthogonal human authorization state separated from execution status and domain outcome."
+            },
             "next_skill": false,
             "next_command": false,
             "next_step": false,

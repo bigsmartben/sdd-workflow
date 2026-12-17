@@ -1,0 +1,446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/asset-ownership.json",
+  "schema_version": "1.0",
+  "title": "SDD Workflow Capability Inventory and Six-Category Asset Ownership Matrix",
+  "description": "Normative single source of truth for vertical capability permissions, six asset categories, field-level write rules, isolation boundaries, versioning, validity, and invalidation handling.",
+  "capabilities": {
+    "sdd-constitution": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "governance.research_evidence", "governance.research_snapshots"],
+      "writes": ["governance.constitution"],
+      "restrictions": [
+        "Does not read .sdd/memory/domain.md.",
+        "Does not write .sdd/workflows/runs/.",
+        "Does not modify delivery phase or major amendments without human GOVERNANCE_DECISION."
+      ]
+    },
+    "sdd-align": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "governance.domain_corpus", "governance.research_snapshots", "requirement_contract"],
+      "writes": ["governance.domain_corpus"],
+      "restrictions": [
+        "Runs only when explicitly invoked; never added as an automatic workflow step.",
+        "Only capability allowed to read or write .sdd/memory/domain.md."
+      ]
+    },
+    "sdd-research": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "governance.research_evidence", "product_implementation", "test_assets", "requirement_contract"],
+      "writes": ["governance.research_snapshots", "governance.research_evidence", "test_assets.explore_experiments"],
+      "restrictions": [
+        "Non-authoritative snapshots only; never modifies product_implementation or requirement_contract.",
+        "Explore findings write only within declared test_assets experimental scope, not .sdd/memory/research/."
+      ]
+    },
+    "sdd-specify": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.acceptance_findings"],
+      "writes": ["requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation", "requirement_contract.checklists"],
+      "restrictions": [
+        "May write only DRAFT or IN_REVIEW revisions; never mutates APPROVED or SUPERSEDED revisions.",
+        "Never writes execution results, evidence, deviations, or signoffs into uat.md.",
+        "Never generates tasks.md or modifies product_implementation."
+      ]
+    },
+    "sdd-clarify": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation"],
+      "writes": ["requirement_contract.spec", "requirement_contract.checklists"],
+      "restrictions": [
+        "May clarify only DRAFT or IN_REVIEW revisions; never mutates APPROVED revisions.",
+        "Never alters accepted phase boundaries or creates tasks."
+      ]
+    },
+    "sdd-checklist": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract"],
+      "writes": ["requirement_contract.checklists"],
+      "restrictions": [
+        "Requirements-quality review checks only; never modifies spec.md, prototype.html, uat.md, or code."
+      ]
+    },
+    "sdd-tasks": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "governance.research_snapshots", "delivery_acceptance_records.tasks"],
+      "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"],
+      "restrictions": [
+        "Never writes requirement_contract or product_implementation.",
+        "Never toggles checkboxes in tasks.md or writes runtime continuation pointers."
+      ]
+    },
+    "sdd-analyze": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "governance.research_snapshots", "test_assets", "product_implementation"],
+      "writes": [],
+      "restrictions": [
+        "Read-only cross-artifact consistency analyzer."
+      ]
+    },
+    "sdd-implement": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.human_decision", "product_implementation", "test_assets"],
+      "writes": ["product_implementation", "test_assets.formal_tests", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records"],
+      "restrictions": [
+        "Never writes requirement_contract (spec.md, prototype.html, uat.md) or human_decision.",
+        "Requires valid human authorization matching target contract revision and scope."
+      ]
+    },
+    "sdd-converge": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "product_implementation", "test_assets"],
+      "writes": ["delivery_acceptance_records.tasks.convergence_phase"],
+      "restrictions": [
+        "May only append corrective tasks to the Convergence phase of tasks.md.",
+        "Never mutates requirement_contract, checkboxes, or human decisions."
+      ]
+    },
+    "sdd-triage": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
+      "writes": ["delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.evidence_records"],
+      "restrictions": [
+        "Append-only finding registration, reproduction, contract comparison, root cause, and handoff drafts.",
+        "Never modifies product_implementation, requirement_contract, or tasks.md.",
+        "Never records human authorization or acceptance signoff."
+      ]
+    },
+    "sdd-cleanup": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution.delivery_phase", "product_implementation", "requirement_contract", "test_assets", "governance"],
+      "writes": ["product_implementation", "requirement_contract", "test_assets"],
+      "restrictions": [
+        "Explicit invocation only; never a workflow step or hook.",
+        "Requires clean committed git HEAD and explicit owner confirmation before deletion.",
+        "Never reads .sdd/memory/domain.md."
+      ]
+    },
+    "workflow-engine": {
+      "kind": "orchestration_engine",
+      "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "engine_runtime_state"],
+      "writes": ["engine_runtime_state"],
+      "restrictions": [
+        "Exclusively owns .sdd/workflows/runs/ checkpoints and lock files.",
+        "Never writes domain artifacts or fabricates human decisions."
+      ]
+    },
+    "human": {
+      "kind": "human_authority",
+      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+      "writes": ["delivery_acceptance_records.human_decision", "delivery_acceptance_records.acceptance_findings.human_authorization", "governance.constitution.delivery_phase"],
+      "restrictions": [
+        "Must be recorded with trust_level='verified_human'; silence, automation, or machine validation never substitutes for human approval."
+      ]
+    },
+    "explore-experiment": {
+      "kind": "isolated_experiment_actor",
+      "reads": ["governance.constitution", "product_implementation", "test_assets", "requirement_contract"],
+      "writes": ["test_assets.explore_experiments", "delivery_acceptance_records.evidence_records"],
+      "restrictions": [
+        "Must write experiment code, demos, samples, and reports exclusively inside isolated test-asset experimental paths.",
+        "Never writes product_implementation, requirement_contract, governance, or routine CI suites."
+      ]
+    },
+    "external-producer": {
+      "kind": "external_verified_producer",
+      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+      "writes": ["requirement_contract", "test_assets", "delivery_acceptance_records.evidence_records"],
+      "restrictions": [
+        "Consumers validate contract, authorization, and evidence structure regardless of producer identity."
+      ]
+    }
+  },
+  "asset_categories": {
+    "governance": {
+      "description": "Repository-wide principles, boundaries, delivery phase, source-SSOT inspection records, and opt-in Align DSL corpus.",
+      "authority": "constitution.md is normative repository governance; research snapshots/evidence are non-authoritative fact records; domain.md is isolated to sdd-align.",
+      "layout_policy": "Core governance lives under .sdd/memory/ and repository root AGENTS.md; .sdd/contracts/ holds read-only Core schemas.",
+      "versioning": "Semantic version in constitution.md; SHA-256 content hashes in research evidence manifests.",
+      "validity_and_invalidation": "Source evidence invalidates whenever tracked file SHA-256, anchor, or dependency graph drifts; Align corpus is never auto-loaded by other Skills.",
+      "artifacts": {
+        "constitution": {
+          "paths": [".sdd/memory/constitution.md"],
+          "writers": ["sdd-constitution"],
+          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-specify", "sdd-clarify", "sdd-checklist", "sdd-tasks", "sdd-analyze", "sdd-implement", "sdd-converge", "sdd-triage", "sdd-cleanup", "explore-experiment"]
+        },
+        "agents_entrypoint": {
+          "paths": ["AGENTS.md"],
+          "writers": ["human"],
+          "readers": ["all"]
+        },
+        "research_evidence": {
+          "paths": [".sdd/memory/research/"],
+          "writers": ["sdd-research"],
+          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-tasks", "sdd-analyze", "sdd-implement"]
+        },
+        "domain_corpus": {
+          "paths": [".sdd/memory/domain.md"],
+          "writers": ["sdd-align"],
+          "readers": ["sdd-align"],
+          "isolated": true
+        },
+        "core_contracts": {
+          "paths": [".sdd/contracts/"],
+          "writers": [],
+          "readers": ["all"]
+        }
+      }
+    },
+    "requirement_contract": {
+      "description": "Product behavior contract: business spec, applicable interactive prototype, single UAT expectation contract, and quality checklists.",
+      "authority": "Authoritative product promise once human REVIEW_APPROVAL binds a specific revision and content digests.",
+      "layout_policy": "Feature-scoped under specs/<feature>/ with optional immutable revision snapshots under specs/<feature>/revisions/<vN>/.",
+      "versioning": "Monotonic v1, v2, ... revisions with lifecycle states DRAFT, IN_REVIEW, APPROVED, SUPERSEDED, ABANDONED.",
+      "validity_and_invalidation": "Any byte change to bound spec.md, prototype.html, or uat.md invalidates existing REVIEW_APPROVAL and downstream DELIVERY_AUTHORIZATION.",
+      "artifacts": {
+        "spec": {
+          "paths": ["specs/<feature>/spec.md"],
+          "writers": ["sdd-specify", "sdd-clarify"],
+          "readers": ["all"]
+        },
+        "prototype": {
+          "paths": ["specs/<feature>/prototype.html"],
+          "writers": ["sdd-specify"],
+          "readers": ["all"]
+        },
+        "uat_expectation": {
+          "paths": ["specs/<feature>/uat.md"],
+          "writers": ["sdd-specify"],
+          "readers": ["all"]
+        },
+        "checklists": {
+          "paths": ["specs/<feature>/checklists/"],
+          "writers": ["sdd-specify", "sdd-clarify", "sdd-checklist"],
+          "readers": ["all"]
+        }
+      }
+    },
+    "product_implementation": {
+      "description": "Deliverable product source code, configuration, schema migrations, and runtime packaging.",
+      "authority": "Implements approved requirement contracts and verified refactor scopes; never sets requirements or overrides acceptance.",
+      "layout_policy": "Follows the target repository's native layout; Core does not impose a uniform directory structure.",
+      "versioning": "Identified by product_version (version_id, vcs_commit, build_id, artifact_ref) bound to a specific contract revision.",
+      "validity_and_invalidation": "Code edits invalidate prior UAT, baseline, and regression evidence covering the affected modules.",
+      "artifacts": {
+        "source_and_config": {
+          "paths": ["project-layout"],
+          "writers": ["sdd-implement", "sdd-cleanup"],
+          "readers": ["all"]
+        }
+      }
+    },
+    "test_assets": {
+      "description": "Formal verification suites, desensitized fixtures, benchmarks, architecture checks, UAT automation, and isolated Explore experiments.",
+      "authority": "Formal suites guard regressions and verify contracts; Explore experiments remain non-authoritative until explicitly promoted.",
+      "layout_policy": "Follows project test layout; Explore experiments default to tests/explore/<EXP-###>-<slug>/ and stay excluded from routine CI.",
+      "versioning": "Stable TST-### (formal) and EXP-### (experimental) IDs with lifecycle EXPERIMENTAL, PROMOTED, DEPRECATED, RETIRED, DISCARDED.",
+      "validity_and_invalidation": "Production source must never import experimental assets; experiments promote only with desensitized data, reproducible methods, and explicit promotion records.",
+      "artifacts": {
+        "formal_tests": {
+          "paths": ["project-test-layout"],
+          "writers": ["sdd-implement"],
+          "readers": ["all"]
+        },
+        "explore_experiments": {
+          "paths": ["tests/explore/"],
+          "writers": ["explore-experiment", "sdd-research"],
+          "readers": ["all"],
+          "ci_discovery": "excluded"
+        }
+      }
+    },
+    "delivery_acceptance_records": {
+      "description": "Tasks, human decisions, execution/UAT evidence records, acceptance findings, and refactor double baselines.",
+      "authority": "Facts, execution outputs, and human decisions recorded separately from requirement expectations.",
+      "layout_policy": "Stored alongside feature artifacts or repository records per project layout without altering approved spec/prototype/uat files.",
+      "versioning": "Stable append-only IDs (T###, DEC-###, EVD-###, F-###, REF-###) bound to specific product_version and contract revision.",
+      "validity_and_invalidation": "Evidence invalidates on code, contract digest, environment, or scope mismatch; human decisions bind exact content digests and scope.",
+      "artifacts": {
+        "tasks": {
+          "paths": ["specs/<feature>/tasks.md"],
+          "writers": ["sdd-tasks", "sdd-converge", "sdd-implement"],
+          "readers": ["all"]
+        },
+        "human_decision": {
+          "paths": ["decisions/"],
+          "writers": ["human"],
+          "readers": ["all"]
+        },
+        "evidence_records": {
+          "paths": ["evidence/"],
+          "writers": ["sdd-implement", "sdd-triage", "explore-experiment", "external-producer"],
+          "readers": ["all"]
+        },
+        "acceptance_findings": {
+          "paths": ["specs/<feature>/acceptance.md"],
+          "writers": ["sdd-triage", "human"],
+          "readers": ["all"]
+        }
+      }
+    },
+    "engine_runtime_state": {
+      "description": "Durable workflow run checkpoints, pending request IDs, attempt counts, loop progress digests, and locks.",
+      "authority": "Single source of truth for workflow control flow, pause/resume, and deduplication.",
+      "layout_policy": "Strictly isolated under .sdd/workflows/runs/<run_id>/state.json and .sdd/workflows/.*.lock.",
+      "versioning": "Execution tree version with single-use request_id and occurrence gate_id.",
+      "validity_and_invalidation": "Unrecognized legacy state never grants authorization; unknown external side effects must be verified before replay.",
+      "artifacts": {
+        "run_checkpoints": {
+          "paths": [".sdd/workflows/runs/"],
+          "writers": ["workflow-engine"],
+          "readers": ["workflow-engine"],
+          "isolated": true
+        }
+      }
+    }
+  },
+  "isolation_rules": {
+    "align_corpus": {
+      "path": ".sdd/memory/domain.md",
+      "allowed_readers": ["sdd-align"],
+      "allowed_writers": ["sdd-align"]
+    },
+    "engine_runtime_state": {
+      "path_prefixes": [".sdd/workflows/runs/"],
+      "lock_pattern": ".sdd/workflows/.*.lock",
+      "allowed_writers": ["workflow-engine"],
+      "forbidden_actors": [
+        "sdd-constitution",
+        "sdd-align",
+        "sdd-research",
+        "sdd-specify",
+        "sdd-clarify",
+        "sdd-checklist",
+        "sdd-tasks",
+        "sdd-analyze",
+        "sdd-implement",
+        "sdd-converge",
+        "sdd-triage",
+        "sdd-cleanup",
+        "explore-experiment"
+      ]
+    },
+    "explore_experiment": {
+      "allowed_write_prefixes": ["tests/explore/"],
+      "forbidden_categories": [
+        "product_implementation",
+        "requirement_contract",
+        "governance",
+        "engine_runtime_state"
+      ],
+      "forbidden_routine_ci_discovery": true,
+      "reverse_dependency_forbidden": true
+    }
+  },
+  "field_ownership": {
+    "requirement_contract": {
+      "editable_states": ["DRAFT", "IN_REVIEW"],
+      "immutable_states": ["APPROVED", "SUPERSEDED", "ABANDONED"],
+      "fields": {
+        "spec_content": {
+          "write": ["sdd-specify", "sdd-clarify"],
+          "read": ["all"]
+        },
+        "prototype_html": {
+          "write": ["sdd-specify"],
+          "read": ["all"]
+        },
+        "uat_expectations": {
+          "write": ["sdd-specify"],
+          "read": ["all"]
+        },
+        "uat_execution_fields": {
+          "write": [],
+          "forbidden_fields": [
+            "status",
+            "execution_status",
+            "actual_result",
+            "evidence",
+            "evidence_refs",
+            "deviation",
+            "signoff",
+            "verdict",
+            "executed_at"
+          ]
+        }
+      }
+    },
+    "tasks.md": {
+      "fields": {
+        "task_graph": {
+          "write": ["sdd-tasks"],
+          "append_convergence_only": ["sdd-converge"],
+          "read": ["all"]
+        },
+        "checkboxes": {
+          "write": ["sdd-implement"],
+          "read": ["all"]
+        },
+        "research_evidence_table": {
+          "write": ["sdd-tasks", "sdd-implement"],
+          "read": ["all"]
+        },
+        "runtime_continuation_pointers": {
+          "write": []
+        }
+      }
+    },
+    "constitution.md": {
+      "fields": {
+        "principles_and_boundaries": {
+          "write": ["sdd-constitution"],
+          "read": ["all"]
+        },
+        "delivery_phase": {
+          "write": ["sdd-constitution"],
+          "requires_human_decision": "GOVERNANCE_DECISION",
+          "read": ["all"]
+        }
+      }
+    },
+    "acceptance.md": {
+      "fields": {
+        "finding_registration": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "reproduction": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "contract_comparison": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "root_cause": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "proposed_fix": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "handoff_drafts": {
+          "append": ["sdd-triage"],
+          "read": ["all"]
+        },
+        "fix_authorization": {
+          "write": ["human"],
+          "read": ["all"]
+        },
+        "acceptance_signoff": {
+          "write": ["human"],
+          "read": ["all"]
+        }
+      }
+    },
+    "human_decision": {
+      "fields": {
+        "decision_record": {
+          "write": ["human"],
+          "read": ["all"]
+        }
+      }
+    }
+  }
+}

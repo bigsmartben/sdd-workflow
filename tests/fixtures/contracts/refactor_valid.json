@@ -1,0 +1,105 @@
+{
+  "scenario": "refactor",
+  "refactor_authorization": {
+    "schema_version": "1.0",
+    "decision_id": "DEC-030",
+    "decision_kind": "REFACTOR_AUTHORIZATION",
+    "verdict": "APPROVE",
+    "actor": {
+      "actor_id": "owner-alice",
+      "actor_kind": "human",
+      "role": "tech_lead"
+    },
+    "source": {
+      "channel": "workflow_gate",
+      "trust_level": "verified_human",
+      "reference": "issue:35:refactor-boundary-approval"
+    },
+    "target": {
+      "object_kind": "refactor_proposal",
+      "object_id": "REF-001",
+      "version": "1.0",
+      "content_digests": {
+        "src/hanzi_practice/retry.py": "sha256:e392c5d03bf377dd4217e88a627ae5dc1227a6bae58f762d3cf7af631adddd4f"
+      }
+    },
+    "scope": {
+      "included": ["src/hanzi_practice/retry.py"],
+      "excluded": ["specs/001-wrong-char-retry/v1/"],
+      "refactor_type": "RESPONSIBILITY_ALIGNMENT",
+      "refactor_targets": [
+        "Centralize scoring & routing orchestration in workflow engine",
+        "Zero caller-identity branching in vertical skills"
+      ]
+    },
+    "decided_at": "2026-12-17T11:00:00Z"
+  },
+  "state_dual_verified": {
+    "scenario": "refactor",
+    "execution_status": "completed",
+    "domain_result": {
+      "outcome": "REFACTOR_VERIFIED",
+      "evidence_refs": ["EVD-030", "EVD-031"],
+      "human_decision_state": "PENDING"
+    },
+    "human_decision_state": "PENDING",
+    "evidence_records": [
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-030",
+        "evidence_kind": "BEHAVIOR_BASELINE",
+        "subject": {
+          "object_kind": "refactor_scope",
+          "object_id": "REF-001",
+          "target_refs": ["REF-001"]
+        },
+        "version_binding": {
+          "product_version": {"version_id": "refactor-after-1"},
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "pytest",
+          "data_profile": "characterization-suite",
+          "contains_sensitive_data": false
+        },
+        "input": {"summary": "External behavior baseline suite", "sample_refs": [], "parameters": {}},
+        "method": {"kind": "automated_test", "command_or_steps": "pytest tests/workflows/ -q", "reproducible": true},
+        "recorded_at": "2026-12-17T11:20:00Z",
+        "execution_status": "PASSED",
+        "actual_result": {"summary": "Observable external behavior matches pre-refactor baseline.", "metrics": {}, "artifacts": []},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+      },
+      {
+        "schema_version": "1.0",
+        "evidence_id": "EVD-031",
+        "evidence_kind": "REFACTOR_TARGET_CHECK",
+        "subject": {
+          "object_kind": "refactor_scope",
+          "object_id": "REF-001",
+          "target_refs": ["REF-001"]
+        },
+        "version_binding": {
+          "product_version": {"version_id": "refactor-after-1"},
+          "contract_ref": null,
+          "source_digests": {}
+        },
+        "environment": {
+          "os": "Ubuntu 24.04",
+          "runtime": "Python 3.12",
+          "deployment_target": "architecture-guard",
+          "data_profile": "repo-templates-and-skills",
+          "contains_sensitive_data": false
+        },
+        "input": {"summary": "Static coupling and responsibility boundary scan", "sample_refs": [], "parameters": {}},
+        "method": {"kind": "architecture_check", "command_or_steps": "pytest tests/core/test_core_invariants.py -q", "reproducible": true},
+        "recorded_at": "2026-12-17T11:22:00Z",
+        "execution_status": "PASSED",
+        "actual_result": {"summary": "Zero caller-identity or nested-dispatch coupling remains.", "metrics": {}, "artifacts": []},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-analyze"}
+      }
+    ]
+  }
+}
