@@ -51,6 +51,26 @@ class SwitchStep(StepBase):
                 ),
                 output={"matched_case": None, "expression_value": value},
             )
+        on_unmatched = config.get("on_unmatched", "skip")
+        if on_unmatched not in ("skip", "fail"):
+            return StepResult(
+                status=StepStatus.FAILED,
+                error=(
+                    f"Switch step {config.get('id', '?')!r}: 'on_unmatched' must "
+                    f"be 'skip' or 'fail', got {on_unmatched!r}."
+                ),
+                output={"matched_case": None, "expression_value": value},
+            )
+        if on_unmatched == "fail" and config.get("default") is not None:
+            return StepResult(
+                status=StepStatus.FAILED,
+                error=(
+                    f"Switch step {config.get('id', '?')!r}: cannot combine "
+                    "'default' with on_unmatched='fail'."
+                ),
+                output={"matched_case": None, "expression_value": value},
+            )
+
         for case_key, case_steps in cases.items():
             if str(case_key) == str_value:
                 if not isinstance(case_steps, list):
@@ -62,6 +82,17 @@ class SwitchStep(StepBase):
                     output={"matched_case": str(case_key), "expression_value": value},
                     next_steps=case_steps,
                 )
+
+        if on_unmatched == "fail":
+            expected = ", ".join(repr(str(k)) for k in cases)
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={"matched_case": None, "expression_value": value},
+                error=(
+                    f"Switch step {config.get('id', '?')!r}: value {str_value!r} "
+                    f"did not match any case ({expected})."
+                ),
+            )
 
         # Default fallback
         default_steps = config.get("default", [])
@@ -137,5 +168,16 @@ class SwitchStep(StepBase):
             errors.append(
                 f"Switch step {config.get('id', '?')!r}: "
                 f"'default' must be a list of steps."
+            )
+        on_unmatched = config.get("on_unmatched", "skip")
+        if on_unmatched not in ("skip", "fail"):
+            errors.append(
+                f"Switch step {config.get('id', '?')!r}: "
+                f"'on_unmatched' must be 'skip' or 'fail'."
+            )
+        elif on_unmatched == "fail" and default is not None:
+            errors.append(
+                f"Switch step {config.get('id', '?')!r}: "
+                "cannot combine 'default' with on_unmatched='fail'."
             )
         return errors

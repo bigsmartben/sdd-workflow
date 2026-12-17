@@ -8,13 +8,17 @@ run's checkpoint is the only source of truth for what is pending.
 
 from __future__ import annotations
 
+import json
+import re
 import uuid
+from copy import deepcopy
 from io import StringIO
 from pathlib import Path
 from typing import Any
 
 from ..file_helper import FileHelper, FileHelperError
 from .base import StepContext, StepResult, StepStatus
+from .composition import require_json
 
 #: Private config key the executor uses to hand a step its handoff state.
 HANDOFF_KEY = "__handoff__"
@@ -29,12 +33,95 @@ REMOVED_STEP_FIELDS = REMOVED_DEFAULTS | {
 
 OUTCOME_STATUSES = ("completed", "failed")
 
+#: Valid domain outcome codes: uppercase identifiers, excluding routing verbs.
+DOMAIN_OUTCOME_PATTERN = re.compile(r"^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$")
+_ROUTING_OUTCOME_PREFIX = re.compile(r"^(?:CALL|INVOKE|GOTO|RUN)_")
+
+#: Keys forbidden anywhere inside a domain result object to prevent prompt-owned routing.
+FORBIDDEN_ROUTING_KEYS = frozenset(
+    {
+        "next_skill",
+        "next_command",
+        "next_step",
+        "dispatch",
+        "invoke",
+        "target_skill",
+    }
+)
+
 #: Upper bound for an ``--output-file`` recorded into run state.
 MAX_OUTPUT_BYTES = 1024 * 1024
 
 
 class HandoffError(ValueError):
     """A step outcome that cannot be applied to the run."""
+
+
+def _validate_outcome_code(code: Any, *, source: str) -> str:
+    if not isinstance(code, str) or not code.strip():
+        raise HandoffError(f"{source} must declare a non-empty string 'outcome'.")
+    if _ROUTING_OUTCOME_PREFIX.match(code):
+        raise HandoffError(
+            f"{source} outcome {code!r} encodes a routing command; "
+            "report a factual domain state instead."
+        )
+    if not DOMAIN_OUTCOME_PATTERN.fullmatch(code):
+        raise HandoffError(
+            f"{source} outcome {code!r} must be an uppercase identifier (A-Z, 0-9, _)."
+        )
+    return code
+
+
+def _reject_routing_keys(value: Any) -> None:
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            forbidden = FORBIDDEN_ROUTING_KEYS.intersection(current)
+            if forbidden:
+                names = ", ".join(repr(k) for k in sorted(forbidden))
+                raise HandoffError(
+                    f"Domain result must not contain routing directive field(s): {names}."
+                )
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
+def normalize_domain_result(
+    raw: Any, *, strict: bool = True
+) -> dict[str, Any] | None:
+    """Validate and normalize a structured domain result object.
+
+    When *strict* is ``False``, raw ``--output-file`` text is inspected: plain
+    text, Markdown, or unrelated JSON values return ``None``, whereas a JSON
+    object declaring ``"outcome"`` is validated under the domain-result rules
+    so routing pollution or malformed outcome codes are still rejected.
+    """
+    if raw is None:
+        return None
+    parsed = raw
+    if isinstance(raw, str):
+        stripped = raw.lstrip()
+        if not strict and not stripped.startswith("{"):
+            return None
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            if not strict:
+                return None
+            raise HandoffError(f"Domain result is not valid JSON: {exc}") from exc
+        if not strict and (not isinstance(parsed, dict) or "outcome" not in parsed):
+            return None
+    if not isinstance(parsed, dict):
+        raise HandoffError("Domain result must be a JSON object.")
+    try:
+        require_json(parsed)
+    except ValueError as exc:
+        raise HandoffError(f"Domain result must be JSON-safe: {exc}") from exc
+    _validate_outcome_code(parsed.get("outcome"), source="Domain result")
+    _reject_routing_keys(parsed)
+    return deepcopy(parsed)
 
 
 def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
@@ -44,6 +131,21 @@ def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
     ]
     if not isinstance(config.get("require_evidence", False), bool):
         errors.append("'require_evidence' must be a boolean")
+    if "outcomes" in config:
+        outcomes = config["outcomes"]
+        if not isinstance(outcomes, list) or not outcomes:
+            errors.append("'outcomes' must be a non-empty list of domain outcome codes")
+        else:
+            seen: set[str] = set()
+            for item in outcomes:
+                try:
+                    code = _validate_outcome_code(item, source="Step 'outcomes'")
+                except HandoffError as exc:
+                    errors.append(str(exc))
+                    continue
+                if code in seen:
+                    errors.append(f"Step 'outcomes' contains duplicate outcome {code!r}.")
+                seen.add(code)
     return errors
 
 
@@ -91,16 +193,22 @@ def handoff_step(
 
     if config.get("require_evidence") is True:
         output["require_evidence"] = True
+    if isinstance(config.get("outcomes"), list) and config["outcomes"]:
+        output["allowed_outcomes"] = list(config["outcomes"])
 
     if previous is not None and isinstance(outcome, dict):
         completed = outcome["status"] == "completed"
         error = outcome.get("error")
         if not completed and not error:
             error = f"Step {step_id!r} failed in the Harness."
+        domain_result = outcome.get("result")
+        if domain_result is None and outcome.get("output") is not None:
+            domain_result = normalize_domain_result(outcome.get("output"), strict=False)
         output.update(
             request=previous,
             status=outcome["status"],
             output=outcome.get("output"),
+            result=domain_result,
             evidence=list(outcome.get("evidence") or []),
             error=error,
             exit_code=0 if completed else 1,
@@ -210,6 +318,7 @@ def build_outcome(
     status: str,
     *,
     output: str | None = None,
+    result: dict[str, Any] | str | None = None,
     evidence: list[str] | tuple[str, ...] = (),
     error: str | None = None,
 ) -> dict[str, Any]:
@@ -229,13 +338,21 @@ def build_outcome(
         raise HandoffError("Output must be text.")
     if error is not None and not isinstance(error, str):
         raise HandoffError("Error must be text.")
-    return {
+    normalized_result = (
+        normalize_domain_result(result, strict=True)
+        if result is not None
+        else normalize_domain_result(output, strict=False)
+    )
+    payload: dict[str, Any] = {
         "request_id": request_id,
         "status": status,
         "output": output,
         "evidence": paths,
         "error": error or None,
     }
+    if normalized_result is not None:
+        payload["result"] = normalized_result
+    return payload
 
 
 def read_output_file(path: Path) -> str:
@@ -271,10 +388,27 @@ def check_outcome(state: Any, outcome: dict[str, Any]) -> dict[str, Any]:
             f"Request {outcome['request_id']!r} is not the pending request of run "
             f"{state.run_id!r}; the pending request is {request['request_id']!r}."
         )
-    if outcome["status"] == "completed" and not outcome.get("evidence"):
+    if outcome["status"] == "completed":
         from ._execution import active_step
 
         _, node, _ = active_step(state.execution)
-        if node["result"]["output"].get("require_evidence"):
+        step_output = node["result"]["output"]
+        if not outcome.get("evidence") and step_output.get("require_evidence"):
             raise HandoffError("This request requires --evidence for successful completion.")
+        allowed = step_output.get("allowed_outcomes")
+        if isinstance(allowed, list) and allowed:
+            domain_result = outcome.get("result")
+            if domain_result is None and outcome.get("output") is not None:
+                domain_result = normalize_domain_result(outcome.get("output"), strict=False)
+            code = domain_result.get("outcome") if isinstance(domain_result, dict) else None
+            if code is None:
+                raise HandoffError(
+                    f"Step {request['step_id']!r} requires a structured domain result "
+                    f"with 'outcome' in {', '.join(allowed)}."
+                )
+            if code not in allowed:
+                raise HandoffError(
+                    f"Domain outcome {code!r} is not allowed for step "
+                    f"{request['step_id']!r}; expected one of {', '.join(allowed)}."
+                )
     return request

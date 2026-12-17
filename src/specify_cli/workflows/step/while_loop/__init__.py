@@ -58,6 +58,21 @@ class WhileStep(StepBase):
                 ),
             )
 
+        on_exhausted = config.get("on_exhausted", "complete")
+        if on_exhausted not in ("complete", "fail"):
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={
+                    "condition_result": bool(result),
+                    "max_iterations": max_iterations,
+                    "loop_type": "while",
+                },
+                error=(
+                    f"While step {config.get('id', '?')!r}: 'on_exhausted' must be "
+                    f"'complete' or 'fail', got {on_exhausted!r}."
+                ),
+            )
+
         if result:
             return StepResult(
                 status=StepStatus.COMPLETED,
@@ -155,6 +170,24 @@ class WhileStep(StepBase):
                 errors.append(
                     f"While step {config.get('id', '?')!r}: "
                     f"'max_iterations' must be an integer >= 1."
+                )
+        on_exhausted = config.get("on_exhausted", "complete")
+        if on_exhausted not in ("complete", "fail"):
+            errors.append(
+                f"While step {config.get('id', '?')!r}: "
+                "'on_exhausted' must be 'complete' or 'fail'."
+            )
+        if "progress_key" in config and config["progress_key"] is not None:
+            pk = config["progress_key"]
+            if not isinstance(pk, str) or "{{" not in pk:
+                errors.append(
+                    f"While step {config.get('id', '?')!r}: "
+                    "'progress_key' must be a string containing at least one '{{ }}' expression."
+                )
+            elif condition_has_malformed_expression_block(pk):
+                errors.append(
+                    f"While step {config.get('id', '?')!r}: "
+                    "'progress_key' contains an unclosed '{{' expression block."
                 )
         if "steps" not in config:
             # A loop with no body is never what the author meant, but it used to

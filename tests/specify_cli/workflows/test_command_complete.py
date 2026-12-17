@@ -210,3 +210,122 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(settle, range(2))) == ["accepted", "stale"]
+
+
+def test_complete_accepts_structured_result_and_preserves_raw_output_file(project_dir):
+    wf = project_dir / "domain.yml"
+    wf.write_text(
+        """
+schema_version: "1.0"
+workflow:
+  id: "domain-cli"
+  name: "Domain CLI"
+  version: "1.0.0"
+steps:
+  - id: check
+    command: speckit.tasks
+    outcomes: [PLANNED, BLOCKED]
+    input:
+      args: "plan"
+  - id: echo
+    type: prompt
+    prompt: "Outcome={{ steps.check.output.result.outcome }} Tasks={{ steps.check.output.result.count }}"
+""",
+        encoding="utf-8",
+    )
+    started = _json(_invoke(project_dir, ["workflow", "run", str(wf), "--json"]))
+    raw_tasks = project_dir / "tasks.md"
+    raw_tasks.write_text("- [ ] T001 [BUILD] Demo\n", encoding="utf-8")
+    result_file = project_dir / "result.json"
+    result_file.write_text(
+        json.dumps({"outcome": "PLANNED", "count": 1}), encoding="utf-8"
+    )
+
+    res = _invoke(
+        project_dir,
+        [
+            "workflow",
+            "complete",
+            started["run_id"],
+            "--request",
+            started["request"]["request_id"],
+            "--status",
+            "completed",
+            "--output-file",
+            str(raw_tasks),
+            "--result-file",
+            str(result_file),
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    continued = _json(res)
+    assert continued["request"]["prompt"] == "Outcome=PLANNED Tasks=1"
+    saved = json.loads(_state_file(project_dir, started["run_id"]).read_text("utf-8"))
+    check_out = saved["step_results"]["check"]["output"]
+    assert check_out["output"] == "- [ ] T001 [BUILD] Demo\n"
+    assert check_out["result"] == {"outcome": "PLANNED", "count": 1}
+
+
+def test_complete_rejects_routing_directives_and_undeclared_outcomes_without_state_change(
+    project_dir,
+):
+    wf = project_dir / "strict-outcomes.yml"
+    wf.write_text(
+        """
+schema_version: "1.0"
+workflow:
+  id: "strict-outcomes"
+  name: "Strict Outcomes"
+  version: "1.0.0"
+steps:
+  - id: impl
+    command: speckit.implement
+    outcomes: [COMPLETE, NEEDS_EVIDENCE]
+    input:
+      args: "all"
+""",
+        encoding="utf-8",
+    )
+    started = _json(_invoke(project_dir, ["workflow", "run", str(wf), "--json"]))
+    run_id = started["run_id"]
+    req_id = started["request"]["request_id"]
+    before = _state_file(project_dir, run_id).read_bytes()
+
+    # Both --result and --result-file together are rejected
+    rf = project_dir / "r.json"
+    rf.write_text('{"outcome": "COMPLETE"}', encoding="utf-8")
+    both = _invoke(
+        project_dir,
+        [
+            "workflow", "complete", run_id, "--request", req_id,
+            "--status", "completed", "--result", '{"outcome": "COMPLETE"}',
+            "--result-file", str(rf),
+        ],
+    )
+    assert both.exit_code == 1
+    assert _state_file(project_dir, run_id).read_bytes() == before
+
+    # Routing directive disguised as domain result is rejected
+    for bad_payload in (
+        '{"outcome": "CALL_RESEARCH"}',
+        '{"outcome": "NEEDS_EVIDENCE", "next_skill": "sdd-research"}',
+        '{"outcome": "UNKNOWN_STATE"}',
+    ):
+        bad = _invoke(
+            project_dir,
+            [
+                "workflow", "complete", run_id, "--request", req_id,
+                "--status", "completed", "--result", bad_payload,
+            ],
+        )
+        assert bad.exit_code == 1
+        assert _state_file(project_dir, run_id).read_bytes() == before
+
+    # Missing domain result when step declares outcomes is rejected
+    missing = _invoke(
+        project_dir,
+        ["workflow", "complete", run_id, "--request", req_id, "--status", "completed"],
+    )
+    assert missing.exit_code == 1
+    assert _state_file(project_dir, run_id).read_bytes() == before

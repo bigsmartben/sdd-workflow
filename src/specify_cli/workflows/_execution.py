@@ -9,6 +9,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, replace
+import json
 import threading
 from typing import Any
 
@@ -30,6 +31,26 @@ EXECUTION_VERSION = 2
 
 def unknown_step_error(kind):
     return f"Unknown step type: {kind!r}"
+
+
+def _evaluate_loop_progress(
+    config: dict[str, Any], context: StepContext, step_id: str
+) -> tuple[str | None, str | None]:
+    """Evaluate a loop's ``progress_key`` to a canonical JSON fingerprint."""
+    raw_expr = config.get("progress_key")
+    if not isinstance(raw_expr, str) or "{{" not in raw_expr:
+        return None, (
+            f"Loop {step_id!r}: 'progress_key' must be a string containing "
+            "at least one '{{ }}' expression."
+        )
+    value = evaluate_expression(raw_expr, context)
+    try:
+        digest = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        return None, (
+            f"Loop {step_id!r}: 'progress_key' evaluated to a non-JSON-safe value: {exc}"
+        )
+    return digest, None
 
 
 class CheckpointError(RuntimeError):
@@ -68,10 +89,10 @@ def steps_of(seq: dict[str, Any]) -> Any:
 LOOP_TYPES = frozenset({"while", "do-while"})
 TRANSITIONS = {
     "begin": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset()),
-    "expand": (frozenset({"ready", "blocked"}), frozenset({"result", "children", "template"})),
+    "expand": (frozenset({"ready", "blocked"}), frozenset({"result", "children", "template", "progress"})),
     "bind": (frozenset({"ready", "blocked"}), frozenset({"binding", "children"})),
     "rebind": (frozenset({"children", "blocked", "outputs"}), frozenset({"binding"})),
-    "iterate": (frozenset({"children"}), frozenset({"children"})),
+    "iterate": (frozenset({"children"}), frozenset({"children", "progress"})),
     "outputs": (frozenset({"children", "blocked", "outputs"}), frozenset()),
     "finish": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset({"result", "outcome", "error"})),
     "settle": (frozenset({"children"}), frozenset({"outcome", "error", "fan_results"})),
@@ -211,6 +232,12 @@ def check_node(step, node, *, changed=None, new_children=()):
     if not isinstance(children, list):
         raise ValueError("Invalid execution children")
     kind = step.get("type")
+    if "progress" in node and (
+        kind not in LOOP_TYPES
+        or not isinstance(node["progress"], list)
+        or not all(isinstance(item, str) for item in node["progress"])
+    ):
+        raise ValueError("Invalid loop progress state")
     if "fan_results" in node and (
         kind != "fan-out" or not isinstance(node["fan_results"], list)
     ):
@@ -272,7 +299,9 @@ def check_node(step, node, *, changed=None, new_children=()):
         not children or (binding is None and result is None)
     ):
         raise ValueError("Expanded execution lacks its children or result")
-    if node["phase"] == "ready" and (result is not None or children or binding):
+    if node["phase"] == "ready" and (
+        result is not None or children or binding or "progress" in node
+    ):
         raise ValueError("Unstarted execution already has progress")
     if kind == "fan-out" and children:
         items = (result or {}).get("output", {}).get("items")
@@ -555,6 +584,13 @@ class Execution:
                     "completed": "step_continue_on_error",
                 }.get(node.get("outcome"), "step_failed")
                 self.emit(event, *args, error=result.get("error"))
+        elif operation == "settle" and node.get("outcome") == "failed":
+            if all(
+                nested["phase"] == "done"
+                for child in node.get("children", ())
+                for nested in child.get("nodes", ())
+            ):
+                self.emit("step_failed", *args, error=node.get("error"))
 
     def emit(
         self,
@@ -718,6 +754,15 @@ class Execution:
                 if kind == "fan-out":
                     result.output = {**result.output, "results": []}
                 return result
+            if kind == "while" and config.get("progress_key") is not None:
+                initial_digest, progress_error = _evaluate_loop_progress(
+                    config, context, name
+                )
+                if progress_error is not None:
+                    return StepResult(
+                        StepStatus.FAILED, output=result.output, error=progress_error
+                    )
+                expansion["progress"] = [initial_digest]
             self.transition(
                 "expand", occurrence,
                 {"result": data, "children": children, **expansion},
@@ -737,14 +782,46 @@ class Execution:
                 config, node, context, ancestry, path, public, qualified
             )
             if outcome == "completed" and kind in LOOP_TYPES:
+                on_exhausted = config.get("on_exhausted", "complete")
+                if on_exhausted not in ("complete", "fail"):
+                    return SubtreeResult(
+                        "failed",
+                        f"Loop {name!r}: 'on_exhausted' must be 'complete' or 'fail', "
+                        f"got {on_exhausted!r}.",
+                    )
                 limit = config.get("max_iterations", 10)
                 if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
                     limit = 10
-                while len(node["children"]) < limit and evaluate_condition(
-                    config.get("condition", False), context
-                ):
+                while True:
+                    at_limit = len(node["children"]) >= limit
+                    if at_limit and on_exhausted == "complete":
+                        break
+                    if not evaluate_condition(config.get("condition", False), context):
+                        break
+                    if at_limit:
+                        return SubtreeResult(
+                            "failed",
+                            f"Loop {name!r} exhausted max_iterations ({limit}) "
+                            "while condition remained true.",
+                        )
+                    changes: dict[str, Any] = {}
+                    if config.get("progress_key") is not None:
+                        digest, progress_error = _evaluate_loop_progress(
+                            config, context, name
+                        )
+                        if progress_error is not None:
+                            return SubtreeResult("failed", progress_error)
+                        seen = list(node.get("progress", ()))
+                        if digest in seen:
+                            return SubtreeResult(
+                                "failed",
+                                f"Loop {name!r} made no progress: progress_key repeated "
+                                f"{digest} before iteration {len(node['children']) + 1}.",
+                            )
+                        changes["progress"] = [*seen, digest]
                     child = occurrences(steps_of(node["children"][0]))
-                    self.transition("iterate", occurrence, {"children": [*node["children"], child]})
+                    changes["children"] = [*node["children"], child]
+                    self.transition("iterate", occurrence, changes)
                     outcome, error = self.run(
                         child,
                         context,
