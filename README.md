@@ -8,7 +8,7 @@ Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature
 
 Use `sdd-wf-explore` to investigate options, `sdd-wf-deliver` to deliver
 a reviewed feature, or `sdd-wf-refactor` to migrate against a measured
-baseline. `sdd-wf-speckit` starts the original cycle. All ten atomic Skills
+baseline. `sdd-wf-speckit` starts the original cycle. All eleven atomic Skills
 remain available on their own. See [client setup, review and recovery](docs/workflows/scenarios.md).
 
 Every feature needs a specification and acceptance scenarios. Any UI or
@@ -135,6 +135,16 @@ and constitution. Look for skipped pages and unauthorized exports. Append
 only missing corrective work to tasks.md for sdd-implement to handle.
 ```
 
+### Keep the repository clean
+
+**`sdd-cleanup` · A replaced feature still leaves specs, code, or tests behind**
+
+```text
+The new export flow replaced the old single-page export. Starting from a
+clean working tree, list what can be deleted under our delivery phase and
+wait for my confirmation. Then delete it and show that nothing still refers to it.
+```
+
 ## Installation and setup
 
 With `uv` and Git available, install the global onboarding Skill from a
@@ -155,12 +165,12 @@ The installer does not add a command to `PATH`.
 
 ```text
 Initialize SDD Workflow in this repository. Check that my coding agent can
-discover ten atomic Skills and four workflow entries and report the verification results.
+discover eleven atomic Skills and four workflow entries and report the verification results.
 ```
 
 ## About the project
 
-SDD Workflow ships ten atomic Skills and four resumable workflows for
+SDD Workflow ships eleven atomic Skills and four resumable workflows for
 [Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
 deterministic progress; your coding agent (the **Harness**) runs the Skills
 and reports their results. Core does not install or start an agent.

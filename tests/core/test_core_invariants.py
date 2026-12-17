@@ -19,6 +19,7 @@ CORE_COMMANDS = (
     "analyze",
     "checklist",
     "clarify",
+    "cleanup",
     "constitution",
     "converge",
     "implement",
@@ -32,6 +33,7 @@ EXPECTED_SCRIPTS = {
     "analyze": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "checklist": "check-prerequisites --json --template checklist-template",
     "clarify": "check-prerequisites --json --require-contract",
+    "cleanup": "cleanup-check --json",
     "constitution": "resolve-template constitution-template --json",
     "converge": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
@@ -45,6 +47,7 @@ EXPECTED_HANDOFFS = {
     "analyze": [],
     "checklist": [],
     "clarify": ["speckit.tasks"],
+    "cleanup": [],
     "constitution": ["speckit.specify"],
     "converge": [],
     "implement": [],
@@ -175,6 +178,6 @@ def test_core_script_sources_only_ship_python() -> None:
     scripts = REPO_ROOT / "scripts"
     assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
         f"python/{name}.py" for name in (
-            "common", "check_prerequisites", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
+            "common", "check_prerequisites", "cleanup_check", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
         )
     }

@@ -65,6 +65,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-analyze",
         "sdd-checklist",
         "sdd-clarify",
+        "sdd-cleanup",
         "sdd-constitution",
         "sdd-converge",
         "sdd-implement",
@@ -185,6 +186,38 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
     assert missing.returncode == 1
     assert not missing.stdout
     assert "agents-template" in missing.stderr
+
+
+@pytest.mark.skipif(shutil.which("uv") is None or shutil.which("git") is None,
+                    reason="uv or git not available")
+def test_installed_cleanup_skill_checks_clean_state_and_phase(tmp_path: Path) -> None:
+    _install(tmp_path)
+    text = (tmp_path / ".sdd/skills/sdd-cleanup/SKILL.md").read_text(encoding="utf-8")
+    command, = set(re.findall(r"`([^`\n]+cleanup_check.py --json)`", text))
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*shlex.split(command), *args], cwd=tmp_path, capture_output=True,
+            encoding="utf-8", timeout=60, check=False,
+        )
+
+    memory = tmp_path / ".sdd/memory"
+    memory.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(tmp_path / ".sdd/templates/constitution-template.md", memory / "constitution.md")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    assert "committed HEAD" in run().stderr
+
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "commit", "-qm", "init"], cwd=tmp_path, check=True)
+    result = run()
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["clean"] and payload["residue_free"]
+    assert (payload["phase"], payload["phase_source"]) == ("ONLINE_MAINTENANCE", "default")
+
+    (tmp_path / "draft.txt").write_text("uncommitted", encoding="utf-8")
+    assert json.loads(run().stdout)["dirty"] == ["draft.txt"]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")

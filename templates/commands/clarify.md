@@ -32,6 +32,10 @@ Execution steps:
    - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
+   Resolve compatibility, upgrade, migration and data-retention ambiguity from its
+   `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`) without asking the user.
+   If the specification contradicts the phase, report it and return the decision to
+   `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CONSTITUTION__` instead of clarifying.
 
 3. Load and scan `spec.md` and `quickstart.md` as one frozen contract.
    Include `prototype.html` when REQUIRED (also the legacy default). For a

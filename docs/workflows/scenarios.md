@@ -11,7 +11,7 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 | `sdd-wf-refactor` | Separate parsing from storage while preserving public behavior. | Verify prior contract approval or review a new contract. Review the target boundaries, phases, rollback plan and measured baseline before migration. |
 | `sdd-wf-speckit` | Add a keyboard shortcut to save a draft. | Direct entry to the original four-step cycle used by Deliver. The existing `workflow run speckit` command also works. |
 
-The ten atomic Skills remain independently callable. For example, invoke
+The eleven atomic Skills remain independently callable. For example, invoke
 `sdd-research` for one investigation or `sdd-tasks` against a reviewed
 contract. These invocations do not bind a workflow or authorize another step.
 

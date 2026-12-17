@@ -17,7 +17,7 @@ Only this Skill is installed globally. The installer embeds the Git URL and
 resolved commit so project commands remain tied to the intended engine.
 
 Open the target project in the Harness and run `sdd-init`. It installs
-Core, ten atomic Skills and four generated workflow entries under `.sdd/` when Core is absent,
+Core, eleven atomic Skills and four generated workflow entries under `.sdd/` when Core is absent,
 managed files are missing, or you approve a pin change. At the same pin,
 an installation with no missing managed files is reused without rerunning
 the installer; locally modified files are reported, not overwritten.
