@@ -247,7 +247,7 @@ Keep these labels and values verbatim, including in translated specifications.
 Omit the prototype and its links in this case. Older specs without the field
 still require HTML. Never infer an exemption from a missing file.
 
-Specify writes `quickstart.md` last. Every UAT starts as `PENDING` and
+Specify writes expectation-only `uat.md` last. Every UAT captures expectations and
 references requirements. Use exact prototype anchors for scenarios exercising
 the UI contract and `N/A` for all others, including non-UI scenarios within
 a mixed feature. Specify does not execute acceptance or record evidence.
@@ -262,7 +262,7 @@ sdd-specify Build an application that can help me organize my photos in separate
 
 Asks up to five targeted questions about underspecified areas of the current
 contract and encodes the answers into `spec.md`, `prototype.html`, and
-`quickstart.md` as needed to keep them aligned. Run it as many times as needed
+`uat.md` as needed to keep them aligned. Run it as many times as needed
 before task generation, each time tackling a different area. Optionally pass a
 focus area as an argument.
 
@@ -296,7 +296,7 @@ Review the generated checklist. If it surfaces gaps, loop back to `sdd-clarify` 
 
 ## `sdd-tasks`
 
-Reads only `spec.md`, the applicable `prototype.html`, `quickstart.md`, and the project
+Reads only `spec.md`, the applicable `prototype.html`, `uat.md`, and the project
 constitution. It does not inspect the source tree, an existing `plan.md`, or
 other technical design artifacts.
 
@@ -330,7 +330,7 @@ sdd-tasks
 ## `sdd-analyze`
 
 Performs a **read-only** consistency and quality analysis across `spec.md`,
-the applicable `prototype.html`, `quickstart.md`, and `tasks.md`. It reports contract
+the applicable `prototype.html`, `uat.md`, and `tasks.md`. It reports contract
 conflicts, missing FR/SC/prototype/UAT mappings, packages that cannot be
 delivered independently, and task packages that prematurely lock technical
 choices. It never edits files.
@@ -365,21 +365,17 @@ For a large feature, work in stages to avoid overwhelming the agent's context â€
 sdd-implement Implement work packages T001-T005, including their mapped UAT scenarios, and stop.
 ```
 
-For every UAT scenario it executes, Implement updates only these fields in the
-corresponding `quickstart.md` entry:
-
-- `Status`
-- `Actual Result`
-- `Evidence`
-- `Deviation`
-
-It must preserve the baseline `User / Role`, `Preconditions`, `User Actions`,
-`Expected Result`, requirement and prototype references, and UAT identifier.
-Set `Status` to `PASS`, `FAIL`, or `BLOCKED` only after executing the scenario.
-Mark its `[UAT]` task complete only for a conclusive `PASS`.
-Do not use implementation discoveries to silently rewrite the frozen contract.
-If the implementation shows that the intended behavior must change, return to
-Specify or Clarify and then regenerate the dependent tasks.
+For every UAT scenario it executes, Implement leaves expectation-only
+`uat.md` byte-for-byte unchanged and emits a separate version-bound `EVD-###`
+`UAT_EXECUTION` record recording `product_version`, `contract_ref` digests,
+`execution_status` (`PASSED` / `FAILED` / `NOT_RUN` / `UNVERIFIABLE`), and
+`actual_result` summary/artifacts. It preserves all `User / Role`,
+`Preconditions`, `User Actions`, `Expected Result`, requirement and prototype
+references, and UAT identifiers untouched. Mark its `[UAT]` task complete only
+for a verified `PASSED` live execution. Do not use implementation discoveries
+to silently rewrite the frozen contract. If the implementation shows that the
+intended behavior must change, return cleanly to Specify or Clarify and then
+regenerate dependent tasks.
 
 ## `sdd-converge`
 

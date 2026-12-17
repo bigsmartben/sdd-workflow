@@ -1,11 +1,10 @@
 # Workflows
 
-`speckit/workflow.yml` is the canonical Core delivery workflow installed into
-each project. Deliver calls it as a scoped child. It defines Specify, the human
-specification review, Tasks, Implement, and on-demand prerequisite/evidence
-resolution. See [local workflow authoring](../docs/workflows/developing.md)
-and the [Harness handoff protocol](../docs/workflows/cli.md).
-
-Govern, Explore, Refactor, and Accept have their own definitions. The shared
-`entry.md` renders `sdd-wf-*` launchers from workflow metadata. See
-[scenarios](../docs/workflows/scenarios.md).
+Core ships five scenario workflow definitions under `.sdd/workflows/`:
+`explore`, `specify`, `deliver`, `accept`, and `refactor`. The shared `entry.md`
+template renders the matching `sdd-wf-*` launcher Skills from each workflow's
+metadata, while `.sdd/contracts/` and `.sdd/scripts/python/contract_check.py`
+enforce contract integrity, authorization, and evidence isolation. See
+[scenarios](../docs/workflows/scenarios.md),
+[local workflow authoring](../docs/workflows/developing.md), and the
+[Harness handoff protocol](../docs/workflows/cli.md).

@@ -60,7 +60,7 @@ sdd-implement execute only the Core phase, delegating independent tasks to sub-a
 
 When even a single phase overwhelms the context, break the feature into
 independently specified sub-features. Each sub-feature gets its own
-`spec.md`, `quickstart.md` and `tasks.md`. Each slice that changes UI or
+`spec.md`, `uat.md` and `tasks.md`. Each slice that changes UI or
 interactions also needs `prototype.html`. Run the full cycle for each slice.
 
 This is the "spec of specs" approach: a first pass breaks a massive feature into

@@ -1,7 +1,7 @@
 # How to persist specifications after delivery
 
 Spec Kit intentionally leaves teams in control of what happens to `spec.md`,
-`prototype.html`, `quickstart.md`, and `tasks.md` after a feature is delivered.
+`prototype.html`, `uat.md`, and `tasks.md` after a feature is delivered.
 The toolkit gives you a repeatable workflow, but it does not force one artifact
 maintenance strategy. Existing `plan.md` files from earlier Spec Kit versions,
 and any other user-owned technical records, are historical or team-owned
@@ -43,7 +43,7 @@ change? The models below describe that retention and maintenance strategy.
 
 ## Flow-Back Spec
 
-Use flow-back when `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, and
+Use flow-back when `spec.md`, `prototype.html`, `uat.md`, `tasks.md`, and
 the implementation are all allowed to inform each other.
 
 After delivery, accepted discoveries can inform maintenance edits to any
@@ -71,7 +71,7 @@ Use flow-forward when each feature directory should remain a historical record.
 
 In this model, completed artifacts are treated as immutable. When requirements
 change, the team creates a new feature directory instead of mutating the
-existing `spec.md`, `prototype.html`, `quickstart.md`, or `tasks.md`. The older
+existing `spec.md`, `prototype.html`, `uat.md`, or `tasks.md`. The older
 directory remains useful for audit, comparison, or explaining how the project
 reached its current state. Preserve any historical `plan.md` in that older
 directory as-is.
@@ -89,9 +89,9 @@ when a new directory supersedes or extends earlier work.
 
 ## Living Spec
 
-Use living spec when `spec.md`, `prototype.html`, and the pending or executed
-UAT baseline in `quickstart.md` form the contract, and task packages are
-derived from them.
+Use living spec when `spec.md`, `prototype.html`, and the expectation-only
+UAT contract in `uat.md` form the contract, and task packages are derived
+from them (with execution evidence recorded in separate `EVD-###` artifacts).
 
 After delivery, teams maintain those contract artifacts first when intended
 behavior changes, keeping requirements, prototype anchors, and UAT references

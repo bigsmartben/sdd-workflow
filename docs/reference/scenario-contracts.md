@@ -2,7 +2,7 @@
 
 This reference defines the shared artifact, authorization, state, and evidence
 contracts for SDD Workflow's five target scenarios (`explore`, `specify`,
-`deliver`, `accept`, `refactor`) and `govern`. All rules are backed by the
+`deliver`, `accept`, `refactor`). All rules are backed by the
 JSON definitions in `.sdd/contracts/` and checked deterministically by
 `.sdd/scripts/python/contract_check.py`.
 
@@ -122,7 +122,7 @@ Step outcomes separate three orthogonal axes:
 
 1. **Engine execution status**: `completed` or `failed` (`contracts/step-outcome.schema.json`).
 2. **Domain outcome** (`result.outcome`): factual state per scenario (`explore`,
-   `specify`, `deliver`, `accept`, `refactor`, `govern`), never encoding routing
+   `specify`, `deliver`, `accept`, `refactor`), never encoding routing
    verbs (`CALL_*`, `INVOKE_*`, `GOTO_*`, `RUN_*`) or routing keys.
 3. **Human decision state**: `NOT_REQUIRED`, `PENDING`, `APPROVED`,
    `PARTIAL_APPROVED`, `REJECTED`, `REQUEST_CHANGES`, `DEFERRED`, `ABANDONED`,

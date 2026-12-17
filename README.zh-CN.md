@@ -8,31 +8,30 @@
 
 | 入口 | 适用场景 |
 | --- | --- |
-| `sdd-wf-govern` | 同步源码事实证据并确立或修订项目宪章、交付阶段与系统边界 |
-| `sdd-wf-explore` | 比较方案，记录已有决策和未决问题，默认不改业务代码 |
-| `sdd-wf-deliver` | 审核规格后自动拆解任务、实现并验证 |
-| `sdd-wf-refactor` | 复用已审核契约，确认架构和基线后分阶段迁移，比较回归结果 |
-| `sdd-wf-accept` | 真人验收后批量分诊：先复现，再对照规格分类，审核后直接修复缺陷和缺失，新需求交给新迭代 |
-| `sdd-wf-speckit` | 启动原有 `speckit` 流程 |
+| `sdd-wf-explore` | 比较方案、用独立 Demo 验证技术可行性并记录结论，不改业务代码或正式规格 |
+| `sdd-wf-specify` | 创建或修订 `spec.md`、适用 `prototype.html` 与只含预期的 `uat.md` 并冻结契约，不启动开发 |
+| `sdd-wf-deliver` | 验证人工批准契约与交付授权后自主拆解任务、实现、真机实测与收敛，交出可验收版本 |
+| `sdd-wf-accept` | 按三维模型分诊混合反馈（无须依赖 `tasks.md`），逐项授权修复并生成前后回归证据 |
+| `sdd-wf-refactor` | 按指定范围、四大类型与可验证目标建立双基线后分阶段重构，双基线均通过才完成 |
 
 在 Codex CLI 输入 `$sdd-wf-deliver`，在 Claude Code 输入 `/sdd-wf-deliver`，后面写上需求。
-审核时选择 `approve` 或 `reject`。中断后把原运行 ID 交给同一入口恢复。
+审核时通过门禁选项作答（如 `approve` / `reject` 或逐项选择）。中断后把原运行 ID 交给同一入口恢复。
 Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`，先核对已有证据。
 参见[客户端配置、人工审核和恢复](docs/workflows/scenarios.md)。
 
-每个需求都要交付 `spec.md` 和验收基线 `quickstart.md`。只要新增或改变界面、交互或反馈状态，就必须生成 `prototype.html`，审核通过后按原型还原。保持界面和交互不变的内部重构等需求，在规格中声明 `NOT_APPLICABLE` 并说明原因，无需生成 HTML。
+每个需求契约都要交付 `spec.md` 和只含验收预期的 `uat.md`。只要新增或改变界面、交互或反馈状态，就必须生成 `prototype.html`，审核通过后按原型还原。保持界面和交互不变的内部重构等需求，在规格中声明 `NOT_APPLICABLE` 并说明原因，无需生成 HTML。执行证据与人工签收记录写入独立的 `EVD-###` / `DEC-###`，不得回写 `uat.md`。
 
-## 从需求到验收
+## 从需求到交付
 
-想让助手按顺序调用技能，直接发送这段话：
+先使用 `sdd-wf-specify` 明确并评审需求契约，直接发送这段话：
 
 ```text
-请启动 speckit 工作流。客服要把订单列表中符合当前筛选条件的所有订单导出为 CSV，
+请启动 specify 工作流。客服要把订单列表中符合当前筛选条件的所有订单导出为 CSV，
 包括其他分页的结果。只导出订单号、下单时间和金额。
-请先给我看需求规格、可操作的原型和验收场景，等我审核通过后再拆分任务并实现。
+请给我看 spec.md、可操作的 prototype.html 和只含预期的 uat.md，仅做评审不进入开发。
 ```
 
-工作流会保存进度。审核时可以试一个具体例子：筛选命中 83 条，当前页显示 20 条，导出的 CSV 应有 83 条数据。审核通过后，助手会继续调用 `sdd-tasks` 和 `sdd-implement`。
+工作流会保存进度。审核通过冻结契约（`CONTRACT_APPROVED`）后，再由人工启动 `sdd-wf-deliver` 授权并执行 `sdd-tasks`、`sdd-implement`、真机 UAT 预演和 `sdd-converge`。
 
 ## 按场景单独使用技能
 
@@ -79,8 +78,8 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 
 ```text
 客服需要把符合当前筛选条件的所有订单导出为 CSV，跨页导出，仅包含订单号、
-下单时间和金额。请生成 spec.md、可操作的 prototype.html 和 quickstart.md
-中的验收场景，覆盖多页结果、没有匹配订单和无导出权限三种情况。
+下单时间和金额。请生成 spec.md、可操作的 prototype.html 和 uat.md
+中的期望验收场景，覆盖多页结果、没有匹配订单和无导出权限三种情况。
 ```
 
 **`sdd-clarify` · 已有规格，但拆任务前还有决定要做**
@@ -109,7 +108,7 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 **`sdd-analyze` · 已有任务清单，想在动工前排查遗漏**
 
 ```text
-请交叉检查 spec.md、prototype.html、quickstart.md 和 tasks.md。
+请交叉检查 spec.md、prototype.html、uat.md 和 tasks.md。
 重点看「全部筛选结果」是否被写成了「当前页」，以及无权限场景是否有对应任务。
 列出冲突或遗漏及其文件位置。
 ```
@@ -118,7 +117,8 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 
 ```text
 请按 tasks.md 实现订单导出，自行选择符合项目宪章的技术方案。
-逐项执行 quickstart.md 中的验收场景，记录实际结果和证据。无法执行的项请说明原因。
+用真实构建产物逐项运行 uat.md 中的验收场景，将实测结果和证据记入独立 EVD-### 记录，
+不要修改 uat.md；无法执行的项请说明原因。
 ```
 
 **`sdd-converge` · 已有实现，想找出还需要补做的工作**
@@ -143,12 +143,12 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 **`sdd-init` · 首次在仓库中使用 SDD Workflow**
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 12 个原子技能和 6 个工作流入口，并报告验证结果。
+请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 12 个原子技能和 5 个场景工作流入口，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十二个可独立调用的原子 Skill 和六个可暂停、恢复的工作流入口。
+SDD Workflow 提供十二个可独立调用的原子 Skill 和五个可暂停、恢复的场景工作流入口。
 引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
 本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。

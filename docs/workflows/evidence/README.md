@@ -6,7 +6,11 @@ Each row describes a specific build and project. No report here authorizes
 automatic continuation on another installation. Raw transcripts, trust
 settings, local paths and conversation markers remain outside Git.
 
-## Release checks
+See [Epic #36 / #43 five-scenario acceptance record](epic-36-acceptance.md)
+for the five-scenario cutover, `AC-01`..`AC-13`, and `E2E-01`..`E2E-07` status matrix
+(including truthfully `UNVERIFIED` Windows/macOS and live Harness items).
+
+## Historical release checks (pre-#36 archive)
 
 | Requirement | Evidence | Remaining live check |
 | --- | --- | --- |
