@@ -24,6 +24,30 @@
     "error": {
       "type": ["string", "null"],
       "description": "Failure description from `--error`."
+    },
+    "result": {
+      "description": "Optional structured domain result from `--result` or `--result-file` (or projected from a JSON `--output-file`), distinct from execution `status`.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["outcome"],
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "pattern": "^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$",
+              "description": "Domain outcome code (e.g. COMPLETE, NEEDS_EVIDENCE, FEASIBLE, INFEASIBLE, RATIFIED). Must not encode routing commands."
+            },
+            "next_skill": false,
+            "next_command": false,
+            "next_step": false,
+            "dispatch": false,
+            "invoke": false,
+            "target_skill": false
+          },
+          "additionalProperties": true
+        }
+      ]
     }
   },
   "additionalProperties": false

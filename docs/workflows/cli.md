@@ -17,14 +17,31 @@ Every command below runs through `uvx --from <pinned-source> sdd`, where
 `next` reports `request`, `gate`, `resume`, `done`, or `none`. For a
 command request, invoke the named `skill` with `args`; for a prompt request,
 work from `prompt`. Return the exact `request_id`. Optionally attach a UTF-8
-`--output-file` and repeat `--evidence <path>` to record evidence paths. The
-output file must be a regular UTF-8 file (not a symlink) of at most 1 MiB. A
-failed request uses `--status failed` and may include `--error <message>`.
-Stale or duplicate request IDs are rejected without advancing the run.
+`--output-file`, pass a structured JSON domain result with `--result <json>` or
+`--result-file <file>`, and repeat `--evidence <path>` to record evidence paths.
+The output and result files must be regular UTF-8 files (not symlinks) of at
+most 1 MiB.
 
-For `review-spec`, ask the user for their decision and resume with
-`--input speckit_review_spec_verdict=approve` or
-`--input speckit_review_spec_verdict=reject`. Never substitute a Harness
+Execution status and domain results are separate:
+
+- `--status completed` means the Skill executed normally within its artifact
+  boundaries, even when its domain outcome reports an unmet prerequisite or
+  negative finding (such as `NEEDS_EVIDENCE`, `NEEDS_PLANNING`, `INFEASIBLE`,
+  `UNRESOLVED`, `PARTIAL`, or `BLOCKED`). `--status failed` is reserved for
+  execution, tool, or protocol failures and may include `--error <message>`.
+- Raw `--output-file` text is always preserved verbatim in
+  `steps.<id>.output.output` for compatibility with text reports. A structured
+  domain result (`{"outcome": "<CODE>", ...}`) supplied via `--result`,
+  `--result-file`, or a JSON `--output-file` object declaring `outcome` is
+  stored at `steps.<id>.output.result`.
+- Domain results describe domain facts, gaps, or decision needs only. Routing
+  directives (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`,
+  `target_skill`, or `CALL_*` / `INVOKE_*` / `GOTO_*` / `RUN_*` outcome codes)
+  are rejected. Stale, duplicate, mismatched, or undeclared outcomes are
+  rejected without advancing the run.
+
+For `review-spec` and other human gates, ask the user for their decision and
+resume with `--input <verdict_input>=<choice>`. Never substitute a Harness
 decision for the user. If the Harness restarts, read `next` for the same run
 instead of starting over.
 
