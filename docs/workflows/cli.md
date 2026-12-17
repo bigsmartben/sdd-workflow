@@ -26,9 +26,10 @@ Execution status and domain results are separate:
 
 - `--status completed` means the Skill executed normally within its artifact
   boundaries, even when its domain outcome reports an unmet prerequisite or
-  negative finding (such as `NEEDS_EVIDENCE`, `NEEDS_PLANNING`, `INFEASIBLE`,
-  `UNRESOLVED`, `PARTIAL`, or `BLOCKED`). `--status failed` is reserved for
-  execution, tool, or protocol failures and may include `--error <message>`.
+  negative finding (such as `NEEDS_EVIDENCE`, `NEEDS_PREREQUISITES`,
+  `INFEASIBLE`, `UNRESOLVED`, `PARTIAL`, or `BLOCKED`). `--status failed` is
+  reserved for execution, tool, or protocol failures and may include
+  `--error <message>`.
 - Raw `--output-file` text is always preserved verbatim in
   `steps.<id>.output.output` for compatibility with text reports. A structured
   domain result (`{"outcome": "<CODE>", ...}`) supplied via `--result`,

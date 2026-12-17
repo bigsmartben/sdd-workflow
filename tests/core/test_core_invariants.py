@@ -113,14 +113,22 @@ def test_speckit_workflow_shape_is_frozen() -> None:
     data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
     assert data["workflow"]["id"] == "speckit"
     steps = data["steps"]
-    assert [s["id"] for s in steps] == ["specify", "review-spec", "tasks", "implement"]
-    assert [s.get("command") for s in steps] == [
+    assert [s["id"] for s in steps] == [
+        "specify",
+        "review-spec",
+        "tasks",
+        "implement",
+        "resolve-gaps",
+        "implementation-decision",
+        "verify-implement",
+    ]
+    assert [s.get("command") for s in steps[:4]] == [
         "speckit.specify",
         None,
         "speckit.tasks",
         "speckit.implement",
     ]
-    for step in steps:
+    for step in steps[:4]:
         if step.get("command"):
             assert step["input"] == {"args": "{{ inputs.spec }}"}, step["id"]
     gate = steps[1]
@@ -131,9 +139,13 @@ def test_speckit_workflow_shape_is_frozen() -> None:
     )
     assert gate["options"] == ["approve", "reject"]
     assert gate["on_reject"] == "abort"
+    assert steps[4]["type"] == "while" and steps[4]["on_exhausted"] == "fail"
+    assert steps[5]["type"] == "if"
+    assert steps[6]["type"] == "switch" and steps[6]["on_unmatched"] == "fail"
     inputs = data["inputs"]
     assert inputs["spec"]["required"] is True
     assert inputs["speckit_review_spec_verdict"]["default"] == ""
+    assert inputs["speckit_implement_verdict"]["default"] == ""
 
 
 def test_speckit_workflow_is_integration_neutral() -> None:

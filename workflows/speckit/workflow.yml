@@ -3,7 +3,7 @@ workflow:
   id: "speckit"
   entry_input: spec
   name: "Full SDD Cycle"
-  version: "2.0.0"
+  version: "3.0.0"
   author: "GitHub"
   description: "Runs specify → tasks → implement with a specification review gate"
 
@@ -17,6 +17,9 @@ inputs:
     required: true
     prompt: "Describe what you want to build"
   speckit_review_spec_verdict:
+    type: string
+    default: ""
+  speckit_implement_verdict:
     type: string
     default: ""
 steps:
@@ -41,3 +44,80 @@ steps:
     command: speckit.implement
     input:
       args: "{{ inputs.spec }}"
+
+  - id: resolve-gaps
+    type: while
+    condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE'] }}"
+    max_iterations: 6
+    on_exhausted: fail
+    progress_key: "{{ [steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.gap_fingerprint | default(steps.implement.output.result.gap_fingerprint), steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks)] }}"
+    steps:
+      - id: update-task-graph
+        type: if
+        condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_PREREQUISITES' }}"
+        then:
+          - id: derive-prerequisites
+            command: speckit.tasks
+            outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+            input:
+              args: >-
+                Incremental prerequisite update for original selection: {{ inputs.spec }}.
+                Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
+                Evidence gaps: {{ (steps.resume-implement.output.result.questions | default(steps.implement.output.result.questions) | default([])) | to_json }}.
+          - id: check-task-graph
+            type: switch
+            expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              TASKS_READY:
+                - id: research-derived
+                  type: if
+                  condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                  then:
+                    - id: investigate-derived
+                      command: speckit.research
+                      outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+                      input:
+                        args: >-
+                          Feature task investigation for {{ inputs.spec }}:
+                          {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
+              EVIDENCE_REUSED: []
+        else:
+          - id: investigate-existing
+            command: speckit.research
+            outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
+            input:
+              args: >-
+                Feature task investigation for {{ inputs.spec }}:
+                {{ (steps.resume-implement.output.result.research_tasks | default(steps.implement.output.result.research_tasks) | default([])) | to_json }}
+
+      - id: resume-implement
+        command: speckit.implement
+        outcomes: [COMPLETE, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, PARTIAL, BLOCKED]
+        input:
+          args: "{{ inputs.spec }}"
+
+  - id: implementation-decision
+    type: if
+    condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' }}"
+    then:
+      - id: review-implementation
+        type: gate
+        verdict_input: speckit_implement_verdict
+        message: >-
+          Review the pending implementation decision before continuing:
+          {{ steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary) | default('Human confirmation required.') }}
+        options: [approve, reject]
+        on_reject: abort
+      - id: confirm-implement
+        command: speckit.implement
+        outcomes: [COMPLETE, PARTIAL, BLOCKED]
+        input:
+          args: "{{ inputs.spec }}"
+
+  - id: verify-implement
+    type: switch
+    expression: "{{ steps.confirm-implement.output.result.outcome | default(steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome | default('COMPLETE'))) }}"
+    on_unmatched: fail
+    cases:
+      COMPLETE: []

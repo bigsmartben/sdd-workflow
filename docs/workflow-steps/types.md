@@ -24,7 +24,7 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 ```yaml
 - id: tasks
   command: speckit.tasks
-  outcomes: [PLANNED, EVIDENCE_REUSED, BLOCKED]
+  outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
   input:
     args: "{{ inputs.spec }}"
 - id: audit

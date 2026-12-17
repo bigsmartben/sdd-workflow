@@ -143,14 +143,23 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
     tasks = skill("tasks")
     assert ".sdd/memory/research/" in tasks and "<FEATURE_DIR>/research/" in tasks
     assert "reuse the existing ID" in tasks
+    assert "`TASKS_READY`" in tasks and "`EVIDENCE_REUSED`" in tasks
     implement = skill("implement")
     assert "sdd-tasks" in implement and "sdd-research" in implement
     assert "never auto-select a BUILD or UAT" in implement
     assert "original selection" in implement and "resume" in implement
+    assert "`NEEDS_PREREQUISITES`" in implement and "`NEEDS_EVIDENCE`" in implement
     research = skill("research")
     assert "Mode takes precedence over the task ID" in research
     assert "`FEASIBLE`" in research and "`UNRESOLVED`" in research
     assert "STRICTLY READ-ONLY elsewhere" in research
+    for rendered_text in (tasks, implement, research):
+        for forbidden in (
+            "ask the Harness to invoke",
+            "On a request from",
+            "Keep the current Implement request open",
+        ):
+            assert forbidden.lower() not in rendered_text.lower()
 
 
 def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None:

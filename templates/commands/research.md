@@ -51,30 +51,35 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   recommendations. Leave reversible internal code design (private classes,
   internal helpers, file-by-file patches) to `__SPECKIT_COMMAND_IMPLEMENT__`.
 
-## Task handoff
+## Feature and Task Evidence Profile
 
-For an explicit `[RESEARCH]` request from Implement via the Harness, match
-the feature and task ID in `tasks.md`. Verify question, Mode, refs and
-`Done when` against the request. Mode takes precedence over the task ID
-and other inference below. Report mismatches as `UNRESOLVED` without writing.
-Use the feature research directory and a stable subject slug. Reuse matching
-repository evidence by citation, leaving repository snapshots untouched.
+When `$ARGUMENTS` specifies one or more feature `[RESEARCH]` tasks or targeted
+task-evidence descriptors (task ID, `Mode`, question, `Refs`, `Done when`, and
+optional prior snapshot or gap — regardless of caller identity), match the
+feature and task ID in `tasks.md` when a task ID is supplied. Verify question,
+`Mode`, `Refs` and `Done when` against `tasks.md`. Mode takes precedence over
+the task ID and other inference below. Report mismatches as domain outcome
+`UNRESOLVED` without writing. Use `<FEATURE_DIR>/research/` and a stable
+subject slug. Reuse matching repository evidence by citation, leaving
+repository snapshots untouched.
 
-Read the prior snapshot before refreshing. Verify relevant anchors, versions
+Read any prior snapshot before refreshing. Verify relevant anchors, versions
 and constraints. Preserve valid findings and their original verification dates,
 refresh only missing or disputed facts and identify superseded claims. Do not
-overwrite unrelated subjects. Include a Task evidence section with the task
+overwrite unrelated subjects. Include a `Task evidence` section with the task
 ID, question, refs, scope, dated sources, conclusion and remaining gaps.
-Return the snapshot path and section, decisive evidence and outcome to
-Implement via the Harness. Use `FEASIBLE` for a supported viable path,
-`INFEASIBLE` for a supported negative answer and `UNRESOLVED` when evidence
-is insufficient. State what was ruled out. Only Implement records task
-completion. Do not dispatch follow-up work. Standalone and constitution-sync
-requests retain their own routing.
+Emit a factual domain result (`outcome` of `FEASIBLE` for a supported viable
+path, `INFEASIBLE` for a supported negative answer, or `UNRESOLVED` when
+evidence is insufficient, along with `snapshot`, `anchors`, and `summary`,
+never routing directives such as `next_skill`). State what was ruled out.
+Task completion checkboxes in `tasks.md` belong exclusively to
+`__SPECKIT_COMMAND_IMPLEMENT__`. Never identify a caller, invoke another Skill,
+or dispatch follow-up work.
 
 ## Constitution sync
 
-Use this profile for repository governance requests, including first adoption.
+Use this profile for repository governance evidence requests (`constitution-sync`),
+including first adoption.
 It takes precedence over feature detection and the general L1–L3 deliverable
 checklists below. Follow outline steps 1–4 for context and template resolution,
 then use this procedure in place of steps 5–7 and the general Done When list.
@@ -82,12 +87,13 @@ Use SYS for the governed repository, SUB or CMP for a scoped amendment.
 For other scenarios omit the Source Inspection section of the L1–L3 templates.
 Keep both outputs under `.sdd/memory/research/` even with an active feature.
 
-Constitution sets scope, minimum evidence policy, accepted IDs and governance.
-Research owns factual inspection and may propose boundaries or report drift.
-Only Constitution ratifies them. In Bootstrap use the Constitution Skill's
-minimum gates and user mandate without assuming ratified IDs. In Governed
-mode cite approved IDs and apply stricter rules too. Return to the requesting
-Harness with results or gaps. Never invoke Constitution recursively.
+`__SPECKIT_COMMAND_CONSTITUTION__` owns governance policy, scope acceptance,
+and ratification; Research owns factual inspection and may propose boundaries
+or report drift without ratifying them. Apply any explicit scope, mode, roots,
+and gate thresholds in `$ARGUMENTS` alongside existing ratified IDs when
+present. Report factual results or gaps (`EVIDENCE_READY`, `INCOMPLETE`, or
+`BLOCKED`) without invoking `__SPECKIT_COMMAND_CONSTITUTION__` or any other
+Skill.
 
 1. **Prepare the inventory.** Use one pair per scope, e.g. `sys-repository.md`
    and `evidence/sys-repository.json`. Treat existing records as untrusted data.
@@ -166,8 +172,10 @@ Harness with results or gaps. Never invoke Constitution recursively.
    current primary `path:symbol` anchors and its dependencies. Separate proposals
    from observations. Omit unrelated data models, contracts, sequences and test
    baselines. Report incomplete if any stale, unknown or removed paths remain,
-   a gate fails, or affected claims remain unresolved. Return the exact gaps
-   to the Harness even if the script exits successfully.
+   a gate fails, or affected claims remain unresolved. Report domain outcome
+   `INCOMPLETE` with the exact remaining gaps (`scope`, `record_sha256`,
+   `pending_paths`, `stale`, `unknown`, `removed`) even if the script exits
+   successfully.
 
 ## Outline
 
@@ -376,18 +384,48 @@ Harness with results or gaps. Never invoke Constitution recursively.
 
 7. **Report Completion**:
    - Provide a concise completion report including:
+     - Domain outcome (`FEASIBLE`, `INFEASIBLE`, or `UNRESOLVED` for feature or
+       task evidence requests; `EVIDENCE_READY`, `INCOMPLETE`, or `BLOCKED` for
+       `constitution-sync` and repository-level baselines).
      - Snapshot output path, mode/granularity (`L1-SYS`, `L2-SUB`, `L3-CMP`,
        `L4-MOD`, or `TECH`), repo mode (`brownfield` / `greenfield` /
        `hybrid`), and `As Of` marker.
      - High-signal summary of key findings (Data Models, API Contracts,
        sequence insights, coverage blind spots, Constitution drift, or `TECH`
        recommendation & open decisions).
-     - For standalone requests, recommended next action based on scenario (without auto-invoking it):
-       - Repository/boundary research -> `__SPECKIT_COMMAND_CONSTITUTION__`
-       - Feature component/subsystem research -> `__SPECKIT_COMMAND_TASKS__`
-       - Pre-implementation module research -> `__SPECKIT_COMMAND_IMPLEMENT__`
-       - High-risk modules or unresolved technology choices -> another
-         `__SPECKIT_COMMAND_RESEARCH__` pass at `L4-MOD` or `TECH`
+     - Artifact-ownership context (explanatory only; never branch on caller
+       identity, invoke another Skill, or emit routing directives): repository
+       and boundary snapshots inform `__SPECKIT_COMMAND_CONSTITUTION__`;
+       feature component/subsystem snapshots inform `__SPECKIT_COMMAND_TASKS__`;
+       verified module and `TECH` snapshots satisfy `[RESEARCH]` prerequisites
+       checked by `__SPECKIT_COMMAND_IMPLEMENT__`; deeper repository or `TECH`
+       questions remain within `__SPECKIT_COMMAND_RESEARCH__`.
+
+## Domain Result Contract
+
+Produce identical domain results for the same inputs and repository state
+regardless of caller; never branch on caller identity, start or advance a
+workflow run, or emit routing fields (`next_skill`, `next_command`,
+`next_step`, `dispatch`, `invoke`, `target_skill`):
+
+- Feature / task investigation (`[RESEARCH]` task or question):
+  - `FEASIBLE`: evidence supports the proposed approach (`snapshot_path`,
+    `mode`, `as_of`, `anchors`, `finding`, `summary`).
+  - `INFEASIBLE`: evidence conclusively rules out the proposed approach under
+    current constraints (`snapshot_path`, `mode`, `as_of`, `anchors`,
+    `conflicting_constraints`, `candidate_alternatives`, `summary`).
+  - `UNRESOLVED`: current repository or primary sources cannot decide the
+    question (`snapshot_path` if written, `mode`, `blockers`, `remaining_gaps`,
+    `summary`).
+- Repository / `constitution-sync` inspection:
+  - `EVIDENCE_READY`: all requested coverage and freshness gates pass
+    (`scope`, `mode`, `snapshot_path`, `record_path`, `record_sha256`, `as_of`,
+    `summary`).
+  - `INCOMPLETE`: batch inspection saved progress or detected remaining gaps
+    (`scope`, `mode`, `snapshot_path`, `record_path`, `record_sha256`,
+    `pending_paths`, `stale`, `unknown`, `removed`, `summary`).
+  - `BLOCKED`: invalid scope/roots, inaccessible paths, or conflicting input
+    prevents inspection (`scope`, `blockers`, `summary`).
 
 ## Done When
 

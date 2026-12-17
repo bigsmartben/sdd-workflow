@@ -283,10 +283,10 @@ Collaboration across vertical Skills uses three contracts:
   mandatory intermediate request files.
 - **Domain result contract**: separates Harness execution status
   (`completed` vs `failed`) from domain outcome codes (`COMPLETE`,
-  `NEEDS_PLANNING`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`, `BLOCKED`,
-  `PLANNED`, `EVIDENCE_REUSED`, `FEASIBLE`, `INFEASIBLE`, `UNRESOLVED`,
-  `EVIDENCE_READY`, `INCOMPLETE`, `RATIFIED`, `UNCHANGED`, `CONVERGED`,
-  `TASKS_APPENDED`, `EXISTING_TASKS_PENDING`, `FIX_REQUIRED`,
+  `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`,
+  `BLOCKED`, `TASKS_READY`, `EVIDENCE_REUSED`, `FEASIBLE`, `INFEASIBLE`,
+  `UNRESOLVED`, `EVIDENCE_READY`, `INCOMPLETE`, `RATIFIED`, `UNCHANGED`,
+  `CONVERGED`, `TASKS_APPENDED`, `EXISTING_TASKS_PENDING`, `FIX_REQUIRED`,
   `NO_FIX_REQUIRED`). Identifying `NEEDS_EVIDENCE` or concluding `INFEASIBLE`
   is a `completed` Skill execution whose domain outcome drives workflow
   routing rather than silently certifying feature delivery.

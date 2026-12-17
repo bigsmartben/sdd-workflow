@@ -15,7 +15,8 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 - If no task, phase, or work-package scope is provided, select every unchecked
   task.
 - If the user limits the run, select only the named task IDs, phase, or work
-  packages. Preserve this original selection across handoffs. Announce and
+  packages. Preserve this original selection across runs; never store runtime
+  session-recovery pointers in `tasks.md`. Announce and
   include only its necessary transitive `[RESEARCH]` prerequisites, including
   incremental additions. Never override explicit exclusions or permissions.
   Within this expansion never auto-select a BUILD or UAT. An incomplete
@@ -52,12 +53,9 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      - **PASS**: All checklists have 0 unchecked items
      - **FAIL**: One or more checklists have unchecked items
 
-   - **If any checklist has unchecked items**:
+   - **If any checklist has unchecked items** (and explicit human approval to proceed was not supplied in `$ARGUMENTS`):
      - Display the table with unchecked item counts
-     - **STOP** and ask: "Some checklists have unchecked items. Do you want to proceed with implementation anyway? (yes/no)"
-     - Wait for user response before continuing
-     - If user says "no" or "wait" or "stop", halt execution
-     - If user says "yes" or "proceed" or "continue", proceed to step 3
+     - **STOP** before editing, present the question `"Some checklists have unchecked items. Do you want to proceed with implementation anyway?"`, and report domain outcome `NEEDS_DECISION` with the checklist status summary. Never bypass this decision autonomously; proceed to step 3 only when explicit human approval to proceed is provided, or report `BLOCKED` if declined.
 
    - **If all checklists are checked**:
      - Display the table showing all checklists passed
@@ -89,21 +87,23 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      and cycles. Reject malformed research modes, research depending on
      delivery and UAT depending directly on anything except BUILD. Verify
      selected IDs exist. Follow higher-numbered prerequisites as declared.
-   - Apply the Research handoff below before choosing an approach for each
-     affected BUILD and whenever new evidence invalidates it. Skip setup,
-     ignore-file changes and coding for research-only work or blocked tasks.
+   - Apply Evidence Verification and Prerequisite Reporting below before
+     choosing an approach for each affected BUILD and whenever new evidence
+     invalidates it. Skip setup, ignore-file changes and coding for
+     research-only work or blocked tasks.
    - **Choose the technical approach**: Select the architecture, languages,
      libraries, component boundaries, testing mechanisms, and file paths that
      best satisfy the selected work, frozen outcomes, and constitution.
      Decide autonomously even for high-impact or irreversible choices. Observe
-     explicit Constitution approvals, frozen scope and Harness permissions.
+     explicit Constitution approvals, frozen scope and execution permissions.
      Record the choice and supporting citations in Research evidence when used.
    - Optional file paths in legacy/custom tasks are hints only; generate and
      own file paths for the core work packages during implementation.
    - **Assess change impact**: Before editing for a selected BUILD, identify
      affected files, dependencies, observable contracts and checks for behavior
-     at risk. Reassess as dependencies emerge. Follow the existing Research
-     handoff for material gaps and keep delivery within the selected scope.
+     at risk. Reassess as dependencies emerge. Apply Evidence Verification and
+     Prerequisite Reporting for material gaps and keep delivery within the
+     selected scope.
    - Only after choosing the approach, perform Project Setup Verification when
      it introduces or uses the corresponding tooling. Do not make unrelated
      setup edits for out-of-scope work.
@@ -169,10 +169,10 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      proceeding
 
 6. Implementation execution rules:
-   - **Execute `[RESEARCH]` tasks**: Follow Research handoff for selected
-     research, including research-only runs. A conclusive negative answer
-     allows dependent TECH evaluation of alternatives, but cannot by itself
-     release the dependent BUILD.
+   - **Verify `[RESEARCH]` tasks**: Apply Evidence Verification and Prerequisite
+     Reporting below for selected research, including research-only runs. A
+     conclusive negative answer allows dependent TECH evaluation of
+     alternatives, but cannot by itself release the dependent BUILD.
    - **Diagnose defects**: Before changing production code, reproduce the
      failure when feasible and use observations to test the suspected cause.
      Distinguish confirmed causes from hypotheses in the reported evidence.
@@ -218,7 +218,7 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - Do not convert a selected task's failure, UAT `FAIL`, or UAT `BLOCKED` into
      completion or a checked task
    - Provide clear error messages with context for debugging
-   - Suggest next steps if implementation cannot proceed
+   - Explain missing prerequisites or evidence gaps clearly if implementation cannot proceed
    - **IMPORTANT** For completed tasks, make sure to mark the task off as [X] in the tasks file.
 
 8. Completion validation:
@@ -230,7 +230,9 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      `Done when` condition; every selected `[UAT]` task must have a conclusive
      `PASS`.
    - If selected work is incomplete, failed, or blocked, report the invocation
-     as `PARTIAL` or `BLOCKED`; this is not full feature completion.
+     as `PARTIAL` or `BLOCKED` (or `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, or
+     `NEEDS_DECISION` when paused on an explicit prerequisite, research task,
+     or human choice); this is not full feature completion.
    - Leave out-of-scope tasks and UAT entries unchanged.
    - Check that implemented features match `spec.md`, the required UI contract (if applicable), and
      the frozen UAT expectations in `quickstart.md`
@@ -238,62 +240,111 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - Confirm every executed UAT has a recorded outcome and every modified
      quickstart entry preserves its expected result and references.
 
-Note: This command assumes a complete task breakdown exists in tasks.md. If the task list is missing or structurally incomplete, suggest running `__SPECKIT_COMMAND_TASKS__` first to regenerate the task list.
+Note: This command assumes a complete task breakdown exists in `tasks.md`
+(owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.md` is missing or
+structurally invalid, report `BLOCKED` explaining the missing task breakdown
+without invoking other Skills.
 
-## Research handoff
+## Evidence Verification and Prerequisite Reporting
 
-Before the first nested dispatch for a question, record the original
-selected IDs, pending question and affected IDs under Research evidence
-in `tasks.md`. Update this entry
-with returned IDs and outcomes. Restore it only for the same interrupted
-invocation. A new user request sets its own scope.
+Only Task may add tasks or change edges (`__SPECKIT_COMMAND_TASKS__` owns the
+task graph and `Depends:` edges; `__SPECKIT_COMMAND_RESEARCH__` or any
+compliant producer owns research snapshots under `<FEATURE_DIR>/research/` and
+`.sdd/memory/research/`). Implement **MUST NOT** directly invoke or delegate to
+other Skills, keep a cross-Skill request open, or store session-recovery
+pointers in `tasks.md`. On resume with updated artifacts, reload the original
+selection from `$ARGUMENTS`, revalidate `tasks.md`, and recheck saved snapshots.
 
-1. Recheck applicable evidence against current anchors, versions, constraints
-   and `Done when`. Reuse verified answers across tasks. A checkbox alone
-   cannot establish feasibility. Routine code inspection stays in Implement.
-2. For a new material gap or invalidated answer, pause affected work. Ask the
-   Harness to invoke `__SPECKIT_COMMAND_TASKS__` incrementally with the original
-   selection, affected IDs, refs, question, observed facts and prior citations.
-   Only Task may add tasks or change edges. Reload `tasks.md`, revalidate the
-   graph and recompute the permitted scope. If no evidence or dependency
-   changed and no pending prerequisite can resolve the gap, report the
-   blocker instead of repeating the same request.
-3. For each ready research task, ask the Harness to invoke
-   `__SPECKIT_COMMAND_RESEARCH__` with feature, ID, Mode, question, refs,
-   `Done when`, prior snapshot and exact gap. Keep the current Implement
-   request open. On resume reload the original selection, task graph and
-   evidence. Check for a matching saved answer before dispatching again.
-4. Verify the returned snapshot and record its path, source anchors, version
-   or date, finding and affected IDs in Research evidence in `tasks.md` before
-   checking off the research task. Use the same record for a reused answer.
-   Never re-dispatch a completed negative finding for the same constraints.
-   Recheck the latest evidence for the actual chosen approach.
-   - `FEASIBLE`: resume the original work once all prerequisites hold.
-   - `INFEASIBLE`: a supported negative answer completes the investigation.
-     Adopt a verified compliant alternative if available. If a distinct
-     selection question remains, request incremental TECH planning via Task.
-     With no compliant option, leave dependent delivery unchecked and report
-     `BLOCKED` with conflicting constraints and sources.
-   - `UNRESOLVED`, missing evidence or unavailable dispatch: keep research
-     unchecked, record the exact blocker and skip its dependent chain.
-5. Continue independent selected work. Report added IDs separately from the
-   original scope, reused evidence, decisions and blockers. Do not claim
-   delivery or UAT success from research. Never complete the outer request
-   merely because a nested Skill returned.
+1. **Verify existing snapshots regardless of producer**: Recheck applicable
+   snapshots under `<FEATURE_DIR>/research/` and `.sdd/memory/research/` against
+   current source anchors, versions, constraints, and `Done when`. Accept any
+   valid snapshot whose anchors, scope, and freshness satisfy the task contract,
+   regardless of whether it was produced by `__SPECKIT_COMMAND_RESEARCH__` or
+   prepared beforehand. Reject stale, narrower-scope, or mismatched snapshots.
+   Reuse verified answers across tasks. A checkbox alone cannot establish
+   feasibility. Routine code inspection stays in Implement.
+2. **Finish independent ready work first**: Before stopping on a missing
+   prerequisite or unverified research task, execute any remaining selected
+   `[BUILD]` or `[UAT]` tasks whose `Depends:` chains and evidence are already
+   satisfied, marking completed tasks `[X]`.
+3. **Evaluate ready `[RESEARCH]` prerequisites from saved snapshots**: When a
+   matching verified snapshot exists for an unchecked `[RESEARCH]` task in
+   scope, record its snapshot path, source anchors, version or date, finding
+   (`FEASIBLE`, `INFEASIBLE`, or `UNRESOLVED`), and affected IDs under
+   `## Research evidence` in `tasks.md`. Check off (`[X]`) the `[RESEARCH]`
+   task only when its finding is conclusive (`FEASIBLE` or supported
+   `INFEASIBLE`). Use the same record for a reused answer. Never re-request a
+   completed negative finding for the same constraints. Recheck the latest
+   evidence for the actual chosen approach:
+   - `FEASIBLE`: resume and execute the dependent selected work once all
+     prerequisites hold.
+   - `INFEASIBLE`: a supported negative answer completes that investigation.
+     Adopt a verified compliant alternative if already available. If choosing a
+     compliant alternative requires a distinct `TECH` investigation not yet
+     modeled in `tasks.md`, report `NEEDS_PREREQUISITES` with the alternative
+     question and affected IDs. With no compliant option, leave dependent
+     delivery unchecked and report `BLOCKED` with conflicting constraints and
+     sources.
+   - `UNRESOLVED` or missing/stale snapshot: keep the `[RESEARCH]` task
+     unchecked. If the `[RESEARCH]` task is ready in `tasks.md` and awaits
+     investigation, report `NEEDS_EVIDENCE` with the exact ready research task
+     metadata (`id`, `mode`, `question`, `refs`, `done_when`, `prior_snapshot`,
+     `gap`). If a prior investigation concluded `UNRESOLVED` under unchanged
+     constraints and no ready prerequisite can resolve it, record the exact
+     blocker, skip its dependent chain, and report `PARTIAL` or `BLOCKED`.
+4. **Report missing task-graph prerequisites without editing the graph**: When a
+   new material evidence gap or invalidated assumption requires adding a
+   `[RESEARCH]` task or updating `Depends:` edges in `tasks.md`, pause only the
+   affected work and report `NEEDS_PREREQUISITES` with the preserved
+   `original_selection`, `affected_tasks`, `refs`, `questions`, observed facts,
+   prior citations, and deterministic `gap_fingerprint`. If no evidence or
+   dependency changed and no prerequisite can resolve the gap, report `BLOCKED`
+   instead of repeating the same gap.
+5. **Preserve delivery truth**: Report added research IDs separately from the
+   original scope, reused evidence, decisions, and blockers. Do not claim
+   delivery or UAT success from research alone.
+
+## Domain Result Contract
+
+Produce the same domain result for identical inputs and repository artifacts
+regardless of caller; never branch on caller identity, start or advance a
+workflow run, or emit routing fields (`next_skill`, `next_command`,
+`next_step`, `dispatch`, `invoke`, `target_skill`):
+
+- `COMPLETE`: every selected task satisfies its `Done when` condition and every
+  selected `[UAT]` task recorded `PASS`.
+- `NEEDS_PREREQUISITES`: one or more selected tasks require incremental
+  `[RESEARCH]` task additions or `Depends:` edge updates in `tasks.md`
+  (`original_selection`, `completed_tasks`, `affected_tasks`, `questions`,
+  `observed_facts`, `prior_citations`, `gap_fingerprint`, `summary`).
+- `NEEDS_EVIDENCE`: one or more ready `[RESEARCH]` tasks in `tasks.md` lack
+  valid, current snapshot evidence (`original_selection`, `completed_tasks`,
+  `affected_tasks`, `research_tasks`, `gap_fingerprint`, `summary`).
+- `NEEDS_DECISION`: an explicit human approval or boundary choice is required
+  before proceeding (such as unchecked review checklists), with `question`,
+  `options`, `affected_tasks`, and `summary`.
+- `PARTIAL`: some selected tasks completed while remaining selected tasks failed
+  or remain blocked by unresolved upstream dependencies (`completed_tasks`,
+  `remaining_tasks`, `blockers`, `summary`).
+- `BLOCKED`: no selected work can proceed due to missing/invalid contract or
+  task graph, declined gate decision, or conclusive `INFEASIBLE` constraints
+  without a compliant alternative (`affected_tasks`, `blockers`, `summary`).
 
 ## Completion Report
 
-Report the selected scope and final status (`COMPLETE`, `PARTIAL`, or `BLOCKED`),
-completed and remaining selected tasks, untouched out-of-scope work, UAT
-results, evidence, deviations, and any required Specify/Clarify rerun.
+Report the selected scope and final domain outcome (`COMPLETE`,
+`NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`, or
+`BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
+work, UAT results, evidence, deviations, and any required contract revision in
+`__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
 
 ## Done When
 
-- [ ] Invocation scope derived from `$ARGUMENTS`; only necessary research added
+- [ ] Invocation scope derived from `$ARGUMENTS`; only necessary research prerequisites included
 - [ ] Every completed selected task marked `[X]`; failed or blocked selected
       tasks remain unchecked; out-of-scope task state remains unchanged
 - [ ] A scoped run is reported `COMPLETE` only when every selected task satisfies
       its completion condition and every selected UAT passes
 - [ ] Implementation validated against the frozen Specify contract and task completion conditions
 - [ ] Every executed UAT has a recorded result; only passing UAT tasks are marked complete
-- [ ] Completion reported to user with summary of completed work
+- [ ] Structured domain outcome and completion summary reported without cross-Skill routing directives
