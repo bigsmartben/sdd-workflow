@@ -1,6 +1,6 @@
 # SDD Workflow
 
-SDD Workflow は仕様駆動開発向けの 11 個の独立した Skill と、[再開可能な 4 つのワークフロー](docs/workflows/scenarios.md)を提供します。
+SDD Workflow は仕様駆動開発向けの 12 個の独立した Skill と、[再開可能な 5 つのワークフロー](docs/workflows/scenarios.md)を提供します。
 エンジンは進捗を保存し、コーディングエージェント（Harness）が Skill を実行して結果を返します。
 
 `uv` と Git を用意し、このリポジトリの検証済みコミットまたはタグから導入します。

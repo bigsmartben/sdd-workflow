@@ -26,6 +26,7 @@ CORE_COMMANDS = (
     "research",
     "specify",
     "tasks",
+    "triage",
 )
 
 EXPECTED_SCRIPTS = {
@@ -40,6 +41,7 @@ EXPECTED_SCRIPTS = {
     "research": "resolve-template research-system-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
+    "triage": "check-prerequisites --json --require-contract --require-tasks --include-tasks --template acceptance-template",
 }
 
 EXPECTED_HANDOFFS = {
@@ -54,9 +56,11 @@ EXPECTED_HANDOFFS = {
     "research": [],
     "specify": ["speckit.tasks", "speckit.clarify"],
     "tasks": ["speckit.analyze", "speckit.implement"],
+    "triage": ["speckit.converge", "speckit.specify"],
 }
 
 ARTIFACT_TEMPLATES = (
+    "acceptance-template.md",
     "agents-template.md",
     "align-template.md",
     "checklist-template.md",

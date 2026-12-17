@@ -78,9 +78,12 @@ instructions, including:
 
 The frozen workflow remains available as `speckit`. Deliver calls it as
 a bound child. Explore explicitly requests Research. Refactor uses the same
-contract, Tasks and Implement responsibilities. Each bundled definition
-declares its entry input. The shared launcher reads engine actions and
-never duplicates the YAML graph. The eleven atomic Skills remain independent.
+contract, Tasks and Implement responsibilities. Accept triages human
+acceptance findings with Triage, then reuses Converge and Implement under the
+[acceptance triage contract](#acceptance-triage-contract). Each bundled
+definition declares its entry input. The shared launcher reads engine actions
+and never duplicates the YAML graph. The twelve atomic Skills remain
+independent.
 
 The global `sdd-init` Skill distributes optional client connection helpers.
 The target Agent owns native configuration and event mapping. The helpers
@@ -194,17 +197,52 @@ rewriting them. It never commits. The read-only `cleanup_check.py` reports
 the clean state, the effective phase, broken Markdown links and remaining
 references to retired items.
 
+## Acceptance triage contract
+
+Human acceptance can surface observations that do not match the reviewer's
+expectation. Accept handles a batch of them against the approved feature
+contract. It never changes `spec.md`, `prototype.html`, `quickstart.md` or a
+UAT baseline.
+
+`sdd-triage` records every observation as an `F-###` finding in
+`<FEATURE_DIR>/acceptance.md`. It reproduces each finding, classifies it
+against the frozen contract and `tasks.md`, and analyzes the root cause of
+fixable findings. It reads business code but never changes it.
+
+| Class | Meaning | Disposition |
+| --- | --- | --- |
+| `MISSING` | The contract requires behavior that is absent. | Fix |
+| `DEFECT` | Implemented behavior violates the contract. | Fix |
+| `SPEC_CONFORMING` | Behavior matches the contract; the expectation changed. | New requirement draft for Deliver |
+| `UNSPECIFIED` | The contract is silent or ambiguous. | Clarification questions for a new iteration |
+| `SUSPENDED` | The observation could not be reproduced. | Held with the information needed to resume |
+
+The root cause names its origin: specification gap, task planning gap,
+implementation error or false UAT evidence. One human gate reviews the
+classification, root causes and proposed fixes together. After approval,
+Converge appends corrective `[BUILD]` work that cites each finding and reuses
+existing `[UAT]` tasks. Implement executes it within the analyzed scope and
+stops when the root cause proves wrong. Verification exercises each original
+reproduction. It reports `verified` only when that reproduction now passes,
+and the existing regression checks still pass.
+
+Accept differs from the removed upstream `bugfix` workflow. It depends on no
+`bug` extension, slug directory or hook, and it adds no fix or test
+instruction. Code still changes only through Converge and Implement.
+
 ## Freeze Boundary
 
-Core also distributes `sdd-align`, `sdd-research` and `sdd-cleanup` as
-separately invoked Skills. `sdd-align` maintains project-owned `.sdd/memory/domain.md` after
-confirmed alignment; `sdd-research` produces Constitution-governed,
-non-authoritative research snapshots across four architectural granularities
-(`SYS/SUB/CMP/MOD`: Data Models, API Contracts, Interface Sequence Diagrams,
-and test/coverage blind spots) plus orthogonal technical option evaluation
-(`TECH`) for Greenfield, Brownfield, or Hybrid repositories. `sdd-cleanup`
-follows the [delivery phase and cleanup contract](#delivery-phase-and-cleanup-contract).
-None of them is a stage of the frozen `speckit` cycle, gate, or automatic hook.
+Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
+`sdd-cleanup` as separately invoked Skills. `sdd-align` maintains
+project-owned `.sdd/memory/domain.md` after confirmed alignment;
+`sdd-research` produces Constitution-governed, non-authoritative research
+snapshots across four architectural granularities (`SYS/SUB/CMP/MOD`: Data
+Models, API Contracts, Interface Sequence Diagrams, and test/coverage blind
+spots) plus orthogonal technical option evaluation (`TECH`) for Greenfield,
+Brownfield, or Hybrid repositories; `sdd-triage` writes the acceptance
+findings record defined above. `sdd-cleanup` follows the
+[delivery phase and cleanup contract](#delivery-phase-and-cleanup-contract).
+None is a stage of the frozen `speckit` cycle, gate, or automatic hook.
 
 For `constitution-sync`, Constitution sets scope and evidence gates and owns
 ratification. The Harness dispatches Research to maintain the repository
