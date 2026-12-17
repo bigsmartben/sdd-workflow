@@ -190,9 +190,9 @@ review gate with no Tasks or Implement step. The pinned
 `sdd-init/verify.py` corroborated `HC-004` against the waiting and aborted
 checkpoints.
 
-The raw observations are private. The Stop probe covers the bounded
-two-callback behavior. The other `HC-010` boundaries and the remaining live
-clients and scenarios are unverified.
+The raw observations are private. This initial Stop probe covered the
+bounded two-callback behavior. The follow-up native boundary run below
+covers the other `HC-010` observations.
 
 #### Follow-up live controls and client readiness
 
@@ -226,17 +226,68 @@ by the Implement session before completion marks. A read-only control with
 the approved contract and a missing `tasks.md` stopped at the preflight.
 `sdd-init/verify.py` corroborated `HC-006` for the completed run.
 
-The same-turn continuation required by `HC-003` remains unverified. The
-local command approval policy rejected the conversation-only marker probe
-for `HC-005`. The manual Deliver result records artifact handoff across
-separate sessions. The remaining native `HC-010` boundaries and live Accept
-and Refactor runs are still open.
+The manual Deliver result records artifact handoff across separate sessions.
+The local command approval policy rejected the conversation-only marker
+probe for `HC-005`. The later WSL follow-up covers native same-turn
+continuation, additional native boundaries, Accept and Refactor.
 
 The Windows Codex CLI retry still failed to launch the shell with
 `approval request failed`. The installed GitHub Copilot CLI returned
 `You have exceeded your monthly quota` during an authenticated readiness
 probe before any fixture work. Claude Code was unavailable on the test
 environments' PATH. These client combinations remain **UNVERIFIED**.
+
+#### WSL native continuation, Accept and Refactor
+
+These independent Codex CLI 0.178.0 samples used the same pinned Core on WSL
+Ubuntu 24.04.5 LTS. Both started from private copies of the previously
+delivered retry-preview sample.
+
+The operator reviewed the SessionStart, Stop, PermissionRequest and
+Interrupt hooks in one disposable project. The native harness initially
+listed the project directory as trusted and the four hook entries as
+untrusted. The operator retried the per-entry review, and the native hook
+inventory confirmed all four entries as trusted before the measured runs.
+
+The pinned verifier corroborated `HC-010` against Specify run `0a6ea35e`.
+Two native Stops on the same Specify request produced one reminder and one
+release. A native permission request was denied by the probe and the command
+did not execute. A native app-server turn interrupt released its binding.
+The separate real `clarify-scope` and `authorize-delivery` gates released
+their bindings with empty verdicts. All boundary checks preserved the
+engine checkpoint bytes.
+
+For `HC-003`, the separately authorized Deliver run `3eef506c` used one
+native Codex user turn. The first Stop occurred after writing Tasks and
+before reporting it. The second occurred after the Tasks callback and
+before Implement. Two native continuations led to one accepted callback
+for each request with no extra operator prompt. Real rehearsal passed
+three UAT cases and a regression check. Three initial implementation
+evidence records failed schema validation, so verified rehearsal records
+supported closeout. Converge passed, the approved files matched their
+original hashes, and `READY_FOR_ACCEPTANCE` kept human acceptance
+`PENDING`. The pinned verifier corroborated `HC-003` against the completed
+run. The operator's temporary Hook registration was archived after the
+observations.
+
+| Scenario | Live result |
+| --- | --- |
+| Accept, run `438e59ed` | Triaged a seeded ordering defect, a history request and an unreproduced sound report. Human `DEC-002` authorized `DIRECT_FIX` for F-001 and excluded F-002 and F-003. The shuffled-order checks went from 0/2 before the fix to 2/2 after it, the three API scenarios passed, and `EVD-004` validated. The run returned `READY_FOR_REACCEPTANCE` with human reacceptance `PENDING`. |
+| Refactor, run `a3e6b33e` | The human approved the package with both baselines. The migration kept the selector and facade and extracted the pure rendering helper. `EVD-003` verified behavior invariance and `EVD-004` verified the responsibility target. Six tests passed on an independent rerun. The recorded migration digest matched live source, installed prerequisite validation accepted the work package, and closeout returned `REFACTOR_VERIFIED`. |
+
+The approved spec and UAT hashes matched throughout both runs. The Accept
+sample also exposed a triage guidance gap. The intermittent report was
+written as `finding_nature: PENDING` after the Skill requested a pending or
+unconfirmed nature. The machine state validator returned
+`INVALID_FINDING_NATURE` for that value. Closeout validated F-001 alone and
+preserved the deferred observations in `acceptance.md`, so mixed-batch
+machine-state validation remains open.
+
+The recorded WSL observations now corroborate nine of the ten `HC` cases
+across their stated configurations. `HC-005` remains unverified. The native
+report for this follow-up returned `automatic=false`; it covers the two
+native cases above. Overall `E2E-07` remains **UNVERIFIED** given the remaining
+client and end-to-end coverage gaps.
 
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
