@@ -9,7 +9,7 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 | --- | --- | --- |
 | `command` | `command`, `input`, `require_evidence`, `outcomes` | Request a logical operation from the Harness |
 | `prompt` | `prompt`, `require_evidence`, `outcomes` | Request free-form work from the Harness |
-| `gate` | `message`, `options`, `verdict_input`, `on_reject` | Wait for an operator's decision |
+| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
 | `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
 | `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
@@ -76,6 +76,13 @@ The default `on_reject: abort` stops the run. `skip` proceeds and
 `retry` pauses again; a retry consumes a bound rejection by resetting that
 input to `""`. If it has an enum, include `""`. The canonical `review-spec`
 gate aborts on rejection. Verdict-bound gates cannot run inside fan-out.
+
+Use `record_decisions: true` for a gate that can ask distinct questions in a
+loop. It returns a `gate_id` for the pending occurrence. Submit only its
+answer with `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json`.
+A stale ID or invalid answer leaves the checkpoint untouched. The gate
+keeps accepted choices in `output.decisions` with their question and ID.
+These gates cannot use `verdict_input` or execute inside fan-out.
 
 ## Shell step
 

@@ -65,8 +65,11 @@ Follow this execution flow:
      Governed mode, an absent or unfilled phase means `ONLINE_MAINTENANCE`; report that
      default and require an explicit phase declaration without writing a guessed value. When
      this decision is missing from `$ARGUMENTS`, stop before writing and report `NEEDS_DECISION`
-     with `"decision_kind": "delivery_phase"`. Use the confirmed phase and any
-     required compatibility baseline supplied in the input. An empty value supplies no decision.
+     with a `delivery_phase` decision kind if the phase is absent. If the phase
+     is explicitly online and the baseline is missing or does not identify an
+     applicable release, use `compatibility_baseline` and explain what needs
+     correcting. Apply the latest explicitly confirmed baseline for that phase.
+     An empty value supplies no decision.
    - Classify the amendment. A **phase-only** amendment changes nothing but the
      `## Delivery Phase` section and the version line. Every other amendment is
      **evidence-backed**, including any principle or boundary change made alongside it.
@@ -273,7 +276,7 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
   ratifying (such as declaring `## Delivery Phase`, approving a narrower
   mandate, or resolving a principle/boundary contradiction);
   `.sdd/memory/constitution.md` was **not** written. Report `decision_kind` as
-  `delivery_phase` for a missing delivery-phase choice or baseline, and as `governance` for other decisions.
+  `delivery_phase` for a missing phase, `compatibility_baseline` for a missing or invalid online baseline, and `governance` for other decisions.
   For every decision give the exact `question`, an `options` list of distinct strings
   including `reject`, and a `summary`. A recorded human choice applies only to the
   question presented with it.

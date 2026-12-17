@@ -13,11 +13,11 @@ from specify_cli.workflows.expressions import (
 
 
 BUILTIN_NAMES = (
-    "default", "join", "map", "contains", "split",
+    "default", "get", "join", "map", "contains", "split",
     "from_json", "upper", "lower", "length", "to_json",
 )
 BUILTIN_LIST = (
-    "default or default('x'), join('sep'), map('attr'), contains('s'), "
+    "default or default('x'), get('key'), join('sep'), map('attr'), contains('s'), "
     "split('sep'), from_json, upper, lower, length, or to_json"
 )
 
@@ -34,7 +34,7 @@ class TestBuiltinFiltersUnchanged:
         assert tuple(FILTER_TABLE) == BUILTIN_NAMES
         assert _REGISTERED_FILTERS == BUILTIN_NAMES
         assert {n: (s.min_args, s.max_args) for n, s in FILTER_TABLE.items()} == {
-            "default": (0, 1), "join": (1, 1), "map": (1, 1), "contains": (1, 1),
+            "default": (0, 1), "get": (1, 1), "join": (1, 1), "map": (1, 1), "contains": (1, 1),
             "split": (1, 1), "from_json": (0, 0), "upper": (0, 0),
             "lower": (0, 0), "length": (0, 0), "to_json": (0, 0),
         }
@@ -96,3 +96,11 @@ class TestBuiltinFiltersUnchanged:
 
 
 # -- Return values (D8): no function-specific validation ----------------------
+
+
+def test_get_reads_only_the_selected_dictionary():
+    context = ctx(previous={"options": ["reject"]}, latest={"outcome": "NEEDS_DECISION"})
+    assert evaluate_expression("{{ inputs.latest | default(inputs.previous) | get('outcome') }}", context) == "NEEDS_DECISION"
+    assert evaluate_expression("{{ inputs.latest | default(inputs.previous) | get('options') }}", context) is None
+    assert evaluate_expression("{{ inputs.missing | default(inputs.previous) | get('options') }}", context) == ["reject"]
+    assert evaluate_expression("{{ inputs.missing | get('options') }}", context) is None

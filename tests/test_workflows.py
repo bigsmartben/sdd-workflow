@@ -1113,7 +1113,7 @@ class TestExpressions:
         from specify_cli.workflows.expressions import _REGISTERED_FILTERS
 
         assert set(_REGISTERED_FILTERS) == {
-            "default",
+            "default", "get",
             "join",
             "map",
             "contains",

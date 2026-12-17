@@ -256,7 +256,6 @@ def test_speckit_workflow_shape_is_frozen() -> None:
     inputs = data["inputs"]
     assert inputs["spec"]["required"] is True
     assert inputs["speckit_review_spec_verdict"]["default"] == ""
-    assert inputs["speckit_implement_verdict"]["default"] == ""
 
 
 def test_speckit_workflow_is_integration_neutral() -> None:

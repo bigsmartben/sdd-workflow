@@ -9,7 +9,6 @@ workflow:
 inputs:
   spec: {type: string, required: true}
   speckit_review_spec_verdict: {type: string, default: ""}
-  speckit_implement_verdict: {type: string, default: ""}
 
 steps:
   - id: delivery
@@ -18,4 +17,3 @@ steps:
     input:
       spec: "{{ inputs.spec }}"
       speckit_review_spec_verdict: "{{ inputs.speckit_review_spec_verdict }}"
-      speckit_implement_verdict: "{{ inputs.speckit_implement_verdict }}"

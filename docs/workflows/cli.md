@@ -42,7 +42,8 @@ Execution status and domain results are separate:
   rejected without advancing the run.
 
 For `review-spec` and other human gates, ask the user for their decision and
-resume with `--input <verdict_input>=<choice>`. Never substitute a Harness
+resume with `--gate-response "<gate_id>=<choice>"` when a gate ID is returned,
+otherwise use `--input <verdict_input>=<choice>`. Never substitute a Harness
 decision for the user. If the Harness restarts, read `next` for the same run
 instead of starting over.
 
@@ -55,7 +56,7 @@ resubmit a result just because the last command timed out.
 | Action | Harness responsibility |
 | --- | --- |
 | `request` | Compare the ID and work with saved artifacts, logs and task evidence. Reconcile an unreported result first. Execute only remaining authorized work and report its real outcome once. Immediately inspect the next action, even after Tasks. |
-| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Find the matching step's `verdict_input` in the saved `workflow definition` (respect scope). Pass only that answer to `resume`. Never preload verdicts. |
+| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Use `--gate-response` with the saved occurrence ID when provided. For other gates, find the matching `verdict_input` and scope in `workflow definition`. Pass only the current answer to `resume`. |
 | `resume` | Explain failure or interruption, correct the cause and resume deliberately. A failed attempt can produce a new request ID. |
 | `done` | Summarize verified results and remaining limitations. Stop. |
 | `none` | Stop. Inspect status and error, including rejection or another active writer. |

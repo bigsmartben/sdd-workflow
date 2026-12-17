@@ -219,10 +219,26 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "options": ["approve", "reject"],
     }))
     assert paused["gate"]["options"] == ["approve", "reject"]
-    approved = engine("workflow", "resume", run_id, "--input", "speckit_implement_verdict=approve")
+    gate_id = paused["gate"]["gate_id"]
+    approved = engine("workflow", "resume", run_id, "--gate-response", f"{gate_id}=approve")
     assert next_action()["request"] == approved["request"]
     assert 'Recorded decision: "approve"' in approved["request"]["args"]
     assert "Proceed despite unchecked checklist items?" in approved["request"]["args"]
+    followup = complete("sdd-implement", "--result", json.dumps({
+        "outcome": "NEEDS_DECISION",
+        "question": "Use the alternate boundary?",
+        "options": ["approve", "reject"],
+    }))
+    new_gate_id = followup["gate"]["gate_id"]
+    assert gate_id != new_gate_id
+    checkpoint = state.read_bytes()
+    run("uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{gate_id}=approve", "--json", cwd=project, env=env, expected=1)
+    assert state.read_bytes() == checkpoint
+    assert next_action()["gate"]["gate_id"] == new_gate_id
+    final_approval = engine("workflow", "resume", run_id, "--gate-response", f"{new_gate_id}=approve")
+    assert "Proceed despite unchecked checklist items?" in final_approval["request"]["args"]
+    assert "Use the alternate boundary?" in final_approval["request"]["args"]
     assert complete("sdd-implement", "--result", '{"outcome":"COMPLETE"}')["status"] == "completed"
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "speckit"

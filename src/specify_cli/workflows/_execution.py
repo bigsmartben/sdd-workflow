@@ -25,6 +25,7 @@ from .composition import (
 )
 from .expressions import evaluate_condition, evaluate_expression
 from .handoff import HANDOFF_KEY, HANDOFF_STEP_TYPES, handoff_state
+from .step.gate import GATE_STATE_KEY
 
 HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
@@ -464,11 +465,12 @@ class MissingImplementation:
 
 
 class Execution:
-    def __init__(self, engine, state, registry, *, rebind=False, handoff=None):
+    def __init__(self, engine, state, registry, *, rebind=False, handoff=None, gate_response=None):
         self.engine, self.state, self.registry = engine, state, registry
         self.rebind = rebind
         # A validated Harness outcome for the run's pending step request.
         self.handoff = handoff
+        self.gate_response = gate_response
 
     def project(self, context, name, result, *, public, qualified):
         """Apply an occurrence result to its local and public views."""
@@ -732,6 +734,13 @@ class Execution:
                 if consumed:
                     self.handoff = None
                 config = {**config, HANDOFF_KEY: handoff}
+            if kind == "gate" and config.get("record_decisions") is True:
+                output = (node.get("result") or {}).get("output", {})
+                gate_state = {"output": output}
+                if self.gate_response and output.get("gate_id") == self.gate_response.gate_id:
+                    gate_state["choice"] = self.gate_response.choice
+                    self.gate_response = None
+                config = {**config, GATE_STATE_KEY: gate_state}
             result = impl.execute(config, context)
             expansion = {}
             if kind == "fan-out":

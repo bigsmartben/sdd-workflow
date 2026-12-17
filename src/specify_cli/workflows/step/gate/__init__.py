@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from specify_cli.workflows.expressions import evaluate_expression
@@ -17,6 +19,22 @@ from specify_cli.workflows.expressions import evaluate_expression
 #: contents and the path itself — so neither can inject ANSI/terminal escapes.
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
 _REJECT_CHOICES = {"reject", "abort"}
+GATE_STATE_KEY = "__gate_state__"
+
+
+@dataclass(frozen=True)
+class GateResponse:
+    gate_id: str
+    choice: str
+
+
+def resolve_choice(value: str, options: list[str], allow_text: bool) -> str | None:
+    for option in options:
+        if option.lower() == value.lower():
+            return option
+    if allow_text and not _CONTROL_CHARS.search(value):
+        return value.strip() or None
+    return None
 
 
 class GateStep(StepBase):
@@ -29,6 +47,7 @@ class GateStep(StepBase):
     The user's choice is stored in ``output.choice``.  ``on_reject``
     controls abort / skip / retry behaviour.  ``verdict_input`` can name a
     workflow input to use as the choice when resuming non-interactively.
+    A recording gate instead accepts an answer addressed to its occurrence ID.
     """
 
     type_key = "gate"
@@ -38,8 +57,20 @@ class GateStep(StepBase):
     MAX_SHOW_FILE_LINES = 200
 
     def execute(self, config: dict[str, Any], context: StepContext) -> StepResult:
-        message = config.get("message", "Review required.")
-        if isinstance(message, str) and "{{" in message:
+        record_decisions = config.get("record_decisions", False)
+        if not isinstance(record_decisions, bool):
+            return StepResult(StepStatus.FAILED, error="Gate 'record_decisions' must be a boolean.")
+        if record_decisions and ("verdict_input" in config or context.inside_fan_out):
+            return StepResult(
+                StepStatus.FAILED,
+                error="Gate 'record_decisions' cannot be used with 'verdict_input' or inside fan-out.",
+            )
+        state = config.get(GATE_STATE_KEY, {}) if record_decisions else {}
+        previous = state.get("output", {})
+
+        pending = record_decisions and "gate_id" in previous
+        message = previous["message"] if pending else config.get("message", "Review required.")
+        if not pending and isinstance(message, str) and "{{" in message:
             message = evaluate_expression(message, context)
         # Keep JSON values typed; only values the JSON checkpoint cannot
         # persist (e.g. native YAML dates) are stored as text.
@@ -48,9 +79,9 @@ class GateStep(StepBase):
         except (TypeError, ValueError):
             message = str(message)
 
-        options = config.get("options", ["approve", "reject"])
-        allow_text = config.get("allow_text", False)
-        resolved_options = isinstance(options, str) and "{{" in options
+        options = previous["options"] if pending else config.get("options", ["approve", "reject"])
+        allow_text = previous.get("allow_text", False) if pending else config.get("allow_text", False)
+        resolved_options = not pending and isinstance(options, str) and "{{" in options
         if resolved_options:
             options = evaluate_expression(options, context)
         on_reject = config.get("on_reject", "abort")
@@ -150,8 +181,8 @@ class GateStep(StepBase):
                     error="Gate requires a 'reject' or 'abort' option for dynamic choices or text input.",
                 )
 
-        show_file = config.get("show_file")
-        if isinstance(show_file, str) and "{{" in show_file:
+        show_file = previous["show_file"] if pending else config.get("show_file")
+        if not pending and isinstance(show_file, str) and "{{" in show_file:
             show_file = evaluate_expression(show_file, context)
         # ``evaluate_expression`` can return a non-string for a single
         # expression (e.g. a number from a prior step), and a literal
@@ -172,6 +203,14 @@ class GateStep(StepBase):
             output["allow_text"] = True
 
         choice: str | None = None
+        if record_decisions:
+            if pending:
+                output.update(gate_id=previous["gate_id"], decisions=previous["decisions"])
+            else:
+                history = context.steps.get(config["id"], {}).get("output", {}).get("decisions", [])
+                output.update(gate_id=uuid4().hex, decisions=history)
+            choice = state.get("choice")
+
         bound_verdict_input: str | None = None
         if verdict_input is not None:
             value = context.inputs.get(verdict_input)
@@ -186,12 +225,7 @@ class GateStep(StepBase):
                             f"{type(value).__name__}."
                         ),
                     )
-                choice = next(
-                    (option for option in options if option.lower() == value.lower()),
-                    None,
-                )
-                if choice is None and allow_text and not _CONTROL_CHARS.search(value):
-                    choice = value.strip() or None
+                choice = resolve_choice(value, options, allow_text)
                 if choice is None:
                     if allow_text:
                         reason = "must contain non-empty single-line text."
@@ -239,10 +273,18 @@ class GateStep(StepBase):
                 # Pause so the next resume re-executes this gate
                 if bound_verdict_input is not None:
                     context.inputs[bound_verdict_input] = ""
+                if record_decisions:
+                    output["gate_id"] = uuid4().hex
+                    output["choice"] = None
                 return StepResult(status=StepStatus.PAUSED, output=output)
             # on_reject == "skip" → completed, downstream steps decide
             return StepResult(status=StepStatus.COMPLETED, output=output)
 
+        if record_decisions:
+            output["decisions"] = [
+                *output["decisions"],
+                {"gate_id": output["gate_id"], "question": message, "choice": choice},
+            ]
         return StepResult(status=StepStatus.COMPLETED, output=output)
 
     @classmethod
@@ -373,6 +415,11 @@ class GateStep(StepBase):
 
     def validate(self, config: dict[str, Any]) -> list[str]:
         errors = super().validate(config)
+        record_decisions = config.get("record_decisions", False)
+        if not isinstance(record_decisions, bool):
+            errors.append("Gate 'record_decisions' must be a boolean.")
+        if record_decisions is True and "verdict_input" in config:
+            errors.append("Gate 'record_decisions' cannot be used with 'verdict_input'.")
         if "message" not in config:
             errors.append(
                 f"Gate step {config.get('id', '?')!r} is missing 'message' field."

@@ -101,13 +101,13 @@ Choose exactly one outcome for an outstanding request. If a reply was lost,
 inspect the original work first. A different ID means the earlier report
 no longer belongs to the pending step. For a known failure fix the cause
 before an explicit `resume`. A gate needs the actual choice, including after
-a restart. Govern uses `delivery_phase` for the phase choice, then
-`compatibility_baseline` for the release if the user chooses online
-maintenance. Other governance choices use `governance_verdict`. In Deliver the scoped review maps to the root input
-`speckit_review_spec_verdict` (and `speckit_implement_verdict` if an
-implementation checklist gate triggers). Refactor uses `contract_verdict` when needed,
-`architecture_verdict`, and `implement_verdict`. Accept uses `triage_verdict`
-(and `implement_verdict` when needed). Never prefill approvals.
+a restart. For Govern decisions and implementation exceptions, answer the current
+gate with `--gate-response "<gate_id>=<human-choice>"`. This includes selecting a
+phase, giving or correcting its online compatibility baseline, and replying to
+a later implementation question. Deliver maps its specification review to
+`speckit_review_spec_verdict`. The earlier contract and architecture gates in
+Refactor use `contract_verdict` and `architecture_verdict`. Accept uses
+`triage_verdict` for triage approval. Never preload verdicts.
 
 ## Reproduce the acceptance checks
 

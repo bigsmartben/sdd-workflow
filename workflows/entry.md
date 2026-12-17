@@ -37,9 +37,12 @@ arguments, never evaluate a string as a shell command.
      Read next even on nonzero exit or lost reply. Never replay a stale ID.
    - **gate** — Present the message, evidence and all options. Wait for a
      real human reply. When the gate reports `allow_text: true`, collect the text
-     requested in its message or the user's named rejection. Match step ID and scope in the saved definition to
-     its verdict_input and root input mapping. Pass only that answer with
-     `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
+     requested in its message or the user's named rejection. If the gate
+     returns a `gate_id`, pass the answer for exactly that occurrence with
+     `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`. Read the current gate again
+     before asking or answering a later question. For a gate without `gate_id`,
+     match its step ID and scope in the saved definition to the verdict input
+     and root mapping, then use `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
      Rebind and immediately inspect next.
    - **resume** — Explain the error or interruption. Retry deliberately
      with `ENGINE workflow resume <run_id> --json` only after resolving it.

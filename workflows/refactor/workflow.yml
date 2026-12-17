@@ -10,7 +10,6 @@ inputs:
   spec: {type: string, required: true}
   contract_verdict: {type: string, default: ""}
   architecture_verdict: {type: string, default: ""}
-  implement_verdict: {type: string, default: ""}
 
 steps:
   - id: audit
@@ -74,29 +73,34 @@ steps:
   - id: resolve-gaps
     type: while
     condition: >-
-      {{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE']
-          or ((steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' and not steps.review-implementation.output.choice) }}
+      {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION'] }}
     max_iterations: 6
     on_exhausted: fail
-    progress_key: "{{ [steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.gap_fingerprint | default(steps.implement.output.result.gap_fingerprint), steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks)] }}"
+    progress_key: >-
+      {{ [steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome'),
+          steps.resume-implement.output.result | default(steps.implement.output.result) | get('gap_fingerprint'),
+          steps.resume-implement.output.result | default(steps.implement.output.result) | get('completed_tasks'),
+          steps.resume-implement.output.result | default(steps.implement.output.result) | get('question'),
+          steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks'),
+          steps.resume-implement.output.result | default(steps.implement.output.result) | get('options')] }}
     steps:
       - id: implementation-decision
         type: if
-        condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_DECISION' }}"
+        condition: "{{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome')) == 'NEEDS_DECISION' }}"
         then:
           - id: review-implementation
             type: gate
-            verdict_input: implement_verdict
+            record_decisions: true
             message: |-
-              {{ steps.resume-implement.output.result.question | default(steps.implement.output.result.question) }}
-              {{ steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary) }}
-              Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
-            options: "{{ steps.resume-implement.output.result.options | default(steps.implement.output.result.options) }}"
+              {{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('question') }}
+              {{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('summary') }}
+              Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
+            options: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('options') }}"
             on_reject: abort
         else:
           - id: update-task-graph
             type: if
-            condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) == 'NEEDS_PREREQUISITES' }}"
+            condition: "{{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome')) == 'NEEDS_PREREQUISITES' }}"
             then:
               - id: derive-prerequisites
                 command: speckit.tasks
@@ -106,8 +110,8 @@ steps:
                   args: >-
                     Incremental prerequisite update for migration selection {{ inputs.spec }} against
                     {{ steps.baseline.output.evidence | join(', ') }}.
-                    Affected tasks: {{ (steps.resume-implement.output.result.affected_tasks | default(steps.implement.output.result.affected_tasks) | default([])) | to_json }}.
-                    Evidence gaps: {{ (steps.resume-implement.output.result.questions | default(steps.implement.output.result.questions) | default([])) | to_json }}.
+                    Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
+                    Evidence gaps: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('questions') | default([])) | to_json }}.
               - id: check-task-graph
                 type: switch
                 expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
@@ -135,7 +139,7 @@ steps:
                 input:
                   args: >-
                     Migration task investigation for {{ inputs.spec }}:
-                    {{ (steps.resume-implement.output.result.research_tasks | default(steps.implement.output.result.research_tasks) | default([])) | to_json }}
+                    {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('research_tasks') | default([])) | to_json }}
 
       - id: resume-implement
         command: speckit.implement
@@ -147,10 +151,11 @@ steps:
 
             Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
             Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
+            Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
 
   - id: verify-implement
     type: switch
-    expression: "{{ steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome) }}"
+    expression: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome') }}"
     on_unmatched: fail
     cases:
       COMPLETE: []

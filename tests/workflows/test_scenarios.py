@@ -7,6 +7,7 @@ from specify_cli.core.install import core_install, core_status
 from specify_cli.workflows.command_next import next_action
 from specify_cli.workflows.engine import RunState, WorkflowEngine, validate_workflow
 from specify_cli.workflows.handoff import HandoffError, build_outcome
+from specify_cli.workflows.step.gate import GateResponse
 
 
 class Driver:
@@ -43,8 +44,13 @@ class Driver:
         return self.next()
 
     def answer(self, key, option="approve"):
-        assert self.next()["type"] == "gate"
-        self.engine().resume(self.run, {key: option})
+        action = self.next()
+        assert action["type"] == "gate"
+        if gate_id := action["gate"].get("gate_id"):
+            response = GateResponse(gate_id, option) if option else None
+            self.engine().resume(self.run, gate_response=response)
+        else:
+            self.engine().resume(self.run, {key: option})
         return self.next()
 
 
@@ -496,19 +502,45 @@ def test_implementation_gate_records_decision_and_keeps_original_arguments(proje
         assert finished["type"] == "done"
 
 
-def test_implementation_decision_cannot_authorize_a_later_question(project):
-    driver = awaiting_implementation(project, "speckit")
-    driver.reply("implement", result={
-        "outcome": "NEEDS_DECISION", "question": "Proceed with the checklist exception?",
+@pytest.mark.parametrize("workflow", ["speckit", "deliver", "refactor", "accept"])
+def test_implementation_requires_a_fresh_verdict_for_each_question(project, workflow):
+    driver = awaiting_implementation(project, workflow)
+    verdict = "speckit_implement_verdict" if workflow in {"speckit", "deliver"} else "implement_verdict"
+    first_question = "Proceed with the checklist exception?"
+    second_question = "Use the restricted interface for the selected task?"
+    result = {
+        "outcome": "NEEDS_DECISION", "question": first_question,
         "options": ["approve", "reject"], "affected_tasks": ["T007"],
-    })
-    driver.answer("speckit_implement_verdict")
-    halted = driver.reply("resume-implement", result={
-        "outcome": "NEEDS_DECISION", "question": "Expand implementation scope?",
-        "options": ["approve", "reject"], "affected_tasks": ["T008"],
-    })
-    assert halted["type"] == "resume" and halted["status"] == "failed"
-    assert "NEEDS_DECISION" in halted["error"]
+    }
+    first = driver.reply("implement", result=result)
+    assert first["type"] == "gate"
+    driver.answer(verdict)
+    second = driver.reply("resume-implement", result={**result, "question": second_question})
+    assert second["type"] == "gate"
+    assert second_question in second["gate"]["message"]
+    assert second["gate"]["choice"] is None
+    assert first_question not in second["gate"]["message"]
+    assert first["gate"]["gate_id"] != second["gate"]["gate_id"]
+    before = driver.state.read_bytes()
+    with pytest.raises(ValueError, match="does not match the pending gate"):
+        driver.engine().resume(driver.run, gate_response=GateResponse(first["gate"]["gate_id"], "approve"))
+    assert driver.state.read_bytes() == before
+
+    # A restart or unrelated input cannot consume an earlier approval.
+    driver.engine().resume(driver.run)
+    assert driver.next() == second
+    driver.engine().resume(driver.run, {"spec": "Only T007"})
+    assert driver.next() == second
+
+    # A new human choice may have the same text as the earlier choice.
+    restored = driver.answer(verdict, "approve")["request"]
+    assert first_question in restored["args"] and second_question in restored["args"]
+    assert driver.next()["request"] == restored
+    finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
+    if workflow in {"refactor", "accept"}:
+        assert finished["request"]["step_id"] == "verify"
+    else:
+        assert finished["type"] == "done"
 
 
 @pytest.mark.parametrize("workflow", ["speckit", "deliver", "refactor", "accept"])
@@ -701,6 +733,55 @@ def test_govern_records_delivery_phase_and_online_baseline(project, phase):
 def test_govern_generic_approval_cannot_supply_a_delivery_phase(project):
     driver = Driver(project, "govern")
     driver.reply("constitution", result={"outcome": "NEEDS_DECISION", "decision_kind": "delivery_phase"})
-    failed = driver.answer("delivery_phase", "approve")
-    assert failed["type"] == "resume" and failed["status"] == "failed"
-    assert "does not match any configured option" in failed["error"]
+    before = driver.next()
+    with pytest.raises(ValueError, match="Invalid gate response"):
+        driver.answer("delivery_phase", "approve")
+    assert driver.next() == before
+
+
+def test_govern_reopens_online_baseline_after_constitution_rejects_a_release(project):
+    driver = Driver(project, "govern", {"spec": "Bootstrap repository governance"})
+    driver.reply("constitution", result={"outcome": "NEEDS_DECISION", "decision_kind": "delivery_phase"})
+    first = driver.answer("delivery_phase", "ONLINE_MAINTENANCE")
+    assert first["gate"]["allow_text"]
+    invalid = driver.answer("compatibility_baseline", "unknown-release")
+    assert 'Confirmed compatibility baseline: "unknown-release"' in invalid["request"]["args"]
+    correction = driver.reply("recheck-constitution", result={
+        "outcome": "NEEDS_DECISION",
+        "decision_kind": "compatibility_baseline",
+        "question": "Which existing release should the constitution use?",
+        "summary": "unknown-release is not an existing release.",
+        "options": ["reject"],
+    })
+    assert correction["type"] == "gate" and correction["gate"]["allow_text"] is True
+    assert "unknown-release" in correction["gate"]["message"]
+    assert correction["gate"]["gate_id"] != first["gate"]["gate_id"]
+    with pytest.raises(ValueError, match="does not match the pending gate"):
+        driver.engine().resume(
+            driver.run, gate_response=GateResponse(first["gate"]["gate_id"], "unknown-release")
+        )
+    driver.engine().resume(driver.run)
+    assert driver.next() == correction
+    corrected = driver.answer("compatibility_baseline", "v0.1.0")["request"]
+    assert 'Confirmed delivery phase: "ONLINE_MAINTENANCE"' in corrected["args"]
+    assert 'Confirmed compatibility baseline: "v0.1.0"' in corrected["args"]
+    assert "unknown-release" not in corrected["args"]
+    assert driver.next()["request"] == corrected
+    assert driver.reply("recheck-constitution", result={"outcome": "RATIFIED"})["type"] == "done"
+
+
+def test_govern_distinct_questions_each_require_their_own_verdict(project):
+    driver = Driver(project, "govern")
+    decision = {"outcome": "NEEDS_DECISION", "decision_kind": "governance",
+                "options": ["approve", "reject"]}
+    first = driver.reply("constitution", result={**decision, "question": "Ratify the initial principle?"})
+    assert first["type"] == "gate"
+    driver.answer("governance_verdict")
+    second = driver.reply("recheck-constitution", result={**decision, "question": "Narrow the declared system boundary?"})
+    assert second["type"] == "gate"
+    assert second["gate"]["gate_id"] != first["gate"]["gate_id"]
+    assert "Narrow the declared system boundary?" in second["gate"]["message"]
+    resumed = driver.answer("governance_verdict")["request"]
+    assert "Ratify the initial principle?" in resumed["args"]
+    assert "Narrow the declared system boundary?" in resumed["args"]
+    assert driver.reply("recheck-constitution", result={"outcome": "RATIFIED"})["type"] == "done"
