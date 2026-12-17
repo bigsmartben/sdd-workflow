@@ -234,14 +234,11 @@ def test_scenario_workflows_are_strictly_five_and_valid() -> None:
         raw_text = (WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8")
         data = yaml.safe_load(raw_text)
         assert data["workflow"]["id"] == name
-        expected_inputs = (
-            {"spec", "contract_verdict", "architecture_verdict"}
-            if name == "refactor"
-            else {"spec"}
-        )
-        assert set(data["inputs"]).issubset(expected_inputs) and "spec" in data["inputs"], name
+        assert list(data["inputs"].keys()) == ["spec"], name
         assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == [], name
         assert "workflow: speckit" not in raw_text, name
+        if name != "specify":
+            assert "speckit.specify" not in raw_text, name
 
 
 def test_scenario_workflows_are_integration_neutral() -> None:

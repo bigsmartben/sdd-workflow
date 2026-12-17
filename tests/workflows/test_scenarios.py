@@ -688,50 +688,182 @@ def test_deliver_contract_check_enforces_uat_readonly_and_evidence_freshness(tmp
     assert uat_path.read_bytes() == uat_before
 
 
-@pytest.mark.parametrize("audit", ["reviewed", "missing", None])
-def test_refactor_requires_evidence_before_migration_and_convergence(project, audit):
-    driver = Driver(project, "refactor")
-    action = driver.reply("audit", output=audit)
-    if audit != "reviewed":
-        assert action["request"]["skill"] == "sdd-specify"
-        assert driver.reply("specify")["gate"]["step_id"].endswith("review-contract")
-        driver.answer("contract_verdict")
-    request = driver.next()["request"]
-    assert request["step_id"] == "baseline"
+@pytest.mark.parametrize(
+    ("refactor_type", "baseline_step"),
+    [
+        ("RESPONSIBILITY_ALIGNMENT", "baseline-responsibility"),
+        ("DATA_FLOW_ALIGNMENT", "baseline-data-flow"),
+        ("ALGORITHM_OPTIMIZATION", "baseline-algorithm"),
+        ("INFRASTRUCTURE_MIGRATION", "baseline-infrastructure"),
+        ("COMPOSITE", "baseline-composite"),
+    ],
+)
+@pytest.mark.parametrize("close_outcome", ["REFACTOR_VERIFIED", "PHASE_COMPLETED"])
+def test_refactor_supports_all_five_types_and_staged_dual_verification(
+    project, refactor_type, baseline_step, close_outcome
+):
+    import json
+
+    driver = Driver(project, "refactor", {"spec": f"Cross-module {refactor_type} refactor (#35)"})
+    diag = driver.next()["request"]
+    assert diag["step_id"] == "scope-and-diagnose"
     before = driver.state.read_bytes()
     with pytest.raises(HandoffError, match="evidence"):
-        driver.engine().resume(driver.run, outcome=build_outcome(request["request_id"], "completed"))
+        driver.engine().resume(
+            driver.run,
+            outcome=build_outcome(
+                diag["request_id"],
+                "completed",
+                result={"outcome": "DIAGNOSED", "refactor_type": refactor_type},
+            ),
+        )
     assert driver.state.read_bytes() == before
-    assert "baseline.txt" in driver.reply("baseline")["gate"]["message"]
-    assert driver.answer("architecture_verdict")["request"]["skill"] == "sdd-tasks"
-    assert driver.reply("tasks")["request"]["skill"] == "sdd-implement"
-    assert "before/after" in driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["prompt"]
-    assert driver.reply("verify")["request"]["skill"] == "sdd-converge"
-    assert driver.reply("converge")["request"]["step_id"] == "closeout"
-    assert driver.reply("closeout")["type"] == "done"
+
+    base_req = driver.reply(
+        "scope-and-diagnose",
+        result={"outcome": "DIAGNOSED", "refactor_type": refactor_type},
+    )["request"]
+    assert base_req["step_id"] == baseline_step
+
+    gate = driver.reply(baseline_step, result={"outcome": "BASELINES_READY"})["gate"]
+    assert gate["step_id"] == "review-refactor-plan"
+    assert f"{baseline_step}.txt" in gate["message"]
+
+    auth_req = driver.answer("review_refactor_plan", "approve")["request"]
+    assert auth_req["step_id"] == "record-refactor-auth"
+    assert "REFACTOR_AUTHORIZATION" in auth_req["prompt"]
+    assert driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED"})["request"]["skill"] == "sdd-tasks"
+    assert driver.reply("tasks", result={"outcome": "TASKS_READY"})["request"]["skill"] == "sdd-implement"
+
+    impl_outcome = "COMPLETE" if close_outcome == "REFACTOR_VERIFIED" else "PHASE_COMPLETED"
+    verify_req = driver.reply("implement", result={"outcome": impl_outcome})["request"]
+    assert verify_req["step_id"] == "verify"
+    assert "BEHAVIOR_BASELINE" in verify_req["prompt"] and "REFACTOR_TARGET_CHECK" in verify_req["prompt"]
+
+    converge_req = driver.reply("verify", result={"outcome": close_outcome})["request"]
+    assert converge_req["skill"] == "sdd-converge"
+    closeout_req = driver.reply("converge", result={"outcome": "CONVERGED"})["request"]
+    assert closeout_req["step_id"] == "closeout"
+    assert driver.reply("closeout", result={"outcome": close_outcome, "human_decision_state": "PENDING"})["type"] == "done"
+
+    dispatched = [
+        entry.get("output", {}).get("request", {}).get("skill")
+        for entry in json.loads(driver.state.read_text(encoding="utf-8"))["step_results"].values()
+        if isinstance(entry, dict)
+    ]
+    assert "sdd-specify" not in dispatched
 
 
-@pytest.mark.parametrize("stop_at", ["contract", "baseline", "architecture", "implement", "verify"])
-def test_refactor_does_not_cross_failed_prerequisites(project, stop_at):
-    driver = Driver(project, "refactor")
-    if stop_at == "contract":
-        driver.reply("audit", "missing")
-        driver.reply("specify")
-        assert driver.answer("contract_verdict", "reject")["status"] == "aborted"
+def test_refactor_clarifies_vague_request_skips_satisfied_and_halts_missing_type_or_baseline(project):
+    import json
+
+    # Vague cleanup request enters clarify-scope gate before any baselines or edits
+    vague = Driver(project, "refactor", {"spec": "模块太乱，优化一下"})
+    gate = vague.reply(
+        "scope-and-diagnose",
+        result={"outcome": "NEEDS_CLARIFICATION", "question": "Specify module boundary, type, and target metric."},
+    )
+    assert gate["type"] == "gate" and gate["gate"]["options"] == ["confirm", "reject"]
+    assert gate["gate"]["allow_text"] is True
+    confirmed = vague.answer("clarify_scope", "Align data flow in retry store; single writer; no semantic drift")["request"]
+    assert confirmed["step_id"] == "rediagnose-scope"
+    base_req = vague.reply("rediagnose-scope", result={"outcome": "DIAGNOSED", "refactor_type": "DATA_FLOW_ALIGNMENT"})["request"]
+    assert base_req["step_id"] == "baseline-data-flow"
+
+    # Rejecting clarification aborts cleanly
+    vague_reject = Driver(project, "refactor", {"spec": "模块太乱，优化一下"})
+    vague_reject.reply("scope-and-diagnose", result={"outcome": "NEEDS_CLARIFICATION"})
+    assert vague_reject.answer("clarify_scope", "reject")["status"] == "aborted"
+
+    # ALREADY_SATISFIED skips baselines, tasks, implement, converge and closes out directly
+    satisfied = Driver(project, "refactor", {"spec": "Verify retry scoring responsibility already centralized"})
+    closeout_req = satisfied.reply("scope-and-diagnose", result={"outcome": "ALREADY_SATISFIED"})["request"]
+    assert closeout_req["step_id"] == "closeout"
+    assert satisfied.reply("closeout", result={"outcome": "ALREADY_SATISFIED"})["type"] == "done"
+    dispatched = [
+        entry.get("output", {}).get("request", {}).get("skill")
+        for entry in json.loads(satisfied.state.read_text(encoding="utf-8"))["step_results"].values()
+        if isinstance(entry, dict)
+    ]
+    assert "sdd-tasks" not in dispatched and "sdd-implement" not in dispatched and "sdd-specify" not in dispatched
+
+    # BASELINE_INSUFFICIENT and unknown refactor_type fail closed without auto-invoking Specify
+    insufficient = Driver(project, "refactor", {"spec": "Optimize missing-spec component"})
+    halted_ins = insufficient.reply("scope-and-diagnose", result={"outcome": "BASELINE_INSUFFICIENT"})
+    assert halted_ins["status"] == "failed" and halted_ins["type"] == "resume"
+
+    bad_type = Driver(project, "refactor", {"spec": "Unknown type test"})
+    halted_type = bad_type.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "UNKNOWN"})
+    assert halted_type["status"] == "failed" and halted_type["type"] == "resume"
+
+
+@pytest.mark.parametrize("stop_at", ["scope", "baseline", "review", "implement", "regression", "target_not_met"])
+def test_refactor_halts_on_semantic_regression_target_failure_and_failed_prerequisites(project, stop_at):
+    driver = Driver(project, "refactor", {"spec": "Migrate SQLite order storage to PostgreSQL with pagination parity"})
+    if stop_at == "scope":
+        assert driver.reply("scope-and-diagnose", status="failed")["type"] == "resume"
         return
-    driver.reply("audit", "reviewed")
+    driver.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "INFRASTRUCTURE_MIGRATION"})
     if stop_at == "baseline":
-        assert driver.reply("baseline", status="failed")["type"] == "resume"
+        assert driver.reply("baseline-infrastructure", result={"outcome": "BASELINE_INSUFFICIENT"})["status"] == "failed"
         return
-    driver.reply("baseline")
-    if stop_at == "architecture":
-        assert driver.answer("architecture_verdict", "reject")["status"] == "aborted"
+    driver.reply("baseline-infrastructure", result={"outcome": "BASELINES_READY"})
+    if stop_at == "review":
+        assert driver.answer("review_refactor_plan", "reject")["status"] == "aborted"
         return
-    driver.answer("architecture_verdict")
-    driver.reply("tasks")
-    if stop_at == "verify":
-        driver.reply("implement", result={"outcome": "COMPLETE"})
-    assert driver.reply(stop_at, status="failed")["type"] == "resume"
+    driver.answer("review_refactor_plan", "approve")
+    driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED"})
+    driver.reply("tasks", result={"outcome": "TASKS_READY"})
+    if stop_at == "implement":
+        assert driver.reply("implement", result={"outcome": "PARTIAL"})["status"] == "failed"
+        return
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    verify_outcome = "REGRESSION_DETECTED" if stop_at == "regression" else "TARGET_NOT_MET"
+    halted = driver.reply("verify", result={"outcome": verify_outcome})
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+
+
+def test_refactor_contract_check_enforces_dual_baselines_and_authorization(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
+    proj = tmp_path / "refactor_proj"
+    shutil.copytree(fixtures_dir / "reference_product", proj)
+    core_install(proj, source="example-pin")
+    validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
+
+    ref_valid = json.loads((fixtures_dir / "refactor_valid.json").read_text(encoding="utf-8"))
+    ref_invalid = json.loads((fixtures_dir / "refactor_invalid.json").read_text(encoding="utf-8"))
+
+    auth_file = proj / "dec-030.json"
+    auth_file.write_text(json.dumps(ref_valid["refactor_authorization"]), encoding="utf-8")
+    assert subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(auth_file), "--required-kind", "REFACTOR_AUTHORIZATION",
+            "--object-id", "REF-001", "--version", "1.0",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    ).returncode == 0
+
+    dual_ok = proj / "state-dual-ok.json"
+    dual_ok.write_text(json.dumps(ref_valid["state_dual_verified"]), encoding="utf-8")
+    assert subprocess.run(
+        [sys.executable, str(validator), "check-state", "--state", str(dual_ok), "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    ).returncode == 0
+
+    single_fail = proj / "state-single-fail.json"
+    single_fail.write_text(json.dumps(ref_invalid["behavior_only_missing_target_check"]), encoding="utf-8")
+    assert subprocess.run(
+        [sys.executable, str(validator), "check-state", "--state", str(single_fail), "--project-root", str(proj), "--json"],
+        capture_output=True, text=True, check=False,
+    ).returncode == 1
 
 
 @pytest.mark.parametrize(
@@ -1125,10 +1257,11 @@ def awaiting_implementation(project, workflow):
         driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "USE_TASKS"})
         driver.reply("converge", result={"outcome": "TASKS_APPENDED"})
     elif workflow == "refactor":
-        driver.reply("audit", output="reviewed")
-        driver.reply("baseline")
-        driver.answer("architecture_verdict")
-        driver.reply("tasks")
+        driver.reply("scope-and-diagnose", result={"outcome": "DIAGNOSED", "refactor_type": "RESPONSIBILITY_ALIGNMENT"})
+        driver.reply("baseline-responsibility", result={"outcome": "BASELINES_READY"})
+        driver.answer("review_refactor_plan", "approve")
+        driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED"})
+        driver.reply("tasks", result={"outcome": "TASKS_READY"})
     else:
         driver.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
         driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
