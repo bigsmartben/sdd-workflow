@@ -194,6 +194,50 @@ The raw observations are private. The Stop probe covers the bounded
 two-callback behavior. The other `HC-010` boundaries and the remaining live
 clients and scenarios are unverified.
 
+#### Follow-up live controls and client readiness
+
+The next batch used the same Core pin and ran authenticated Codex CLI 0.178.0
+on WSL. With run `291d2d42` explicitly bound, ordinary chat, an independent
+Checklist, a fresh session in the same project, and a separate project all
+completed. The primary checkpoint stayed byte-identical throughout, and
+`sdd-init/verify.py` corroborated `HC-008` for the manual binding.
+
+For `HC-009`, run `c36270a8` invoked the installed Specify resolver against a
+deliberately invalid UTF-8 override in a separate fixture copy. The resolver
+exited 1. The native client reported the failure for the pending request, a
+fresh read returned the same failure with an unchanged checkpoint, and
+`sdd-init/verify.py` corroborated the result.
+
+A clean WSL sample started Explore with no active Feature. Live run
+`0875c5fc` completed after two repeatable offline executions. The supplied
+demo exited 0 with empty output, while an isolated experimental adapter
+emitted fallback text. The original approach was recorded as `INFEASIBLE`
+with runnable experiment evidence, and the ten pinned fixture files matched
+afterward. This covers an independent Explore start and a falsified
+experiment within the live `E2E-02` and `E2E-06` observations.
+
+A separate WSL Deliver sample, `d9dc7da0`, used the previously approved
+read-only text preview contract. After the operator authorized delivery at the
+live gate, separate Codex CLI sessions performed Tasks, Implement, and
+Converge. All three approved UAT cases and six tests passed, the frozen spec
+and UAT file digests matched, and the handoff reached `READY_FOR_ACCEPTANCE`
+with human signoff `PENDING`. The tasks snapshot matched the digest observed
+by the Implement session before completion marks. A read-only control with
+the approved contract and a missing `tasks.md` stopped at the preflight.
+`sdd-init/verify.py` corroborated `HC-006` for the completed run.
+
+The same-turn continuation required by `HC-003` remains unverified. The
+local command approval policy rejected the conversation-only marker probe
+for `HC-005`. The manual Deliver result records artifact handoff across
+separate sessions. The remaining native `HC-010` boundaries and live Accept
+and Refactor runs are still open.
+
+The Windows Codex CLI retry still failed to launch the shell with
+`approval request failed`. The installed GitHub Copilot CLI returned
+`You have exceeded your monthly quota` during an authenticated readiness
+probe before any fixture work. Claude Code was unavailable on the test
+environments' PATH. These client combinations remain **UNVERIFIED**.
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
