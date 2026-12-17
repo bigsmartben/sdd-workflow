@@ -1,9 +1,5 @@
 ---
 description: Identify underspecified areas in the current feature spec by asking up to 5 highly targeted clarification questions and encoding answers back into the spec.
-handoffs:
-  - label: Build Task Work Packages
-    agent: speckit.tasks
-    prompt: Translate the clarified frozen contract into work packages
 script: scripts/python/check_prerequisites.py --json --require-contract
 ---
 
@@ -248,10 +244,7 @@ Report completion (after questioning loop ends or early termination):
 - Sections touched (list names).
 - Spec quality checklist status (if `FEATURE_DIR/checklists/requirements.md` was re-validated): show before/after pass counts (e.g., "Spec Quality Checklist: 12/16 → 15/16 items passing") and list any items that changed state — both newly checked (unchecked → checked) and any regressions (checked → unchecked). If any items remain unchecked, list them as areas needing attention.
 - Coverage summary table listing each taxonomy category with Status: Resolved (was Partial/Missing and addressed), Deferred (exceeds question quota, or remaining item is specifically implementation method, tech-stack comparison, or task breakdown), Clear (already sufficient), Outstanding (still Partial/Missing but low impact).
-- If any Outstanding or Deferred remain, recommend whether to proceed to
-  `__SPECKIT_COMMAND_TASKS__` or run `__SPECKIT_COMMAND_CLARIFY__` again before
-  implementation.
-- Suggested next command.
+- Contract readiness state (`CLARIFIED`, `OUTSTANDING_AMBIGUITIES`, or `BLOCKED`), indicating whether `spec.md`, applicable `prototype.html`, and `quickstart.md` are ready for downstream consumption by `__SPECKIT_COMMAND_TASKS__` or still hold open questions owned by `__SPECKIT_COMMAND_CLARIFY__` (never invoke another Skill or emit routing directives).
 
 ## Done When
 

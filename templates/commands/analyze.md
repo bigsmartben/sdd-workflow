@@ -227,15 +227,19 @@ coverage.
 - Duplication Count
 - Critical Issues Count
 
-### 7. Provide Next Actions
+### 7. Domain Result Summary
 
-At end of report, output a concise Next Actions block:
+At end of report, output a caller-neutral Domain Result Summary (never invoke
+another Skill or emit routing directives):
 
-- If CRITICAL issues exist: Recommend resolving before `__SPECKIT_COMMAND_IMPLEMENT__`
-- If only LOW/MEDIUM: User may proceed, but provide improvement suggestions
-- Provide explicit command suggestions: e.g., "Run
-  __SPECKIT_COMMAND_SPECIFY__ to repair the source contract" or "Run
-  __SPECKIT_COMMAND_TASKS__ to regenerate work packages after source repair."
+- `CRITICAL_ISSUES`: one or more CRITICAL findings block implementation
+  readiness (`__SPECKIT_COMMAND_IMPLEMENT__`); identify whether each defect
+  lives in the frozen source contract (owned by `__SPECKIT_COMMAND_SPECIFY__`
+  and `__SPECKIT_COMMAND_CLARIFY__`) or in work-package decomposition (owned by
+  `__SPECKIT_COMMAND_TASKS__`).
+- `ISSUES_FOUND`: only LOW/MEDIUM findings exist; list affected artifacts and
+  improvement notes without mutating files.
+- `PASS`: zero consistency, coverage, or boundary defects detected.
 
 ### 8. Offer Remediation
 

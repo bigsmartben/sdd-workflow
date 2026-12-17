@@ -6,9 +6,13 @@ hold before, during, and after every migration phase.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import pytest
 import yaml
+
+from specify_cli.core.render import render_skills
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
@@ -44,21 +48,6 @@ EXPECTED_SCRIPTS = {
     "triage": "check-prerequisites --json --require-contract --require-tasks --include-tasks --template acceptance-template",
 }
 
-EXPECTED_HANDOFFS = {
-    "align": [],
-    "analyze": [],
-    "checklist": [],
-    "clarify": ["speckit.tasks"],
-    "cleanup": [],
-    "constitution": ["speckit.specify"],
-    "converge": [],
-    "implement": [],
-    "research": [],
-    "specify": ["speckit.tasks", "speckit.clarify"],
-    "tasks": ["speckit.analyze", "speckit.implement"],
-    "triage": ["speckit.converge", "speckit.specify"],
-}
-
 ARTIFACT_TEMPLATES = (
     "acceptance-template.md",
     "agents-template.md",
@@ -75,6 +64,68 @@ ARTIFACT_TEMPLATES = (
     "spec-template.md",
     "tasks-template.md",
 )
+
+_VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("static_handoff_heading", re.compile(r"(?:^|\n)##\s+Handoffs\b", re.IGNORECASE)),
+    (
+        "static_handoff_prompt",
+        re.compile(
+            r"\b(?:offer\s+these\s+follow-up\s+Skills|may\s+run\s+without\s+further\s+confirmation|"
+            r"Provide\s+Next\s+Actions|Prepare\s+hand-offs)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "harness_delegated_skill_call",
+        re.compile(
+            r"\b(?:(?:ask|instruct|tell|request)\s+the\s+Harness\s+to\s+(?:invoke|run|call|dispatch)|"
+            r"request\s+(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)[^.\n]{0,80}\bthrough\s+the\s+Harness|"
+            r"The\s+Harness\s+owns\s+dispatch|"
+            r"Keep\s+the\s+current\s+[A-Za-z0-9_-]+\s+request\s+open|"
+            r"Resume\s+at\s+this\s+step\s+after\s+[A-Za-z0-9_-]+\s+returns)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "direct_cross_skill_call",
+        re.compile(
+            r"(?<!not\s)(?<!never\s)\b(?:auto-invoke|directly\s+invoke)\s+"
+            r"(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "caller_identity_branching",
+        re.compile(
+            r"\b(?:On\s+a\s+request\s+from\s+(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+|"
+            r"Implement|Tasks|Constitution|Research)|"
+            r"For\s+an\s+(?:Implement|Tasks|Constitution|Research)\s+handoff|"
+            r"When\s+a\s+workflow\s+request\s+asks|"
+            r"In\s+(?:interactive\s+)?standalone\s+mode|"
+            r"In\s+(?:non-interactive\s+or\s+)?workflow\s+mode|"
+            r"For\s+standalone\s+requests,\s+recommended\s+next\s+action)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "workflow_control_plane_command",
+        re.compile(
+            r"`[^`\n]*\b(?:sdd|ENGINE)\s+workflow\s+(?:run|next|complete|resume)\b[^`\n]*`"
+        ),
+    ),
+)
+
+
+def find_vertical_skill_coupling_violations(text: str) -> list[str]:
+    """Return rule IDs of any vertical-Skill coupling pattern matched in *text*."""
+    collapsed = re.sub(r"[ \t]+", " ", text)
+    compact = " ".join(text.split())
+    violations: list[str] = []
+    for rule_id, pattern in _VERTICAL_COUPLING_PATTERNS:
+        target = collapsed if rule_id in {"static_handoff_heading", "workflow_control_plane_command"} else compact
+        if pattern.search(target):
+            violations.append(rule_id)
+    return violations
 
 
 def _frontmatter(path: Path) -> dict:
@@ -100,13 +151,74 @@ def test_core_commands_keep_python_script_contracts() -> None:
         assert (REPO_ROOT / path).is_file(), name
 
 
-def test_core_command_handoffs_are_frozen() -> None:
+def test_core_commands_declare_no_static_handoffs() -> None:
     for name in CORE_COMMANDS:
-        handoffs = _frontmatter(COMMANDS_DIR / f"{name}.md").get("handoffs") or []
-        assert [h["agent"] for h in handoffs] == EXPECTED_HANDOFFS[name], name
-        for handoff in handoffs:
-            assert handoff.get("label"), name
-            assert handoff.get("prompt"), name
+        frontmatter = _frontmatter(COMMANDS_DIR / f"{name}.md")
+        assert "handoffs" not in frontmatter, name
+    for rendered in render_skills(COMMANDS_DIR, version="1.0.0"):
+        assert "## Handoffs" not in rendered.content, rendered.name
+        assert "may run without further confirmation" not in rendered.content, rendered.name
+
+
+def test_vertical_skills_remain_independent_across_templates_and_rendered_skills() -> None:
+    for name in CORE_COMMANDS:
+        raw = (COMMANDS_DIR / f"{name}.md").read_text(encoding="utf-8")
+        assert find_vertical_skill_coupling_violations(raw) == [], f"template:{name}"
+    for rendered in render_skills(COMMANDS_DIR, version="1.0.0"):
+        assert find_vertical_skill_coupling_violations(rendered.content) == [], rendered.name
+
+
+@pytest.mark.parametrize(
+    ("bad_sample", "expected_rule"),
+    [
+        ("Auto-invoke sdd-tasks whenever tasks.md is missing.", "direct_cross_skill_call"),
+        (
+            "Ask the Harness to invoke sdd-research and Keep the current Implement request open.",
+            "harness_delegated_skill_call",
+        ),
+        (
+            "Request __SPECKIT_COMMAND_RESEARCH__ constitution-sync through the Harness.",
+            "harness_delegated_skill_call",
+        ),
+        (
+            "On a request from sdd-implement, update only incremental edges.",
+            "caller_identity_branching",
+        ),
+        (
+            "In interactive standalone mode ask the user; in workflow mode return JSON.",
+            "caller_identity_branching",
+        ),
+        (
+            "## Handoffs\n\nWhen this Skill completes, offer these follow-up Skills:",
+            "static_handoff_heading",
+        ),
+        (
+            "Run `uvx --from pin sdd workflow complete 123 --status completed` after editing.",
+            "workflow_control_plane_command",
+        ),
+    ],
+)
+def test_vertical_skill_coupling_detector_blocks_regressions(
+    bad_sample: str, expected_rule: str
+) -> None:
+    assert expected_rule in find_vertical_skill_coupling_violations(bad_sample)
+
+
+@pytest.mark.parametrize(
+    "good_sample",
+    [
+        'Run `uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/research_evidence.py sys-repository --json` from repo root.",
+        "`checklists/requirements.md` is maintained by `sdd-specify` and `sdd-clarify`; "
+        "`.sdd/memory/domain.md` belongs exclusively to `sdd-align`; `sdd-tasks` owns `tasks.md`.",
+        "Never auto-invoke sdd-research, never directly invoke __SPECKIT_COMMAND_TASKS__, "
+        "and never start or advance a workflow run (`workflow run` / `complete` belong to Harness).",
+    ],
+)
+def test_vertical_skill_coupling_detector_allows_scripts_and_ownership_prose(
+    good_sample: str,
+) -> None:
+    assert find_vertical_skill_coupling_violations(good_sample) == []
 
 
 def test_speckit_workflow_shape_is_frozen() -> None:

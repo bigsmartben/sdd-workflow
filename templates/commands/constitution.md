@@ -1,9 +1,5 @@
 ---
 description: Create or update repository principles and the system boundary map by reviewing Research source evidence and user governance decisions.
-handoffs:
-  - label: Build Specification
-    agent: speckit.specify
-    prompt: Implement the feature specification against the updated constitution and system boundaries. I want to build...
 script: scripts/python/resolve_template.py constitution-template --json
 ---
 
@@ -44,10 +40,10 @@ downstream commands are not modified here.
   dependencies, and source-file details to their owning specification or design artifacts.
 - Feature artifacts may reference stable boundary IDs but must not redefine repository-wide
   system, subsystem, or component responsibilities.
-- After completing the constitution update, include a `Next Actions` section for each deferred
-  intent. List the original intent and suggest the appropriate follow-up Spec Kit command, such
-  as `__SPECKIT_COMMAND_SPECIFY__`, without invoking it.
-- If there are no deferred intents, omit the `Next Actions` section.
+- Record any extracted non-governance requests in a `Deferred Intents` section of the summary,
+  preserving the original intent and noting its artifact layer (such as feature contracts owned
+  by `__SPECKIT_COMMAND_SPECIFY__`), without invoking or routing to another Skill.
+- If there are no deferred intents, omit the `Deferred Intents` section.
 
 ## Outline
 
@@ -253,7 +249,7 @@ Follow this execution flow:
     - Governance/boundary migrations, deferred contract or design details, placeholders, and
       follow-up TODOs.
     - Suggested commit message (for example, `docs: amend constitution and system boundaries to vX.Y.Z`).
-    - A `Next Actions` section for deferred non-governance intents.
+    - A `Deferred Intents` section for any non-governance intents extracted from user input.
 
 ## Domain Result Contract
 

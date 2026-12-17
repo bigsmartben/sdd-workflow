@@ -50,7 +50,7 @@ Spec Kit does not install a command on `PATH`.
 Use the default global Skill directory for Codex or pass
 `--dest ~/.claude/skills` for Claude Code. On Windows use the expanded
 absolute directory for the selected client. Run `sdd-init` separately in
-each client. Verify all five workflows with `workflow list` and
+each client. Verify all six workflows with `workflow list` and
 `workflow info <id>`. Check the twelve standalone Skills independently.
 The optional [project connection](workflows/scenarios.md#connect-the-client)
 covers registration, approval, a real Stop test and the manual fallback.

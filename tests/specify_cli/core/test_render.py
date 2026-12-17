@@ -9,7 +9,6 @@ import yaml
 
 from specify_cli._assets import _repo_root
 from specify_cli.core.render import (
-    render_handoffs,
     render_skill,
     render_skills,
     resolve_command_refs,
@@ -80,22 +79,21 @@ def test_script_placeholder_requires_a_command(tmp_path: Path, frontmatter: str)
         render_skill(template)
 
 
-def test_handoffs_render_as_neutral_markdown() -> None:
-    section = render_handoffs(
-        {
-            "handoffs": [
-                {"label": "Build tasks", "agent": "speckit.tasks", "prompt": "Go", "send": True},
-                {"label": "Clarify", "agent": "speckit.clarify"},
-                {"label": "Ignored without agent"},
-            ]
-        }
+def test_atomic_skill_renderer_rejects_static_handoffs(tmp_path: Path) -> None:
+    template = _write_template(
+        tmp_path,
+        "coupled",
+        "---\n"
+        "description: Coupled\n"
+        "handoffs:\n"
+        "  - label: Build tasks\n"
+        "    agent: speckit.tasks\n"
+        "    send: true\n"
+        "---\n"
+        "Body\n",
     )
-
-    assert section.startswith("## Handoffs\n")
-    assert '- **Build tasks**: `sdd-tasks` with prompt "Go" (may run without further confirmation)' in section
-    assert "- **Clarify**: `sdd-clarify`\n" in section
-    assert "Ignored" not in section
-    assert render_handoffs({}) == ""
+    with pytest.raises(ValueError, match="static 'handoffs' are disallowed"):
+        render_skill(template)
 
 
 def test_command_refs_and_paths_are_neutral() -> None:
@@ -173,8 +171,8 @@ def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None
     assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
     assert "Reproduce before classifying" in text
     assert "false UAT evidence" in text
-    assert "- **Append Corrective Work**: `sdd-converge`" in rendered.content
-    assert "- **Start a New Requirement**: `sdd-specify`" in rendered.content
+    assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
+    assert "## Handoffs" not in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content
 
 

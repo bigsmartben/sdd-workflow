@@ -3,8 +3,8 @@
 Each ``templates/commands/<name>.md`` renders to ``sdd-<name>/SKILL.md``
 following the open Agent Skills layout. Rendering never depends on a
 Harness: command references resolve to neutral Skill names, ``$ARGUMENTS``
-stays the generic argument placeholder, and handoffs are rendered as plain
-Markdown.
+stays the generic argument placeholder, and atomic Skills never declare
+static cross-Skill ``handoffs`` (workflow definitions own orchestration).
 """
 
 from __future__ import annotations
@@ -94,37 +94,6 @@ def split_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     return (data if isinstance(data, dict) else {}), body
 
 
-def _handoffs(frontmatter: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = frontmatter.get("handoffs")
-    if not isinstance(raw, list):
-        return []
-    return [item for item in raw if isinstance(item, dict) and item.get("agent")]
-
-
-def render_handoffs(frontmatter: dict[str, Any]) -> str:
-    """Render template handoffs as a neutral Markdown section, or ``""``."""
-    items = _handoffs(frontmatter)
-    if not items:
-        return ""
-    lines = [
-        "## Handoffs",
-        "",
-        "When this Skill completes, offer these follow-up Skills:",
-        "",
-    ]
-    for item in items:
-        target = skill_name(str(item["agent"]).removeprefix("speckit."))
-        label = str(item.get("label") or target).strip()
-        line = f"- **{label}**: `{target}`"
-        prompt = str(item.get("prompt") or "").strip()
-        if prompt:
-            line += f" with prompt \"{prompt}\""
-        if item.get("send") is True:
-            line += " (may run without further confirmation)"
-        lines.append(line)
-    return "\n".join(lines) + "\n"
-
-
 def render_body(
     body: str,
     script_command: str = "",
@@ -173,6 +142,11 @@ def _render_skill(
 ) -> RenderedSkill:
     raw = read_template_text(files, filename)
     frontmatter, body = split_frontmatter(raw)
+    if "handoffs" in frontmatter:
+        raise ValueError(
+            f"{filename}: static 'handoffs' are disallowed in atomic Skills; "
+            "declare cross-Skill orchestration in workflow definitions"
+        )
     command = Path(filename).stem
     name = skill_name(command)
     script_command = ""
@@ -182,9 +156,6 @@ def _render_skill(
             raise ValueError(f"{filename}: {{SCRIPT}} requires a Python script in frontmatter")
         script_command = f'uv run --no-project --python ">=3.11" python -X utf8 {script.strip()}'
     rendered_body = render_body(body, script_command)
-    handoffs = render_handoffs(frontmatter)
-    if handoffs:
-        rendered_body = rendered_body.rstrip("\n") + "\n\n" + handoffs
     description = str(frontmatter.get("description") or "").strip()
     if not description:
         description = f"Spec Kit: {command} workflow"
