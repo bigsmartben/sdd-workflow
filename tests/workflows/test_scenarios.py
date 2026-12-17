@@ -1645,13 +1645,25 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     ref_dir.mkdir(parents=True)
     package = ref_dir / "work-package.json"
     auth = ref_dir / "authorization.json"
+    writes = ref_dir / "migration-writes.json"
     baselines = [ref_dir / "EVD-030.json", ref_dir / "EVD-031.json"]
     baseline_source = project / "app.py"
     baseline_source.write_bytes(b"score = 1\n")
     baseline_bytes = baseline_source.read_bytes()
+    support = project / "support.py"
+    support.write_bytes(b"limit = 10\n")
+    original_support = support.read_bytes()
+
+    def digest(content):
+        return "sha256:" + hashlib.sha256(content).hexdigest()
+
+    scope = source["refactor_authorization"]["scope"]
+    scope["included"] = ["app.py"]
+    scope["excluded"] = ["support.py"]
     for path, record in zip(baselines, source["state_dual_verified"]["evidence_records"], strict=True):
         record["version_binding"]["source_digests"] = {
-            "app.py": "sha256:" + hashlib.sha256(baseline_bytes).hexdigest(),
+            "app.py": digest(baseline_bytes),
+            "support.py": digest(original_support),
         }
         path.write_text(json.dumps(record), encoding="utf-8")
     package.write_text(json.dumps({
@@ -1667,7 +1679,7 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     approval = source["refactor_authorization"]
     approval["target"]["version"] = "v1"
     approval["target"]["content_digests"] = {
-        path.relative_to(project).as_posix(): "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        path.relative_to(project).as_posix(): digest(path.read_bytes())
         for path in [package, *baselines]
     }
     auth.write_text(json.dumps(approval), encoding="utf-8")
@@ -1718,23 +1730,102 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     ready = run(check, project, env)
     assert ready.returncode == 0, ready.stderr
     assert Path(json_stdout(ready)["TASKS"]) == tasks
+    gate = driver.reply("implement", result={
+        "outcome": "NEEDS_DECISION",
+        "question": "Proceed with the checklist exception?",
+        "affected_tasks": ["T007"],
+        "completed_tasks": [],
+    })
+    assert gate["type"] == "gate"
+    baseline_source.write_bytes(b"score = 2\n")
+    resumed = driver.answer("implement_verdict")
+    assert resumed["request"]["skill"] == "sdd-implement"
+    assert package_ref in resumed["request"]["args"]
+    resume_check = check.copy()
+    if "--refactor-in-progress" in resumed["request"]["args"]:
+        resume_check.append("--refactor-in-progress")
+    stale_resume = run(resume_check, project, env)
+    assert stale_resume.returncode == 1 and not stale_resume.stdout
+    assert "STALE_EVIDENCE" in stale_resume.stderr and "app.py" in stale_resume.stderr
+    assert baseline_source.read_bytes() == b"score = 2\n"
+    assert tasks.read_text(encoding="utf-8") == "# REF-001 migration tasks"
+    baseline_source.write_bytes(baseline_bytes)
+    assert run(resume_check, project, env).returncode == 0
+
+    # Old Harness requests may still carry the compatibility option.
     baseline_source.write_bytes(b"score = int(1)\n")
-    research = driver.reply("implement", result={"outcome": "NEEDS_EVIDENCE", "research_tasks": ["T008"]})
-    assert "--refactor-in-progress" in research["request"]["args"]
+    for command in (check, setup_cmd):
+        unconfirmed = run([*command, "--refactor-in-progress"], project, env)
+        assert unconfirmed.returncode == 1 and not unconfirmed.stdout
+        assert "STALE_EVIDENCE" in unconfirmed.stderr and "app.py" in unconfirmed.stderr
+
+    original_auth = auth.read_bytes()
+    original_after = baseline_source.read_bytes()
+    transition = {"before": digest(baseline_bytes), "after": digest(original_after)}
+
+    def record_writes(changes, authorization_digest=digest(original_auth)):
+        writes.write_text(json.dumps({
+            "authorization_digest": authorization_digest,
+            "writes": changes,
+        }), encoding="utf-8")
+
+    record_writes({"app.py": transition}, digest(b"obsolete approval"))
+    obsolete = run(check, project, env)
+    assert obsolete.returncode == 1 and not obsolete.stdout
+    assert "STALE_EVIDENCE" in obsolete.stderr and "authorization" in obsolete.stderr
+
+    support.write_bytes(b"limit = 11\n")
+    support_transition = {"before": digest(original_support), "after": digest(support.read_bytes())}
+    record_writes({"app.py": transition, "support.py": support_transition})
+    excluded = run(check, project, env)
+    assert excluded.returncode == 1 and not excluded.stdout
+    assert "OUT_OF_AUTHORIZED_SCOPE" in excluded.stderr and "support.py" in excluded.stderr
+
+    record_writes({"app.py": {**transition, "before": digest(b"other source")}})
+    wrong_baseline = run(check, project, env)
+    assert wrong_baseline.returncode == 1 and not wrong_baseline.stdout
+    assert "INVALID_MIGRATION_WRITES" in wrong_baseline.stderr and "app.py" in wrong_baseline.stderr
+
+    record_writes({"app.py": transition})
+    unrelated_drift = run(check, project, env)
+    assert unrelated_drift.returncode == 1 and not unrelated_drift.stdout
+    assert "STALE_EVIDENCE" in unrelated_drift.stderr and "support.py" in unrelated_drift.stderr
+    support.write_bytes(original_support)
+
+    baseline_source.write_bytes(b"score = int(2)\n")
+    stale_write = run(check, project, env)
+    assert stale_write.returncode == 1 and not stale_write.stdout
+    assert "STALE_EVIDENCE" in stale_write.stderr and "app.py" in stale_write.stderr
+
+    baseline_source.unlink()
+    record_writes({"app.py": {**transition, "after": None}})
+    confirmed_delete = run(check, project, env)
+    assert confirmed_delete.returncode == 0, confirmed_delete.stderr
+    unexpectedly_present = b"score = int(3)\n"
+    baseline_source.write_bytes(unexpectedly_present)
+    stale_delete = run(check, project, env)
+    assert stale_delete.returncode == 1 and not stale_delete.stdout
+    assert "STALE_EVIDENCE" in stale_delete.stderr and "app.py" in stale_delete.stderr
+
+    baseline_source.write_bytes(original_after)
+    record_writes({"app.py": transition})
+    research = driver.reply("resume-implement", result={"outcome": "NEEDS_EVIDENCE", "research_tasks": ["T008"]})
+    assert package_ref in research["request"]["args"]
+    assert "--refactor-in-progress" not in research["request"]["args"]
     resumed = driver.reply("investigate-existing", result={"outcome": "FEASIBLE"})
-    assert "--refactor-in-progress" in resumed["request"]["args"]
+    assert package_ref in resumed["request"]["args"]
+    assert "--refactor-in-progress" not in resumed["request"]["args"]
+    assert run(check, project, env).returncode == 0
     driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     converge = driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
     assert converge["request"]["skill"] == "sdd-converge"
     assert package_ref in converge["request"]["args"]
-    assert "--refactor-in-progress" in converge["request"]["args"]
-    check = [*check, "--refactor-in-progress"]
+    assert "--refactor-in-progress" not in converge["request"]["args"]
     assert run(check, project, env).returncode == 0
-    assert run([*setup_cmd, "--refactor-in-progress"], project, env).returncode == 0
+    assert run(setup_cmd, project, env).returncode == 0
     driver.reply("converge", result={"outcome": "CONVERGED"})
     assert driver.reply("closeout", result={"outcome": "REFACTOR_VERIFIED"})["type"] == "done"
 
-    original_auth = auth.read_bytes()
     approval["scope"]["included"] = ["src/unrelated.py"]
     auth.write_text(json.dumps(approval), encoding="utf-8")
     wrong_scope = run(check, project, env)

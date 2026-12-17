@@ -51,7 +51,7 @@ OPTIONS:
   --refactor-package PATH
                       Use the approved project-relative refactor work package
   --refactor-in-progress
-                      Use historical source baselines for an already started migration
+                      Require this revision's existing migration task plan (compatibility option)
   --help, -h          Show this help message
 
 EXAMPLES:

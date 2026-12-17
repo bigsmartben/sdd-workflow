@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path, PurePosixPath
 
 from contract_check import (
+    DIGEST_RE,
     check_evidence,
     checked_regular_file,
     load_strict_json,
+    sha256_digest,
     validate_contract,
     verify_authorization,
 )
@@ -36,6 +39,59 @@ def _references(value: object, field: str) -> list[str]:
     if len(set(value)) != len(value):
         raise ValueError(f"{field} must contain distinct file references")
     return value
+
+
+def _in_scope(path: str, scope: list[str]) -> bool:
+    if sys.platform == "win32":
+        path = path.casefold()
+        scope = [entry.casefold() if entry != "ALL" else entry for entry in scope]
+    return any(
+        entry == "ALL" or path == entry.rstrip("/") or path.startswith(entry.rstrip("/") + "/")
+        for entry in scope
+    )
+
+
+def _confirmed_writes(
+    root: Path,
+    reference: str,
+    authorization_ref: str,
+    source_maps: list[dict],
+    included: list[str],
+    excluded: list[str],
+) -> dict[str, str]:
+    """Return the approved baseline digests replaced by confirmed writes."""
+    try:
+        record = _checked_document(root, reference)
+    except FileNotFoundError:
+        return {}
+
+    if record.get("authorization_digest") != sha256_digest(checked_regular_file(root, authorization_ref)):
+        raise ValueError(f"STALE_EVIDENCE: {reference} does not bind the current authorization")
+    writes = record.get("writes")
+    if not isinstance(writes, dict) or not writes:
+        raise ValueError(f"INVALID_MIGRATION_WRITES: {reference} requires a non-empty writes map")
+
+    confirmed = {}
+    for path, transition in writes.items():
+        if not isinstance(transition, dict) or transition.keys() != {"before", "after"}:
+            raise ValueError(f"INVALID_MIGRATION_WRITES: {path!r} requires before and after digests")
+        before, after = transition["before"], transition["after"]
+        if (not isinstance(before, str) or not DIGEST_RE.fullmatch(before)
+                or (after is not None and (not isinstance(after, str) or not DIGEST_RE.fullmatch(after)))
+                or before == after):
+            raise ValueError(f"INVALID_MIGRATION_WRITES: invalid digest transition for {path!r}")
+        if not any(digests.get(path) == before for digests in source_maps):
+            raise ValueError(f"INVALID_MIGRATION_WRITES: {path!r} does not match an approved source baseline")
+        if not _in_scope(path, included) or _in_scope(path, excluded):
+            raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {path!r}")
+        try:
+            live = sha256_digest(checked_regular_file(root, path))
+        except FileNotFoundError:
+            live = None
+        if after != live:
+            raise ValueError(f"STALE_EVIDENCE: {path!r} does not match its recorded migration write")
+        confirmed[path] = before
+    return confirmed
 
 
 def refactor_context(
@@ -75,15 +131,32 @@ def refactor_context(
     if not {reference, *baselines, *contracts} <= target["content_digests"].keys():
         raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
 
+    records = [_checked_document(root, baseline) for baseline in baselines]
+    source_maps = []
+    for record in records:
+        binding = record.get("version_binding")
+        digests = binding.get("source_digests") if isinstance(binding, dict) else None
+        source_maps.append(digests if isinstance(digests, dict) else {})
+
+    confirmed = _confirmed_writes(
+        root, (directory / "migration-writes.json").as_posix(),
+        authorization_ref, source_maps, included, excluded,
+    )
     kinds = set()
     evidence_ids = set()
-    for baseline in baselines:
-        record = _checked_document(root, baseline)
-        # Once migration starts, the authorized records describe historical
-        # source. Keep verifying their bound bytes and live contract references.
+    for baseline, record, digests in zip(baselines, records, source_maps, strict=True):
+        # Only the exact before digests of confirmed writes are historical.
+        if confirmed and digests:
+            live_digests = {
+                path: digest for path, digest in digests.items()
+                if path not in confirmed or confirmed[path] != digest
+            }
+            record = {
+                **record,
+                "version_binding": {**record["version_binding"], "source_digests": live_digests},
+            }
         _require_valid(check_evidence(
-            root, record, product_version=baseline_version,
-            expected_target_refs=(refactor_id,), verify_source_digests=not in_progress,
+            root, record, product_version=baseline_version, expected_target_refs=(refactor_id,),
         ))
         subject = record["subject"]
         if (record["execution_status"] != "PASSED"

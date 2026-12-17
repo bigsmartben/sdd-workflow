@@ -66,8 +66,7 @@ boundary decision as an approved rule.
 ## Approved Refactor Work Package
 
 When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Forward
-`--refactor-in-progress` when supplied for follow-up work on this migration. On validation failure, report
+value to `{SCRIPT}` as a separate quoted argument. On validation failure, report
 `BLOCKED` without changing files. Use the returned `TASKS`, `AUTHORIZATION`,
 `BASELINES`, and `CONTRACTS` in place of Feature setup. Assess the selected
 migration stages against their approved scope, observable behavior, architecture

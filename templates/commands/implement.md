@@ -30,15 +30,33 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 ## Approved Refactor Work Package
 
 When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Forward
-`--refactor-in-progress` when supplied for follow-up work on this migration. Use the validated `TASKS`,
+value to `{SCRIPT}` as a separate quoted argument. Use the validated `TASKS`,
 `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` instead of resolving a Feature.
-On validation failure, report `BLOCKED` before editing. Follow the task scope,
-approval boundaries, implementation and evidence rules below. On interruption,
-reconcile the recorded request and actual task progress before applying
-`--refactor-in-progress` to recover writes from the same approved package.
-Stop if intervening source changes fall outside that migration. Use recorded
-baseline checks in place of Feature-specific checks where no contract applies.
+On validation failure, report `BLOCKED` before editing. Use recorded baseline
+checks in place of Feature-specific checks where no contract applies.
+
+For each authorized write to a path in either baseline's
+`version_binding.source_digests`, confirm the expected live digest immediately
+before writing. Once the write succeeds, verify the result and persist it before
+returning control to the Harness. Maintain `migration-writes.json` beside the
+work package with these fields:
+
+- `authorization_digest`: the SHA-256 digest of the validated `authorization.json`.
+- `writes`: a map keyed by project-relative source path. Each value has
+  `before` (the original approved baseline digest) and `after` (the current
+  verified digest, or JSON `null` for a verified deletion).
+- Use lowercase `sha256:<hex>` strings. Preserve the original `before` digest
+  across writes and update `after` only after another confirmed authorized
+  write. If the file returns to its original digest, remove that entry.
+  Keep the record absent while it has no entries.
+
+Persist the record atomically after verifying the write result. A pause, a
+checklist approval or task progress supplies no write evidence. If interrupted
+before the record was persisted, reconcile only a write whose successful
+operation and before/after digests can be established from the previous
+Harness invocation and verified against the current file. Report `BLOCKED`
+when this evidence is missing or when unexpected changes are present. Never
+record an unexplained source change as an authorized write.
 
 Execute only authorized migration stages. Compare observable behavior against
 the pre-change baseline and verify the stated refactor targets separately.

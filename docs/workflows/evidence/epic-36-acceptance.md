@@ -118,6 +118,22 @@ failure in the unchanged Engine composition test. That test passed when run
 in isolation and during the subsequent full Windows run. The FileHelper
 migration guard, Ruff, Markdownlint and `git diff --check` passed.
 
+### Refactor recovery before and after an authorized write
+
+| Scenario | Automated acceptance evidence |
+| --- | --- |
+| Gate pause before the first write | The Engine resumes Implement after a checklist decision. Installed prerequisites reject intervening source drift with `STALE_EVIDENCE` and accept the untouched baseline. Both cases run with and without an unrelated Feature. |
+| Legacy resume hint without write evidence | Both installed scripts reject changed source even when explicitly passed `--refactor-in-progress`. |
+| Confirmed authorized edit or deletion | The exact approved baseline digests become historical for the recorded path. Resume, Research, Tasks and Converge keep using the same package. |
+| Invalid or incomplete write record | A record for a different authorization, a wrong before digest, a write outside scope, further changes after a recorded write, and drift on another baseline path all block preflight. Frozen evidence and the Feature pointer remain protected. |
+
+The gate-pause regression in
+`test_refactor_work_package_is_used_by_installed_scripts` failed in both
+variants on `0b5f4c59fa4175b1641ce6fa38f303565224b8ad`. That commit's
+installed prerequisite returned success on changed source after the gate.
+These tests exercise the Engine and installed scripts with scripted Harness
+replies. Live interactive Harness execution (`E2E-07`) remains **UNVERIFIED**.
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with

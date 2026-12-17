@@ -136,6 +136,7 @@ steps:
           baseline_product_version, baseline_records (two project-relative evidence JSON paths),
           contracts (zero or more approved contract JSON references), included and excluded
           (scope lists), migration stages, targets, stop conditions and recovery plan.
+          Use project-relative file or directory paths for the included and excluded migration source scope.
           Bind both passing baseline records (BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK)
           to the same refactor ID and baseline product version. Base them on
           {{ (steps.baseline-responsibility.output.result | default(steps.baseline-data-flow.output.result) | default(steps.baseline-algorithm.output.result) | default(steps.baseline-infrastructure.output.result) | default(steps.baseline-composite.output.result)) | to_json }}.
@@ -253,7 +254,7 @@ steps:
                     outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
                     input:
                       args: >-
-                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                         Incremental prerequisite update for migration selection {{ inputs.spec }}.
                         Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
                         Evidence gaps: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('questions') | default([])) | to_json }}.
@@ -274,7 +275,7 @@ steps:
                               outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                               input:
                                 args: >-
-                                  --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
+                                  --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                                   Migration task investigation for {{ inputs.spec }}:
                                   {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
                       EVIDENCE_REUSED: []
@@ -286,7 +287,7 @@ steps:
                     outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                     input:
                       args: >-
-                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
                         Migration task investigation for {{ inputs.spec }}:
                         {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('research_tasks') | default([])) | to_json }}
 
@@ -297,7 +298,6 @@ steps:
             input:
               args: |-
                 {{ steps.implement.output.request.args }}
-                --refactor-in-progress
 
                 Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
                 Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
@@ -346,7 +346,7 @@ steps:
         outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
         input:
           args: >-
-            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
+            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
             Verify convergence for {{ inputs.spec }} against {{ steps.verify.output.evidence | join(', ') }}.
             Confirm zero unexplained dual-track code paths, dangling dependencies, modified approved contracts,
             or unaddressed data risks.

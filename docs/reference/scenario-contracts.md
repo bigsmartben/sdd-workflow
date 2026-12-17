@@ -184,7 +184,7 @@ without changing the active Feature.
 | Field | Value |
 | --- | --- |
 | `refactor_id`, `revision` | The `REF-###` and `vN` used in the directory path |
-| `included`, `excluded` | Scope lists matching the human authorization |
+| `included`, `excluded` | Scope lists matching the human authorization. Identify migration source scope with project-relative file or directory paths. |
 | `baseline_product_version` | Product version observed before the changes |
 | `baseline_records` | Project-relative JSON paths to one passing `BEHAVIOR_BASELINE` and one passing `REFACTOR_TARGET_CHECK` for that refactor and product version |
 | `contracts` | Project-relative paths to approved contract JSON files, or an empty list |
@@ -195,11 +195,23 @@ listed contract JSON. Product source can change during migration, so its
 before-and-after versions belong in the evidence. Tasks, Implement and
 Converge select the package by passing `--refactor-package <path>` to the
 installed prerequisite scripts. They use the `tasks.md` in that package's
-revision directory. Initial planning and implementation verify the live
-source digests recorded by both baselines. Follow-up work on an already
-started migration passes `--refactor-in-progress` alongside the package path
-and reuses those source digests as historical evidence. Continue to verify the
-frozen authorization, baseline records and live contract digests. Prepare a
+revision directory. Every invocation verifies the live source digests in
+both baselines, including after a pause before the first migration write.
+
+Implement owns `migration-writes.json` beside the package. It records verified
+writes to baseline-tracked paths. The record binds the exact approved
+`authorization.json` with `authorization_digest` and maps each affected path
+under `writes` to its original baseline digest (`before`) and verified live
+digest (`after`, or JSON `null` for a verified deletion). Each digest uses
+lowercase `sha256:<hex>`. A previously recorded digest becomes historical
+only for a path within the approved scope whose before and current after
+states match the record. All other baseline source paths, frozen
+authorization and baseline records, and live contract digests still verify.
+
+During recovery, Implement can reconcile a missing receipt entry only from a
+confirmed authorized write in the prior Harness invocation. Unexplained drift
+blocks progress. The legacy `--refactor-in-progress` option requires the
+existing task plan and has no effect on source digest validation. Prepare a
 new revision for review if the scope or targets change.
 
 ## Deterministic Validation CLI
