@@ -103,15 +103,22 @@ def test_links_in_code_fences_urls_and_placeholders_are_ignored(repo):
     assert check(repo)["broken_links"] == []
 
 
-def test_core_managed_files_are_out_of_scope_but_memory_is_scanned(repo):
+def test_cleanup_skips_core_and_align_corpus_but_scans_other_memory(repo):
     (repo / ".sdd/templates").mkdir()
     (repo / ".sdd/templates/x.md").write_text("[gone](nowhere.md) LEGACY-API\n")
-    (repo / ".sdd/memory/domain.md").write_text("LEGACY-API term\n")
+    (repo / ".sdd/memory/domain.md").write_text(
+        "## Deprecated & Disambiguation\nLEGACY-API -> OP-001 [old](gone.md)\n")
+    commit(repo)
+    assert check(repo, "--retired", "LEGACY-API")["residue_free"]
+
+    (repo / ".sdd/memory/notes.md").write_text("[old](gone.md) LEGACY-API\n")
     commit(repo)
     result = check(repo, "--retired", "LEGACY-API")
-    assert result["broken_links"] == []
+    assert result["broken_links"] == [
+        {"file": ".sdd/memory/notes.md", "line": 1, "target": "gone.md"},
+    ]
     assert result["retired_references"] == [
-        {"token": "LEGACY-API", "file": ".sdd/memory/domain.md", "line": 1},
+        {"token": "LEGACY-API", "file": ".sdd/memory/notes.md", "line": 1},
     ]
 
 

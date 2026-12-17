@@ -180,8 +180,6 @@ Harness with results or gaps. Never invoke Constitution recursively.
        compatibility, coverage, and evidence-policy clauses (by stable ID/name);
      - approved `SYS-*`, `SUB-*`, and `CMP-*` responsibility boundaries.
      Treat an unfilled template gracefully as absent ratified authority.
-   - **IF EXISTS**: Read `.sdd/memory/domain.md` so terminology matches
-     confirmed project names.
    - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
      `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
      directory exists, read only the relevant parts of `spec.md`,

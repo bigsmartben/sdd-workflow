@@ -32,6 +32,9 @@ amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
   permission configuration, data of unknown origin, or Core-managed files under
   `.sdd/` other than project memory.
   Rebuildable data never authorizes deleting project files.
+- `.sdd/memory/domain.md` belongs exclusively to Align. Never read, modify or
+  delete it. Exclude it from inventory, reference repairs and residue checks.
+  Continue scanning other project memory.
 - Never write new features, refactor surviving behavior, amend the
   constitution, change the delivery phase, commit, push or rewrite Git history.
 
@@ -79,7 +82,7 @@ amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
 
 4. **Delete and repair references**:
    - Delete the approved items. Update the remaining references, indexes and
-     test registrations so that no current file points to deleted content.
+     test registrations so that no in-scope file points to deleted content.
      Do not change surviving behavior.
 
 5. **Verify the clean result**:

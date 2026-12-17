@@ -33,7 +33,7 @@ After `sdd-init`, the Harness can invoke these Skills:
 
 | Skill | Purpose |
 | --- | --- |
-| `sdd-align` | On explicit request, discuss requirements or solutions using the project's terms |
+| `sdd-align` | On explicit request, maintain the repository DSL corpus and align requirements or solutions with a structured DSL contract |
 | `sdd-research` | On demand, produce Constitution-governed grounding (`SYS/SUB/CMP/MOD`) and technical evaluation (`TECH`) snapshots |
 | `sdd-cleanup` | On explicit request, delete wholly retired tracked content from a clean Git state under the delivery phase |
 | `sdd-constitution` | Establish or update project principles and the system boundary map |
@@ -47,38 +47,56 @@ After `sdd-init`, the Harness can invoke these Skills:
 
 ## `sdd-align`
 
-Invoke Align directly; it needs no feature or active run. For example, ask
-“What will the applicant see after a return?” for a requirement, or “Which
-component records the return reason, and when does the applicant see it?”
-for a solution. Align reads `.sdd/memory/domain.md` if present. It creates
-or updates this project glossary after alignment, drawing reusable terms
-both from user input and from adopted repository documents relevant to the
-discussion. An explicit definition in a specification, prototype or architecture
-document needs a source reference, not another round of confirmation. Draft
-terms and unresolved conflicts do not become glossary entries.
-Ordinary conversation and other Skills do not opt in or update it on Align's
-behalf. Alignment does not advance or approve the delivery workflow.
-`align-template.md` defines what the reply must explain for each view, not its
-layout. Projects can customize that reply template under
-`.sdd/templates/overrides/`. In both views, `domain.md` itself is the
-single source of truth for project terms in user-facing replies. Align
-creates it directly on the first glossary update; there is no second
-vocabulary or required glossary layout.
+Invoke Align directly; it needs no feature or active run. Align serves two
+purposes on explicit invocation:
 
-To try both views in a scratch project, give the Harness a prototype with a
-**Return for edits** button and an architecture note that names the **Review
-service** as the owner of the return reason:
+1. **Maintain the repository DSL corpus (`.sdd/memory/domain.md`)**: records
+   confirmed, cross-feature reusable domain symbols as structured Markdown
+   tables covering `ACT-*` (Actors), `ENT-*` (Entities & States), `OP-*`
+   (Actions / Operations), `UI-*` (Surfaces & Controls), Constitution
+   `SYS/SUB/CMP` boundary references (by ID only, never duplicating
+   Constitution prose), and `Deprecated & Disambiguation` mappings. Supports
+   both incremental updates after confirmed alignment and an explicit
+   bootstrap/sync pass that drafts candidate entries as `DRAFT` for user review.
+2. **Output structured DSL alignment contracts**: uses `align-template.md`
+   (overridable under `.sdd/templates/overrides/`) to produce a structured
+   **Requirement Alignment Contract** (what the user experiences) and/or
+   **Solution Alignment Contract** (how components deliver the same `UseCase`),
+   with explicit `[NEW: ...]`, `[CONFLICT: ...]`, `[CANDIDATE]`, and
+   `[ASSUMPTION]` markers plus `Status: DRAFT | ALIGNED`.
 
-1. Invoke Align and ask what “send it back” means for the applicant. Expect
-   a use case describing the visible action and result, not a list of modules.
-   Withhold confirmation: no glossary entry should be written.
-2. Confirm that “send it back” is the team's usual name for **Return for
-   edits**. Check that the alias and meaning are saved; an unrelated existing
-   entry must remain untouched.
+Align is strictly opt-in and isolated: `.sdd/memory/domain.md` is read and
+updated **only** when the user explicitly invokes `sdd-align`. Ordinary
+conversation and other Skills do not load or update it, avoiding intrusion on
+general-domain descriptions elsewhere. Before saving confirmed changes, Align
+creates a missing corpus or rereads and merges into a readable one. If it
+cannot determine whether the file exists or cannot read an existing file,
+it reports the error without writing. Alignment replies stay in the
+conversation (no alignment report file is created) and never advance or approve
+the delivery workflow. Non-authoritative research snapshots
+(`.sdd/memory/research/*`), draft proposals, and unresolved conflicts do not
+become confirmed DSL entries without explicit user confirmation.
+
+To try both structured contracts in a scratch project, give the Harness a
+prototype with a **Return for edits** button and a Constitution or architecture
+note naming `CMP-REVIEW` (**Review service**) as the owner of the return
+reason:
+
+1. Invoke Align and ask what “send it back” means for the applicant. Expect a
+   `DRAFT` **Requirement Alignment Contract** describing `ACT-*`, `OP-*`,
+   `UI-*`, `ENT-*`, `As-Is` vs `To-Be`, and `[NEW: ...]` markers — not a list
+   of internal modules. Withhold confirmation: no corpus entry should be
+   written.
+2. Confirm that “send it back” is the team's alias for `OP-RETURN_FOR_EDITS`
+   exposed via **Return for edits**. Expect `Status: ALIGNED` and check that
+   the structured DSL entries and alias are saved in `.sdd/memory/domain.md`
+   while unrelated existing notes remain untouched.
 3. In a fresh conversation invoke Align to discuss how the reason reaches the
-   applicant. Expect the saved meaning, the named service, what it receives
-   and when the result becomes visible. Without a new shared definition the
-   glossary should not change. Neither invocation should create a feature.
+   applicant. Expect a **Solution Alignment Contract** anchored to the same
+   `UseCase`, reusing the saved DSL IDs and `CMP-REVIEW`, tracing boundary flow
+   to the visible result, and separating verified facts from `[ASSUMPTION]`.
+   Without a new shared symbol the corpus should not change. Neither invocation
+   should create a feature or alignment report.
 
 ## `sdd-research`
 
@@ -417,7 +435,8 @@ tests are residue; under `ONLINE_MAINTENANCE`, anything supporting releases
 at or after the compatibility baseline is kept. It presents a plan and
 deletes only tracked, wholly retired items you confirm. A partially retired
 specification is reported for a new `sdd-specify` revision instead. Cleanup
-never commits.
+never commits. It scans other project memory but never reads or changes
+`.sdd/memory/domain.md`: deprecated aliases there are intentional, not residue.
 
 ```text
 sdd-cleanup Remove the specs, code and tests of the replaced legacy import flow.

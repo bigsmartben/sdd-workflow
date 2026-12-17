@@ -90,8 +90,12 @@ def tracked_files(root):
     code, out = git(root, "ls-files", "-z")
     require(code == 0, "Cannot list tracked files")
     names = [name for name in out.decode("utf-8").split("\0") if name]
-    # Core-managed files are never cleanup targets; project memory remains in scope.
-    return sorted(n for n in names if not n.startswith(".sdd/") or n.startswith(".sdd/memory/"))
+    # Align owns the corpus, including intentional references to deprecated aliases.
+    return sorted(
+        name for name in names
+        if not name.startswith(".sdd/")
+        or (name.startswith(".sdd/memory/") and name != ".sdd/memory/domain.md")
+    )
 
 
 def read_text(path):
