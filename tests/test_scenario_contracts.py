@@ -794,3 +794,32 @@ def test_already_satisfied_refactor_passes_the_installed_closeout_validator(tmp_
     result = run(py_cmd(project, "contract-check", "check-state", "--state", state.name, "--json"), project)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json_stdout(result)["outcome"] == "ALREADY_SATISFIED"
+
+
+def test_completed_refactor_phase_requires_both_evidence_kinds(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _load_fixture("refactor_valid.json")["state_dual_verified"]
+    state["domain_result"]["outcome"] = "PHASE_COMPLETED"
+    valid = contract_check.check_state(project, state)
+    assert valid["valid"], valid
+    state["evidence_records"].pop()
+    invalid = contract_check.check_state(project, state)
+    assert "INCOMPLETE_REFACTOR_EVIDENCE" in _violation_codes(invalid)
+
+
+def test_historical_source_evidence_still_checks_live_contract_digests(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    evidence = _load_fixture("refactor_valid.json")["state_dual_verified"]["evidence_records"][0]
+    source = project / "prechange.py"
+    contract = project / "scope.md"
+    source.write_bytes(b"before")
+    contract.write_bytes(b"approved scope")
+    binding = evidence["version_binding"]
+    binding["source_digests"] = {source.name: contract_check.sha256_digest(source)}
+    binding["contract_ref"] = {"content_digests": {contract.name: contract_check.sha256_digest(contract)}}
+    source.write_bytes(b"after")
+    assert contract_check.check_evidence(project, evidence, verify_source_digests=False)["valid"]
+    contract.write_bytes(b"changed scope")
+    result = contract_check.check_evidence(project, evidence, verify_source_digests=False)
+    assert _violation_codes(result) == {"STALE_EVIDENCE"}
+    assert {violation["path"] for violation in result["violations"]} == {contract.name}

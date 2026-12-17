@@ -157,9 +157,9 @@ digests), `environment` (`contains_sensitive_data: false`), `input`, `method`,
 experiments only, `NOT_RUN`, `UNVERIFIABLE`), and `actual_result`. Consumers
 validate structure, freshness, and binding identically regardless of `producer`.
 Defect regression fixes require `before_after` (`FAILED` -> `PASSED` under
-`comparable_conditions: true`). For `REFACTOR_VERIFIED`, both the linked
-`BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be `PASSED` and match the
-refactor ID and product version under verification. A state declares these
+`comparable_conditions: true`). For `REFACTOR_VERIFIED` and `PHASE_COMPLETED`,
+both the linked `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be
+`PASSED` and match the refactor ID and product version under verification. A state declares these
 with `domain_result.scope.object_id` and `product_version` and links the
 records in `domain_result.evidence_refs`. A traceability bundle uses each
 refactor's `refactor_id`, `product_version`, and `evidence_ids`.
@@ -195,8 +195,12 @@ listed contract JSON. Product source can change during migration, so its
 before-and-after versions belong in the evidence. Tasks, Implement and
 Converge select the package by passing `--refactor-package <path>` to the
 installed prerequisite scripts. They use the `tasks.md` in that package's
-revision directory. Change the proposed scope or targets by preparing a new
-revision for review.
+revision directory. Initial planning and implementation verify the live
+source digests recorded by both baselines. Follow-up work on an already
+started migration passes `--refactor-in-progress` alongside the package path
+and reuses those source digests as historical evidence. Continue to verify the
+frozen authorization, baseline records and live contract digests. Prepare a
+new revision for review if the scope or targets change.
 
 ## Deterministic Validation CLI
 

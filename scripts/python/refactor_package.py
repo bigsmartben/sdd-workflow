@@ -38,7 +38,9 @@ def _references(value: object, field: str) -> list[str]:
     return value
 
 
-def refactor_context(root: Path, reference: str, *, require_tasks: bool = False) -> dict[str, object]:
+def refactor_context(
+    root: Path, reference: str, *, require_tasks: bool = False, in_progress: bool = False,
+) -> dict[str, object]:
     """Validate frozen inputs and resolve the owned task file for this revision."""
     match = _PACKAGE_PATH.fullmatch(reference)
     if not match:
@@ -77,11 +79,11 @@ def refactor_context(root: Path, reference: str, *, require_tasks: bool = False)
     evidence_ids = set()
     for baseline in baselines:
         record = _checked_document(root, baseline)
-        # Baselines describe the historical pre-change source, which can change
-        # during execution. The verified authorization still binds record bytes.
+        # Once migration starts, the authorized records describe historical
+        # source. Keep verifying their bound bytes and live contract references.
         _require_valid(check_evidence(
             root, record, product_version=baseline_version,
-            expected_target_refs=(refactor_id,), verify_files=False,
+            expected_target_refs=(refactor_id,), verify_source_digests=not in_progress,
         ))
         subject = record["subject"]
         if (record["execution_status"] != "PASSED"
@@ -105,7 +107,7 @@ def refactor_context(root: Path, reference: str, *, require_tasks: bool = False)
         tasks = checked_regular_file(root, tasks_ref)
         available_docs = ["tasks.md"]
     except FileNotFoundError:
-        if require_tasks:
+        if require_tasks or in_progress:
             raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
         available_docs = []
 

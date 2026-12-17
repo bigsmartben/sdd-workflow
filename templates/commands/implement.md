@@ -30,10 +30,14 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
 ## Approved Refactor Work Package
 
 When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Use the validated `TASKS`,
+value to `{SCRIPT}` as a separate quoted argument. Forward
+`--refactor-in-progress` when supplied for follow-up work on this migration. Use the validated `TASKS`,
 `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` instead of resolving a Feature.
 On validation failure, report `BLOCKED` before editing. Follow the task scope,
-approval boundaries, implementation and evidence rules below. Use recorded
+approval boundaries, implementation and evidence rules below. On interruption,
+reconcile the recorded request and actual task progress before applying
+`--refactor-in-progress` to recover writes from the same approved package.
+Stop if intervening source changes fall outside that migration. Use recorded
 baseline checks in place of Feature-specific checks where no contract applies.
 
 Execute only authorized migration stages. Compare observable behavior against

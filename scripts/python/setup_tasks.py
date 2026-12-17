@@ -40,6 +40,8 @@ def _help_text(argv0: str) -> str:
   --json    Output results in JSON format
   --refactor-package PATH
             Use the approved project-relative refactor work package
+  --refactor-in-progress
+            Use historical source baselines for an already started migration
   --help    Show this help message
 """
 
@@ -68,6 +70,7 @@ def _check_file(path: Path, description: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     json_mode = False
     package = None
+    refactor_in_progress = False
     args = iter(argv if argv is not None else sys.argv[1:])
     for arg in args:
         if arg == "--json":
@@ -77,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
             if package is None:
                 print("ERROR: --refactor-package requires a path", file=sys.stderr)
                 return 1
+        elif arg == "--refactor-in-progress":
+            refactor_in_progress = True
         elif arg in {"--help", "-h"}:
             sys.stdout.write(_help_text(sys.argv[0]))
             return 0
@@ -84,12 +89,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: Unknown option '{arg}'", file=sys.stderr)
             return 1
 
+    if refactor_in_progress and package is None:
+        print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
+        return 1
+
     if package is not None:
         from refactor_package import refactor_context
 
         repo_root = get_repo_root(script_file=Path(__file__))
         try:
-            payload = refactor_context(repo_root, package)
+            payload = refactor_context(repo_root, package, in_progress=refactor_in_progress)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

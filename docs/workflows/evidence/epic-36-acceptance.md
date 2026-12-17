@@ -47,14 +47,14 @@ final release candidate still needs the `IMPL-08` platform matrix and the
 
 | AC | Requirement from #36 | Automated evidence and gaps |
 | --- | --- | --- |
-| `AC-01` | Independent scenario starts and endings based on valid artifacts | `E2E-02`, installed Refactor work-package regression |
+| `AC-01` | Independent scenario starts and endings based on valid artifacts | `E2E-02`, installed Refactor work-package and baseline freshness regressions |
 | `AC-02` | Centralized workflow routing and independent vertical Skills | `E2E-01`, `test_core_invariants.py`, Research handoff regressions |
 | `AC-03` | Asset ownership, protected user artifacts and isolated Align corpus | `test_scenario_contracts.py`, installed Refactor Feature-pointer and file-preservation checks |
 | `AC-04` | Stable IDs, version binding, and cross-artifact traceability | `E2E-01` traceability bundle, `E2E-05` stale and wrong-version checks |
 | `AC-05` | Approved expectations stay separate from execution and acceptance facts | `E2E-01` UAT byte comparison, `E2E-05` tamper check, shared UAT negative regression |
 | `AC-06` | Explicit and scoped human authority for review, delivery, fixes and signoff | `E2E-04`, strict confirmation and Accept scope recovery regressions |
-| `AC-07` | Separate Engine, domain and human states with validated outcomes | `E2E-04` and `E2E-06`, Research handoff and Refactor closeout regressions |
-| `AC-08` | Version-bound evidence that supports the recorded outcome | `test_scenario_contracts.py` evidence, before/after and dual-baseline validation. Live product execution remains part of `E2E-07` |
+| `AC-07` | Separate Engine, domain and human states with validated outcomes | `E2E-04` and `E2E-06`, Research handoff, evidence exemptions and Refactor closeout regressions |
+| `AC-08` | Version-bound evidence that supports the recorded outcome | `test_scenario_contracts.py` evidence, before/after and dual-baseline validation, including intermediate Refactor phases. Live product execution remains part of `E2E-07` |
 | `AC-09` | Test assets are reusable, isolated, and explicitly promoted or retired | `test_scenarios.py` Explore isolation and `test_scenario_contracts.py` promotion checks |
 | `AC-10` | Checkpoint recovery, stale response rejection and side-effect verification | `E2E-03`, `test_command_complete.py`, `test_command_next.py`, Accept scope recovery regression |
 | `AC-11` | Bounded convergence, scope controls and no-progress detection | `E2E-06`, Deliver remediation and Accept reanalysis loop regressions |
@@ -88,6 +88,19 @@ An earlier Windows run with eight workers reported one fan-out checkpoint failur
 in the unchanged Engine composition test. The final four-worker full run passed
 that test. The FileHelper migration guard, Ruff, and `git diff --check` passed
 for the repair. Live Harness verification remains **UNVERIFIED** (`E2E-07`).
+
+### Follow-up review regressions
+
+| Finding | Regression evidence |
+| --- | --- |
+| Refactor baseline freshness | `test_refactor_work_package_is_used_by_installed_scripts` rejects changed source at initial planning and at implementation preflight. Follow-up work can use the previously approved source baseline while retaining validation of the frozen records. `test_historical_source_evidence_still_checks_live_contract_digests` rejects a changed contract reference during follow-up work. |
+| Refactor closeout | `test_refactor_closeout_preserves_the_verified_phase_outcome` rejects relabeling an intermediate phase as `ALREADY_SATISFIED` or `REFACTOR_VERIFIED`. `test_completed_refactor_phase_requires_both_evidence_kinds` rejects an intermediate phase missing either evidence kind. |
+| Research blocked before producing an artifact | `test_research_blocked_without_an_artifact_can_settle` verifies that Deliver, Accept and Refactor resume with the recorded block and continue to require evidence for `FEASIBLE`. `test_explore_research_can_report_an_early_block_without_an_artifact` verifies Explore records the outcome and stops. Handoff tests reject invalid evidence exemptions. |
+
+The targeted before-fix check on `72179b648d086412f84684826170005fc4ea0691`
+reported eight failures and one passing control. The follow-up suite
+exercises the actual Engine, installed scripts and validators with scripted
+Harness responses. `E2E-07` remains **UNVERIFIED**.
 
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 

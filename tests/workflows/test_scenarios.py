@@ -1646,7 +1646,13 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     package = ref_dir / "work-package.json"
     auth = ref_dir / "authorization.json"
     baselines = [ref_dir / "EVD-030.json", ref_dir / "EVD-031.json"]
+    baseline_source = project / "app.py"
+    baseline_source.write_bytes(b"score = 1\n")
+    baseline_bytes = baseline_source.read_bytes()
     for path, record in zip(baselines, source["state_dual_verified"]["evidence_records"], strict=True):
+        record["version_binding"]["source_digests"] = {
+            "app.py": "sha256:" + hashlib.sha256(baseline_bytes).hexdigest(),
+        }
         path.write_text(json.dumps(record), encoding="utf-8")
     package.write_text(json.dumps({
         "refactor_id": "REF-001",
@@ -1684,7 +1690,14 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     driver.answer("review-refactor-plan")
     planning = driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "work_package": package_ref})
     assert planning["request"]["skill"] == "sdd-tasks"
-    setup = run(py_cmd(project, "setup-tasks", "--json", "--refactor-package", package_ref), project, env)
+    setup_cmd = py_cmd(project, "setup-tasks", "--json", "--refactor-package", package_ref)
+    baseline_source.write_bytes(b"score = 2\n")
+    stale_planning = run(setup_cmd, project, env)
+    assert stale_planning.returncode == 1 and not stale_planning.stdout
+    assert "STALE_EVIDENCE" in stale_planning.stderr and "app.py" in stale_planning.stderr
+    assert not (ref_dir / "tasks.md").exists()
+    baseline_source.write_bytes(baseline_bytes)
+    setup = run(setup_cmd, project, env)
     assert setup.returncode == 0, setup.stderr
     assert package_ref in planning["request"]["args"]
     tasks = ref_dir / "tasks.md"
@@ -1697,14 +1710,27 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     assert package_ref in implement["request"]["args"]
     check = py_cmd(project, "check-prerequisites", "--json", "--require-contract",
                    "--require-tasks", "--include-tasks", "--refactor-package", package_ref)
+    baseline_source.write_bytes(b"score = 2\n")
+    stale_start = run(check, project, env)
+    assert stale_start.returncode == 1 and not stale_start.stdout
+    assert "STALE_EVIDENCE" in stale_start.stderr and "app.py" in stale_start.stderr
+    baseline_source.write_bytes(baseline_bytes)
     ready = run(check, project, env)
     assert ready.returncode == 0, ready.stderr
     assert Path(json_stdout(ready)["TASKS"]) == tasks
-    driver.reply("implement", result={"outcome": "COMPLETE"})
+    baseline_source.write_bytes(b"score = int(1)\n")
+    research = driver.reply("implement", result={"outcome": "NEEDS_EVIDENCE", "research_tasks": ["T008"]})
+    assert "--refactor-in-progress" in research["request"]["args"]
+    resumed = driver.reply("investigate-existing", result={"outcome": "FEASIBLE"})
+    assert "--refactor-in-progress" in resumed["request"]["args"]
+    driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     converge = driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
     assert converge["request"]["skill"] == "sdd-converge"
     assert package_ref in converge["request"]["args"]
+    assert "--refactor-in-progress" in converge["request"]["args"]
+    check = [*check, "--refactor-in-progress"]
     assert run(check, project, env).returncode == 0
+    assert run([*setup_cmd, "--refactor-in-progress"], project, env).returncode == 0
     driver.reply("converge", result={"outcome": "CONVERGED"})
     assert driver.reply("closeout", result={"outcome": "REFACTOR_VERIFIED"})["type"] == "done"
 
@@ -1722,3 +1748,57 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     assert "CONTENT_DIGEST_MISMATCH" in blocked.stderr
     assert before == {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
     assert list((project / "specs").glob("*")) == ([unrelated] if with_unrelated_feature else [])
+
+
+@pytest.mark.parametrize("workflow", ["deliver", "accept", "refactor"])
+def test_research_blocked_without_an_artifact_can_settle(project, workflow):
+    driver = awaiting_implementation(project, workflow)
+    action = driver.reply("implement", result={
+        "outcome": "NEEDS_EVIDENCE", "research_tasks": ["T008"],
+    })
+    request = action["request"]
+    assert request["skill"] == "sdd-research"
+    before = driver.state.read_bytes()
+    with pytest.raises(HandoffError, match="requires --evidence"):
+        driver.engine().resume(driver.run, outcome=build_outcome(
+            request["request_id"], "completed", result={"outcome": "FEASIBLE"},
+        ))
+    assert before == driver.state.read_bytes()
+    assert driver.next() == action
+
+    driver.engine().resume(driver.run, outcome=build_outcome(
+        request["request_id"], "completed",
+        result={"outcome": "BLOCKED", "summary": "T008 source was inaccessible"},
+    ))
+    resumed = driver.next()["request"]
+    assert resumed["skill"] == "sdd-implement"
+    assert "T008 source was inaccessible" in resumed["args"]
+    assert "BLOCKED" in resumed["args"]
+
+
+@pytest.mark.parametrize("claimed", ["ALREADY_SATISFIED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"])
+def test_refactor_closeout_preserves_the_verified_phase_outcome(project, claimed):
+    driver = awaiting_implementation(project, "refactor")
+    phase = {"outcome": "PHASE_COMPLETED", "remaining_tasks": ["T009"]}
+    driver.reply("implement", result=phase)
+    driver.reply("verify", result=phase)
+    assert driver.reply("converge", result={"outcome": "CONVERGED"})["request"]["step_id"] == "closeout"
+    result = driver.reply("closeout", result={"outcome": claimed})
+    if claimed == "PHASE_COMPLETED":
+        assert result["type"] == "done"
+    else:
+        assert result["status"] == "failed" and result["type"] == "resume"
+
+
+def test_explore_research_can_report_an_early_block_without_an_artifact(project):
+    driver = Driver(project, "explore")
+    request = driver.reply("frame-question", result={"outcome": "FRAMED"})["request"]
+    driver.engine().resume(driver.run, outcome=build_outcome(
+        request["request_id"], "completed", output='{"outcome":"BLOCKED","summary":"No readable source"}',
+    ))
+    result = driver.next()
+    assert result["status"] == "failed" and result["type"] == "resume"
+    state = RunState.load(driver.run, project)
+    investigation = state.step_results[request["step_id"]]["output"]
+    assert investigation["result"]["outcome"] == "BLOCKED"
+    assert investigation["evidence"] == []

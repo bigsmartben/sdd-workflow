@@ -14,7 +14,8 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Approved Refactor Work Package
 
 When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Use the returned `TASKS` path,
+value to `{SCRIPT}` as a separate quoted argument. Forward
+`--refactor-in-progress` when supplied for follow-up work on this migration. Use the returned `TASKS` path,
 `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` as the bounded planning inputs.
 Use this profile in place of Feature setup and Feature-specific coverage
 requirements. Zero applicable contracts is valid when the behavior baseline

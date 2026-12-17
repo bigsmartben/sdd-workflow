@@ -1128,6 +1128,7 @@ def check_evidence(
     require_runnable_demo: bool = False,
     check_promotion: bool = False,
     verify_files: bool = True,
+    verify_source_digests: bool = True,
 ) -> dict[str, Any]:
     """Validate and evaluate evidence reusability without inspecting producer identity."""
     violations: list[dict[str, str]] = []
@@ -1196,7 +1197,7 @@ def check_evidence(
                     mismatch_code="STALE_EVIDENCE",
                 )
             src_digests = binding.get("source_digests")
-            if isinstance(src_digests, dict) and src_digests:
+            if verify_source_digests and isinstance(src_digests, dict) and src_digests:
                 _verify_digests_map(
                     project_root,
                     src_digests,
@@ -1508,7 +1509,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
                 for v in dec_res["violations"]:
                     violations.append(_violation("UNVERIFIED_CONTRACT_APPROVAL", f"human_decision.{v['path']}", v["message"]))
 
-    if outcome == "REFACTOR_VERIFIED":
+    if outcome in {"REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         scope = domain_result.get("scope")
         refactor_id = scope.get("object_id") if isinstance(scope, dict) else None
         if not _has_bound_refactor_evidence(
@@ -1518,7 +1519,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
                 _violation(
                     "INCOMPLETE_REFACTOR_EVIDENCE",
                     "evidence_records",
-                    "REFACTOR_VERIFIED requires linked passing behavior and target evidence for scope.object_id and product_version.",
+                    f"{outcome} requires linked passing behavior and target evidence for scope.object_id and product_version.",
                 )
             )
 

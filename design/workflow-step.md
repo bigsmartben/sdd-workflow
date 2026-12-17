@@ -17,7 +17,8 @@ can register step types or expression functions.
   optional structured domain `result` (`{"outcome": "<CODE>", ...}`). Steps
   may declare `outcomes` to require a specific set of domain outcome codes,
   and the handoff layer rejects routing instructions disguised as domain
-  results. `gate` prompts only in interactive mode or reads a declared verdict
+  results. With `require_evidence` enabled, `evidence_optional_for` can allow
+  selected declared outcomes to settle without an artifact. `gate` prompts only in interactive mode or reads a declared verdict
   input; `shell` runs explicitly authored shell commands. Core must not add
   Harness-specific command building, dispatch, or SDD business rules.
 - `if`, `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`

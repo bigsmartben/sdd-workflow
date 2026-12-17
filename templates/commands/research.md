@@ -58,9 +58,11 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
 
 For an explicit `--refactor-package`, run .sdd/scripts/python/check_prerequisites.py
 with `--json --require-tasks --refactor-package <project-relative path>` before
-matching task IDs. Use the returned `TASKS` path and the authorized scope, and
-store non-authoritative snapshots in the work package's `research/` directory.
-A failed check yields `BLOCKED` without writes. Use the same task-matching and
+matching task IDs. Forward `--refactor-in-progress` when supplied for follow-up
+work on this migration. Use the returned `TASKS` path and the authorized scope,
+and store non-authoritative snapshots in the work package's `research/` directory.
+On a failed check return `BLOCKED` with the concrete reason, scope and any
+available evidence references. Leave files untouched. Use the same task-matching and
 reuse rules as for Feature research. Keep contracts and the Feature pointer
 untouched.
 

@@ -253,7 +253,7 @@ steps:
                     outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
                     input:
                       args: >-
-                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
                         Incremental prerequisite update for migration selection {{ inputs.spec }}.
                         Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
                         Evidence gaps: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('questions') | default([])) | to_json }}.
@@ -270,10 +270,11 @@ steps:
                             - id: investigate-derived
                               command: speckit.research
                               require_evidence: true
+                              evidence_optional_for: [BLOCKED]
                               outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                               input:
                                 args: >-
-                                  --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+                                  --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
                                   Migration task investigation for {{ inputs.spec }}:
                                   {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
                       EVIDENCE_REUSED: []
@@ -281,10 +282,11 @@ steps:
                   - id: investigate-existing
                     command: speckit.research
                     require_evidence: true
+                    evidence_optional_for: [BLOCKED]
                     outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                     input:
                       args: >-
-                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+                        --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
                         Migration task investigation for {{ inputs.spec }}:
                         {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('research_tasks') | default([])) | to_json }}
 
@@ -295,6 +297,7 @@ steps:
             input:
               args: |-
                 {{ steps.implement.output.request.args }}
+                --refactor-in-progress
 
                 Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
                 Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
@@ -343,7 +346,7 @@ steps:
         outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
         input:
           args: >-
-            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+            --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }} --refactor-in-progress
             Verify convergence for {{ inputs.spec }} against {{ steps.verify.output.evidence | join(', ') }}.
             Confirm zero unexplained dual-track code paths, dangling dependencies, modified approved contracts,
             or unaddressed data risks.
@@ -362,6 +365,7 @@ steps:
     prompt: >-
       Use approved work package {{ steps.prepare-refactor-package.output.result.work_package | default('') | to_json }}
       when the run performed migration work.
+      Report the recorded outcome {{ (steps.verify.output.result | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome')) }}.
       Run .sdd/scripts/python/contract_check.py check-state requiring both BEHAVIOR_BASELINE and
       REFACTOR_TARGET_CHECK EVD-### records (unless ALREADY_SATISFIED). Summarize before/after comparisons,
       type-target evidence, architectural decisions, migration artifacts, known deviations, and leave
@@ -369,9 +373,10 @@ steps:
 
   - id: check-closeout
     type: switch
-    expression: "{{ steps.closeout.output.result.outcome }}"
+    expression: >-
+      {{ [steps.closeout.output.result.outcome, (steps.verify.output.result | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome'))] | join(':') }}
     on_unmatched: fail
     cases:
-      REFACTOR_VERIFIED: []
-      PHASE_COMPLETED: []
-      ALREADY_SATISFIED: []
+      "REFACTOR_VERIFIED:REFACTOR_VERIFIED": []
+      "PHASE_COMPLETED:PHASE_COMPLETED": []
+      "ALREADY_SATISFIED:ALREADY_SATISFIED": []

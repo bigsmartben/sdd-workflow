@@ -168,6 +168,7 @@ steps:
                             - id: investigate-derived
                               command: speckit.research
                               require_evidence: true
+                              evidence_optional_for: [BLOCKED]
                               outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                               input:
                                 args: >-
@@ -178,6 +179,7 @@ steps:
                   - id: investigate-existing
                     command: speckit.research
                     require_evidence: true
+                    evidence_optional_for: [BLOCKED]
                     outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                     input:
                       args: >-
@@ -343,6 +345,7 @@ steps:
                       - id: remediate-derived-research
                         command: speckit.research
                         require_evidence: true
+                        evidence_optional_for: [BLOCKED]
                         outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
                         input:
                           args: >-
@@ -353,6 +356,7 @@ steps:
             - id: remediate-research
               command: speckit.research
               require_evidence: true
+              evidence_optional_for: [BLOCKED]
               outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
               input:
                 args: >-

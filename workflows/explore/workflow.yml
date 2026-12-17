@@ -59,6 +59,7 @@ steps:
   - id: investigate
     command: speckit.research
     require_evidence: true
+    evidence_optional_for: [BLOCKED]
     outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, BLOCKED]
     input:
       args: >-

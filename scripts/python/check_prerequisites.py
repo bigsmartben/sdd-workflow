@@ -50,6 +50,8 @@ OPTIONS:
   --template NAME     Include resolved template content in JSON output
   --refactor-package PATH
                       Use the approved project-relative refactor work package
+  --refactor-in-progress
+                      Use historical source baselines for an already started migration
   --help, -h          Show this help message
 
 EXAMPLES:
@@ -75,6 +77,7 @@ class Args:
     paths_only: bool = False
     template_name: str | None = None
     refactor_package: str | None = None
+    refactor_in_progress: bool = False
 
 
 def _parse_args(argv: list[str]) -> Args:
@@ -86,6 +89,7 @@ def _parse_args(argv: list[str]) -> Args:
     paths_only = False
     template_name = None
     refactor_package = None
+    refactor_in_progress = False
 
     index = 0
     while index < len(argv):
@@ -117,6 +121,8 @@ def _parse_args(argv: list[str]) -> Args:
                 print("ERROR: --refactor-package requires a path", file=sys.stderr)
                 raise SystemExit(1)
             refactor_package = argv[index]
+        elif arg == "--refactor-in-progress":
+            refactor_in_progress = True
         elif arg in {"--help", "-h"}:
             sys.stdout.write(HELP_TEXT)
             raise SystemExit(0)
@@ -137,6 +143,7 @@ def _parse_args(argv: list[str]) -> Args:
         paths_only=paths_only,
         template_name=template_name,
         refactor_package=refactor_package,
+        refactor_in_progress=refactor_in_progress,
     )
 
 
@@ -214,12 +221,19 @@ def _print_text_results(paths: FeaturePaths, include_tasks: bool, include_protot
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(list(argv if argv is not None else sys.argv[1:]))
 
+    if args.refactor_in_progress and args.refactor_package is None:
+        print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
+        return 1
+
     if args.refactor_package is not None:
         from refactor_package import refactor_context
 
         root = get_repo_root(script_file=Path(__file__))
         try:
-            payload = refactor_context(root, args.refactor_package, require_tasks=args.require_tasks)
+            payload = refactor_context(
+                root, args.refactor_package, require_tasks=args.require_tasks,
+                in_progress=args.refactor_in_progress,
+            )
             if not args.include_tasks:
                 payload["AVAILABLE_DOCS"] = []
             if args.template_name:

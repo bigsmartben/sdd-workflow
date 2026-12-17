@@ -7,8 +7,8 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 
 | Type | Main fields | Behavior |
 | --- | --- | --- |
-| `command` | `command`, `input`, `require_evidence`, `outcomes` | Request a logical operation from the Harness |
-| `prompt` | `prompt`, `require_evidence`, `outcomes` | Request free-form work from the Harness |
+| `command` | `command`, `input`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request a logical operation from the Harness |
+| `prompt` | `prompt`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request free-form work from the Harness |
 | `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
 | `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |

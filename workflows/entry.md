@@ -28,8 +28,10 @@ arguments, never evaluate a string as a shell command.
      Verify actual outcomes. Supply requested textual results via UTF-8
      `--output-file <file>`, structured JSON domain results (`{"outcome": ...}`)
      via `--result-file <file>` or `--result '<json>'` when the step or Skill
-     produces one, and repeat `--evidence <path>` for artifacts. Attach evidence
-     on every successful scenario request.
+     produces one, and repeat `--evidence <path>` for available artifacts. For
+     a result with no artifact, check the saved step definition. Only omit
+     required evidence when the reported outcome is listed in the step's
+     `evidence_optional_for` field. Include the reason for the result.
      Run `ENGINE workflow complete <run_id> --request <request_id> --status completed --json`
      when the Skill executed within its boundaries (including when its domain
      outcome reports a gap such as `NEEDS_EVIDENCE` or `INFEASIBLE`). On
