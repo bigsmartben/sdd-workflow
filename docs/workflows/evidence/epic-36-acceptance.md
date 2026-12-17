@@ -41,7 +41,7 @@ final release candidate still needs the `IMPL-08` platform matrix and the
 | `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-06` | Negative/failure paths: `NOT_RUN` rejected as `INFEASIBLE`, `CONTRACT_CONFLICT` halt, `REANALYZE_ROOT_CAUSE` no-progress halt, `TARGET_NOT_MET` / `REGRESSION_DETECTED`, routing/unknown `HandoffError`, bounded loop `max_iterations` halt | [`test_e2e_06_failure_and_negative_paths`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
-| `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | Requires live authenticated client run outside isolated test sandbox | **UNVERIFIED** |
+| `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | [Partial live Codex CLI evidence](#e2e-07-live-codex-cli-observations) | **UNVERIFIED** |
 
 ## Epic `#36` `AC-01` to `AC-13` Traceability Map
 
@@ -145,6 +145,54 @@ Both full suites ran against code commit
 
 The FileHelper migration guard, Ruff, Markdownlint and `git diff --check`
 also passed.
+
+### E2E-07 live Codex CLI observations
+
+These probes used disposable copies of the reference product at Core pin
+`0b4d1d82e27fc1742ca1568f69340d0c20c6b93b` on 2026-12-17.
+
+| Client and environment | Observed result |
+| --- | --- |
+| Codex CLI 0.177.4 on Windows 11 build 26200 | The pinned installer ran and the authenticated client discovered `sdd-init`. The client's shell requests failed before execution with `approval request failed`, leaving Core onboarding and workflow handoff unverified in this client. |
+| Codex CLI 0.178.0 on WSL Ubuntu 24.04.5 LTS | The authenticated client installed Core, generated 12 atomic and 5 scenario Skills, and loaded the five scenario definitions. The sandbox denied creating Skill links under `.agents`. The test operator copied the unchanged Skills into the disposable project's native Skill directory and opened a fresh client session. |
+| WSL manual handoff, run `9d5e8d7e` | The first session used `sdd-wf-specify` and `sdd-specify`, wrote the draft and pending UAT, and ended before reporting completion. A fresh session recovered the same pending attempt and reported once, preserving the four artifact hashes and modification times. |
+| WSL replay and verifier | Duplicate and unrelated request IDs each exited 1 and left the checkpoint byte-identical. `sdd-init/verify.py` corroborated `HC-001`, `HC-002` and `HC-007` for this manual observation and returned `automatic=false`. |
+
+A third Codex CLI session completed the installed contract validator with
+zero violations and advanced to `review-spec`. The observer confirmed the gate
+was paused with an empty verdict, all ten original fixture files were
+unchanged, and the draft had no `tasks.md`.
+
+The human selected `approve` for this disposable sample. A fresh Codex
+session submitted the response once and advanced to `CONTRACT_APPROVED`.
+The approved contract record and `DEC-001` passed `validate-contract` and
+`verify-authorization`. The reviewed spec and UAT digests matched the gate
+snapshot, the ten original fixture files matched the pinned source, and the
+only run was Specify. The approved authorization was valid in a separate
+copy before a UAT edit and rejected the edited bytes with
+`CONTENT_DIGEST_MISMATCH`.
+
+For the native Stop probe on WSL, the operator reviewed and trusted the
+single scratch-project Stop hook through Codex CLI's `/hooks`. Run
+`291d2d42` left the original discovery request pending. Codex emitted two
+Stop callbacks in one turn, with `stop_hook_active` false and then true.
+The first continued the turn once and the second released the binding. The
+pending request ID and checkpoint bytes matched before and after both
+callbacks. The temporary hook registration was archived after testing.
+
+An independent WSL sample reached `review-spec` with an empty verdict in run
+`f750d771`. After the operator selected `reject`, the native client submitted
+the response once. Resume exited 1 and the next read returned
+`aborted` / `none`. The contract remained `DRAFT`, its artifact hashes and
+modification times matched the pre-review snapshot, and the original ten
+fixture files matched the pinned source. The execution record ended at the
+review gate with no Tasks or Implement step. The pinned
+`sdd-init/verify.py` corroborated `HC-004` against the waiting and aborted
+checkpoints.
+
+The raw observations are private. The Stop probe covers the bounded
+two-callback behavior. The other `HC-010` boundaries and the remaining live
+clients and scenarios are unverified.
 
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
