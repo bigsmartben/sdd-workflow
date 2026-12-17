@@ -102,11 +102,13 @@ def test_fixtures_validate_with_optional_jsonschema() -> None:
     req_schema = json.loads((CONTRACTS_DIR / "requirement-contract.schema.json").read_text(encoding="utf-8"))
     dec_schema = json.loads((CONTRACTS_DIR / "human-decision.schema.json").read_text(encoding="utf-8"))
     ev_schema = json.loads((CONTRACTS_DIR / "evidence-record.schema.json").read_text(encoding="utf-8"))
+    state_schema = json.loads((CONTRACTS_DIR / "scenario-state.schema.json").read_text(encoding="utf-8"))
     minimal = _load_fixture("minimal_cross_session.json")
     jsonschema.validate(minimal["contract_v1"], req_schema)
     jsonschema.validate(minimal["review_approval"], dec_schema)
     jsonschema.validate(minimal["delivery_authorization"], dec_schema)
     jsonschema.validate(_load_fixture("explore_valid.json")["evidence"], ev_schema)
+    jsonschema.validate(_load_fixture("refactor_valid.json")["state_dual_verified"], state_schema)
 
 
 def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path: Path) -> None:
@@ -425,6 +427,7 @@ def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
                 "decision_id": "DEC-030",
                 "refactor_type": "RESPONSIBILITY_ALIGNMENT",
                 "outcome": "REFACTOR_VERIFIED",
+                "product_version": "refactor-after-1",
                 "affected_contracts": [],
                 "evidence_ids": ["EVD-030", "EVD-031"],
             }
@@ -491,6 +494,118 @@ def test_execution_failure_routing_directives_and_stale_evidence_are_rejected(tm
     )
     assert not expired["valid"]
     assert "DECISION_EXPIRED" in _violation_codes(expired)
+
+
+
+def test_delivery_requires_the_review_record(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    minimal = _load_fixture("minimal_cross_session.json")
+    (project / "decision.json").write_text(json.dumps(minimal["delivery_authorization"]), encoding="utf-8")
+    (project / "review.json").write_text(json.dumps(minimal["review_approval"]), encoding="utf-8")
+    args = ("verify-authorization", "--decision", "decision.json")
+
+    verified = _run_validator(project, *args, "--prerequisite", "review.json")
+    assert verified.returncode == 0, verified.stdout
+    assert json.loads(verified.stdout)["already_authorized"]
+
+    missing = _run_validator(project, *args)
+    assert missing.returncode == 1, missing.stdout
+    payload = json.loads(missing.stdout)
+    assert not payload["already_authorized"]
+    assert "MISSING_REVIEW_APPROVAL" in _violation_codes(payload)
+
+
+@pytest.mark.parametrize(
+    ("path", "operation", "allowed_actor", "violation"),
+    [
+        (".sdd/contracts/scenario-state.schema.json", "write", None, "OWNERSHIP_VIOLATION"),
+        (".sdd/contracts/scenario-state.schema.json", "append", None, "OWNERSHIP_VIOLATION"),
+        (".sdd/contracts/scenario-state.schema.json", "delete", None, "OWNERSHIP_VIOLATION"),
+        (".sdd/workflows/runs/example/state.json", "read", "workflow-engine", "ENGINE_STATE_ISOLATION_VIOLATION"),
+        (".sdd/workflows/.example.lock", "read", "workflow-engine", "ENGINE_STATE_ISOLATION_VIOLATION"),
+    ],
+)
+def test_check_ownership_protects_core_paths_without_category_hints(
+    path: str, operation: str, allowed_actor: str | None, violation: str,
+) -> None:
+    if sys.platform == "win32":
+        path = path.upper()
+
+    args = ("check-ownership", "--path", path, "--operation", operation)
+    denied = _run_validator(REPO_ROOT, *args, "--actor", "sdd-implement")
+    assert denied.returncode == 1, denied.stdout
+    assert violation in _violation_codes(json.loads(denied.stdout))
+
+    if allowed_actor is None:
+        assert _run_validator(
+            REPO_ROOT, "check-ownership", "--path", path, "--operation", "read", "--actor", "sdd-implement",
+        ).returncode == 0
+    else:
+        assert _run_validator(REPO_ROOT, *args, "--actor", allowed_actor).returncode == 0
+
+
+def test_check_state_verifies_evidence_files_by_default(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _load_fixture("deliver_valid.json")["state_ready_for_acceptance"]
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    args = ("check-state", "--state", "state.json")
+    assert _run_validator(project, *args).returncode == 0
+    assert _run_validator(project, *args, "--verify-files").returncode == 0
+
+    source_file = project / "src/hanzi_practice/retry.py"
+    source_file.write_bytes(source_file.read_bytes() + b"\n")
+    stale = _run_validator(project, *args)
+    assert stale.returncode == 1, stale.stdout
+    assert "STALE_EVIDENCE" in _violation_codes(json.loads(stale.stdout))
+    assert "STALE_EVIDENCE" in _violation_codes(contract_check.check_state(project, state))
+
+
+@pytest.mark.parametrize("mismatch", ["subject", "version", "both-records-version", "unlinked"])
+@pytest.mark.parametrize("command", ["check-state", "check-traceability"])
+def test_refactor_verification_requires_evidence_bound_to_this_refactor_and_build(
+    tmp_path: Path, mismatch: str, command: str,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    fixture = _load_fixture("refactor_valid.json")
+    state = fixture["state_dual_verified"]
+    refactor = {
+        "refactor_id": "REF-001",
+        "decision_id": "DEC-030",
+        "outcome": "REFACTOR_VERIFIED",
+        "product_version": "refactor-after-1",
+        "evidence_ids": state["domain_result"]["evidence_refs"],
+    }
+    records = state["evidence_records"]
+    if command == "check-state":
+        payload = state
+        path_flag = "--state"
+    else:
+        payload = {
+            "contracts": [],
+            "decisions": [fixture["refactor_authorization"]],
+            "refactors": [refactor],
+            "evidence_records": records,
+        }
+        path_flag = "--bundle"
+    candidate = project / "candidate.json"
+    args = (command, path_flag, candidate.name)
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+    assert _run_validator(project, *args).returncode == 0
+
+    if mismatch == "subject":
+        records[1]["subject"]["object_id"] = "REF-999"
+    elif mismatch == "version":
+        records[1]["version_binding"]["product_version"]["version_id"] = "another-build"
+    elif mismatch == "both-records-version":
+        for record in records:
+            record["version_binding"]["product_version"]["version_id"] = "another-build"
+    else:
+        refactor["evidence_ids"].remove("EVD-031")
+
+    candidate.write_text(json.dumps(payload), encoding="utf-8")
+    rejected = _run_validator(project, *args)
+    assert rejected.returncode == 1, rejected.stdout
+    assert "INCOMPLETE_REFACTOR_EVIDENCE" in _violation_codes(json.loads(rejected.stdout))
 
 
 def test_validator_cli_exit_codes_security_and_read_only(

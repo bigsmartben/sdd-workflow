@@ -2,8 +2,10 @@
   "behavior_only_missing_target_check": {
     "scenario": "refactor",
     "execution_status": "completed",
+    "product_version": "refactor-after-1",
     "domain_result": {
       "outcome": "REFACTOR_VERIFIED",
+      "scope": {"object_id": "REF-001"},
       "evidence_refs": ["EVD-030"]
     },
     "evidence_records": [

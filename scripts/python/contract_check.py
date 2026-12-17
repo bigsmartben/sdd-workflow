@@ -862,7 +862,7 @@ def verify_authorization(
             violations.append(
                 _violation("MISSING_REVIEW_APPROVAL", "prerequisites", "DELIVERY_AUTHORIZATION requires prerequisite REVIEW_APPROVAL decision IDs.")
             )
-        elif prerequisites:
+        else:
             prereq_by_id = {
                 p.get("decision_id"): p for p in prerequisites if isinstance(p, dict) and p.get("decision_id")
             }
@@ -941,17 +941,34 @@ def check_ownership(
                 _violation("ALIGN_CORPUS_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Align DSL corpus {norm_path!r}.")
             )
 
+    asset_categories = matrix.get("asset_categories", {})
+    policy_path = norm_path.casefold() if sys.platform == "win32" else norm_path
+    core_contracts = asset_categories.get("governance", {}).get("artifacts", {}).get("core_contracts", {})
+    is_core_contract_path = any(
+        policy_path == prefix.rstrip("/") or policy_path.startswith(prefix)
+        for prefix in core_contracts.get("paths", [])
+    )
+    if is_core_contract_path and operation != "read" and actor not in core_contracts.get("writers", []):
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} read-only Core contract {norm_path!r}.")
+        )
+
     engine_rule = isolation.get("engine_runtime_state", {})
     is_engine_path = (
-        any(norm_path.startswith(prefix) for prefix in engine_rule.get("path_prefixes", []))
-        or norm_path.startswith(".sdd/workflows/runs")
-        or (norm_path.startswith(".sdd/workflows/") and norm_path.endswith(".lock"))
+        any(
+            policy_path == prefix.rstrip("/") or policy_path.startswith(prefix)
+            for prefix in engine_rule.get("path_prefixes", [])
+        )
+        or (policy_path.startswith(".sdd/workflows/") and policy_path.endswith(".lock"))
         or asset_category == "engine_runtime_state"
     )
-    if is_engine_path and operation != "read" and actor not in engine_rule.get("allowed_writers", []):
-        violations.append(
-            _violation("ENGINE_STATE_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Engine runtime state {norm_path!r}.")
-        )
+    if is_engine_path:
+        checkpoints = asset_categories.get("engine_runtime_state", {}).get("artifacts", {}).get("run_checkpoints", {})
+        allowed = checkpoints.get("readers", []) if operation == "read" else engine_rule.get("allowed_writers", [])
+        if actor not in allowed:
+            violations.append(
+                _violation("ENGINE_STATE_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Engine runtime state {norm_path!r}.")
+            )
 
     explore_rule = isolation.get("explore_experiment", {})
     if actor == "explore-experiment" and operation != "read":
@@ -1083,7 +1100,7 @@ def check_ownership(
         )
 
     if operation != "read" and asset_category and not violations:
-        cat_spec = matrix.get("asset_categories", {}).get(asset_category, {})
+        cat_spec = asset_categories.get(asset_category, {})
         artifacts_spec = cat_spec.get("artifacts", {})
         if artifact_kind and artifact_kind in artifacts_spec:
             allowed_writers = set(artifacts_spec[artifact_kind].get("writers", []))
@@ -1377,7 +1394,43 @@ def _validate_finding_3d(finding: Any, path_prefix: str, violations: list[dict[s
         violations.append(_violation("AMBIGUITY_MASKED_AS_FIX", path_prefix, f"Finding {fid!r} has nature {nature!r} and must route to CLARIFY/DEFER, not FIX."))
 
 
-def check_state(project_root: Path, state_data: Any, *, verify_files: bool = False) -> dict[str, Any]:
+def _has_bound_refactor_evidence(
+    records_by_id: dict[str, dict[str, Any]],
+    evidence_ids: Any,
+    refactor_id: Any,
+    product_version: Any,
+) -> bool:
+    if (
+        not isinstance(refactor_id, str)
+        or not REFACTOR_RE.fullmatch(refactor_id)
+        or not isinstance(product_version, str)
+        or not product_version.strip()
+        or not isinstance(evidence_ids, list)
+        or not all(isinstance(eid, str) for eid in evidence_ids)
+    ):
+        return False
+
+    passed_kinds = set()
+    for evidence_id in evidence_ids:
+        record = records_by_id.get(evidence_id)
+        if record is None or record.get("execution_status") != "PASSED":
+            continue
+        subject = record.get("subject")
+        if (
+            not isinstance(subject, dict)
+            or subject.get("object_kind") != "refactor_scope"
+            or subject.get("object_id") != refactor_id
+        ):
+            continue
+        binding = record.get("version_binding")
+        version = binding.get("product_version") if isinstance(binding, dict) else None
+        if isinstance(version, dict) and version.get("version_id") == product_version:
+            passed_kinds.add(record.get("evidence_kind"))
+
+    return {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} <= passed_kinds
+
+
+def check_state(project_root: Path, state_data: Any, *, verify_files: bool = True) -> dict[str, Any]:
     violations: list[dict[str, str]] = []
     if not isinstance(state_data, dict):
         violations.append(_violation("INVALID_STATE_SCHEMA", "state", "State payload must be a JSON object."))
@@ -1419,10 +1472,8 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Fal
         violations.append(_violation("INVALID_STATE_SCHEMA", "evidence_records", "evidence_records must be a list."))
         evidence_records = []
 
-    passed_records = 0
     falsified_experiments = 0
-    baseline_passed = False
-    target_passed = False
+    passed_by_id: dict[str, dict[str, Any]] = {}
     for idx, ev in enumerate(evidence_records):
         ev_res = check_evidence(project_root, ev, verify_files=verify_files)
         ev_status = ev.get("execution_status") if isinstance(ev, dict) else None
@@ -1432,20 +1483,16 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Fal
                 violations.append(_violation(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"]))
         else:
             if ev_status == "PASSED":
-                passed_records += 1
-                if ev_kind == "BEHAVIOR_BASELINE":
-                    baseline_passed = True
-                if ev_kind == "REFACTOR_TARGET_CHECK":
-                    target_passed = True
+                passed_by_id[ev["evidence_id"]] = ev
             elif ev_status == "FALSIFIED" and ev_kind == "EXPERIMENT_RUN":
                 falsified_experiments += 1
 
-    if outcome == "INFEASIBLE" and falsified_experiments == 0 and passed_records == 0:
+    if outcome == "INFEASIBLE" and falsified_experiments == 0 and not passed_by_id:
         violations.append(
             _violation("UNEXECUTED_MASKED_AS_FALSIFIED", "domain_result.outcome", "INFEASIBLE requires executed falsification or verified constraint evidence, not NOT_RUN/UNVERIFIABLE.")
         )
 
-    if outcome in {"READY_FOR_ACCEPTANCE", "VERIFIED"} and passed_records == 0:
+    if outcome in {"READY_FOR_ACCEPTANCE", "VERIFIED"} and not passed_by_id:
         violations.append(
             _violation("INSUFFICIENT_VERIFICATION_EVIDENCE", "domain_result.outcome", f"{outcome!r} requires at least one passing, non-stale evidence record.")
         )
@@ -1473,14 +1520,19 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Fal
                 for v in dec_res["violations"]:
                     violations.append(_violation("UNVERIFIED_CONTRACT_APPROVAL", f"human_decision.{v['path']}", v["message"]))
 
-    if outcome == "REFACTOR_VERIFIED" and not (baseline_passed and target_passed):
-        violations.append(
-            _violation(
-                "INCOMPLETE_REFACTOR_EVIDENCE",
-                "evidence_records",
-                "REFACTOR_VERIFIED requires both BEHAVIOR_BASELINE=PASSED and REFACTOR_TARGET_CHECK=PASSED.",
+    if outcome == "REFACTOR_VERIFIED":
+        scope = domain_result.get("scope")
+        refactor_id = scope.get("object_id") if isinstance(scope, dict) else None
+        if not _has_bound_refactor_evidence(
+            passed_by_id, domain_result.get("evidence_refs"), refactor_id, state_data.get("product_version"),
+        ):
+            violations.append(
+                _violation(
+                    "INCOMPLETE_REFACTOR_EVIDENCE",
+                    "evidence_records",
+                    "REFACTOR_VERIFIED requires linked passing behavior and target evidence for scope.object_id and product_version.",
+                )
             )
-        )
 
     side_effects = state_data.get("side_effects")
     if side_effects is None and isinstance(domain_result, dict):
@@ -1810,20 +1862,12 @@ def check_traceability(
             if not auth["valid"]:
                 for v in auth["violations"]:
                     violations.append(_violation(v["code"], f"refactors.{rid}.{v['path']}", v["message"]))
-        if ref_doc.get("outcome") == "REFACTOR_VERIFIED":
-            linked = [ev_by_id.get(eid) for eid in ref_doc.get("evidence_ids", []) or []]
-            has_base = any(
-                ev and ev.get("evidence_kind") == "BEHAVIOR_BASELINE" and ev.get("execution_status") == "PASSED"
-                for ev in linked
+        if ref_doc.get("outcome") == "REFACTOR_VERIFIED" and not _has_bound_refactor_evidence(
+            ev_by_id, ref_doc.get("evidence_ids"), rid, ref_doc.get("product_version"),
+        ):
+            violations.append(
+                _violation("INCOMPLETE_REFACTOR_EVIDENCE", f"refactors.{rid}.evidence_ids", f"Refactor {rid!r} must link passing behavior and target evidence for its product_version.")
             )
-            has_target = any(
-                ev and ev.get("evidence_kind") == "REFACTOR_TARGET_CHECK" and ev.get("execution_status") == "PASSED"
-                for ev in linked
-            )
-            if not (has_base and has_target):
-                violations.append(
-                    _violation("INCOMPLETE_REFACTOR_EVIDENCE", f"refactors.{rid}.evidence_ids", f"Refactor {rid!r} must provide both BEHAVIOR_BASELINE=PASSED and REFACTOR_TARGET_CHECK=PASSED.")
-                )
 
     return _result(
         violations,
@@ -1893,7 +1937,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_state = subparsers.add_parser("check-state", help="Validate 3D state combinations, findings, and unknown side effects.")
     add_common(p_state)
     p_state.add_argument("--state", required=True, help="State payload JSON path")
-    p_state.add_argument("--verify-files", action="store_true")
+    p_state.add_argument("--verify-files", action="store_true", default=True, help="Verify live evidence and decision digests (enabled by default)")
 
     p_trace = subparsers.add_parser("check-traceability", help="Validate cross-version IDs, approvals, and traceability.")
     add_common(p_trace)

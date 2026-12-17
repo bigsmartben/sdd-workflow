@@ -89,7 +89,8 @@ kinds:
   implementation.
 - `DELIVERY_AUTHORIZATION` — authorizes implementation for a specific
   `APPROVED` revision and scope; requires a matching `REVIEW_APPROVAL`
-  prerequisite with identical `content_digests`.
+  prerequisite with identical `content_digests`. Pass the review record with
+  `--prerequisite` so the validator can verify it.
 - `FIX_AUTHORIZATION` — approves a specific subset (`included` vs `excluded`) of
   reproduced findings for remediation without changing requirements.
 - `ACCEPTANCE_SIGNOFF` — human acceptance at `ITEM`, `BATCH`, or `RELEASE`
@@ -156,8 +157,12 @@ digests), `environment` (`contains_sensitive_data: false`), `input`, `method`,
 experiments only, `NOT_RUN`, `UNVERIFIABLE`), and `actual_result`. Consumers
 validate structure, freshness, and binding identically regardless of `producer`.
 Defect regression fixes require `before_after` (`FAILED` -> `PASSED` under
-`comparable_conditions: true`); `REFACTOR_VERIFIED` requires both
-`BEHAVIOR_BASELINE=PASSED` and `REFACTOR_TARGET_CHECK=PASSED`.
+`comparable_conditions: true`). For `REFACTOR_VERIFIED`, both the linked
+`BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be `PASSED` and match the
+refactor ID and product version under verification. A state declares these
+with `domain_result.scope.object_id` and `product_version` and links the
+records in `domain_result.evidence_refs`. A traceability bundle uses each
+refactor's `refactor_id`, `product_version`, and `evidence_ids`.
 
 **Shared Verification Responsibility Evaluation (Deliver / Accept / Refactor)**:
 Deterministic verification across Deliver, Accept, and Refactor — contract
@@ -174,7 +179,8 @@ Skill before `#39`/`#40`/`#42` execute.
 
 Run `.sdd/scripts/python/contract_check.py` (read-only; exit `0` when valid,
 `1` with JSON `violations` on stdout, `2` on stderr for unreadable/unsafe
-inputs):
+inputs). `check-state` verifies live file digests for evidence and decisions
+by default.
 
 ```bash
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \

@@ -91,6 +91,32 @@
       "type": ["object", "null"]
     }
   },
+  "if": {
+    "properties": {
+      "domain_result": {"properties": {"outcome": {"const": "REFACTOR_VERIFIED"}}}
+    }
+  },
+  "then": {
+    "required": ["product_version"],
+    "properties": {
+      "product_version": {"type": "string", "pattern": "\\S"},
+      "domain_result": {
+        "required": ["scope", "evidence_refs"],
+        "properties": {
+          "scope": {
+            "type": "object",
+            "required": ["object_id"],
+            "properties": {"object_id": {"type": "string", "pattern": "^REF-[0-9]{3,}$"}}
+          },
+          "evidence_refs": {
+            "type": "array",
+            "minItems": 2,
+            "items": {"type": "string", "pattern": "^EVD-[0-9]{3,}$"}
+          }
+        }
+      }
+    }
+  },
   "scenario_outcomes": {
     "explore": ["FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE", "BLOCKED", "NEEDS_DECISION", "NEEDS_EVIDENCE"],
     "specify": ["CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"],
