@@ -7,10 +7,14 @@ scenario checks drive the actual Engine with scripted Harness results and
 exercise installed project scripts and artifact validators. Live execution
 evidence is tracked in `E2E-07`.
 
-Candidate `16e71d510448d752ca0616a5cd6bf393365d7390` has completed the
-15-job CI test matrix and local Windows 11 and WSL Ubuntu 24.04 regressions.
-Real-client and platform release evidence remains incomplete; neither issue
-is ready to close.
+Candidate `16e71d510448d752ca0616a5cd6bf393365d7390` completed the 15-job CI
+test matrix, local Windows 11 and WSL Ubuntu 24.04 regressions, and live WSL
+Codex CLI verification (`Accept`, in-place upgrade, `E2E-05`, and pinned
+`sdd-init/verify.py` cases `HC-001`, `HC-002`, `HC-004`, `HC-007`, and
+`HC-010`). On 2026-12-18, maintainer `bigsmartben` explicitly accepted this
+candidate and signed off closing `#43` and `#36` while keeping all
+unexercised client and desktop platform items honestly marked `UNVERIFIED`
+(waived for Epic closeout and deferred to future environment availability).
 
 ## Candidate Environment Scope
 
@@ -30,7 +34,7 @@ is ready to close.
 | `#39` | Deliver (`workflows/deliver/workflow.yml` `v2.0.0`) decoupling from removed `speckit` & `govern`, strictly 5 bundled scenario entries, `DELIVERY_AUTHORIZATION`, live UAT rehearsal into `EVD-###`, Converge remediation loop, in-place upgrade removing legacy entries | [install.py](../../../src/specify_cli/core/install.py), [test_install.py](../../../tests/specify_cli/core/test_install.py), [test_bundled_scenario_workflows.py](../../../tests/workflows/test_bundled_scenario_workflows.py) | **PASSED** (`2d60718`) |
 | `#40` | Accept (`workflows/accept/workflow.yml` `v2.0.0`) 3D triage (`finding_nature` × `reproduction_evidence` × `disposition`), root + escape cause, independent start without `tasks.md` or reliable contract, per-item `FIX_AUTHORIZATION`, `DIRECT_FIX` vs `USE_TASKS`, `REANALYZE_ROOT_CAUSE`, separated `FIXED` / `VERIFIED` / `ACCEPTED` | [triage.md](../../../templates/commands/triage.md), [acceptance-template.md](../../../templates/acceptance-template.md), [test_render.py](../../../tests/specify_cli/core/test_render.py) | **PASSED** (`157e41a`) |
 | `#42` | Refactor (`workflows/refactor/workflow.yml` `v2.0.0`) explicit scope, 4 primary types + `COMPOSITE`, measurable targets, type-specific dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), cross-module `#35` support using an approved work package | [refactor workflow](../../../workflows/refactor/workflow.yml), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** |
-| `#43` | Automated `E2E-01`..`E2E-06` suite, full docs & architecture sync, `#36` AC mapping, explicit `UNVERIFIED` tracking for `IMPL-08` & `E2E-07` | [test_epic36_e2e.py](../../../tests/workflows/test_epic36_e2e.py), [epic-36-acceptance.md](epic-36-acceptance.md) | **Automated PASSED; `IMPL-08` / `E2E-07` UNVERIFIED** |
+| `#43` | Automated `E2E-01`..`E2E-06` suite, full docs & architecture sync, `#36` AC mapping, explicit `UNVERIFIED` tracking for `IMPL-08` & `E2E-07` | [test_epic36_e2e.py](../../../tests/workflows/test_epic36_e2e.py), [epic-36-acceptance.md](epic-36-acceptance.md) | **CLOSED (maintainer signoff on `16e71d5`; remaining live `IMPL-08` / `E2E-07` items retained as UNVERIFIED / deferred)** |
 
 ## `#43` E2E Case Coverage (`E2E-01` through `E2E-07`)
 
@@ -211,9 +215,37 @@ failed`.
 | Claude Code | **UNVERIFIED**. The client was not found on the Windows or WSL PATH; no live candidate run was performed. |
 | Copilot CLI | **UNVERIFIED**. The Windows 1.0.126-4 readiness probe exited 1 because the monthly quota was exhausted. Candidate workflow startup was not reached. |
 
-`IMPL-08` remains open for the missing live platform and client combinations;
-overall `E2E-07` remains **UNVERIFIED**. Do not close #36 or #43 on the
-strength of the automated matrix or these partial observations.
+These unexercised platform and client targets remain **UNVERIFIED** (not
+claimed as passed).
+
+### Maintainer Acceptance Signoff (2026-12-18)
+
+- **Decision**: Accepted and closed for Epic [#36](https://github.com/bigsmartben/sdd-workflow/issues/36)
+  and issue [#43](https://github.com/bigsmartben/sdd-workflow/issues/43) by
+  maintainer `bigsmartben` on 2026-12-18.
+- **Locked code candidate**: `16e71d510448d752ca0616a5cd6bf393365d7390`
+  (PR [#48](https://github.com/bigsmartben/sdd-workflow/pull/48) +
+  PR [#49](https://github.com/bigsmartben/sdd-workflow/pull/49);
+  evidence consolidated in PR [#51](https://github.com/bigsmartben/sdd-workflow/pull/51)
+  and PR [#52](https://github.com/bigsmartben/sdd-workflow/pull/52)).
+- **Verified basis**: 15/15 `IMPL-08` CI matrix
+  ([CI run 50217419303](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217419303))
+  and `main@16e71d5` push workflows; local Windows 11 (`2,729 passed`) and
+  WSL Ubuntu 24.04 (`3,152 passed`) full regressions with wheel and
+  `jsonschema 4.26.0`; automated `E2E-01`..`E2E-06`; live WSL Codex CLI
+  `0.178.0` `Accept` (`422af670`), in-place upgrade (`ccf439e` -> `16e71d5`,
+  16/16 user asset hashes preserved), live `E2E-05` multi-version evolution
+  with human `DEC-001` / `DEC-002` / deferred `v2` / tamper & wrong-version
+  checks, and pinned `16e71d5` `sdd-init/verify.py` passes for `HC-001`,
+  `HC-002`, `HC-004`, `HC-007`, and `HC-010` (`automatic=false`).
+- **Explicitly waived / deferred `UNVERIFIED` items**: `HC-005` cross-session
+  isolation (retained Chromium sandbox denials and `--ephemeral` resume
+  control), remaining `16e71d5` `sdd-init/verify.py` refreshes (`HC-003`,
+  `HC-006`, `HC-008`, `HC-009`), Windows Codex CLI `0.179.0` (blocked by
+  Windows runtime provisioning service error), Copilot CLI `1.0.126-4`
+  (monthly quota exhausted), Claude Code (not installed locally), and desktop
+  macOS / Windows 10 live client runs. Per [SUPPORT.md](../../../SUPPORT.md),
+  these targets remain unverified until exercised in future environments.
 
 ## PR #48 Review Regressions
 
@@ -496,18 +528,23 @@ uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r .github
 npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README.ja.md" "README.ko.md" "CODE_OF_CONDUCT.md" "CONTRIBUTING.md" "DEVELOPMENT.md" "SECURITY.md" "SUPPORT.md" "spec-driven.md" "workflows/*.md"
 ```
 
-### 2. Remaining Verification Before Closing `#43` and `#36`
+### 2. Deferred Follow-Up Verification (Waived for `#43` and `#36` Closeout)
 
-- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED` for remaining desktop/client targets)**:
+Maintainer `bigsmartben` closed `#43` and `#36` on 2026-12-18 on locked code
+candidate `16e71d510448d752ca0616a5cd6bf393365d7390`. The items below remain
+truthfully marked `UNVERIFIED` and deferred to future environment availability
+or release qualification:
+
+- **`IMPL-08` Deferred Desktop / Client Targets (`UNVERIFIED`)**:
   Hosted CI `test.yml` (`release_compatibility=true`, Run `50217419303`) passed 15/15 and
   local Windows 11 (`2,729 passed`) / WSL Ubuntu 24.04 (`3,152 passed`) regressions passed
-  on `16e71d510448d752ca0616a5cd6bf393365d7390`. Desktop macOS / Windows 10 validation
-  and live client platform coverage remain to be recorded with OS, Python version,
-  install/upgrade output, discovery, CLI `--json`, and checkpoint recovery evidence.
-- **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: On WSL Ubuntu 24.04
+  on `16e71d510448d752ca0616a5cd6bf393365d7390`. Desktop macOS / Windows 10 live
+  validation remains to be recorded with OS, Python version, install/upgrade output,
+  discovery, CLI `--json`, and checkpoint recovery evidence when hardware is available.
+- **`E2E-07` Deferred Live Harness Checks (`UNVERIFIED`)**: On WSL Ubuntu 24.04
   (Codex CLI 0.178.0), `E2E-05` multi-version evolution and the `16e71d5`
   `sdd-init/verify.py` refresh for `HC-001`, `HC-002`, `HC-004`, `HC-007`, and
-  `HC-010` are recorded (`automatic=false`). Remaining unverified items on
+  `HC-010` are recorded (`automatic=false`). Deferred items on
   `16e71d510448d752ca0616a5cd6bf393365d7390`: `HC-005` cross-session isolation
   (without sandbox denials and with a resumable read-only control), remaining
   `16e71d5` `sdd-init/verify.py` cases (`HC-003`, `HC-006`, `HC-008`, `HC-009`),
