@@ -169,8 +169,11 @@ reviewed v1 files kept the same SHA-256 through delivery and revision.
 ### WSL pinned Harness verifier refresh
 
 The installed `sdd-init/verify.py` ran from the same `16e71d5` pin.
-The reports below use the actual local configuration for each lab.
-`automatic` stayed `false` in every report.
+The existing WSL reports were produced with Codex CLI 0.178.0 using each
+lab's actual configuration. The reports for `HC-001` / `HC-002` and
+`HC-004` / `HC-007` share a fingerprint. The `HC-010` report and the
+`HC-005` attempt each use a different fingerprint. Every report returned
+`"automatic": false`.
 
 | Check | Pinned verifier | Observation |
 | --- | --- | --- |
@@ -180,6 +183,12 @@ The reports below use the actual local configuration for each lab.
 | `HC-007` | **PASSED** | SIGINT stopped `a204d888` between artifact creation and the callback. A fresh session recovered the same request and reported it once. Four independently captured file hashes and modification times matched. |
 | `HC-010` | **PASSED** | Two native Stops on one pending request in `b5c35635` yielded one reminder and one release. Permission denial, interruption, clarification, and review each released their bindings. All observed checkpoints stayed byte-identical. The operator reviewed and trusted the four scratch hooks, and the temporary registration was archived after the tests. |
 | `HC-005` | **UNVERIFIED** | The pinned verifier returned `failed` with actual sandbox denials recorded. The read-only same-session control could not resume an ephemeral session. |
+
+The follow-up ended before any additional live acceptance runs. The existing
+`HC-003`, `HC-008`, and `HC-009` observations below are from earlier
+configurations. These checks remain **UNVERIFIED** for the pinned refresh
+under a common fingerprint. The isolated Python-only Deliver retest for
+`HC-005` and `HC-006` also remains **UNVERIFIED**.
 
 For `HC-005`, three distinct `codex exec -s workspace-write --json`
 processes in the authorized copy of `760c5b82` exited 0. Tasks,
