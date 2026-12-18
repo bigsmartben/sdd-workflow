@@ -7,18 +7,22 @@ scenario checks drive the actual Engine with scripted Harness results and
 exercise installed project scripts and artifact validators. Live execution
 evidence is tracked in `E2E-07`.
 
-For this PR, validate the repair on Windows 11 and WSL Ubuntu 24.04. The
-final release candidate still needs the `IMPL-08` platform matrix and the
-`E2E-07` real-client evidence required by #43 before both issues can close.
+After merging [PR #48](https://github.com/bigsmartben/sdd-workflow/pull/48)
+(`2f4aebc40fd24ba89807781c8745c5d6682d2f8f`) and [PR #49](https://github.com/bigsmartben/sdd-workflow/pull/49)
+(`16e71d510448d752ca0616a5cd6bf393365d7390`), the hosted 15-job `IMPL-08` CI
+matrix passed on `main@16e71d5`. Final release closure still needs desktop OS
+validation (`IMPL-08`) and live client verification (`E2E-07`) pinned to
+`16e71d510448d752ca0616a5cd6bf393365d7390` before `#43` and `#36` can close.
 
 ## Candidate Environment Scope
 
-| Environment | PR #48 repair evidence | Status |
+| Environment | Evidence status | Status |
 | --- | --- | --- |
-| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
-| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
-| Full final-candidate release matrix (`IMPL-08`) | Maintainer verification on the supported OS and Python combinations | **UNVERIFIED** |
-| Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients | **UNVERIFIED** |
+| Windows 11 25H2 | Python 3.13.18 on PR #48 (`034e654`); pending rerun on `16e71d5` | See [regression results](#pr-48-review-regressions) |
+| Ubuntu 24.04 on WSL | Python 3.12.3 on PR #48 (`034e654`); pending rerun on `16e71d5` | See [regression results](#pr-48-review-regressions) |
+| Hosted CI cross-platform matrix (`IMPL-08` CI part) | `ubuntu-24.04`, `windows-latest`, `macos-latest` × Python `3.11`–`3.15` on `main@16e71d5` | **15/15 PASSED** ([matrix](#candidate-16e71d5-impl-08-ci-matrix--windows-lock-fix)) |
+| Full final-candidate release matrix (`IMPL-08`) | Maintainer desktop OS verification (Windows 11/10, macOS) + wheel/`jsonschema` on `16e71d5` | **UNVERIFIED** |
+| Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients pinned to `16e71d5` | **UNVERIFIED** |
 
 ## Child Issue & Implementation Matrix
 
@@ -318,6 +322,66 @@ Ruff, the FileHelper migration guard, Markdownlint and `git diff --check`
 passed. This replay uses the previously recorded live Accept artifacts.
 Overall `E2E-07` remains **UNVERIFIED**.
 
+## Candidate `16e71d5` IMPL-08 CI Matrix & Windows Lock Fix
+
+[PR #48](https://github.com/bigsmartben/sdd-workflow/pull/48) merged to `main`
+at `2f4aebc40fd24ba89807781c8745c5d6682d2f8f`, closing `#37`–`#42` while keeping
+`#36` and `#43` open. The initial `IMPL-08` `release_compatibility=true` run
+([`50211545536`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50211545536))
+on `main@2f4aebc` passed 12 jobs, cancelled 2 jobs under `fail-fast`
+(`windows-latest` Python `3.11` and `ubuntu-24.04` Python `3.12`), and failed 1
+job (`pytest (windows-latest, 3.14)`, job `154857060386`):
+`test_racing_completions_settle_only_once` raised
+`PermissionError: [Errno 13] Permission denied` inside
+[`FileHelper.exclusive_lock`](../../../src/specify_cli/file_helper.py) when
+`create_bytes(..., b"\0")` flushed byte `0` after a racing contender acquired a
+mandatory Windows byte-range lock (`msvcrt.locking`).
+
+[PR #49](https://github.com/bigsmartben/sdd-workflow/pull/49)
+(`fix/windows-exclusive-lock-race`, commits `59c0a38` and `97a4269`) merged to
+`main` at `16e71d510448d752ca0616a5cd6bf393365d7390`:
+
+- Added `_windows_lock_fd` in
+  [`src/specify_cli/_file_handles.py`](../../../src/specify_cli/_file_handles.py)
+  and updated [`FileHelper.exclusive_lock`](../../../src/specify_cli/file_helper.py)
+  to create/open Windows lock files without pre-lock byte writes, validate
+  `S_ISREG`, and explicitly release byte `0` via `LK_UNLCK` on exit.
+- Added before/after mandatory-lock regression, negative, and 4-thread
+  concurrent creation tests in
+  [`tests/test_file_handles.py`](../../../tests/test_file_handles.py) and
+  [`tests/test_file_helper.py`](../../../tests/test_file_helper.py).
+- Verified locally on Ubuntu 24.04 Linux (Python 3.12.16): `3,148 passed, 178 skipped`
+  and `SPECKIT_TEST_WHEEL=1` (`2 passed`), plus a 15/15 passing PR-branch
+  `release_compatibility=true` matrix
+  ([`50216345778`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50216345778)).
+
+### Official `main@16e71d5` Hosted Cross-Platform CI Matrix
+
+Run [`50217419303`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217419303)
+(`Test Python`, `workflow_dispatch`, `release_compatibility=true` on
+`main@16e71d510448d752ca0616a5cd6bf393365d7390`) completed **15/15 PASSED**:
+
+| OS | 3.11 | 3.12 | 3.13 | 3.14 | 3.15 | Sampled counts (`test_racing_completions_settle_only_once` & concurrent lock) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ubuntu-24.04` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | Python 3.12: **3,148 passed**, 178 skipped (3,326 total) |
+| `windows-latest` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | Python 3.14: **2,934 passed**, 392 skipped (3,326 total) |
+| `macos-latest` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | Python 3.14: **3,189 passed**, 137 skipped (3,326 total) |
+
+Automatic `push` workflows on `main@16e71d510448d752ca0616a5cd6bf393365d7390`
+also passed: `Lint & Security`
+([`50217377070`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377070)),
+`CodeQL` ([`50217377068`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377068)),
+and `Test Python`
+([`50217377234`](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377234)).
+
+Per [`SUPPORT.md`](../../../SUPPORT.md), hosted `windows-latest` runs Windows
+Server and CI omits `SPECKIT_TEST_WHEEL=1` and optional `jsonschema`. Desktop OS
+verification (Windows 11/10, macOS, and WSL with wheel + `jsonschema` enabled)
+and live `E2E-07` runs pinned to `16e71d510448d752ca0616a5cd6bf393365d7390` (live
+Accept with `PENDING` findings, live in-place upgrade from `ccf439e`, live
+`E2E-05` multi-version evolution, `HC-005`, and remaining supported clients)
+remain **UNVERIFIED** before closing `#43` and `#36`.
+
 ## Verified Reference Traceability Chain (`wrong-char-retry`)
 
 The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
@@ -344,13 +408,17 @@ npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README
 
 ### 2. Remaining Verification Before Closing `#43` and `#36`
 
-- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED`)**: Run CI `test.yml` with
-  `release_compatibility=true` and run local Windows 11 + macOS validation on the
-  final candidate SHA across supported Python versions (`3.11`..`3.15`), recording
-  OS, Python version, install/upgrade output, discovery, CLI `--json`, and checkpoint
+- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED` on desktop OS)**: Hosted
+  CI `test.yml` (`release_compatibility=true`, Run `50217419303`) passed 15/15 on
+  `main@16e71d510448d752ca0616a5cd6bf393365d7390`. Local Windows 11/10, WSL
+  Ubuntu 24.04, and macOS desktop validation (with `SPECKIT_TEST_WHEEL=1` and
+  `jsonschema` enabled) on `16e71d5` remains to be recorded with OS, Python
+  version, install/upgrade output, discovery, CLI `--json`, and checkpoint
   recovery evidence.
 - **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: Run live interactive sessions
-  in supported Harness clients (`Codex CLI`, `Claude Code`, etc.) against a
-  disposable copy of `tests/fixtures/contracts/reference_product` pinned to the
-  final candidate SHA, verifying `sdd-init` (`verify.py` `HC-001..HC-010`),
-  five-scenario discovery, gate pause/resume, and real `E2E-01`..`E2E-06` runs.
+  in supported Harness clients (`Codex CLI`, `Claude Code`, `Copilot CLI`, etc.)
+  against a disposable copy of `tests/fixtures/contracts/reference_product` pinned
+  to `16e71d510448d752ca0616a5cd6bf393365d7390`, verifying `sdd-init` (`verify.py`
+  `HC-001..HC-010`, including `HC-005`), five-scenario discovery, live in-place
+  upgrade from `ccf439e`, live Accept with `PENDING` findings, live `E2E-05`
+  multi-version evolution, gate pause/resume, and real `E2E-01`..`E2E-06` runs.
