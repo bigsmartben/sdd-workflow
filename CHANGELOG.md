@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.2.0]
+
+- Replace the legacy workflow with five standalone scenarios: Explore,
+  Specify, Deliver, Accept, and Refactor. Specify freezes reviewed
+  requirements and UAT expectations. Deliver requires a separate human
+  authorization and hands off a verified build for human acceptance.
+- Add version-bound requirement, decision, evidence, and workflow state
+  contracts. The engine validates structured step outcomes and preserves
+  pending requests across interruptions.
+- Add isolated feasibility experiments in Explore and before-and-after
+  baseline checks in Refactor.
+- Fix a Windows file-locking race by acquiring the lock before writing.
 - The constitution declares an `OFFLINE_ITERATION` (in-place upgrade) or
   `ONLINE_MAINTENANCE` (online compatibility) delivery phase that Specify
   and Tasks apply and Analyze checks. A phase-only amendment no longer

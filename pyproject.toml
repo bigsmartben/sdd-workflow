@@ -1,6 +1,6 @@
 [project]
 name = "specify-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "SDD Workflow Skills, installer, and resumable workflow engine."
 readme = "README.md"
 requires-python = ">=3.11"
