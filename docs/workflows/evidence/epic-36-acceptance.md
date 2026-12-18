@@ -7,17 +7,18 @@ scenario checks drive the actual Engine with scripted Harness results and
 exercise installed project scripts and artifact validators. Live execution
 evidence is tracked in `E2E-07`.
 
-For this PR, validate the repair on Windows 11 and WSL Ubuntu 24.04. The
-final release candidate still needs the `IMPL-08` platform matrix and the
-`E2E-07` real-client evidence required by #43 before both issues can close.
+Candidate `16e71d510448d752ca0616a5cd6bf393365d7390` has completed the
+15-job CI test matrix and local Windows 11 and WSL Ubuntu 24.04 regressions.
+Real-client and platform release evidence remains incomplete; neither issue
+is ready to close.
 
 ## Candidate Environment Scope
 
-| Environment | PR #48 repair evidence | Status |
+| Environment | Candidate evidence | Status |
 | --- | --- | --- |
-| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
-| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
-| Full final-candidate release matrix (`IMPL-08`) | Maintainer verification on the supported OS and Python combinations | **UNVERIFIED** |
+| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` (`16e71d5`) | See [candidate 16e71d5 regression](#candidate-16e71d5-acceptance-2026-12-18) |
+| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` (`16e71d5`) | See [candidate 16e71d5 regression](#candidate-16e71d5-acceptance-2026-12-18) |
+| Final-candidate CI matrix (`IMPL-08`) | 15 OS / Python jobs at `16e71d5` | **PASSED**; live platform / client coverage remains **UNVERIFIED** |
 | Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients | **UNVERIFIED** |
 
 ## Child Issue & Implementation Matrix
@@ -60,6 +61,85 @@ final release candidate still needs the `IMPL-08` platform matrix and the
 | `AC-11` | Bounded convergence, scope controls and no-progress detection | `E2E-06`, Deliver remediation and Accept reanalysis loop regressions |
 | `AC-12` | Usable natural-language entries, handoffs and recovery in real clients | Wheel bootstrap and scripted walkthroughs exercised. Live client usability is **UNVERIFIED** (`E2E-07`) |
 | `AC-13` | Fresh install and in-place upgrade to five entries while protecting user assets | `test_install.py`, `test_core_wheel.py`, `E2E-02` |
+
+## Candidate `16e71d5` Acceptance, 2026-12-18
+
+The candidate is `16e71d510448d752ca0616a5cd6bf393365d7390`, including
+PR [#48](https://github.com/bigsmartben/sdd-workflow/pull/48) and
+PR [#49](https://github.com/bigsmartben/sdd-workflow/pull/49). The latter
+fixes the Windows lock-file creation race initially surfaced by
+[CI run 50211545536](https://github.com/bigsmartben/sdd-workflow/actions/runs/50211545536)
+on `main@2f4aebc` (`windows-latest`, Python 3.14) by acquiring the byte-range
+lock without a pre-lock write. Its before/after regression and the original
+failing CI job are recorded in the PR. The final-candidate
+[CI run 50217419303](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217419303)
+passed all 15 pytest jobs: Windows, macOS and Ubuntu 24.04, each with Python
+3.11 through 3.15. Automatic `push` workflows on `main@16e71d5` also passed:
+[Lint & Security](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377070),
+[CodeQL](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377068),
+and [Test Python](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377234).
+This matrix alone does not establish live client coverage.
+
+### Local full regression
+
+Both checkouts used their own `.venv`, `SPECKIT_TEST_WHEEL=1`, and
+`jsonschema 4.26.0`. Windows used Python 3.13.18 and WSL used Python 3.12.3.
+
+| Environment | Command | Result |
+| --- | --- | --- |
+| Windows 11 build 26200 | Set `SPECKIT_TEST_WHEEL=1`; `.\.venv\Scripts\python.exe -m pytest -n 3 tests -q --tb=short` | **2,729 passed**, 597 skipped |
+| WSL Ubuntu 24.04.5 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,152 passed**, 174 skipped |
+
+The first WSL run returned 3,142 passed, 182 skipped and two setup errors:
+`uv` was absent from the test process PATH, so the wheel could not be built.
+After adding the local Linux `uv` executable to PATH, the complete suite was
+rerun with the result above. On Windows, the native
+`test_exclusive_lock_handles_concurrent_first_creation` and
+`test_racing_completions_settle_only_once` both passed individually; the
+Windows lock helper and no-pre-lock-write cases also passed in a 14-case
+targeted run.
+
+### Live Accept and in-place upgrade
+
+Codex CLI 0.178.0 on WSL used isolated `reference_product` copies and the
+candidate source `git+https://github.com/bigsmartben/sdd-workflow@16e71d510448d752ca0616a5cd6bf393365d7390`.
+The live Accept run `422af670` manually dispatched the installed
+`sdd-triage` Skill. Its exercise batch included F-001
+`MISSING / REPRODUCED / FIX`, F-002 `SPEC_CONFORMING / REPORTED /
+CHANGE_REQUEST`, and F-003 `PENDING / BLOCKED / CLARIFY`. The user authorized
+only F-001. `DEC-001` included F-001 and excluded F-002 and F-003; installed
+`verify-authorization` accepted F-001 and rejected requests for F-002 and for
+F-001 plus F-003 with `OUT_OF_AUTHORIZED_SCOPE`. The installed
+`contract_check.py check-state` accepted the complete mixed state with zero
+violations, `PARTIAL` outcome and human signoff `PENDING`. A component
+regression failed before the F-001 change and passed afterward; browser UAT was
+not runnable in this fixture. Native Skill discovery and fresh-session handoff
+were not established by this run. Raw scratch observations and artifacts
+remain private.
+
+For the live in-place upgrade, a separate copy was first installed from
+`ccf439eab6ebffbd0fbe7d29b1d8835fb6f44fcb`, which contained `speckit` and
+`govern`. After user assets were added, Codex ran the approved upgrade to the
+candidate without force. The installed workflow list and individual lookups
+showed exactly `accept`, `deliver`, `explore`, `refactor`, and `specify`;
+`speckit` and `govern` and their generated Skills were absent. All 16 recorded
+user asset hashes matched. This establishes the Core upgrade observation, not
+native Harness onboarding. The raw upgrade observation record remains private.
+
+### Remaining live checks
+
+| Check | Candidate observation and limitation |
+| --- | --- |
+| E2E-05 version evolution | **UNVERIFIED**. The isolated fixture has v1 marked Approved and v2 Draft in the source documents, but no digest-bound human v1 approval or version-bound build record. The candidate session stopped before claiming approval; the one-byte tamper and v1-build / v2-contract probes were not run. The default uv cache was also read-only in that session. |
+| HC-005 | **UNVERIFIED**. The previous conversation-only marker probe was rejected by local approval policy. This session's policy does not allow an approval request; no simulated marker or substituted session evidence was used. |
+| Windows Codex CLI | **UNVERIFIED** at this pin. Version 0.177.4 is installed and authenticated; the prior shell launch failed with `approval request failed`. No candidate workflow was executed in this client. |
+| macOS client | **UNVERIFIED**. No local macOS client environment was available; the passing macOS CI jobs are automated tests, not live Harness evidence. |
+| Claude Code | **UNVERIFIED**. The client was not found on the Windows or WSL PATH; no live candidate run was performed. |
+| Copilot CLI | **UNVERIFIED**. Windows reports version 1.0.126-4; the prior authenticated readiness probe reported exhausted monthly quota. No live candidate workflow was performed. |
+
+`IMPL-08` remains open for the missing live platform and client combinations;
+overall `E2E-07` remains **UNVERIFIED**. Do not close #36 or #43 on the
+strength of the automated matrix or these partial observations.
 
 ## PR #48 Review Regressions
 
@@ -344,13 +424,16 @@ npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README
 
 ### 2. Remaining Verification Before Closing `#43` and `#36`
 
-- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED`)**: Run CI `test.yml` with
-  `release_compatibility=true` and run local Windows 11 + macOS validation on the
-  final candidate SHA across supported Python versions (`3.11`..`3.15`), recording
-  OS, Python version, install/upgrade output, discovery, CLI `--json`, and checkpoint
-  recovery evidence.
+- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED` for remaining desktop/client targets)**:
+  Hosted CI `test.yml` (`release_compatibility=true`, Run `50217419303`) passed 15/15 and
+  local Windows 11 (`2,729 passed`) / WSL Ubuntu 24.04 (`3,152 passed`) regressions passed
+  on `16e71d510448d752ca0616a5cd6bf393365d7390`. Desktop macOS / Windows 10 validation
+  and live client platform coverage remain to be recorded with OS, Python version,
+  install/upgrade output, discovery, CLI `--json`, and checkpoint recovery evidence.
 - **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: Run live interactive sessions
-  in supported Harness clients (`Codex CLI`, `Claude Code`, etc.) against a
-  disposable copy of `tests/fixtures/contracts/reference_product` pinned to the
-  final candidate SHA, verifying `sdd-init` (`verify.py` `HC-001..HC-010`),
-  five-scenario discovery, gate pause/resume, and real `E2E-01`..`E2E-06` runs.
+  in supported Harness clients (`Codex CLI`, `Claude Code`, `Copilot CLI`, etc.)
+  against disposable copies of `tests/fixtures/contracts/reference_product` pinned to
+  `16e71d510448d752ca0616a5cd6bf393365d7390`, closing the remaining unverified items:
+  `E2E-05` multi-version evolution, `HC-005` cross-session isolation, a `16e71d5`
+  `sdd-init/verify.py` native refresh, and Windows Codex CLI / macOS / Claude Code /
+  Copilot CLI live runs.
