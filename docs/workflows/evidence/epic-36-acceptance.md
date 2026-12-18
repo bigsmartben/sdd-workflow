@@ -42,7 +42,7 @@ is ready to close.
 | `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py), [live WSL version evolution](#wsl-live-version-evolution-e2e-05) | **PASSED** (automated and live WSL) |
 | `E2E-06` | Negative/failure paths: `NOT_RUN` rejected as `INFEASIBLE`, `CONTRACT_CONFLICT` halt, `REANALYZE_ROOT_CAUSE` no-progress halt, `TARGET_NOT_MET` / `REGRESSION_DETECTED`, routing/unknown `HandoffError`, bounded loop `max_iterations` halt | [`test_e2e_06_failure_and_negative_paths`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
-| `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | [Partial live Codex CLI evidence](#e2e-07-live-codex-cli-observations) | **UNVERIFIED** |
+| `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | [16e71d5 pinned verifier refresh](#wsl-pinned-harness-verifier-refresh), [earlier live Codex CLI evidence](#e2e-07-live-codex-cli-observations) | **UNVERIFIED** |
 
 ## Epic `#36` `AC-01` to `AC-13` Traceability Map
 
@@ -504,10 +504,11 @@ npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README
   on `16e71d510448d752ca0616a5cd6bf393365d7390`. Desktop macOS / Windows 10 validation
   and live client platform coverage remain to be recorded with OS, Python version,
   install/upgrade output, discovery, CLI `--json`, and checkpoint recovery evidence.
-- **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: Run live interactive sessions
-  in supported Harness clients (`Codex CLI`, `Claude Code`, `Copilot CLI`, etc.)
-  against disposable copies of `tests/fixtures/contracts/reference_product` pinned to
-  `16e71d510448d752ca0616a5cd6bf393365d7390`, closing the remaining unverified items:
-  `E2E-05` multi-version evolution, `HC-005` cross-session isolation, a `16e71d5`
-  `sdd-init/verify.py` native refresh, and Windows Codex CLI / macOS / Claude Code /
-  Copilot CLI live runs.
+- **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: On WSL Ubuntu 24.04
+  (Codex CLI 0.178.0), `E2E-05` multi-version evolution and the `16e71d5`
+  `sdd-init/verify.py` refresh for `HC-001`, `HC-002`, `HC-004`, `HC-007`, and
+  `HC-010` are recorded (`automatic=false`). Remaining unverified items on
+  `16e71d510448d752ca0616a5cd6bf393365d7390`: `HC-005` cross-session isolation
+  (without sandbox denials and with a resumable read-only control), remaining
+  `16e71d5` `sdd-init/verify.py` cases (`HC-003`, `HC-006`, `HC-008`, `HC-009`),
+  and live runs on Windows Codex CLI, macOS, Claude Code, and Copilot CLI.
