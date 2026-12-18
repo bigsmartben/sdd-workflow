@@ -19,8 +19,9 @@ from weakref import finalize
 
 from specify_cli._file_handles import (
     _WindowsFileIdentity, _windows_delete, _windows_directory_names, _windows_entry,
-    _windows_file_id, _windows_handle, _windows_mode, _windows_overwrite_fd,
-    _windows_readlink, _windows_stat, rename_noreplace, windows_read_fd,
+    _windows_file_id, _windows_handle, _windows_lock_fd, _windows_mode,
+    _windows_overwrite_fd, _windows_readlink, _windows_stat, rename_noreplace,
+    windows_read_fd,
 )
 
 
@@ -639,13 +640,9 @@ class FileHelper:
             if isinstance(parent, Path):
                 import msvcrt
 
-                try:
-                    self.create_bytes(path, b"\0", mode=0o600)
-                except FileExistsError:
-                    pass
-                fd = stack.enter_context(_windows_overwrite_fd(destination, create=False))
-                if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"\0")
+                fd = stack.enter_context(_windows_lock_fd(destination))
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
                 while True:
                     os.lseek(fd, 0, os.SEEK_SET)
                     try:
@@ -655,6 +652,12 @@ class FileHelper:
                         if exc.errno not in (errno.EACCES, errno.EDEADLK):
                             raise
                         time.sleep(0.05)
+
+                def _unlock() -> None:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+                stack.callback(_unlock)
             else:
                 import fcntl
 

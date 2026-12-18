@@ -1,9 +1,10 @@
 """Operation-level evidence for the scoped FileHelper foundation."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from dataclasses import FrozenInstanceError
 import errno
 import gc
-from contextlib import contextmanager, nullcontext
 import os
 from pathlib import Path, PureWindowsPath
 import shutil
@@ -96,6 +97,166 @@ def test_exclusive_lock_handles_a_contender_creating_the_entry(root, monkeypatch
     expected = nullcontext() if contender_entry == "file" else pytest.raises(IsADirectoryError)
     with FileHelper(root) as files, expected, files.exclusive_lock(lock):
         assert lock.read_bytes() == b"existing lock"
+
+
+@pytest.mark.parametrize("body_failure", [False, True])
+def test_exclusive_lock_windows_avoids_pre_lock_writes_and_unlocks_cleanly(
+    root, monkeypatch, body_failure
+):
+    real_open = os.open
+    real_close = os.close
+    real_write = os.write
+    real_lseek = os.lseek
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    events: list[tuple[str, int, int]] = []
+    sleeps: list[float] = []
+
+    @contextmanager
+    def fake_creation_directory(self, directory):
+        yield directory
+
+    @contextmanager
+    def fake_lock_fd(target, *, create=True):
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        fd = real_open(target, flags, 0o600)
+        opened_fds.append(fd)
+        try:
+            yield fd
+        finally:
+            real_close(fd)
+            closed_fds.append(fd)
+
+    def forbidden_create_bytes(self, path, content, *, mode=0o644):
+        raise PermissionError(errno.EACCES, "Mandatory lock violation on byte 0")
+
+    def guarded_write(fd, data):
+        if fd in opened_fds:
+            raise PermissionError(errno.EACCES, "Mandatory lock violation on byte 0")
+        return real_write(fd, data)
+
+    def locking(fd, operation, nbytes):
+        assert fd not in closed_fds
+        offset = real_lseek(fd, 0, os.SEEK_CUR)
+        if operation == 2:
+            events.append(("lock", offset, nbytes))
+            if sum(1 for kind, _, _ in events if kind == "lock") == 1:
+                raise PermissionError(errno.EACCES, "locked by contender")
+            return
+        if operation == 0:
+            events.append(("unlock", offset, nbytes))
+            return
+        raise AssertionError(f"Unexpected msvcrt.locking operation: {operation!r}")
+
+    monkeypatch.setattr(FileHelper, "_creation_directory", fake_creation_directory)
+    monkeypatch.setattr(FileHelper, "create_bytes", forbidden_create_bytes)
+    monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
+    monkeypatch.setattr(file_helper, "os", SimpleNamespace(**{**vars(os), "write": guarded_write}))
+    monkeypatch.setattr(file_helper, "time", SimpleNamespace(**{**vars(file_helper.time), "sleep": sleeps.append}))
+    monkeypatch.setitem(
+        sys.modules,
+        "msvcrt",
+        SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking),
+    )
+
+    with FileHelper(root) as files:
+        if body_failure:
+            with pytest.raises(RuntimeError, match="body failed"):
+                with files.exclusive_lock("core.lock"):
+                    raise RuntimeError("body failed")
+        else:
+            with files.exclusive_lock("core.lock"):
+                assert (root / "core.lock").read_bytes() == b""
+
+    assert (root / "core.lock").read_bytes() == b""
+    assert len(opened_fds) == 1
+    assert closed_fds == opened_fds
+    assert sleeps == [0.05]
+    assert events == [("lock", 0, 1), ("lock", 0, 1), ("unlock", 0, 1)]
+
+
+@pytest.mark.parametrize("failure_mode", ["unexpected_lock_error", "non_regular_fd"])
+def test_exclusive_lock_windows_rejects_unexpected_lock_error_and_non_regular_fd(
+    root, monkeypatch, failure_mode
+):
+    real_open = os.open
+    real_close = os.close
+    real_fstat = os.fstat
+    real_lseek = os.lseek
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    events: list[tuple[str, int, int]] = []
+
+    @contextmanager
+    def fake_creation_directory(self, directory):
+        yield directory
+
+    @contextmanager
+    def fake_lock_fd(target, *, create=True):
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        fd = real_open(target, flags, 0o600)
+        opened_fds.append(fd)
+        try:
+            yield fd
+        finally:
+            real_close(fd)
+            closed_fds.append(fd)
+
+    def fake_fstat(fd):
+        if failure_mode == "non_regular_fd" and fd in opened_fds:
+            return SimpleNamespace(st_mode=stat.S_IFIFO | 0o600, st_size=1)
+        return real_fstat(fd)
+
+    def locking(fd, operation, nbytes):
+        events.append(("lock" if operation == 2 else "unlock", real_lseek(fd, 0, os.SEEK_CUR), nbytes))
+        raise OSError(errno.EBADF, "bad file descriptor")
+
+    monkeypatch.setattr(FileHelper, "_creation_directory", fake_creation_directory)
+    monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
+    monkeypatch.setattr(file_helper, "os", SimpleNamespace(**{**vars(os), "fstat": fake_fstat}))
+    monkeypatch.setitem(
+        sys.modules,
+        "msvcrt",
+        SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking),
+    )
+
+    with FileHelper(root) as files:
+        expected = UnsupportedPathError if failure_mode == "non_regular_fd" else OSError
+        with pytest.raises(expected):
+            with files.exclusive_lock("core.lock"):
+                pytest.fail("Lock failure should prevent body execution")
+
+    assert len(opened_fds) == 1
+    assert closed_fds == opened_fds
+    assert events == ([] if failure_mode == "non_regular_fd" else [("lock", 0, 1)])
+
+
+def test_exclusive_lock_handles_concurrent_first_creation(root):
+    for round_index in range(10):
+        lock_name = f"race-{round_index}.lock"
+        barrier = threading.Barrier(4)
+        active = 0
+        max_active = 0
+        counter_lock = threading.Lock()
+
+        def worker(_):
+            nonlocal active, max_active
+            barrier.wait(timeout=5)
+            with FileHelper(root) as files, files.exclusive_lock(lock_name):
+                with counter_lock:
+                    active += 1
+                    max_active = max(max_active, active)
+                try:
+                    pass
+                finally:
+                    with counter_lock:
+                        active -= 1
+            return True
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            assert list(pool.map(worker, range(4))) == [True, True, True, True]
+        assert max_active == 1
+        assert (root / lock_name).is_file()
 
 
 @pytest.fixture
