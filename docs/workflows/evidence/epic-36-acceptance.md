@@ -14,10 +14,10 @@ is ready to close.
 
 ## Candidate Environment Scope
 
-| Environment | PR #48 repair evidence | Status |
+| Environment | Candidate evidence | Status |
 | --- | --- | --- |
-| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
-| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
+| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` (`16e71d5`) | See [candidate 16e71d5 regression](#candidate-16e71d5-acceptance-2026-12-18) |
+| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` (`16e71d5`) | See [candidate 16e71d5 regression](#candidate-16e71d5-acceptance-2026-12-18) |
 | Final-candidate CI matrix (`IMPL-08`) | 15 OS / Python jobs at `16e71d5` | **PASSED**; live platform / client coverage remains **UNVERIFIED** |
 | Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients | **UNVERIFIED** |
 
@@ -67,12 +67,18 @@ is ready to close.
 The candidate is `16e71d510448d752ca0616a5cd6bf393365d7390`, including
 PR [#48](https://github.com/bigsmartben/sdd-workflow/pull/48) and
 PR [#49](https://github.com/bigsmartben/sdd-workflow/pull/49). The latter
-fixes the Windows lock-file creation race by acquiring the byte-range lock
-without a pre-lock write. Its before/after regression and the original failing
-CI job are recorded in the PR. The final-candidate
+fixes the Windows lock-file creation race initially surfaced by
+[CI run 50211545536](https://github.com/bigsmartben/sdd-workflow/actions/runs/50211545536)
+on `main@2f4aebc` (`windows-latest`, Python 3.14) by acquiring the byte-range
+lock without a pre-lock write. Its before/after regression and the original
+failing CI job are recorded in the PR. The final-candidate
 [CI run 50217419303](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217419303)
 passed all 15 pytest jobs: Windows, macOS and Ubuntu 24.04, each with Python
-3.11 through 3.15. This matrix alone does not establish live client coverage.
+3.11 through 3.15. Automatic `push` workflows on `main@16e71d5` also passed:
+[Lint & Security](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377070),
+[CodeQL](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377068),
+and [Test Python](https://github.com/bigsmartben/sdd-workflow/actions/runs/50217377234).
+This matrix alone does not establish live client coverage.
 
 ### Local full regression
 
@@ -108,8 +114,8 @@ F-001 plus F-003 with `OUT_OF_AUTHORIZED_SCOPE`. The installed
 violations, `PARTIAL` outcome and human signoff `PENDING`. A component
 regression failed before the F-001 change and passed afterward; browser UAT was
 not runnable in this fixture. Native Skill discovery and fresh-session handoff
-were not established by this run. Local scratch observations and artifacts
-are under `/home/ben/sdd-acceptance-16e71d5/accept/`.
+were not established by this run. Raw scratch observations and artifacts
+remain private.
 
 For the live in-place upgrade, a separate copy was first installed from
 `ccf439eab6ebffbd0fbe7d29b1d8835fb6f44fcb`, which contained `speckit` and
@@ -118,8 +124,7 @@ candidate without force. The installed workflow list and individual lookups
 showed exactly `accept`, `deliver`, `explore`, `refactor`, and `specify`;
 `speckit` and `govern` and their generated Skills were absent. All 16 recorded
 user asset hashes matched. This establishes the Core upgrade observation, not
-native Harness onboarding. The local record is
-`/home/ben/sdd-acceptance-16e71d5/upgrade/upgrade-observation.md`.
+native Harness onboarding. The raw upgrade observation record remains private.
 
 ### Remaining live checks
 
@@ -419,13 +424,16 @@ npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README
 
 ### 2. Remaining Verification Before Closing `#43` and `#36`
 
-- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED`)**: Run CI `test.yml` with
-  `release_compatibility=true` and run local Windows 11 + macOS validation on the
-  final candidate SHA across supported Python versions (`3.11`..`3.15`), recording
-  OS, Python version, install/upgrade output, discovery, CLI `--json`, and checkpoint
-  recovery evidence.
+- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED` for remaining desktop/client targets)**:
+  Hosted CI `test.yml` (`release_compatibility=true`, Run `50217419303`) passed 15/15 and
+  local Windows 11 (`2,729 passed`) / WSL Ubuntu 24.04 (`3,152 passed`) regressions passed
+  on `16e71d510448d752ca0616a5cd6bf393365d7390`. Desktop macOS / Windows 10 validation
+  and live client platform coverage remain to be recorded with OS, Python version,
+  install/upgrade output, discovery, CLI `--json`, and checkpoint recovery evidence.
 - **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: Run live interactive sessions
-  in supported Harness clients (`Codex CLI`, `Claude Code`, etc.) against a
-  disposable copy of `tests/fixtures/contracts/reference_product` pinned to the
-  final candidate SHA, verifying `sdd-init` (`verify.py` `HC-001..HC-010`),
-  five-scenario discovery, gate pause/resume, and real `E2E-01`..`E2E-06` runs.
+  in supported Harness clients (`Codex CLI`, `Claude Code`, `Copilot CLI`, etc.)
+  against disposable copies of `tests/fixtures/contracts/reference_product` pinned to
+  `16e71d510448d752ca0616a5cd6bf393365d7390`, closing the remaining unverified items:
+  `E2E-05` multi-version evolution, `HC-005` cross-session isolation, a `16e71d5`
+  `sdd-init/verify.py` native refresh, and Windows Codex CLI / macOS / Claude Code /
+  Copilot CLI live runs.
