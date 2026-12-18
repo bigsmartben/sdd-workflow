@@ -1,0 +1,356 @@
+# Epic #36 and #43 Five-Scenario Acceptance Matrix
+
+This record tracks automated verification, traceability, and remaining release
+gates for Epic [#36](https://github.com/bigsmartben/sdd-workflow/issues/36) and
+issue [#43](https://github.com/bigsmartben/sdd-workflow/issues/43). Automated
+scenario checks drive the actual Engine with scripted Harness results and
+exercise installed project scripts and artifact validators. Live execution
+evidence is tracked in `E2E-07`.
+
+For this PR, validate the repair on Windows 11 and WSL Ubuntu 24.04. The
+final release candidate still needs the `IMPL-08` platform matrix and the
+`E2E-07` real-client evidence required by #43 before both issues can close.
+
+## Candidate Environment Scope
+
+| Environment | PR #48 repair evidence | Status |
+| --- | --- | --- |
+| Windows 11 25H2 | Python 3.13.18 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
+| Ubuntu 24.04 on WSL | Python 3.12.3 in the checkout's `.venv` | See [regression results](#pr-48-review-regressions) |
+| Full final-candidate release matrix (`IMPL-08`) | Maintainer verification on the supported OS and Python combinations | **UNVERIFIED** |
+| Live Harness clients (`E2E-07`) | Codex CLI, Claude Code, Copilot CLI and other applicable clients | **UNVERIFIED** |
+
+## Child Issue & Implementation Matrix
+
+| Issue | Scope Delivered | Key Tests & Artifacts | Initial implementation evidence |
+| --- | --- | --- | --- |
+| `#37` | Explore scenario (`workflows/explore/workflow.yml` `v2.0.0`), isolated `tests/explore/<EXP-###>-<slug>/` demos, `EXECUTED` vs `FALSIFIED` vs `NOT_RUN`, reuse without business-code mutation | [research.md](../../../templates/commands/research.md), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** (`0a55573`) |
+| `#38` | Standalone Specify (`workflows/specify/workflow.yml` `v1.0.0`) across `CREATE`/`REVISE`/`BASELINE`, expectation-only `templates/uat-template.md` cutover replacing `quickstart-template.md` | [spec-template.md](../../../templates/spec-template.md), [uat-template.md](../../../templates/uat-template.md), [common.py](../../../scripts/python/common.py), [test_prototype_contract.py](../../../tests/test_prototype_contract.py) | **PASSED** (`028435a`) |
+| `#39` | Deliver (`workflows/deliver/workflow.yml` `v2.0.0`) decoupling from removed `speckit` & `govern`, strictly 5 bundled scenario entries, `DELIVERY_AUTHORIZATION`, live UAT rehearsal into `EVD-###`, Converge remediation loop, in-place upgrade removing legacy entries | [install.py](../../../src/specify_cli/core/install.py), [test_install.py](../../../tests/specify_cli/core/test_install.py), [test_bundled_scenario_workflows.py](../../../tests/workflows/test_bundled_scenario_workflows.py) | **PASSED** (`2d60718`) |
+| `#40` | Accept (`workflows/accept/workflow.yml` `v2.0.0`) 3D triage (`finding_nature` × `reproduction_evidence` × `disposition`), root + escape cause, independent start without `tasks.md` or reliable contract, per-item `FIX_AUTHORIZATION`, `DIRECT_FIX` vs `USE_TASKS`, `REANALYZE_ROOT_CAUSE`, separated `FIXED` / `VERIFIED` / `ACCEPTED` | [triage.md](../../../templates/commands/triage.md), [acceptance-template.md](../../../templates/acceptance-template.md), [test_render.py](../../../tests/specify_cli/core/test_render.py) | **PASSED** (`157e41a`) |
+| `#42` | Refactor (`workflows/refactor/workflow.yml` `v2.0.0`) explicit scope, 4 primary types + `COMPOSITE`, measurable targets, type-specific dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), cross-module `#35` support using an approved work package | [refactor workflow](../../../workflows/refactor/workflow.yml), [test_scenarios.py](../../../tests/workflows/test_scenarios.py) | **PASSED** |
+| `#43` | Automated `E2E-01`..`E2E-06` suite, full docs & architecture sync, `#36` AC mapping, explicit `UNVERIFIED` tracking for `IMPL-08` & `E2E-07` | [test_epic36_e2e.py](../../../tests/workflows/test_epic36_e2e.py), [epic-36-acceptance.md](epic-36-acceptance.md) | **Automated PASSED; `IMPL-08` / `E2E-07` UNVERIFIED** |
+
+## `#43` E2E Case Coverage (`E2E-01` through `E2E-07`)
+
+| E2E Case | Verification Scope | Automated Test / Evidence | Result |
+| --- | --- | --- | --- |
+| `E2E-01` | Hanzi retry lifecycle (`Explore` -> `Specify` -> `Deliver` -> `Accept` -> `Refactor`) on `reference_product`, zero auto-chaining, unchanged `uat.md`, connected traceability bundle | [`test_e2e_01_hanzi_product_lifecycle`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED (scripted outcomes + real engine & `contract_check.py`)** |
+| `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + 5 scenario entries and 12 vertical Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py), [installed Refactor work-package regression](#pr-48-review-regressions) | **PASSED (automated)** |
+| `E2E-03` | Interruption & cross-session recovery across fresh `WorkflowEngine` instances (pre-report, pre-written artifact, gate pending/submitted, replay `HandoffError`, unknown side-effect verification check) | [`test_e2e_03_interruption_and_cross_session_recovery`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
+| `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
+| `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
+| `E2E-06` | Negative/failure paths: `NOT_RUN` rejected as `INFEASIBLE`, `CONTRACT_CONFLICT` halt, `REANALYZE_ROOT_CAUSE` no-progress halt, `TARGET_NOT_MET` / `REGRESSION_DETECTED`, routing/unknown `HandoffError`, bounded loop `max_iterations` halt | [`test_e2e_06_failure_and_negative_paths`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
+| `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | [Partial live Codex CLI evidence](#e2e-07-live-codex-cli-observations) | **UNVERIFIED** |
+
+## Epic `#36` `AC-01` to `AC-13` Traceability Map
+
+| AC | Requirement from #36 | Automated evidence and gaps |
+| --- | --- | --- |
+| `AC-01` | Independent scenario starts and endings based on valid artifacts | `E2E-02`, installed Refactor work-package and baseline freshness regressions |
+| `AC-02` | Centralized workflow routing and independent vertical Skills | `E2E-01`, `test_core_invariants.py`, Research handoff regressions |
+| `AC-03` | Asset ownership, protected user artifacts and isolated Align corpus | `test_scenario_contracts.py`, installed Refactor Feature-pointer and file-preservation checks |
+| `AC-04` | Stable IDs, version binding, and cross-artifact traceability | `E2E-01` traceability bundle, `E2E-05` stale and wrong-version checks |
+| `AC-05` | Approved expectations stay separate from execution and acceptance facts | `E2E-01` UAT byte comparison, `E2E-05` tamper check, shared UAT negative regression |
+| `AC-06` | Explicit and scoped human authority for review, delivery, fixes and signoff | `E2E-04`, strict confirmation and Accept scope recovery regressions |
+| `AC-07` | Separate Engine, domain and human states with validated outcomes | `E2E-04` and `E2E-06`, Research handoff, evidence exemptions and Refactor closeout regressions |
+| `AC-08` | Version-bound evidence that supports the recorded outcome | `test_scenario_contracts.py` evidence, before/after and dual-baseline validation, including intermediate Refactor phases. Live product execution remains part of `E2E-07` |
+| `AC-09` | Test assets are reusable, isolated, and explicitly promoted or retired | `test_scenarios.py` Explore isolation and `test_scenario_contracts.py` promotion checks |
+| `AC-10` | Checkpoint recovery, stale response rejection and side-effect verification | `E2E-03`, `test_command_complete.py`, `test_command_next.py`, Accept scope recovery regression |
+| `AC-11` | Bounded convergence, scope controls and no-progress detection | `E2E-06`, Deliver remediation and Accept reanalysis loop regressions |
+| `AC-12` | Usable natural-language entries, handoffs and recovery in real clients | Wheel bootstrap and scripted walkthroughs exercised. Live client usability is **UNVERIFIED** (`E2E-07`) |
+| `AC-13` | Fresh install and in-place upgrade to five entries while protecting user assets | `test_install.py`, `test_core_wheel.py`, `E2E-02` |
+
+## PR #48 Review Regressions
+
+| Finding | Regression evidence |
+| --- | --- |
+| Deliver and Refactor authorization | `test_start_authorization_requires_an_explicit_approval` rejects a clarification without advancing the checkpoint, then accepts explicit approval |
+| Refactor without a Feature | `test_refactor_work_package_is_used_by_installed_scripts` runs installed task setup and implementation/Converge prerequisites with no Feature and an unrelated active Feature. Tampered evidence or a mismatched scope blocks the work |
+| Accept scope expansion or pause | `test_accept_tasks_scope_decision_survives_harness_recovery` verifies the saved scope authorization and the affected-task pause in the next request |
+| Research outcomes | `test_task_research_handoff_preserves_each_legal_result` posts structured Research results and checks the resumed Implement payload in all three workflows |
+| UAT execution metadata | `test_markdown_uat_execution_fields_are_rejected_consistently` checks valid expectations and rejects execution state in metadata and scenario fields with both validators |
+| Refactor already satisfied | `test_already_satisfied_refactor_passes_the_installed_closeout_validator` exercises the installed check-state CLI |
+
+### Results on 2026-12-17
+
+All 20 new regression cases failed against the original PR head (`ed04318ecf71867b4ce70397531df02f98f6de52`).
+Both full suites below included the new regressions and the two wheel tests.
+They ran against repair commit `3fbc9e7cb8700183903eefe6fc106e05c25821e8` in separate checkout-local
+`.venv` environments.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 4 tests -q --tb=short` | **2,694 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,117 passed**, 176 skipped |
+
+An earlier Windows run with eight workers reported one fan-out checkpoint failure
+in the unchanged Engine composition test. The final four-worker full run passed
+that test. The FileHelper migration guard, Ruff, and `git diff --check` passed
+for the repair. Live Harness verification remains **UNVERIFIED** (`E2E-07`).
+
+### Follow-up review regressions
+
+| Finding | Regression evidence |
+| --- | --- |
+| Refactor baseline freshness | `test_refactor_work_package_is_used_by_installed_scripts` rejects changed source at initial planning and at implementation preflight. Follow-up work can use the previously approved source baseline while retaining validation of the frozen records. `test_historical_source_evidence_still_checks_live_contract_digests` rejects a changed contract reference during follow-up work. |
+| Refactor closeout | `test_refactor_closeout_preserves_the_verified_phase_outcome` rejects relabeling an intermediate phase as `ALREADY_SATISFIED` or `REFACTOR_VERIFIED`. `test_completed_refactor_phase_requires_both_evidence_kinds` rejects an intermediate phase missing either evidence kind. |
+| Research blocked before producing an artifact | `test_research_blocked_without_an_artifact_can_settle` verifies that Deliver, Accept and Refactor resume with the recorded block and continue to require evidence for `FEASIBLE`. `test_explore_research_can_report_an_early_block_without_an_artifact` verifies Explore records the outcome and stops. Handoff tests reject invalid evidence exemptions. |
+
+The targeted before-fix check on `72179b648d086412f84684826170005fc4ea0691`
+reported eight failures and one passing control. The follow-up suite
+exercises the actual Engine, installed scripts and validators with scripted
+Harness responses. `E2E-07` remains **UNVERIFIED**.
+
+### Follow-up results on 2026-12-17
+
+Both full suites ran against code commit
+`8533311c2450d92d4279abe6c1c4fcc835155d02` in separate checkout-local
+`.venv` environments and included the wheel tests.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 4 tests -q --tb=short` | **2,707 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,130 passed**, 176 skipped |
+
+The first Windows run reported the previously observed fan-out checkpoint
+failure in the unchanged Engine composition test. That test passed when run
+in isolation and during the subsequent full Windows run. The FileHelper
+migration guard, Ruff, Markdownlint and `git diff --check` passed.
+
+### Refactor recovery before and after an authorized write
+
+| Scenario | Automated acceptance evidence |
+| --- | --- |
+| Gate pause before the first write | The Engine resumes Implement after a checklist decision. Installed prerequisites reject intervening source drift with `STALE_EVIDENCE` and accept the untouched baseline. Both cases run with and without an unrelated Feature. |
+| Legacy resume hint without write evidence | Both installed scripts reject changed source even when explicitly passed `--refactor-in-progress`. |
+| Confirmed authorized edit or deletion | The exact approved baseline digests become historical for the recorded path. Resume, Research, Tasks and Converge keep using the same package. |
+| Invalid or incomplete write record | A record for a different authorization, a wrong before digest, a write outside scope, further changes after a recorded write, and drift on another baseline path all block preflight. Frozen evidence and the Feature pointer remain protected. |
+
+The gate-pause regression in
+`test_refactor_work_package_is_used_by_installed_scripts` failed in both
+variants on `0b5f4c59fa4175b1641ce6fa38f303565224b8ad`. That commit's
+installed prerequisite returned success on changed source after the gate.
+These tests exercise the Engine and installed scripts with scripted Harness
+replies. Live interactive Harness execution (`E2E-07`) remains **UNVERIFIED**.
+
+Both full suites ran against code commit
+`bc127682e2a2140738382ca9fc98f45a0ea850b4` with separate checkout-local
+`.venv` environments and wheel tests enabled.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 25H2 (build 26200), Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 3 tests -q --tb=short` | **2,707 passed**, 599 skipped |
+| WSL Ubuntu 24.04.5 LTS (x86_64), Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,130 passed**, 176 skipped |
+
+The FileHelper migration guard, Ruff, Markdownlint and `git diff --check`
+also passed.
+
+### E2E-07 live Codex CLI observations
+
+These probes used disposable copies of the reference product at Core pin
+`0b4d1d82e27fc1742ca1568f69340d0c20c6b93b` on 2026-12-17.
+
+| Client and environment | Observed result |
+| --- | --- |
+| Codex CLI 0.177.4 on Windows 11 build 26200 | The pinned installer ran and the authenticated client discovered `sdd-init`. The client's shell requests failed before execution with `approval request failed`, leaving Core onboarding and workflow handoff unverified in this client. |
+| Codex CLI 0.178.0 on WSL Ubuntu 24.04.5 LTS | The authenticated client installed Core, generated 12 atomic and 5 scenario Skills, and loaded the five scenario definitions. The sandbox denied creating Skill links under `.agents`. The test operator copied the unchanged Skills into the disposable project's native Skill directory and opened a fresh client session. |
+| WSL manual handoff, run `9d5e8d7e` | The first session used `sdd-wf-specify` and `sdd-specify`, wrote the draft and pending UAT, and ended before reporting completion. A fresh session recovered the same pending attempt and reported once, preserving the four artifact hashes and modification times. |
+| WSL replay and verifier | Duplicate and unrelated request IDs each exited 1 and left the checkpoint byte-identical. `sdd-init/verify.py` corroborated `HC-001`, `HC-002` and `HC-007` for this manual observation and returned `automatic=false`. |
+
+A third Codex CLI session completed the installed contract validator with
+zero violations and advanced to `review-spec`. The observer confirmed the gate
+was paused with an empty verdict, all ten original fixture files were
+unchanged, and the draft had no `tasks.md`.
+
+The human selected `approve` for this disposable sample. A fresh Codex
+session submitted the response once and advanced to `CONTRACT_APPROVED`.
+The approved contract record and `DEC-001` passed `validate-contract` and
+`verify-authorization`. The reviewed spec and UAT digests matched the gate
+snapshot, the ten original fixture files matched the pinned source, and the
+only run was Specify. The approved authorization was valid in a separate
+copy before a UAT edit and rejected the edited bytes with
+`CONTENT_DIGEST_MISMATCH`.
+
+For the native Stop probe on WSL, the operator reviewed and trusted the
+single scratch-project Stop hook through Codex CLI's `/hooks`. Run
+`291d2d42` left the original discovery request pending. Codex emitted two
+Stop callbacks in one turn, with `stop_hook_active` false and then true.
+The first continued the turn once and the second released the binding. The
+pending request ID and checkpoint bytes matched before and after both
+callbacks. The temporary hook registration was archived after testing.
+
+An independent WSL sample reached `review-spec` with an empty verdict in run
+`f750d771`. After the operator selected `reject`, the native client submitted
+the response once. Resume exited 1 and the next read returned
+`aborted` / `none`. The contract remained `DRAFT`, its artifact hashes and
+modification times matched the pre-review snapshot, and the original ten
+fixture files matched the pinned source. The execution record ended at the
+review gate with no Tasks or Implement step. The pinned
+`sdd-init/verify.py` corroborated `HC-004` against the waiting and aborted
+checkpoints.
+
+The raw observations are private. This initial Stop probe covered the
+bounded two-callback behavior. The follow-up native boundary run below
+covers the other `HC-010` observations.
+
+#### Follow-up live controls and client readiness
+
+The next batch used the same Core pin and ran authenticated Codex CLI 0.178.0
+on WSL. With run `291d2d42` explicitly bound, ordinary chat, an independent
+Checklist, a fresh session in the same project, and a separate project all
+completed. The primary checkpoint stayed byte-identical throughout, and
+`sdd-init/verify.py` corroborated `HC-008` for the manual binding.
+
+For `HC-009`, run `c36270a8` invoked the installed Specify resolver against a
+deliberately invalid UTF-8 override in a separate fixture copy. The resolver
+exited 1. The native client reported the failure for the pending request, a
+fresh read returned the same failure with an unchanged checkpoint, and
+`sdd-init/verify.py` corroborated the result.
+
+A clean WSL sample started Explore with no active Feature. Live run
+`0875c5fc` completed after two repeatable offline executions. The supplied
+demo exited 0 with empty output, while an isolated experimental adapter
+emitted fallback text. The original approach was recorded as `INFEASIBLE`
+with runnable experiment evidence, and the ten pinned fixture files matched
+afterward. This covers an independent Explore start and a falsified
+experiment within the live `E2E-02` and `E2E-06` observations.
+
+A separate WSL Deliver sample, `d9dc7da0`, used the previously approved
+read-only text preview contract. After the operator authorized delivery at the
+live gate, separate Codex CLI sessions performed Tasks, Implement, and
+Converge. All three approved UAT cases and six tests passed, the frozen spec
+and UAT file digests matched, and the handoff reached `READY_FOR_ACCEPTANCE`
+with human signoff `PENDING`. The tasks snapshot matched the digest observed
+by the Implement session before completion marks. A read-only control with
+the approved contract and a missing `tasks.md` stopped at the preflight.
+`sdd-init/verify.py` corroborated `HC-006` for the completed run.
+
+The manual Deliver result records artifact handoff across separate sessions.
+The local command approval policy rejected the conversation-only marker
+probe for `HC-005`. The later WSL follow-up covers native same-turn
+continuation, additional native boundaries, Accept and Refactor.
+
+The Windows Codex CLI retry still failed to launch the shell with
+`approval request failed`. The installed GitHub Copilot CLI returned
+`You have exceeded your monthly quota` during an authenticated readiness
+probe before any fixture work. Claude Code was unavailable on the test
+environments' PATH. These client combinations remain **UNVERIFIED**.
+
+#### WSL native continuation, Accept and Refactor
+
+These independent Codex CLI 0.178.0 samples used the same pinned Core on WSL
+Ubuntu 24.04.5 LTS. Both started from private copies of the previously
+delivered retry-preview sample.
+
+The operator reviewed the SessionStart, Stop, PermissionRequest and
+Interrupt hooks in one disposable project. The native harness initially
+listed the project directory as trusted and the four hook entries as
+untrusted. The operator retried the per-entry review, and the native hook
+inventory confirmed all four entries as trusted before the measured runs.
+
+The pinned verifier corroborated `HC-010` against Specify run `0a6ea35e`.
+Two native Stops on the same Specify request produced one reminder and one
+release. A native permission request was denied by the probe and the command
+did not execute. A native app-server turn interrupt released its binding.
+The separate real `clarify-scope` and `authorize-delivery` gates released
+their bindings with empty verdicts. All boundary checks preserved the
+engine checkpoint bytes.
+
+For `HC-003`, the separately authorized Deliver run `3eef506c` used one
+native Codex user turn. The first Stop occurred after writing Tasks and
+before reporting it. The second occurred after the Tasks callback and
+before Implement. Two native continuations led to one accepted callback
+for each request with no extra operator prompt. Real rehearsal passed
+three UAT cases and a regression check. Three initial implementation
+evidence records failed schema validation, so verified rehearsal records
+supported closeout. Converge passed, the approved files matched their
+original hashes, and `READY_FOR_ACCEPTANCE` kept human acceptance
+`PENDING`. The pinned verifier corroborated `HC-003` against the completed
+run. The operator's temporary Hook registration was archived after the
+observations.
+
+| Scenario | Live result |
+| --- | --- |
+| Accept, run `438e59ed` | Triaged a seeded ordering defect, a history request and an unreproduced sound report. Human `DEC-002` authorized `DIRECT_FIX` for F-001 and excluded F-002 and F-003. The shuffled-order checks went from 0/2 before the fix to 2/2 after it, the three API scenarios passed, and `EVD-004` validated. The run returned `READY_FOR_REACCEPTANCE` with human reacceptance `PENDING`. |
+| Refactor, run `a3e6b33e` | The human approved the package with both baselines. The migration kept the selector and facade and extracted the pure rendering helper. `EVD-003` verified behavior invariance and `EVD-004` verified the responsibility target. Six tests passed on an independent rerun. The recorded migration digest matched live source, installed prerequisite validation accepted the work package, and closeout returned `REFACTOR_VERIFIED`. |
+
+The approved spec and UAT hashes matched throughout both runs. The Accept
+sample also exposed a triage guidance gap. The intermittent report was
+written as `finding_nature: PENDING` after the Skill requested a pending or
+unconfirmed nature. The machine state validator returned
+`INVALID_FINDING_NATURE` for that value. That closeout validated F-001 alone
+and preserved the deferred observations in `acceptance.md`. The regression
+below restores the complete mixed state.
+
+The recorded WSL observations now corroborate nine of the ten `HC` cases
+across their stated configurations. `HC-005` remains unverified. The native
+report for this follow-up returned `automatic=false`; it covers the two
+native cases above. Overall `E2E-07` remains **UNVERIFIED** given the remaining
+client and end-to-end coverage gaps.
+
+#### Accept deferred finding state regression
+
+The installed `check-state` regression on
+`d4be384875d6cf6bb5e8b63a659782ae579be982` rejected F-003 with
+`INVALID_FINDING_NATURE`. The fix accepts `PENDING` with `NOT_REPRODUCED`
+or `BLOCKED` evidence and a `CLARIFY` or `DEFER` disposition. The
+scenario-state schema and validator enforce the same rule.
+
+| Scenario | Observed result |
+| --- | --- |
+| Mixed state with only F-001 authorized | The installed validator accepts F-001 with confirmed regression evidence alongside deferred F-002 and F-003. The human reacceptance state remains `PENDING`. |
+| Pending classification with invalid action or reproduction | The validator rejects a pending item marked `FIX` or `NO_CHANGE` and rejects `PENDING` with confirmed reproduction. The Schema also rejects a pending fix. |
+| Replay of real WSL Accept sample `438e59ed` | Rebuilt the mixed state from the saved live findings. The previous validator rejected the identical input and the repaired validator and JSON Schema accepted it. The original state, evidence and recorded `DEC-002` were preserved. |
+| Authorization scope | The same `DEC-002` authorizes F-001 before and after the repair. Both validators reject F-002 and F-003 individually and when requested alongside F-001. |
+
+Both full suites ran against code commit
+`034e654876089bd8ecd34ba624f9229ccfdfd1f6` in separate checkout-local
+`.venv` environments with wheel tests and optional `jsonschema 4.26.0`
+validation enabled.
+
+| Environment | Command | Suite result |
+| --- | --- | --- |
+| Windows 11 build 26200, Python 3.13.18 | Set `SPECKIT_TEST_WHEEL=1`, then run `.\.venv\Scripts\python.exe -m pytest -n 3 tests -q --tb=short` | **2,715 passed**, 597 skipped |
+| WSL Ubuntu 24.04.5 LTS, Python 3.12.3 | `SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest -n 6 tests -q --tb=short` | **3,138 passed**, 174 skipped |
+
+Ruff, the FileHelper migration guard, Markdownlint and `git diff --check`
+passed. This replay uses the previously recorded live Accept artifacts.
+Overall `E2E-07` remains **UNVERIFIED**.
+
+## Verified Reference Traceability Chain (`wrong-char-retry`)
+
+The scripted run uses [`tests/fixtures/contracts/reference_product`](../../../tests/fixtures/contracts/reference_product) and verifies this illustrative chain with
+`contract_check.py check-traceability` inside `test_e2e_01_hanzi_product_lifecycle`.
+
+1. `wrong-char-retry@v1` (`SPEC`/`FR-001`, `FR-002`, `US1`, `SC-001`, prototype anchor `retry-entry`, expectation-only `UAT-001`, `UAT-002`)
+2. Human `REVIEW_APPROVAL` (`DEC-001`) -> `DELIVERY_AUTHORIZATION` (`DEC-002`) -> task package `T001`
+3. Product build `1.0.0` + `EVD-010` (`UAT_EXECUTION` `PASSED` without editing `v1/uat.md`)
+4. Acceptance finding `F-001` (`DEFECT` / `REPRODUCED` / `FIX`) -> human `FIX_AUTHORIZATION` (`DEC-010`) -> build `1.0.1` + `EVD-020` (`REGRESSION_CHECK` `before_after` `FAILED -> PASSED`). Human signoff remains pending in this run.
+5. Cross-component refactor `REF-001` (`RESPONSIBILITY_ALIGNMENT`, human `REFACTOR_AUTHORIZATION` `DEC-030`) -> `EVD-030` (`BEHAVIOR_BASELINE`) + `EVD-031` (`REFACTOR_TARGET_CHECK`) on build `refactor-after-1`
+
+## How to Re-Run Automated Checks & Close Open `UNVERIFIED` Items
+
+### 1. Automated Linux / Python 3.12 Suite & CI Checks
+
+```bash
+.venv/bin/python -m pytest -n auto tests -q
+SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest tests/contract/test_core_wheel.py -q
+uvx ruff@0.15.0 check src tests scripts/python
+.venv/bin/python .github/scripts/check_file_helper_migration.py --base main --head HEAD
+uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r .github/security-audit-requirements.txt --progress-spinner off
+npx --yes markdownlint-cli2 "docs/**/*.md" "README.md" "README.zh-CN.md" "README.ja.md" "README.ko.md" "CODE_OF_CONDUCT.md" "CONTRIBUTING.md" "DEVELOPMENT.md" "SECURITY.md" "SUPPORT.md" "spec-driven.md" "workflows/*.md"
+```
+
+### 2. Remaining Verification Before Closing `#43` and `#36`
+
+- **`IMPL-08` Cross-Platform Verification (`UNVERIFIED`)**: Run CI `test.yml` with
+  `release_compatibility=true` and run local Windows 11 + macOS validation on the
+  final candidate SHA across supported Python versions (`3.11`..`3.15`), recording
+  OS, Python version, install/upgrade output, discovery, CLI `--json`, and checkpoint
+  recovery evidence.
+- **`E2E-07` Live Harness Verification (`UNVERIFIED`)**: Run live interactive sessions
+  in supported Harness clients (`Codex CLI`, `Claude Code`, etc.) against a
+  disposable copy of `tests/fixtures/contracts/reference_product` pinned to the
+  final candidate SHA, verifying `sdd-init` (`verify.py` `HC-001..HC-010`),
+  five-scenario discovery, gate pause/resume, and real `E2E-01`..`E2E-06` runs.

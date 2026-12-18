@@ -27,6 +27,45 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
   the user includes that UAT or requests the mapped acceptance scenarios.
 - Leave out-of-scope tasks and their UAT entries unchanged.
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. Use the validated `TASKS`,
+`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` instead of resolving a Feature.
+On validation failure, report `BLOCKED` before editing. Use recorded baseline
+checks in place of Feature-specific checks where no contract applies.
+
+For each authorized write to a path in either baseline's
+`version_binding.source_digests`, confirm the expected live digest immediately
+before writing. Once the write succeeds, verify the result and persist it before
+returning control to the Harness. Maintain `migration-writes.json` beside the
+work package with these fields:
+
+- `authorization_digest`: the SHA-256 digest of the validated `authorization.json`.
+- `writes`: a map keyed by project-relative source path. Each value has
+  `before` (the original approved baseline digest) and `after` (the current
+  verified digest, or JSON `null` for a verified deletion).
+- Use lowercase `sha256:<hex>` strings. Preserve the original `before` digest
+  across writes and update `after` only after another confirmed authorized
+  write. If the file returns to its original digest, remove that entry.
+  Keep the record absent while it has no entries.
+
+Persist the record atomically after verifying the write result. A pause, a
+checklist approval or task progress supplies no write evidence. If interrupted
+before the record was persisted, reconcile only a write whose successful
+operation and before/after digests can be established from the previous
+Harness invocation and verified against the current file. Report `BLOCKED`
+when this evidence is missing or when unexpected changes are present. Never
+record an unexplained source change as an authorized write.
+
+Execute only authorized migration stages. Compare observable behavior against
+the pre-change baseline and verify the stated refactor targets separately.
+Keep applicable approved contracts read-only. Stop affected stages on drift,
+scope expansion or failed checks. Leave unrelated Feature artifacts and pointers
+untouched. Record current-version evidence for both baseline checks. Report
+`PHASE_COMPLETED` for an intermediate verified stage with later work remaining,
+or `COMPLETE` for the completed selection once its checks pass.
+
 ## Outline
 
 1. Run `{SCRIPT}` from repo root and parse FEATURE_DIR and AVAILABLE_DOCS list. All paths must be absolute. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
@@ -73,7 +112,7 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      Check `AVAILABLE_DOCS` against the spec. If an exemption contradicts a UI
      change or a UI scenario lacks anchors, stop and return the contract to
      `__SPECKIT_COMMAND_SPECIFY__`. Preserve `N/A` for non-UI scenarios.
-   - **REQUIRED**: Read quickstart.md for UAT scenarios and expected results
+   - **REQUIRED**: Read uat.md for UAT scenarios and expected results
    - **IF EXISTS**: Read .sdd/memory/constitution.md for governance constraints
    - Do not use `plan.md`, data-model, research, or API-contract artifacts as
      authority. Task owns work decomposition; Implement owns the technical
@@ -192,22 +231,29 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
    - **Deliver `[BUILD]` tasks**: Implement the exact requirement/prototype/SC
      contract and preserve source identifiers in progress/evidence.
    - **Execute `[UAT]` tasks**:
-     - Locate the exact `UAT-*` in `quickstart.md`.
+     - Locate the exact `UAT-*` in `uat.md` and treat `uat.md` as strictly read-only.
      - Execute its preconditions, ordered actions, and observable checks
-       against the implemented feature.
-     - Set `Status` to `PASS`, `FAIL`, or `BLOCKED` only after execution.
-     - Record `Actual Result`, `Evidence`, and `Deviation`.
-     - Preserve all baseline fields verbatim: user/role, preconditions, actions,
-       expected result, requirement refs, and prototype refs.
+       against the real built product in the target environment (never
+       substitute prototypes or mock screenshots).
+     - Record execution outcomes in a separate version-bound `EVD-###`
+       (`UAT_EXECUTION`) evidence record bound to contract revision, product
+       version, environment, sample inputs, `execution_status` (`PASSED`,
+       `FAILED`, `NOT_RUN`, or `UNVERIFIABLE`), `actual_result`, and deviations.
+     - Never write `Status`, `Actual Result`, `Evidence`, `Deviation`, or
+       human signoffs into `uat.md`, and leave every baseline field verbatim.
      - Never change a frozen expectation to make a failing implementation pass.
-     - Do not treat `FAIL` or `BLOCKED` as task completion.
-     - Mark the `[UAT]` task complete only for a conclusive `PASS`; leave
-       failed/blocked work unchecked and report the exact blocker.
-     - When the evidence indicates a defect in the frozen requirement,
-       prototype, or UAT expectation rather than in the implementation,
-       stop and return the issue to `__SPECKIT_COMMAND_SPECIFY__` or
-       `__SPECKIT_COMMAND_CLARIFY__`, then regenerate the dependent tasks with
-       `__SPECKIT_COMMAND_TASKS__` before continuing.
+     - Do not treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE` (blocked
+       environment/data) as task completion.
+     - Mark the `[UAT]` task complete only when a current-version `EVD-###`
+       record establishes conclusive `PASSED` status; leave failed/blocked work
+       unchecked and report the exact blocker or missing environment/data.
+     - Leave any subjective-judgment cues flagged for human acceptance rather
+       than claiming human signoff.
+     - When the evidence indicates a defect or conflict in the frozen
+       requirement, prototype, or UAT expectation rather than in the
+       implementation, stop the affected work and report the contract conflict
+       to `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__` before
+       regenerating dependent tasks with `__SPECKIT_COMMAND_TASKS__`.
 
 7. Progress tracking and error handling:
    - Report progress after each completed task
@@ -216,10 +262,11 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      transitively depend on it (leaving them unchecked and reporting the
      upstream blocker), and continue executing remaining selected tasks whose
      dependencies are satisfied
-   - Do not convert a selected task's failure, UAT `FAIL`, or UAT `BLOCKED` into
-     completion or a checked task
+   - Do not convert a selected task's failure, UAT `FAILED`, or
+     `NOT_RUN`/`UNVERIFIABLE` block into completion or a checked task
    - Provide clear error messages with context for debugging
-   - Explain missing prerequisites or evidence gaps clearly if implementation cannot proceed
+   - Explain missing prerequisites, missing environment/data, or evidence gaps
+     clearly if implementation cannot proceed
    - **IMPORTANT** For completed tasks, make sure to mark the task off as [X] in the tasks file.
 
 8. Completion validation:
@@ -229,17 +276,18 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
      checks and report unresolved findings or verification limits.
    - A scoped run is complete only when every selected task satisfies its
      `Done when` condition; every selected `[UAT]` task must have a conclusive
-     `PASS`.
+     current-version `EVD-###` `PASSED` record.
    - If selected work is incomplete, failed, or blocked, report the invocation
      as `PARTIAL` or `BLOCKED` (or `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, or
      `NEEDS_DECISION` when paused on an explicit prerequisite, research task,
      or human choice); this is not full feature completion.
-   - Leave out-of-scope tasks and UAT entries unchanged.
-   - Check that implemented features match `spec.md`, the required UI contract (if applicable), and
-     the frozen UAT expectations in `quickstart.md`
-   - Validate that tests pass and coverage meets requirements
-   - Confirm every executed UAT has a recorded outcome and every modified
-     quickstart entry preserves its expected result and references.
+   - Leave out-of-scope tasks unchanged and preserve `uat.md` byte-for-byte
+     unchanged.
+   - Check that implemented features match `spec.md`, the required UI contract
+     (if applicable), and the frozen UAT expectations in `uat.md`.
+   - Validate that tests pass and coverage meets requirements.
+   - Confirm every executed UAT has a current-version `EVD-###` outcome record
+     without mutating `uat.md`.
 
 Note: This command assumes a complete task breakdown exists in `tasks.md`
 (owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.md` is missing or
@@ -327,6 +375,10 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
   `["approve", "reject"]` for unchecked checklists), `affected_tasks`, and
   `summary`. Apply a recorded human choice only to the question and task scope
   presented with it.
+- `SCOPE_EXCEEDED`: corrective repair would exceed its authorized findings
+  or files. Stop the affected work and report the tested product version,
+  contract revision, required scope change, `affected_tasks`, and
+  `affected_findings`. Continue only independent authorized work.
 - `PARTIAL`: some selected tasks completed while remaining selected tasks failed
   or remain blocked by unresolved upstream dependencies (`completed_tasks`,
   `remaining_tasks`, `blockers`, `summary`).
@@ -337,8 +389,8 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
 ## Completion Report
 
 Report the selected scope and final domain outcome (`COMPLETE`,
-`NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `PARTIAL`, or
-`BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
+`NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `SCOPE_EXCEEDED`,
+`PHASE_COMPLETED`, `PARTIAL`, or `BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
 work, UAT results, evidence, deviations, and any required contract revision in
 `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
 

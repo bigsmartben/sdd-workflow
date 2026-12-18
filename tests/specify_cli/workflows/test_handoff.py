@@ -374,3 +374,20 @@ class TestContracts:
         ):
             with pytest.raises(HandoffError):
                 normalize_domain_result(bad_payload)
+
+
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        ({"require_evidence": False, "evidence_optional_for": ["BLOCKED"]}, "requires"),
+        ({"evidence_optional_for": "BLOCKED"}, "distinct declared outcomes"),
+        ({"evidence_optional_for": ["UNKNOWN"]}, "distinct declared outcomes"),
+        ({"evidence_optional_for": ["BLOCKED", "BLOCKED"]}, "distinct declared outcomes"),
+    ],
+)
+def test_evidence_exemptions_require_explicit_outcome_policy(options, error):
+    from specify_cli.workflows.handoff import unsupported_step_fields
+
+    config = {"require_evidence": True, "outcomes": ["FEASIBLE", "BLOCKED"], **options}
+    errors = unsupported_step_fields(config)
+    assert any("evidence_optional_for" in item and error in item for item in errors)

@@ -14,7 +14,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Goal
 
 Close the gap between the frozen `spec.md`, `prototype.html`, and
-`quickstart.md` contract, the Constitution principles and system boundaries,
+`uat.md` contract, the Constitution principles and system boundaries,
 plus `tasks.md` and what the codebase currently implements. Assess the current
 state, determine which requirements, success criteria, prototype anchors, UAT
 outcomes, Constitution obligations, system/subsystem/component boundaries, and
@@ -35,7 +35,7 @@ preselecting the implementation technique, file path, or internal class design.
 **APPEND-ONLY, NEVER REWRITE**: The command's **only** write is appending a new
 `## Phase N: Convergence` section to `tasks.md`. It MUST NOT:
 
-- modify the frozen `spec.md`, `prototype.html`, or `quickstart.md` contract
+- modify the frozen `spec.md`, `prototype.html`, or `uat.md` contract
   or its UAT expectations in any way;
 - rewrite, renumber, reorder, or delete any existing task (including tasks from a prior
   Convergence phase);
@@ -63,6 +63,18 @@ silently satisfy only one side. If the constitution is an unfilled template,
 skip constitution checks gracefully rather than failing. Do not treat an open
 boundary decision as an approved rule.
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. On validation failure, report
+`BLOCKED` without changing files. Use the returned `TASKS`, `AUTHORIZATION`,
+`BASELINES`, and `CONTRACTS` in place of Feature setup. Assess the selected
+migration stages against their approved scope, observable behavior, architecture
+targets and current-version evidence. Apply the append-only task and deduplication
+rules below to the returned `TASKS` path. Leave the Feature pointer, contracts
+and code untouched. Report any unresolved authority or evidence gap before
+claiming convergence.
+
 ## Execution Steps
 
 ### 1. Initialize Convergence Context
@@ -71,7 +83,7 @@ Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_
 
 - SPEC = FEATURE_DIR/spec.md
 - PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
-- QUICKSTART = FEATURE_DIR/quickstart.md
+- UAT = FEATURE_DIR/uat.md
 - TASKS = FEATURE_DIR/tasks.md
 - CONSTITUTION = `/memory/constitution.md` (if present)
 If the frozen contract or `tasks.md` is missing, STOP with a clear, actionable
@@ -99,9 +111,10 @@ Load only the minimal necessary context from each artifact:
 
 - Exact `data-spec-ref` anchors and visible/state behavior
 
-**From quickstart.md:**
+**From uat.md and separate EVD-### records:**
 
-- UAT IDs, expected results, source references, and recorded execution fields
+- UAT IDs, expected results, pass criteria, and source references from read-only `uat.md`
+- Separate current-version `EVD-###` (`UAT_EXECUTION`, `REGRESSION_CHECK`) evidence records
 
 **From tasks.md:**
 
@@ -189,10 +202,12 @@ new corrective `[BUILD]` task rather than changing the old task.
 
 **Edge cases:**
 
-- Treat every `PENDING`, `FAIL`, or `BLOCKED` UAT as remaining work even when its
-  task checkbox is checked. Treat `PASS` as evidence only when the Actual Result
-  and Evidence fields are populated and remain consistent with the frozen
-  Expected Result. Never rewrite the UAT baseline in Converge.
+- Treat every UAT lacking a current-version `PASSED` `EVD-###`
+  (`UAT_EXECUTION`) record — or recording `FAILED`, `NOT_RUN`, or
+  `UNVERIFIABLE` evidence — as remaining work even when its task checkbox is
+  checked. Treat `PASSED` as evidence only when bound to the current contract
+  revision and product version and consistent with the frozen Expected Result
+  and Pass Criteria in `uat.md`. Never rewrite the UAT baseline in Converge.
 - Never append a new `[UAT]` task. Reuse the exactly one existing `[UAT]` task
   for a `UAT-*`; a `FAIL` or `BLOCKED` result may justify one or more `[BUILD]`
   remediation tasks, followed by re-execution of that original `[UAT]` task.
@@ -315,5 +330,8 @@ start or advance a workflow run, or emit routing fields (`next_skill`,
   without appending duplicate Convergence tasks.
 - `CONVERGED` (`converged`): report zero remaining gaps against the frozen
   Specify contract, Constitution principles and boundaries, and `tasks.md`.
+- `CONTRACT_CONFLICT`: approved `spec.md`, `prototype.html`, `uat.md`, or
+  Constitution contain conflicting rules blocking correctness judgment; stop
+  affected assessment without guessing corrective tasks.
 - `BLOCKED`: prerequisite contract artifacts or `tasks.md` are missing or
   structurally invalid.

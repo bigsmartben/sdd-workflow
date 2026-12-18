@@ -92,7 +92,7 @@ agreement; it does not guarantee that the deployed provider still supports it.
    authoritative contract's exact version and accessible content along with the
    relevant product contract. Do not assume that a link makes another
    repository's files available. Each project owns its local `spec.md`,
-   `quickstart.md`, `tasks.md` and, for UI changes, `prototype.html`. Reference
+   `uat.md`, `tasks.md` and, for UI changes, `prototype.html`. Reference
    the external agreement instead of copying another project's technical records.
 4. **Agree on and verify the technical contract during Implement.** The
    provider-side Implement phase drafts or updates the authoritative technical
@@ -101,11 +101,11 @@ agreement; it does not guarantee that the deployed provider still supports it.
    work packages. Consumer tests against mocks are useful but do not establish
    that the real provider conforms.
 5. **Implement and validate each side.** Use `sdd-implement` in each
-   project, then run the agreed checks and mapped UAT scenarios. Implement
-   updates only `Status`, `Actual Result`, `Evidence`, and `Deviation` in the
-   matching UAT entries. If execution reveals a missing or conflicting product
-   obligation, revise the frozen contract and regenerate affected Task
-   packages; do not privately change only a copied schema.
+   project, then run the agreed checks and mapped UAT scenarios against the
+   real build into separate `EVD-###` evidence records while keeping `uat.md`
+   unchanged. If execution reveals a missing or conflicting product obligation,
+   revise the frozen contract and regenerate affected Task packages; do not
+   privately change only a copied schema.
 6. **Release compatible implementations.** Track which deployed component
    versions support which contract versions. Sequence rollout and rollback
    around those dependencies. For breaking changes, agree on a migration and

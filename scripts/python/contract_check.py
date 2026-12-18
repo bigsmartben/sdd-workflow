@@ -47,19 +47,6 @@ ROUTING_OUTCOME_PREFIX_RE = re.compile(r"^(?:CALL|INVOKE|GOTO|RUN)_")
 FORBIDDEN_ROUTING_KEYS = frozenset(
     {"next_skill", "next_command", "next_step", "dispatch", "invoke", "target_skill"}
 )
-FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
-    {
-        "status",
-        "execution_status",
-        "actual_result",
-        "evidence",
-        "evidence_refs",
-        "deviation",
-        "signoff",
-        "verdict",
-        "executed_at",
-    }
-)
 CONTRACT_LIFECYCLE_STATES = frozenset(
     {"DRAFT", "IN_REVIEW", "APPROVED", "SUPERSEDED", "ABANDONED"}
 )
@@ -112,16 +99,13 @@ SCENARIO_OUTCOMES: dict[str, frozenset[str]] = {
         {"CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"}
     ),
     "deliver": frozenset(
-        {"READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
+        {"READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "CONTRACT_CONFLICT", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
     "accept": frozenset(
         {"VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
     "refactor": frozenset(
-        {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
-    ),
-    "govern": frozenset(
-        {"RATIFIED", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED"}
+        {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
 }
 CONCLUSIVE_OUTCOMES = frozenset(
@@ -134,10 +118,11 @@ CONCLUSIVE_OUTCOMES = frozenset(
         "VERIFIED",
         "CONTRACT_APPROVED",
         "REFACTOR_VERIFIED",
+        "ALREADY_SATISFIED",
     }
 )
 FINDING_NATURES = frozenset(
-    {"MISSING", "DEFECT", "SPEC_CONFORMING", "UNSPECIFIED", "CONTRACT_CONFLICT", "ENVIRONMENT"}
+    {"MISSING", "DEFECT", "SPEC_CONFORMING", "UNSPECIFIED", "CONTRACT_CONFLICT", "ENVIRONMENT", "PENDING"}
 )
 REPRODUCTION_EVIDENCES = frozenset({"REPORTED", "REPRODUCED", "NOT_REPRODUCED", "BLOCKED"})
 FINDING_DISPOSITIONS = frozenset(
@@ -352,6 +337,16 @@ def _check_markdown_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
+    from common import uat_execution_fields
+
+    for line_no, field in uat_execution_fields(text):
+        violations.append(
+            _violation(
+                "UAT_CONTAINS_EXECUTION_STATE",
+                f"{path_label}:{line_no}",
+                f"UAT expectation file must not declare execution/signoff field {field!r}.",
+            )
+        )
     seen_uats: set[str] = set()
     current_uat: str | None = None
     body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
@@ -383,15 +378,6 @@ def _check_markdown_uat(
             continue
         key = field["name"].strip().lower().replace(" ", "_")
         val = field["value"].strip()
-        if key in FORBIDDEN_UAT_EXECUTION_FIELDS or key in {"baseline_status", "signoff_decision", "actual_results"}:
-            violations.append(
-                _violation(
-                    "UAT_CONTAINS_EXECUTION_STATE",
-                    f"{path_label}:{line_no}",
-                    f"UAT expectation file must not declare execution/signoff field {field['name']!r} (value: {val!r}).",
-                )
-            )
-            continue
         if current_uat and key == "requirement_refs":
             refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
             known = contract_ids["stories"] | contract_ids["requirements"] | contract_ids["success_criteria"]
@@ -435,6 +421,8 @@ def _check_json_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
+    from common import FORBIDDEN_UAT_EXECUTION_FIELDS
+
     seen_uats: set[str] = set()
     if not isinstance(uat_data, dict):
         violations.append(_violation("INVALID_UAT_SCHEMA", path_label, "UAT payload must be a JSON object."))
@@ -1140,6 +1128,7 @@ def check_evidence(
     require_runnable_demo: bool = False,
     check_promotion: bool = False,
     verify_files: bool = True,
+    verify_source_digests: bool = True,
 ) -> dict[str, Any]:
     """Validate and evaluate evidence reusability without inspecting producer identity."""
     violations: list[dict[str, str]] = []
@@ -1208,7 +1197,7 @@ def check_evidence(
                     mismatch_code="STALE_EVIDENCE",
                 )
             src_digests = binding.get("source_digests")
-            if isinstance(src_digests, dict) and src_digests:
+            if verify_source_digests and isinstance(src_digests, dict) and src_digests:
                 _verify_digests_map(
                     project_root,
                     src_digests,
@@ -1386,6 +1375,14 @@ def _validate_finding_3d(finding: Any, path_prefix: str, violations: list[dict[s
         violations.append(_violation("INVALID_REPRODUCTION_EVIDENCE", f"{path_prefix}.reproduction_evidence", f"Invalid reproduction_evidence: {repro!r}."))
     if disp not in FINDING_DISPOSITIONS:
         violations.append(_violation("INVALID_FINDING_DISPOSITION", f"{path_prefix}.disposition", f"Invalid disposition: {disp!r}."))
+    if nature == "PENDING" and (repro not in {"NOT_REPRODUCED", "BLOCKED"} or disp not in {"CLARIFY", "DEFER"}):
+        violations.append(
+            _violation(
+                "INVALID_PENDING_FINDING",
+                path_prefix,
+                f"Pending finding {fid!r} requires NOT_REPRODUCED or BLOCKED evidence and a CLARIFY or DEFER disposition.",
+            )
+        )
     if repro == "NOT_REPRODUCED" and disp == "FIX":
         violations.append(_violation("FIX_WITHOUT_REPRODUCTION", path_prefix, f"Finding {fid!r} cannot have disposition='FIX' when NOT_REPRODUCED."))
     if nature == "SPEC_CONFORMING" and disp == "FIX":
@@ -1520,7 +1517,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
                 for v in dec_res["violations"]:
                     violations.append(_violation("UNVERIFIED_CONTRACT_APPROVAL", f"human_decision.{v['path']}", v["message"]))
 
-    if outcome == "REFACTOR_VERIFIED":
+    if outcome in {"REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         scope = domain_result.get("scope")
         refactor_id = scope.get("object_id") if isinstance(scope, dict) else None
         if not _has_bound_refactor_evidence(
@@ -1530,7 +1527,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
                 _violation(
                     "INCOMPLETE_REFACTOR_EVIDENCE",
                     "evidence_records",
-                    "REFACTOR_VERIFIED requires linked passing behavior and target evidence for scope.object_id and product_version.",
+                    f"{outcome} requires linked passing behavior and target evidence for scope.object_id and product_version.",
                 )
             )
 
@@ -2044,4 +2041,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
     raise SystemExit(main())

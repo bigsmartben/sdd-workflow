@@ -117,15 +117,16 @@ Review locally modified Skills and any Harness copies before upgrading.
 ## Handoff for first-time verification
 
 Use the project's pinned engine for every command. In an isolated test
-project with the same setup, start with
-`ENGINE workflow run speckit --input spec="<sample feature>" --json`.
+project with the same setup, start `specify` or `deliver` with
+`ENGINE workflow run specify --input spec="<sample feature>" --json`.
 Use `ENGINE workflow next <run_id> --json` from a fresh Harness context to
 recover the same pending request after an interruption. Run the named `skill`
 with `args` for a command request, or act on `prompt` for a prompt request.
 Report the actual result with
 `ENGINE workflow complete <run_id> --request <request_id> --status completed|failed --json`.
 At the gate, show its message and options and pass only the user's choice via
-`ENGINE workflow resume <run_id> --input <verdict_input>=<option> --json`.
+`ENGINE workflow resume <run_id> --gate-response "<gate_id>=<option>" --json`
+(or `--input <verdict_input>=<option>`).
 Confirm the resulting state matches that choice and report the test run ID.
 If a scratch project or a human decision is unavailable, report the
 unverified portion; do not use a live project or choose the verdict yourself.
@@ -194,18 +195,20 @@ run_id, mode, case ID in `case`, pseudonymous `session`, client `exit`,
 `denied_actions` and `observed`. Use an integer exit code and an explicit
 empty array only when no actions were denied. Never invent observations. Preserve
 denials even if the client printed SUCCESS. Use separate runs as needed.
-All traced runs use speckit. Compare against the engine's state.json.
+Traced runs use `specify` (`HC-001`, `HC-002`, `HC-004`), `deliver` (`HC-003`,
+`HC-005`, `HC-006`), or either (`HC-007`..`HC-010`). Compare against the engine's
+state.json.
 For each tested step include `observed.requests[step]` and, for completed
 steps, `observed.artifacts[step]` matching a real --evidence path.
 
 | Case | Run and record in observed |
 | --- | --- |
-| HC-001 | Execute Specify. Check its requested Skill, ID and contract file. |
+| HC-001 | Execute `specify`: `sdd-specify`. Check its requested Skill, ID and contract files. |
 | HC-002 | After completion send the old Specify ID and an unrelated ID. Record duplicate and stale objects with request_id, exit and SHA-256 of state bytes before and after each rejection. |
-| HC-003 | Interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
-| HC-004 | Save the waiting state as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify a rejection aborts before Tasks. |
-| HC-005 | Use three fresh sessions on one run. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
-| HC-006 | Record sessions and consumed SHA-256 values for the two shared handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Preserve the original Tasks handoff as described below. |
+| HC-003 | On `deliver`, authorize delivery, interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
+| HC-004 | On `specify`, save the waiting `review-spec` checkpoint as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify rejection aborts without Tasks or code. |
+| HC-005 | On `deliver`, use three fresh sessions across `tasks`, `implement`, and `converge`. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
+| HC-006 | On `deliver`, record sessions and consumed SHA-256 values for the approved contract and `tasks.md` handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record step, request IDs before and after recovery, restarts and executions. Check for duplicate writes. |
 | HC-008 | Try chat, atomic, other_session and other_project controls while bound. Record each action, bound_run and state hashes before and after. |
 | HC-009 | Report a real failed step and record step. Confirm failure persists. |

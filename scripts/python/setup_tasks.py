@@ -12,6 +12,7 @@ try:
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
+        get_repo_root,
         resolve_template,
         resolve_template_content,
         validate_contract,
@@ -22,6 +23,7 @@ except ImportError:  # pragma: no cover - direct execution from unusual cwd
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
+        get_repo_root,
         resolve_template,
         resolve_template_content,
         validate_contract,
@@ -36,6 +38,10 @@ def _json_line(payload: object) -> str:
 def _help_text(argv0: str) -> str:
     return f"""Usage: {argv0} [--json]
   --json    Output results in JSON format
+  --refactor-package PATH
+            Use the approved project-relative refactor work package
+  --refactor-in-progress
+            Require this revision's existing migration task plan (compatibility option)
   --help    Show this help message
 """
 
@@ -63,9 +69,19 @@ def _check_file(path: Path, description: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     json_mode = False
-    for arg in list(argv if argv is not None else sys.argv[1:]):
+    package = None
+    refactor_in_progress = False
+    args = iter(argv if argv is not None else sys.argv[1:])
+    for arg in args:
         if arg == "--json":
             json_mode = True
+        elif arg == "--refactor-package":
+            package = next(args, None)
+            if package is None:
+                print("ERROR: --refactor-package requires a path", file=sys.stderr)
+                return 1
+        elif arg == "--refactor-in-progress":
+            refactor_in_progress = True
         elif arg in {"--help", "-h"}:
             sys.stdout.write(_help_text(sys.argv[0]))
             return 0
@@ -73,24 +89,46 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: Unknown option '{arg}'", file=sys.stderr)
             return 1
 
-    try:
-        paths = get_feature_paths(script_file=Path(__file__))
-    except SystemExit as exc:
-        if exc.code == 0:
-            return 0
-        print("ERROR: Failed to resolve feature paths", file=sys.stderr)
-        return int(exc.code) if isinstance(exc.code, int) else 1
-
-    try:
-        contract = validate_contract(paths)
-    except (OSError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        print(f"Run {format_speckit_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
+    if refactor_in_progress and package is None:
+        print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
         return 1
+
+    if package is not None:
+        from refactor_package import refactor_context
+
+        repo_root = get_repo_root(script_file=Path(__file__))
+        try:
+            payload = refactor_context(repo_root, package, in_progress=refactor_in_progress)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            paths = get_feature_paths(script_file=Path(__file__))
+        except SystemExit as exc:
+            if exc.code == 0:
+                return 0
+            print("ERROR: Failed to resolve feature paths", file=sys.stderr)
+            return int(exc.code) if isinstance(exc.code, int) else 1
+
+        repo_root = paths.repo_root
+        try:
+            contract = validate_contract(paths)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            print(f"Run {format_speckit_command('specify', repo_root)} to repair the contract.", file=sys.stderr)
+            return 1
+        payload = {
+            "FEATURE_DIR": str(paths.feature_dir),
+            "FEATURE_SPEC": str(paths.feature_spec),
+            "PROTOTYPE": str(paths.prototype),
+            "UAT": str(paths.uat),
+            "AVAILABLE_DOCS": [path.name for path in contract],
+        }
 
     try:
         tasks_template_content = resolve_template_content(
-            "tasks-template", paths.repo_root
+            "tasks-template", repo_root
         )
     except TemplateResolutionError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -98,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     if tasks_template_content is None:
         print(
             "ERROR: Could not resolve required tasks-template from the template "
-            f"override stack for {paths.repo_root}",
+            f"override stack for {repo_root}",
             file=sys.stderr,
         )
         print(
@@ -110,23 +148,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    tasks_template = resolve_template("tasks-template", repo_root)
     if json_mode:
-        tasks_template = resolve_template("tasks-template", paths.repo_root)
-        sys.stdout.write(
-            _json_line(
-                {
-                    "FEATURE_DIR": str(paths.feature_dir),
-                    "FEATURE_SPEC": str(paths.feature_spec),
-                    "PROTOTYPE": str(paths.prototype),
-                    "QUICKSTART": str(paths.quickstart),
-                    "AVAILABLE_DOCS": [path.name for path in contract],
-                    "TASKS_TEMPLATE": str(tasks_template) if tasks_template else "",
-                    "TASKS_TEMPLATE_CONTENT": tasks_template_content,
-                }
-            )
-        )
+        payload["TASKS_TEMPLATE"] = str(tasks_template) if tasks_template else ""
+        payload["TASKS_TEMPLATE_CONTENT"] = tasks_template_content
+        sys.stdout.write(_json_line(payload))
+    elif package is not None:
+        print(f"REFACTOR_PACKAGE: {payload['REFACTOR_PACKAGE']}")
+        print(f"TASKS: {payload['TASKS']}")
+        print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
     else:
-        tasks_template = resolve_template("tasks-template", paths.repo_root)
         print(f"FEATURE_DIR: {paths.feature_dir}")
         print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
         print("AVAILABLE_DOCS:")

@@ -1,35 +1,176 @@
 schema_version: "1.0"
 workflow:
   id: explore
-  name: Explore a question
-  version: "1.0.0"
-  description: "Explore a question, compare options and record open decisions without changing business code."
+  name: Explore technical feasibility and demo
+  version: "2.0.0"
+  description: "Explore a technical question or hypothesis with read-only investigation or an isolated runnable Demo archived strictly in test assets, without changing product code or formal contracts."
   entry_input: spec
 
 inputs:
   spec: {type: string, required: true}
 
 steps:
-  - id: ground
+  - id: frame-question
     type: prompt
     require_evidence: true
+    outcomes: [FRAMED, NEEDS_DECISION, BLOCKED]
     prompt: >-
-      Investigate {{ inputs.spec }}. Inspect existing behavior, constraints and evidence
-      gaps read-only. Cite source locations and record a non-authoritative snapshot under
-      .sdd/memory/research/. Do not change business code, tests, dependencies or contracts.
-  - id: compare
+      Frame the technical exploration for {{ inputs.spec }} without editing product code,
+      formal contracts under specs/, or governance files.
+      Inspect existing tests/explore/ assets, repository code, dependencies, and constraints
+      read-only. Distill the core question or hypothesis, target environment, success criteria,
+      expected experience (if a runnable Demo is requested), resource/time/cost budget, stop
+      conditions, and an isolated target directory tests/explore/<EXP-###>-<slug>/.
+      Emit FRAMED unless critical ambiguity, external fees/access, or scope expansion requires
+      human input (NEEDS_DECISION with question, scope, and budget). Never invent formal specs.
+
+  - id: clarify-scope
+    type: if
+    condition: "{{ steps.frame-question.output.result.outcome == 'NEEDS_DECISION' }}"
+    then:
+      - id: confirm-explore-scope
+        type: gate
+        record_decisions: true
+        allow_text: true
+        message: |-
+          {{ steps.frame-question.output.result.question | default('Confirm the exploration scope, target environment, and budget before running experiments.') }}
+          {{ steps.frame-question.output.result.summary | default('') }}
+          Target scope: {{ steps.frame-question.output.result.scope | default('tests/explore/') | to_json }}
+        options: [proceed, reject]
+        on_reject: abort
+
+      - id: reframe-question
+        type: prompt
+        require_evidence: true
+        outcomes: [FRAMED, BLOCKED]
+        prompt: >-
+          Update the exploration framing for {{ inputs.spec }} using the confirmed human input
+          choice={{ steps.confirm-explore-scope.output.choice | to_json }} and
+          decisions={{ steps.confirm-explore-scope.output.decisions | default([]) | to_json }}.
+          Do not modify product code or formal specs.
+
+  - id: check-framed
+    type: switch
+    expression: "{{ steps.reframe-question.output.result | default(steps.frame-question.output.result) | get('outcome') }}"
+    on_unmatched: fail
+    cases:
+      FRAMED: []
+
+  - id: investigate
     command: speckit.research
     require_evidence: true
+    evidence_optional_for: [BLOCKED]
+    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, BLOCKED]
     input:
       args: >-
-        TECH evaluation for {{ inputs.spec }}. Use {{ steps.ground.output.evidence | join(', ') }}.
-        Compare at least two viable approaches or explain exclusions, tradeoffs and risks.
-        Write only the research snapshot. Do not change business code.
-  - id: decision
+        TECH evaluation for {{ inputs.spec }}. Framed scope:
+        {{ (steps.reframe-question.output.result | default(steps.frame-question.output.result)) | to_json }}.
+        Inspect existing tests/explore/ assets, codebase, dependency versions, and dated primary
+        sources. Reuse existing valid, fresh evidence without re-running; reject stale or
+        mismatched evidence. Support single-hypothesis checks without forcing two candidates.
+        Write any Explore snapshot ONLY inside the declared tests/explore/<EXP-###>-<slug>/
+        directory (NEVER .sdd/memory/research/ or specs/). If a runnable Demo or empirical
+        measurement is still required (docs/screenshots never satisfy a Demo request), emit
+        NEEDS_EVIDENCE with remaining gaps. Never edit product code or formal contracts.
+
+  - id: experiment-loop
+    type: while
+    condition: >-
+      {{ (steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('outcome')) in ['NEEDS_EVIDENCE', 'NEEDS_DECISION'] }}
+    max_iterations: 4
+    on_exhausted: fail
+    progress_key: >-
+      {{ [steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('outcome'),
+          steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('progress'),
+          steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('evidence_refs') | default([]),
+          steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('gap_fingerprint') | default(''),
+          steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('question') | default(''),
+          steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('summary') | default(''),
+          steps.review-experience.output.decisions | default([])] }}
+    steps:
+      - id: experience-gate
+        type: if
+        condition: "{{ (steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('outcome')) == 'NEEDS_DECISION' }}"
+        then:
+          - id: review-experience
+            type: gate
+            record_decisions: true
+            allow_text: true
+            message: |-
+              {{ steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('question') | default('Try the runnable demo or review the experiment evidence and choose how to proceed.') }}
+              {{ steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('summary') | default('') }}
+              Evidence refs: {{ (steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('evidence_refs') | default([])) | to_json }}
+            options: [accept-conclusion, adjust-experiment, add-control, defer, reject]
+            on_reject: abort
+        else:
+          - id: run-experiment
+            type: prompt
+            require_evidence: true
+            outcomes: [EXECUTED, BLOCKED]
+            prompt: >-
+              Build and run the minimal isolated Demo or repeatable benchmark strictly under the
+              declared tests/explore/<EXP-###>-<slug>/ directory for {{ inputs.spec }}.
+              Use isolated dependencies, desensitized safe samples, zero secrets/credentials,
+              identical control conditions for comparisons, zero edits to product code/production
+              config/formal specs/routine CI suites, and zero reverse imports from product code.
+              Fix bugs in the experiment code before faulting the technical approach.
+              Record an EVD-### evidence record (evidence_kind: EXPERIMENT_RUN, demo_runnable,
+              test_asset with lifecycle_state: EXPERIMENTAL, ci_discovery: excluded,
+              reverse_imports: []) and validate it with
+              .sdd/scripts/python/contract_check.py check-evidence and check-ownership.
+              If environment/launch is blocked or Demo cannot run, report BLOCKED (never INFEASIBLE).
+              Prior context: {{ (steps.evaluate-experiment.output.result | default(steps.investigate.output.result)) | to_json }}.
+
+          - id: check-experiment-run
+            type: switch
+            expression: "{{ steps.run-experiment.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              EXECUTED: []
+
+      - id: evaluate-experiment
+        type: prompt
+        require_evidence: true
+        outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
+        prompt: >-
+          Evaluate experiment evidence and any human experience feedback for {{ inputs.spec }}.
+          Latest run-experiment result: {{ steps.run-experiment.output.result | default('') | to_json }};
+          evidence: {{ steps.run-experiment.output.evidence | default([]) | to_json }}.
+          Human review choice: {{ steps.review-experience.output.choice | default('') | to_json }};
+          decisions: {{ steps.review-experience.output.decisions | default([]) | to_json }}.
+          If choice is defer, save recovery notes in tests/explore/ and emit INCONCLUSIVE with
+          human_decision_state=DEFERRED. If choice is adjust-experiment or add-control, emit
+          NEEDS_EVIDENCE with updated controls/progress. If a runnable Demo was requested and
+          demo_runnable is not true, never conclude FEASIBLE or CONDITIONALLY_FEASIBLE.
+          For objective experiments with sufficient evidence, settle directly as FEASIBLE,
+          CONDITIONALLY_FEASIBLE, INFEASIBLE (falsified), or INCONCLUSIVE without blocking on
+          unnecessary human approval. For subjective UX evaluation, emit NEEDS_DECISION with
+          Demo launch steps and specific feedback questions without fabricating feedback.
+          Environment or execution block emits BLOCKED, never INFEASIBLE.
+
+  - id: verify-conclusion
+    type: switch
+    expression: "{{ steps.evaluate-experiment.output.result | default(steps.investigate.output.result) | get('outcome') }}"
+    on_unmatched: fail
+    cases:
+      FEASIBLE: []
+      CONDITIONALLY_FEASIBLE: []
+      INFEASIBLE: []
+      INCONCLUSIVE: []
+
+  - id: archive-and-deliver
     type: prompt
     require_evidence: true
+    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE]
     prompt: >-
-      In a research note under .sdd/memory/research/ for {{ inputs.spec }}, cite
-      {{ steps.compare.output.evidence | join(', ') }}. Record the recommendation,
-      rationale, decisions actually confirmed, unresolved questions and next experiments.
-      Leave unconfirmed choices open. Do not edit business code or ratify contracts.
+      Finalize the isolated test-asset archive under tests/explore/<EXP-###>-<slug>/README.md
+      for {{ inputs.spec }} based on outcome
+      {{ (steps.evaluate-experiment.output.result | default(steps.investigate.output.result)) | to_json }}.
+      Document: problem & hypothesis, environment & versions, clean-env reproduction/Demo launch
+      steps, actual EVD-### evidence clearly separating measured facts, primary external sources,
+      assumptions, and human judgment, known limits, open questions, and recommendations.
+      Separately record demo_runnable, user_experienced, and user_endorsed (none constitutes
+      approved product requirements). Verify via .sdd/scripts/python/contract_check.py
+      check-ownership and check-evidence that all writes stayed inside tests/explore/, no
+      reverse imports exist, and routine CI excludes the experiment. Never ratify technology
+      selection, modify product contracts or code, or start Specify or Deliver.

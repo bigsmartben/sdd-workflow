@@ -25,7 +25,7 @@ def repo(tmp_path):
     write_feature_json(project)
     feature = project / "specs" / "001-my-feature"
     feature.mkdir(parents=True)
-    for name in ("spec.md", "prototype.html", "quickstart.md"):
+    for name in ("spec.md", "prototype.html", "uat.md"):
         (feature / name).write_text("Content", encoding="utf-8")
     template = project / ".sdd" / "templates" / "tasks-template.md"
     template.parent.mkdir()
@@ -65,7 +65,7 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
     assert Path(payload["FEATURE_DIR"]) == feature
     assert Path(payload["TASKS_TEMPLATE"]) == template
     assert payload["TASKS_TEMPLATE_CONTENT"] == template.read_bytes().decode("utf-8")
-    assert payload["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "quickstart.md"]
+    assert payload["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "uat.md"]
     assert {path: path.read_bytes() for path in feature.iterdir()} == before
 
 
@@ -85,7 +85,7 @@ def test_replanning_setup_preserves_existing_research_and_selection(repo):
     for _ in range(2):
         result = invoke(repo, "--json")
         assert result.returncode == 0, result.stderr
-        assert json_stdout(result)["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "quickstart.md"]
+        assert json_stdout(result)["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "uat.md"]
         assert {p: p.read_bytes() for p in feature.rglob("*") if p.is_file()} == before
 
 
@@ -96,7 +96,7 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     spec = Path(json_stdout(created)["SPEC_FILE"])
     feature = spec.parent
     (feature / "prototype.html").write_text("<!doctype html>\n", encoding="utf-8")
-    (feature / "quickstart.md").write_text("# UAT\n", encoding="utf-8")
+    (feature / "uat.md").write_text("# UAT\n", encoding="utf-8")
 
     # create-new-feature copies the template. Specify must make the decision.
     pending = invoke(tmp_path, "--json")
@@ -119,7 +119,7 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     [
         ("specs/001-my-feature/spec.md", "spec.md not found"),
         ("specs/001-my-feature/prototype.html", "prototype.html not found"),
-        ("specs/001-my-feature/quickstart.md", "quickstart.md not found"),
+        ("specs/001-my-feature/uat.md", "uat.md not found"),
         (".sdd/templates/tasks-template.md", "tasks-template"),
         (".sdd/feature.json", "Feature directory not found"),
     ],
@@ -158,5 +158,5 @@ def test_text_output_remains_readable_on_legacy_code_page(repo):
 
     assert result.returncode == 0, result.stderr
     assert not result.stderr
-    for doc in ("spec.md", "prototype.html", "quickstart.md"):
+    for doc in ("spec.md", "prototype.html", "uat.md"):
         assert f"[OK] {doc}" in result.stdout

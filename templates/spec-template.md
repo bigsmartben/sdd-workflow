@@ -4,7 +4,12 @@
 
 **Created**: [DATE]
 
-**Status**: Draft
+<!-- Lifecycle state: DRAFT | IN_REVIEW | APPROVED | SUPERSEDED | ABANDONED -->
+**Status**: DRAFT
+
+**Revision**: v1
+
+**Mode**: [CREATE | REVISE | BASELINE]
 
 **Input**: User description: "$ARGUMENTS"
 
@@ -27,16 +32,18 @@
 
 | Requirement | Prototype Reference | Covered Behavior / State |
 |-------------|---------------------|--------------------------|
-| [US1 / FR-001] | [data-spec-ref] | [What is fixed by the prototype] |
+| [US1 / FR-###] | [data-spec-ref] | [What is fixed by the prototype] |
 
 ## User Acceptance Contract *(mandatory)*
 
-- **Acceptance baseline**: [quickstart.md](./quickstart.md)
-- The baseline defines stable `UAT-*` scenarios before implementation.
+- **Acceptance baseline**: [uat.md](./uat.md)
+- The expectation-only baseline defines stable `UAT-*` scenarios before
+  implementation.
 - Every UAT must map to one or more requirements. Scenarios exercising the UI
   contract must cite exact `data-spec-ref` values. Others use `N/A` for prototype refs.
-- UAT scenarios are initially `PENDING`; this specification phase does not
-  execute or record acceptance results.
+- `uat.md` contains expectations and pass criteria only; this specification phase
+  does not execute acceptance tests or record status, actual results, evidence,
+  deviations, or human signoffs in `uat.md`.
 
 ## User Scenarios & Testing *(mandatory)*
 

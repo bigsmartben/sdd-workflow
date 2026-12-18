@@ -2,7 +2,7 @@
 
 This reference defines the shared artifact, authorization, state, and evidence
 contracts for SDD Workflow's five target scenarios (`explore`, `specify`,
-`deliver`, `accept`, `refactor`) and `govern`. All rules are backed by the
+`deliver`, `accept`, `refactor`). All rules are backed by the
 JSON definitions in `.sdd/contracts/` and checked deterministically by
 `.sdd/scripts/python/contract_check.py`.
 
@@ -122,7 +122,7 @@ Step outcomes separate three orthogonal axes:
 
 1. **Engine execution status**: `completed` or `failed` (`contracts/step-outcome.schema.json`).
 2. **Domain outcome** (`result.outcome`): factual state per scenario (`explore`,
-   `specify`, `deliver`, `accept`, `refactor`, `govern`), never encoding routing
+   `specify`, `deliver`, `accept`, `refactor`), never encoding routing
    verbs (`CALL_*`, `INVOKE_*`, `GOTO_*`, `RUN_*`) or routing keys.
 3. **Human decision state**: `NOT_REQUIRED`, `PENDING`, `APPROVED`,
    `PARTIAL_APPROVED`, `REJECTED`, `REQUEST_CHANGES`, `DEFERRED`, `ABANDONED`,
@@ -143,10 +143,13 @@ Legal and enforced rules in `contracts/scenario-state.schema.json`:
   `side_effects` entries with `status == "unknown"` flag
   `requires_side_effect_verification: true` before replay.
 - Accept findings separate `finding_nature` (`MISSING`, `DEFECT`,
-  `SPEC_CONFORMING`, `UNSPECIFIED`, `CONTRACT_CONFLICT`, `ENVIRONMENT`),
-  `reproduction_evidence` (`REPORTED`, `REPRODUCED`, `NOT_REPRODUCED`,
-  `BLOCKED`), and `disposition` (`FIX`, `CHANGE_REQUEST`, `CLARIFY`,
-  `ENVIRONMENT_ACTION`, `DEFER`, `NO_CHANGE`).
+  `SPEC_CONFORMING`, `UNSPECIFIED`, `CONTRACT_CONFLICT`, `ENVIRONMENT`,
+  `PENDING`), `reproduction_evidence` (`REPORTED`, `REPRODUCED`,
+  `NOT_REPRODUCED`, `BLOCKED`), and `disposition` (`FIX`,
+  `CHANGE_REQUEST`, `CLARIFY`, `ENVIRONMENT_ACTION`, `DEFER`, `NO_CHANGE`).
+  A `PENDING` nature requires `NOT_REPRODUCED` or `BLOCKED` evidence and
+  a `CLARIFY` or `DEFER` disposition. Keep pending findings outside the
+  fix scope and verify the separate human `FIX_AUTHORIZATION` for each fix.
 
 ## 6. Evidence Contract and Shared Verification Evaluation
 
@@ -157,9 +160,9 @@ digests), `environment` (`contains_sensitive_data: false`), `input`, `method`,
 experiments only, `NOT_RUN`, `UNVERIFIABLE`), and `actual_result`. Consumers
 validate structure, freshness, and binding identically regardless of `producer`.
 Defect regression fixes require `before_after` (`FAILED` -> `PASSED` under
-`comparable_conditions: true`). For `REFACTOR_VERIFIED`, both the linked
-`BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be `PASSED` and match the
-refactor ID and product version under verification. A state declares these
+`comparable_conditions: true`). For `REFACTOR_VERIFIED` and `PHASE_COMPLETED`,
+both the linked `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` must be
+`PASSED` and match the refactor ID and product version under verification. A state declares these
 with `domain_result.scope.object_id` and `product_version` and links the
 records in `domain_result.evidence_refs`. A traceability bundle uses each
 refactor's `refactor_id`, `product_version`, and `evidence_ids`.
@@ -174,6 +177,45 @@ execution in Deliver, reproduction and root-cause verification in Accept, and
 equivalence/target judgment in Refactor) stay inside existing vertical
 capabilities and workflow steps rather than pre-creating an extra `sdd-verify`
 Skill before `#39`/`#40`/`#42` execute.
+
+## Refactor Work Package
+
+For a cross-module refactor, prepare `refactors/<REF-###>/<vN>/work-package.json`
+before human approval. Use these fields to bind migration planning to a fixed scope
+without changing the active Feature.
+
+| Field | Value |
+| --- | --- |
+| `refactor_id`, `revision` | The `REF-###` and `vN` used in the directory path |
+| `included`, `excluded` | Scope lists matching the human authorization. Identify migration source scope with project-relative file or directory paths. |
+| `baseline_product_version` | Product version observed before the changes |
+| `baseline_records` | Project-relative JSON paths to one passing `BEHAVIOR_BASELINE` and one passing `REFACTOR_TARGET_CHECK` for that refactor and product version |
+| `contracts` | Project-relative paths to approved contract JSON files, or an empty list |
+
+Store the approved `REFACTOR_AUTHORIZATION` in `authorization.json` beside
+the package. Its digest map binds the exact package, baseline records and
+listed contract JSON. Product source can change during migration, so its
+before-and-after versions belong in the evidence. Tasks, Implement and
+Converge select the package by passing `--refactor-package <path>` to the
+installed prerequisite scripts. They use the `tasks.md` in that package's
+revision directory. Every invocation verifies the live source digests in
+both baselines, including after a pause before the first migration write.
+
+Implement owns `migration-writes.json` beside the package. It records verified
+writes to baseline-tracked paths. The record binds the exact approved
+`authorization.json` with `authorization_digest` and maps each affected path
+under `writes` to its original baseline digest (`before`) and verified live
+digest (`after`, or JSON `null` for a verified deletion). Each digest uses
+lowercase `sha256:<hex>`. A previously recorded digest becomes historical
+only for a path within the approved scope whose before and current after
+states match the record. All other baseline source paths, frozen
+authorization and baseline records, and live contract digests still verify.
+
+During recovery, Implement can reconcile a missing receipt entry only from a
+confirmed authorized write in the prior Harness invocation. Unexplained drift
+blocks progress. The legacy `--refactor-in-progress` option requires the
+existing task plan and has no effect on source digest validation. Prepare a
+new revision for review if the scope or targets change.
 
 ## Deterministic Validation CLI
 

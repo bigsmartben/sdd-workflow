@@ -14,6 +14,7 @@ try:
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
+        get_repo_root,
         resolve_template_content,
         validate_contract,
     )
@@ -24,6 +25,7 @@ except ImportError:  # pragma: no cover - direct execution from unusual cwd
         TemplateResolutionError,
         format_speckit_command,
         get_feature_paths,
+        get_repo_root,
         resolve_template_content,
         validate_contract,
     )
@@ -41,11 +43,15 @@ Consolidated prerequisite checking for Spec-Driven Development workflow.
 OPTIONS:
   --json              Output in JSON format
   --require-spec      Require spec.md to exist (for analysis phase)
-  --require-contract  Require spec.md, quickstart.md and applicable prototype.html
+  --require-contract  Require spec.md, uat.md and applicable prototype.html
   --require-tasks     Require tasks.md to exist (for implementation phase)
   --include-tasks     Include tasks.md in AVAILABLE_DOCS list
   --paths-only        Only output path variables (no prerequisite validation)
   --template NAME     Include resolved template content in JSON output
+  --refactor-package PATH
+                      Use the approved project-relative refactor work package
+  --refactor-in-progress
+                      Require this revision's existing migration task plan (compatibility option)
   --help, -h          Show this help message
 
 EXAMPLES:
@@ -70,6 +76,8 @@ class Args:
     include_tasks: bool = False
     paths_only: bool = False
     template_name: str | None = None
+    refactor_package: str | None = None
+    refactor_in_progress: bool = False
 
 
 def _parse_args(argv: list[str]) -> Args:
@@ -80,6 +88,8 @@ def _parse_args(argv: list[str]) -> Args:
     include_tasks = False
     paths_only = False
     template_name = None
+    refactor_package = None
+    refactor_in_progress = False
 
     index = 0
     while index < len(argv):
@@ -105,6 +115,14 @@ def _parse_args(argv: list[str]) -> Args:
                 )
                 raise SystemExit(1)
             template_name = argv[index]
+        elif arg == "--refactor-package":
+            index += 1
+            if index >= len(argv):
+                print("ERROR: --refactor-package requires a path", file=sys.stderr)
+                raise SystemExit(1)
+            refactor_package = argv[index]
+        elif arg == "--refactor-in-progress":
+            refactor_in_progress = True
         elif arg in {"--help", "-h"}:
             sys.stdout.write(HELP_TEXT)
             raise SystemExit(0)
@@ -124,6 +142,8 @@ def _parse_args(argv: list[str]) -> Args:
         include_tasks=include_tasks,
         paths_only=paths_only,
         template_name=template_name,
+        refactor_package=refactor_package,
+        refactor_in_progress=refactor_in_progress,
     )
 
 
@@ -133,8 +153,8 @@ def _available_docs(paths: FeaturePaths, include_tasks: bool) -> list[str]:
         docs.append("spec.md")
     if paths.prototype.is_file():
         docs.append("prototype.html")
-    if paths.quickstart.is_file():
-        docs.append("quickstart.md")
+    if paths.uat.is_file():
+        docs.append("uat.md")
     if include_tasks and paths.tasks.is_file():
         docs.append("tasks.md")
     return docs
@@ -150,7 +170,7 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
                     "FEATURE_DIR": str(paths.feature_dir),
                     "FEATURE_SPEC": str(paths.feature_spec),
                     "PROTOTYPE": str(paths.prototype),
-                    "QUICKSTART": str(paths.quickstart),
+                    "UAT": str(paths.uat),
                     "TASKS": str(paths.tasks),
                 }
             )
@@ -162,7 +182,7 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
     print(f"FEATURE_DIR: {paths.feature_dir}")
     print(f"FEATURE_SPEC: {paths.feature_spec}")
     print(f"PROTOTYPE: {paths.prototype}")
-    print(f"QUICKSTART: {paths.quickstart}")
+    print(f"UAT: {paths.uat}")
     print(f"TASKS: {paths.tasks}")
 
 
@@ -193,13 +213,43 @@ def _print_text_results(paths: FeaturePaths, include_tasks: bool, include_protot
     _check_file(paths.feature_spec, "spec.md")
     if include_prototype:
         _check_file(paths.prototype, "prototype.html")
-    _check_file(paths.quickstart, "quickstart.md")
+    _check_file(paths.uat, "uat.md")
     if include_tasks:
         _check_file(paths.tasks, "tasks.md")
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(list(argv if argv is not None else sys.argv[1:]))
+
+    if args.refactor_in_progress and args.refactor_package is None:
+        print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
+        return 1
+
+    if args.refactor_package is not None:
+        from refactor_package import refactor_context
+
+        root = get_repo_root(script_file=Path(__file__))
+        try:
+            payload = refactor_context(
+                root, args.refactor_package, require_tasks=args.require_tasks,
+                in_progress=args.refactor_in_progress,
+            )
+            if not args.include_tasks:
+                payload["AVAILABLE_DOCS"] = []
+            if args.template_name:
+                template = resolve_template_content(args.template_name, root)
+                if template is None:
+                    raise ValueError(f"Could not resolve required {args.template_name} from the template stack")
+                payload["TEMPLATE_CONTENT"] = template
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        if args.json_mode:
+            sys.stdout.write(_json_line(payload))
+        else:
+            print(f"REFACTOR_PACKAGE: {payload['REFACTOR_PACKAGE']}")
+            print(f"TASKS: {payload['TASKS']}")
+        return 0
 
     try:
         paths = get_feature_paths(

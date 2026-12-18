@@ -37,7 +37,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
                       "--probe", "--lab", str(tmp_path))
 
     token = guard("key", "test")["key"]
-    start = workflow("run", "speckit", "--input", "spec=smoke")
+    start = workflow("run", "deliver", "--input", "spec=smoke")
     run = start["run_id"]
     state = tmp_path / ".sdd/workflows/runs" / run / "state.json"
 
@@ -45,7 +45,12 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         guard("bind", token, run)
 
     def complete(request, *args):
-        return workflow("complete", run, "--request", request["request_id"], "--status", "completed", *args)
+        evd = tmp_path / "evd.txt"
+        evd.write_text("fixture evidence", encoding="utf-8")
+        return workflow(
+            "complete", run, "--request", request["request_id"],
+            "--status", "completed", "--evidence", "evd.txt", *args,
+        )
 
     def check_stop(request):
         before = state.read_bytes()
@@ -57,27 +62,35 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
 
     bind()
     check_stop(start["request"])
-    assert complete(start["request"])["gate"]["step_id"] == "review-spec"
-    assert guard("check", token) == {}
-    assert "tasks" not in json.loads(state.read_bytes())["step_results"]
-    tasks = workflow("resume", run, "--input", "speckit_review_spec_verdict=approve")["request"]
+    inv = complete(start["request"], "--result", '{"outcome":"AUTHORIZED"}')["request"]
+    complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
+    tasks = workflow("next", run)["request"]
+    assert tasks["skill"] == "sdd-tasks"
     bind()
     check_stop(tasks)
-    implement = complete(tasks)["request"]
+    implement = complete(tasks, "--result", '{"outcome":"TASKS_READY"}')["request"]
     assert implement["skill"] == "sdd-implement"
     check_stop(implement)
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    assert complete(implement, "--result", '{"outcome":"COMPLETE"}')["status"] == "completed"
+    rehearse = complete(implement, "--result", '{"outcome":"COMPLETE"}')["request"]
+    assert rehearse["step_id"] == "rehearse-uat"
+    converge = complete(rehearse, "--result", '{"outcome":"REHEARSED"}')["request"]
+    assert converge["skill"] == "sdd-converge"
+    handoff = complete(converge, "--result", '{"outcome":"CONVERGED"}')["request"]
+    assert handoff["step_id"] == "handoff-acceptance"
+    assert complete(handoff, "--result", '{"outcome":"READY_FOR_ACCEPTANCE"}')["status"] == "completed"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 
-    rejected = workflow("run", "speckit", "--input", "spec=decline")
+    rejected = workflow("run", "specify", "--input", "spec=decline")
     run = rejected["run_id"]
-    complete(rejected["request"])
+    scoped = complete(rejected["request"], "--result", '{"outcome":"SCOPED"}')["request"]
+    consistency = complete(scoped, "--result", '{"outcome":"DRAFT_READY"}')["request"]
+    gate = complete(consistency, "--result", '{"outcome":"READY_FOR_REVIEW"}')["gate"]
     bind()
-    assert workflow("resume", run, "--input", "speckit_review_spec_verdict=reject",
+    assert workflow("resume", run, "--gate-response", f"{gate['gate_id']}=reject",
                     code=1)["status"] == "aborted"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "none"

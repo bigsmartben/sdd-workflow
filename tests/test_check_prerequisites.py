@@ -17,7 +17,7 @@ def repo(tmp_path):
     feature = repo / "specs" / "001-功能"
     feature.mkdir(parents=True)
     write_feature_json(repo, "specs/001-功能")
-    for name in ("spec.md", "prototype.html", "quickstart.md", "tasks.md"):
+    for name in ("spec.md", "prototype.html", "uat.md", "tasks.md"):
         (feature / name).write_text("Content", encoding="utf-8")
     return repo
 
@@ -35,7 +35,7 @@ def test_json_reports_frozen_contract_and_selected_tasks_on_legacy_stdout(repo):
     assert result.returncode == 0, result.stderr
     payload = json_stdout(result)
     assert Path(payload["FEATURE_DIR"]) == repo / "specs" / "001-功能"
-    assert payload["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "quickstart.md", "tasks.md"]
+    assert payload["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "uat.md", "tasks.md"]
 
 
 def test_text_lists_documents_on_a_legacy_code_page(repo):
@@ -45,7 +45,7 @@ def test_text_lists_documents_on_a_legacy_code_page(repo):
 
     assert result.returncode == 0, result.stderr
     assert "AVAILABLE_DOCS:" in result.stdout
-    for name in ("spec.md", "prototype.html", "quickstart.md"):
+    for name in ("spec.md", "prototype.html", "uat.md"):
         assert f"[OK] {name}" in result.stdout
     assert "tasks.md" not in result.stdout
 
@@ -81,7 +81,7 @@ def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
     [
         (None, (), "Feature directory not found"),
         ("prototype.html", ("--require-contract",), "prototype.html not found"),
-        ("quickstart.md", ("--require-contract",), "quickstart.md not found"),
+        ("uat.md", ("--require-contract",), "uat.md not found"),
         ("tasks.md", ("--require-tasks",), "tasks.md not found"),
     ],
 )

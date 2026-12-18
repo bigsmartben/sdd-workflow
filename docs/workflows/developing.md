@@ -48,7 +48,8 @@ string input. The directory and `workflow.id` must match. Supply a concise
 the YAML before writing files and generates `sdd-wf-<id>` from the shared
 template. Local YAML files can still run directly without an entry.
 
-Command and prompt steps may opt into `require_evidence: true`. Successful
-reports then need at least one nonempty evidence path. The engine leaves
-the request pending on omission. Failure reports remain possible without
-an artifact. The Harness verifies contents and records actual outcomes.
+Command and prompt steps may opt into `require_evidence: true`. Completed
+reports then need at least one nonempty evidence path. A step can list
+exceptions in `evidence_optional_for`, a subset of its declared `outcomes`.
+Use an exception for a domain result that can occur before an artifact exists.
+The Harness verifies evidence contents and records the actual outcome.

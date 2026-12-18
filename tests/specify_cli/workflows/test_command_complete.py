@@ -9,7 +9,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 REPO = Path(__file__).resolve().parents[3]
-SPECKIT = REPO / "workflows" / "speckit" / "workflow.yml"
+DELIVER = REPO / "workflows" / "deliver" / "workflow.yml"
 
 
 def _invoke(project_dir: Path, args: list[str]):
@@ -36,13 +36,27 @@ class FakeHarness:
         self.executed: list[str] = []
 
     def complete(self, payload: dict, status: str = "completed") -> dict:
+        import re
+
         request = payload["request"]
-        self.executed.append(request["skill"])
-        out = self.project_dir / f"{request['step_id']}.out"
-        out.write_text(f"{request['skill']} done", encoding="utf-8")
+        self.executed.append(request.get("skill") or request["step_id"])
+        step_base = re.sub(r":\d+$", "", request["step_id"]).split(":")[-1]
+        safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
+        out = self.project_dir / f"{safe_id}.out"
+        out.write_text(f"{request.get('skill') or step_base} done", encoding="utf-8")
+        outcomes = {
+            "verify-authorization": "NEEDS_AUTHORIZATION",
+            "record-authorization": "AUTHORIZED",
+            "inventory-gaps": "GAPS_INVENTORIED",
+            "tasks": "TASKS_READY",
+            "implement": "COMPLETE",
+            "rehearse-uat": "REHEARSED",
+            "converge": "CONVERGED",
+            "handoff-acceptance": "READY_FOR_ACCEPTANCE",
+        }
         result_args = (
-            ["--result", '{"outcome":"COMPLETE"}']
-            if request["skill"] == "sdd-implement" and status == "completed"
+            ["--result", json.dumps({"outcome": outcomes[step_base]})]
+            if step_base in outcomes and status == "completed"
             else []
         )
         result = _invoke(
@@ -52,7 +66,7 @@ class FakeHarness:
                 "--request", request["request_id"],
                 "--status", status,
                 "--output-file", str(out),
-                "--evidence", f"specs/{request['step_id']}.md",
+                "--evidence", f"specs/{safe_id}.md",
                 *result_args,
                 "--json",
             ],
@@ -65,12 +79,12 @@ class FakeHarness:
                 payload = self.complete(payload)
             else:
                 gate = payload["gate"]
-                assert gate["step_id"] == "review-spec"
+                assert gate["step_id"].endswith("authorize-delivery")
                 result = _invoke(
                     self.project_dir,
                     [
                         "workflow", "resume", payload["run_id"],
-                        "--input", f"speckit_review_spec_verdict={self.verdict}",
+                        "--gate-response", f"{gate['gate_id']}={self.verdict}",
                         "--json",
                     ],
                 )
@@ -82,19 +96,28 @@ def _start(project_dir: Path) -> dict:
     return _json(
         _invoke(
             project_dir,
-            ["workflow", "run", str(SPECKIT), "--input", "spec=Build a todo app", "--json"],
+            ["workflow", "run", str(DELIVER), "--input", "spec=Build a todo app", "--json"],
         )
     )
 
 
-def test_speckit_workflow_completes_without_integration(project_dir):
+def test_deliver_workflow_completes_without_integration(project_dir):
     first = _start(project_dir)
     assert first["status"] == "paused"
-    assert first["request"]["skill"] == "sdd-specify"
+    assert first["request"]["step_id"] == "verify-authorization"
     harness = FakeHarness(project_dir)
     final = harness.drive(first)
     assert final["status"] == "completed"
-    assert harness.executed == ["sdd-specify", "sdd-tasks", "sdd-implement"]
+    assert harness.executed == [
+        "verify-authorization",
+        "record-authorization",
+        "inventory-gaps",
+        "sdd-tasks",
+        "sdd-implement",
+        "rehearse-uat",
+        "sdd-converge",
+        "handoff-acceptance",
+    ]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))
     tasks = state["step_results"]["tasks"]["output"]
     assert tasks["output"] == "sdd-tasks done"
@@ -111,7 +134,6 @@ def test_failed_outcome_fails_run(project_dir):
     first = _start(project_dir)
     payload = FakeHarness(project_dir).complete(first, status="failed")
     assert payload["status"] == "failed"
-    assert "sdd-specify" not in json.dumps(payload.get("request", {}))
     retry = _json(_invoke(project_dir, ["workflow", "resume", first["run_id"], "--json"]))
     assert retry["request"]["attempt"] == 2
 
@@ -175,7 +197,7 @@ def test_missing_output_file_rejected(project_dir):
 
 def test_human_output_explains_how_to_complete(project_dir):
     result = _invoke(
-        project_dir, ["workflow", "run", str(SPECKIT), "--input", "spec=x"]
+        project_dir, ["workflow", "run", str(DELIVER), "--input", "spec=x"]
     )
     assert result.exit_code == 0
     assert "workflow complete" in result.output
@@ -191,7 +213,13 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
     from specify_cli.workflows.handoff import HandoffError, build_outcome
 
     first = _start(project_dir)
-    outcome = build_outcome(first["request"]["request_id"], "completed")
+    (project_dir / "evd.txt").write_text("race evidence", encoding="utf-8")
+    outcome = build_outcome(
+        first["request"]["request_id"],
+        "completed",
+        evidence=["evd.txt"],
+        result={"outcome": "AUTHORIZED"},
+    )
     rendezvous = Barrier(2)
     original = RunState.load
 

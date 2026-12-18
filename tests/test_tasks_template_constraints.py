@@ -27,8 +27,8 @@ def test_task_generation_preserves_frozen_authority():
     for clause in (
         "`spec.md`",
         "`prototype.html`",
-        "`quickstart.md`",
-        "Treat `spec.md`, `prototype.html`, and `quickstart.md` as read-only",
+        "`uat.md`",
+        "Treat `spec.md`, `prototype.html`, and `uat.md` as read-only",
         "Do not read or infer a technical plan",
         "Implement owns those decisions",
     ):
@@ -89,7 +89,7 @@ def test_task_template_has_coverage_and_uat_sections():
         "| Source Kind | Source ID | Task IDs | Coverage Note |",
         "## Phase [N+1]: UAT Execution",
         "Execute UAT-001",
-        "Status: PASS",
+        "EVD-### UAT_EXECUTION records PASSED",
         "Every UAT must have exactly one `[UAT]` task",
         "chooses the technical approach, repository paths, and testing mechanisms",
     ):
@@ -99,7 +99,7 @@ def test_task_template_has_coverage_and_uat_sections():
 def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
     text = " ".join(ANALYZE_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "`spec.md`, `prototype.html`, `quickstart.md`, and `tasks.md`",
+        "`spec.md`, `prototype.html`, `uat.md`, and `tasks.md`",
         "**Prototype-anchor inventory**",
         "**UAT inventory**",
         "Every prototype anchor with zero associated `[BUILD]` task",
@@ -111,17 +111,16 @@ def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
     assert "data-model.md + `Entity.field`" not in text
 
 
-def test_implement_executes_uat_and_updates_only_result_fields():
+def test_implement_executes_uat_and_preserves_read_only_uat_contract():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "**When REQUIRED** (including legacy specs): Read prototype.html",
         "Verify the result against the approved HTML",
-        "**REQUIRED**: Read quickstart.md",
+        "**REQUIRED**: Read uat.md",
         "**Choose the technical approach**",
         "**Execute `[UAT]` tasks**",
-        "Preserve all baseline fields verbatim",
-        "Set `Status` to `PASS`, `FAIL`, or `BLOCKED`",
-        "Actual Result", "Evidence", "Deviation",
+        "treat `uat.md` as strictly read-only",
+        "separate version-bound `EVD-###`",
         "leave failed/blocked work unchecked",
     ):
         assert clause in text, f"Missing Implement/UAT rule: {clause}"
@@ -132,11 +131,11 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "Select the invocation scope from `$ARGUMENTS`",
-        "Leave out-of-scope tasks and their UAT entries unchanged",
+        "preserve `uat.md` byte-for-byte unchanged",
         "A scoped run is complete only when",
-        "Do not treat `FAIL` or `BLOCKED` as task completion",
-        "return the issue to `__SPECKIT_COMMAND_SPECIFY__`",
-        "regenerate the dependent tasks",
+        "Do not treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE`",
+        "report the contract conflict to `__SPECKIT_COMMAND_SPECIFY__`",
+        "regenerating dependent tasks",
     ):
         assert clause in text, f"Missing Implement scope/failure rule: {clause}"
     assert "Verify all required tasks are completed" not in text
@@ -146,10 +145,11 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
 def test_converge_uses_contract_and_uat_state_without_plan():
     text = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "frozen `spec.md`, `prototype.html`, and `quickstart.md`",
-        "Treat every `PENDING`, `FAIL`, or `BLOCKED` UAT as remaining work",
+        "frozen `spec.md`, `prototype.html`, and `uat.md`",
+        "Treat every UAT lacking a current-version `PASSED` `EVD-###`",
         "prototype anchor, UAT outcome",
         "Never rewrite the UAT baseline in Converge",
+        "CONTRACT_CONFLICT",
     ):
         assert clause in text, f"Missing Converge contract rule: {clause}"
     assert "spec, plan, and tasks" not in text
@@ -158,7 +158,7 @@ def test_converge_uses_contract_and_uat_state_without_plan():
 def test_clarify_updates_and_validates_the_applicable_contract():
     text = " ".join(CLARIFY_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "Load and scan `spec.md` and `quickstart.md`",
+        "Load and scan `spec.md` and `uat.md`",
         "Write the contract update as one validation transaction",
         "Every changed or newly referenced `data-spec-ref` resolves exactly once",
         "Every changed UAT resolves to an existing requirement",

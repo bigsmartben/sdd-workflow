@@ -46,11 +46,13 @@ Execution status and domain results are separate:
   share checkpoint state across resumptions; see
   [Scenario contracts](../reference/scenario-contracts.md).
 
-For `review-spec` and other human gates, ask the user for their decision and
-resume with `--gate-response "<gate_id>=<choice>"` when a gate ID is returned,
-otherwise use `--input <verdict_input>=<choice>`. Never substitute a Harness
-decision for the user. If the Harness restarts, read `next` for the same run
-instead of starting over.
+For `review-spec`, `authorize-delivery`, `review-triage`, `review-refactor-plan`,
+and other human gates, ask the user for their decision and resume with
+`--gate-response "<gate_id>=<choice>"` when a gate ID is returned (all five
+built-in scenario workflows use `record_decisions: true` gates); custom local
+workflows using `verdict_input` use `--input <verdict_input>=<choice>`. Never
+substitute a Harness decision for the user. If the Harness restarts, read `next`
+for the same run instead of starting over.
 
 ## Driver protocol
 
@@ -61,7 +63,7 @@ resubmit a result just because the last command timed out.
 | Action | Harness responsibility |
 | --- | --- |
 | `request` | Compare the ID and work with saved artifacts, logs and task evidence. Reconcile an unreported result first. Execute only remaining authorized work and report its real outcome once. Immediately inspect the next action, even after Tasks. |
-| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Use `--gate-response` with the saved occurrence ID when provided. For other gates, find the matching `verdict_input` and scope in `workflow definition`. Pass only the current answer to `resume`. |
+| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Use `--gate-response` with the returned `gate_id` when provided (or matching `verdict_input` for custom local workflows). Pass only the current answer to `resume`. |
 | `resume` | Explain failure or interruption, correct the cause and resume deliberately. A failed attempt can produce a new request ID. |
 | `done` | Summarize verified results and remaining limitations. Stop. |
 | `none` | Stop. Inspect status and error, including rejection or another active writer. |

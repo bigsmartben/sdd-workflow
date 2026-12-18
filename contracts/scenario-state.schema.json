@@ -7,7 +7,7 @@
   "required": ["execution_status", "domain_result"],
   "properties": {
     "scenario": {
-      "enum": ["explore", "specify", "deliver", "accept", "refactor", "govern"]
+      "enum": ["explore", "specify", "deliver", "accept", "refactor"]
     },
     "execution_status": {
       "enum": ["completed", "failed"]
@@ -61,7 +61,8 @@
               "SPEC_CONFORMING",
               "UNSPECIFIED",
               "CONTRACT_CONFLICT",
-              "ENVIRONMENT"
+              "ENVIRONMENT",
+              "PENDING"
             ]
           },
           "reproduction_evidence": {
@@ -79,6 +80,15 @@
           },
           "contract_ref": {"type": "string", "minLength": 1},
           "product_version": {"type": "string", "minLength": 1}
+        },
+        "if": {
+          "properties": {"finding_nature": {"const": "PENDING"}}
+        },
+        "then": {
+          "properties": {
+            "reproduction_evidence": {"enum": ["NOT_REPRODUCED", "BLOCKED"]},
+            "disposition": {"enum": ["CLARIFY", "DEFER"]}
+          }
         },
         "additionalProperties": true
       }
@@ -122,8 +132,7 @@
     "specify": ["CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"],
     "deliver": ["READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
     "accept": ["VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
-    "refactor": ["REFACTOR_VERIFIED", "PHASE_COMPLETED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
-    "govern": ["RATIFIED", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED"]
+    "refactor": ["REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"]
   },
   "additionalProperties": true
 }

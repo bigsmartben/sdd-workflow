@@ -34,7 +34,7 @@ packages = ["src/specify_cli"]
 "templates/checklist-template.md" = "specify_cli/core_pack/templates/checklist-template.md"
 "templates/constitution-template.md" = "specify_cli/core_pack/templates/constitution-template.md"
 "templates/prototype-template.md" = "specify_cli/core_pack/templates/prototype-template.md"
-"templates/quickstart-template.md" = "specify_cli/core_pack/templates/quickstart-template.md"
+"templates/uat-template.md" = "specify_cli/core_pack/templates/uat-template.md"
 "templates/research-component-template.md" = "specify_cli/core_pack/templates/research-component-template.md"
 "templates/research-module-template.md" = "specify_cli/core_pack/templates/research-module-template.md"
 "templates/research-subsystem-template.md" = "specify_cli/core_pack/templates/research-subsystem-template.md"
@@ -54,9 +54,8 @@ packages = ["src/specify_cli"]
 "workflows/accept" = "specify_cli/core_pack/workflows/accept"
 "workflows/deliver" = "specify_cli/core_pack/workflows/deliver"
 "workflows/explore" = "specify_cli/core_pack/workflows/explore"
-"workflows/govern" = "specify_cli/core_pack/workflows/govern"
 "workflows/refactor" = "specify_cli/core_pack/workflows/refactor"
-"workflows/speckit" = "specify_cli/core_pack/workflows/speckit"
+"workflows/specify" = "specify_cli/core_pack/workflows/specify"
 
 [project.optional-dependencies]
 test = [

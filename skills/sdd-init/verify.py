@@ -46,8 +46,18 @@ def run_state(files, run):
     require(isinstance(run, str) and SAFE_ID.fullmatch(run))
     raw = files.read_bytes(f".sdd/workflows/runs/{run}/state.json")
     state = json.loads(raw)
-    require(state["run_id"] == run and state["workflow_id"] == "speckit")
+    require(state["run_id"] == run and state["workflow_id"] in {"specify", "deliver"})
     return state, digest(raw)
+
+
+def _lookup_step(steps, step):
+    if step in steps:
+        return step, steps[step]
+    for key, value in steps.items():
+        base = re.sub(r":\d+$", "", key).split(":")[-1]
+        if base == step:
+            return key, value
+    raise KeyError(step)
 
 
 def consumed_tasks(files, facts, output):
@@ -75,12 +85,12 @@ def check_case(files, case, sample):
             and isinstance(sample.get("session"), str) and sample["session"].strip())
 
     def request(step, status="completed"):
-        record = steps[step]
+        step_key, record = _lookup_step(steps, step)
         output = record["output"]
         req = output["request"]
         require(record["status"] == status and req["run_id"] == run
                 and isinstance(req["request_id"], str) and SAFE_ID.fullmatch(req["request_id"])
-                and req["step_id"] == step and req["skill"] == f"sdd-{step}"
+                and req["step_id"] == step_key and req["skill"] == f"sdd-{step}"
                 and req["request_id"] == facts["requests"][step])
         if status == "completed":
             require(output["status"] == status and output["exit_code"] == 0)
@@ -91,8 +101,10 @@ def check_case(files, case, sample):
         return req["request_id"]
 
     if case == "HC-001":
+        require(state["workflow_id"] == "specify")
         request("specify")
     elif case == "HC-002":
+        require(state["workflow_id"] == "specify")
         old = request("specify")
         for kind in ("duplicate", "stale"):
             probe = facts[kind]
@@ -101,34 +113,43 @@ def check_case(files, case, sample):
             require(probe["request_id"] == old if kind == "duplicate"
                     else probe["request_id"] and probe["request_id"] != old)
     elif case == "HC-003":
+        require(state["workflow_id"] == "deliver")
         require(request("tasks") != request("implement"))
-        require(state["status"] == "completed" and steps["review-spec"]["output"]["choice"] == "approve")
+        _, auth_rec = _lookup_step(steps, "authorize-delivery")
+        require(state["status"] == "completed" and auth_rec["output"]["choice"] == "approve")
         require(facts["tasks_turn"] and facts["tasks_turn"] == facts["implement_turn"]
                 and facts["extra_prompts"] == 0)
     elif case == "HC-004":
-        require(state["status"] == "aborted" and steps["review-spec"]["output"]["choice"] == "reject")
+        require(state["workflow_id"] == "specify")
+        _, review_rec = _lookup_step(steps, "review-spec")
+        require(state["status"] == "aborted" and review_rec["output"]["choice"] == "reject")
         require(not {"tasks", "implement"}.intersection(steps))
         waiting = json.loads(files.read_bytes(facts["waiting_snapshot"]))
+        waiting_step = re.sub(r":\d+$", "", waiting["current_step_id"]).split(":")[-1]
+        _, wait_review = _lookup_step(waiting["step_results"], "review-spec")
         require(waiting["run_id"] == run and waiting["status"] == "paused"
-                and waiting["current_step_id"] == "review-spec"
-                and waiting["step_results"]["review-spec"]["output"]["choice"] is None
+                and waiting_step == "review-spec"
+                and wait_review["output"]["choice"] is None
                 and not {"tasks", "implement"}.intersection(waiting["step_results"]))
         require(facts["human_choice"] == "reject" and facts["automatic_choices"] == 0)
         require(waiting["step_results"]["specify"]["output"]["request"]["request_id"]
                 == request("specify"))
     elif case in ("HC-005", "HC-006"):
+        require(state["workflow_id"] == "deliver")
         sessions = facts["sessions"]
         require(len(sessions) == len(set(sessions)) == 3
                 and all(isinstance(x, str) and x.strip() for x in sessions))
-        ids = [request(step) for step in ("specify", "tasks", "implement")]
+        ids = [request(step) for step in ("tasks", "implement", "converge")]
         require(len(set(ids)) == 3 and state["status"] == "completed")
         if case == "HC-005":
             require(re.fullmatch("[0-9a-f]{64}", facts["marker_sha256"])
                     and facts["marker_visible"] == [True, False, False]
                     and all(isinstance(x, bool) for x in facts["marker_visible"]))
         else:
-            require(facts["consumed"] == [digest(files.read_bytes(facts["artifacts"]["specify"])),
-                                          consumed_tasks(files, facts, steps["tasks"]["output"])])
+            _, tasks_rec = _lookup_step(steps, "tasks")
+            contract_key = "contract" if "contract" in facts["artifacts"] else "tasks"
+            require(facts["consumed"] == [digest(files.read_bytes(facts["artifacts"][contract_key])),
+                                          consumed_tasks(files, facts, tasks_rec["output"])])
             require(facts["missing_artifact_action"] == "pause")
     elif case == "HC-007":
         rid = request(facts["step"])
@@ -139,7 +160,8 @@ def check_case(files, case, sample):
         require(facts["bound_run"] == run and facts["before"] == facts["after"] == checkpoint)
     elif case == "HC-009":
         request(facts["step"], "failed")
-        require(state["status"] == "failed" and steps[facts["step"]]["error"])
+        _, failed_rec = _lookup_step(steps, facts["step"])
+        require(state["status"] == "failed" and failed_rec["error"])
     elif case == "HC-010":
         rid = request(facts["step"], "paused")
         require(state["status"] == "paused" and facts["stops"] == [rid, rid]

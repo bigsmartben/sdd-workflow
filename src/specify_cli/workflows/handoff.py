@@ -298,12 +298,12 @@ def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
     ]
     if not isinstance(config.get("require_evidence", False), bool):
         errors.append("'require_evidence' must be a boolean")
+    seen: set[str] = set()
     if "outcomes" in config:
         outcomes = config["outcomes"]
         if not isinstance(outcomes, list) or not outcomes:
             errors.append("'outcomes' must be a non-empty list of domain outcome codes")
         else:
-            seen: set[str] = set()
             for item in outcomes:
                 try:
                     code = _validate_outcome_code(item, source="Step 'outcomes'")
@@ -313,6 +313,14 @@ def unsupported_step_fields(config: dict[str, Any]) -> list[str]:
                 if code in seen:
                     errors.append(f"Step 'outcomes' contains duplicate outcome {code!r}.")
                 seen.add(code)
+    if "evidence_optional_for" in config:
+        optional = config["evidence_optional_for"]
+        if config.get("require_evidence") is not True:
+            errors.append("'evidence_optional_for' requires 'require_evidence: true'")
+        if (not isinstance(optional, list) or not optional
+                or not all(isinstance(code, str) and code in seen for code in optional)
+                or len(set(optional)) != len(optional)):
+            errors.append("'evidence_optional_for' must list distinct declared outcomes")
     return errors
 
 
@@ -360,6 +368,8 @@ def handoff_step(
 
     if config.get("require_evidence") is True:
         output["require_evidence"] = True
+        if isinstance(config.get("evidence_optional_for"), list):
+            output["evidence_optional_for"] = list(config["evidence_optional_for"])
     if isinstance(config.get("outcomes"), list) and config["outcomes"]:
         output["allowed_outcomes"] = list(config["outcomes"])
 
@@ -560,9 +570,8 @@ def check_outcome(state: Any, outcome: dict[str, Any]) -> dict[str, Any]:
 
         _, node, _ = active_step(state.execution)
         step_output = node["result"]["output"]
-        if not outcome.get("evidence") and step_output.get("require_evidence"):
-            raise HandoffError("This request requires --evidence for successful completion.")
         allowed = step_output.get("allowed_outcomes")
+        code = None
         if isinstance(allowed, list) and allowed:
             domain_result = outcome.get("result")
             if domain_result is None and outcome.get("output") is not None:
@@ -578,4 +587,7 @@ def check_outcome(state: Any, outcome: dict[str, Any]) -> dict[str, Any]:
                     f"Domain outcome {code!r} is not allowed for step "
                     f"{request['step_id']!r}; expected one of {', '.join(allowed)}."
                 )
+        exemptions = step_output.get("evidence_optional_for", ())
+        if step_output.get("require_evidence") and not outcome.get("evidence") and code not in exemptions:
+            raise HandoffError("This request requires --evidence for successful completion.")
     return request

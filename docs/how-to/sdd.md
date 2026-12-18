@@ -12,7 +12,7 @@ Spec-Driven Development is a structured process that emphasizes:
 - **Heavy reliance** on advanced AI model capabilities for specification interpretation
 
 Spec Kit does not prescribe how teams preserve or mutate `spec.md`,
-`prototype.html`, `quickstart.md`, and `tasks.md` after requirements change.
+`prototype.html`, `uat.md`, and `tasks.md` after requirements change.
 Historical or user-owned `plan.md` files are preserved and remain outside the
 core three-stage workflow. See
 [Persisting Specifications](persisting-specs.md) for the concepts and

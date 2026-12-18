@@ -6,31 +6,36 @@ Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature
 
 ## Choose a scenario
 
-Use `sdd-wf-govern` to ratify or amend constitution principles and boundaries,
-`sdd-wf-explore` to investigate options, `sdd-wf-deliver` to deliver
-a reviewed feature, `sdd-wf-refactor` to migrate against a measured
-baseline, or `sdd-wf-accept` to triage and fix what human acceptance found.
-`sdd-wf-speckit` starts the original cycle. All twelve atomic Skills
-remain available on their own. See [client setup, review and recovery](docs/workflows/scenarios.md).
+Use `sdd-wf-explore` to investigate options and build isolated demos,
+`sdd-wf-specify` to draft and review requirements (`spec.md`, applicable
+`prototype.html`, and expectation-only `uat.md`), `sdd-wf-deliver` to deliver
+an approved contract, `sdd-wf-accept` to triage human acceptance findings across
+3 dimensions and authorize targeted fixes, or `sdd-wf-refactor` to migrate with
+explicit types and dual baselines. All twelve atomic Skills remain available on
+their own (including `sdd-constitution` for principles and delivery phase). See
+[client setup, review and recovery](docs/workflows/scenarios.md).
 
-Every feature needs a specification and acceptance scenarios. Any UI or
-interaction change also requires a standalone `prototype.html`. Review it
-as the exact UI to deliver. For work that preserves the interface and
-interactions, such as an internal refactor, Specify records
-`NOT_APPLICABLE` and the reason in `spec.md` and omits HTML.
+Every feature contract needs `spec.md` and expectation-only `uat.md`. Any UI or
+interaction change also requires a standalone `prototype.html`. Review it as
+the exact UI to deliver. For work that preserves the interface and interactions,
+such as an internal refactor, Specify records `NOT_APPLICABLE` and the reason
+in `spec.md` and omits HTML. Execution evidence and human decisions live in
+separate `EVD-###` and `DEC-###` records rather than mutating `uat.md`.
 
-## Run the full workflow
+## Run the workflow
 
-Send this prompt to your coding agent to run the Skills in sequence.
+Send this prompt to your coding agent to define and freeze a contract with `sdd-wf-specify`:
 
 ```text
-Start the speckit workflow. Support agents need a CSV of all orders matching
+Start the specify workflow. Support agents need a CSV of all orders matching
 the current filters, across all pages. Include only order ID, order date
-and time, and amount. Show me the spec, interactive prototype, and acceptance
-scenarios. Wait for my approval before breaking down the work and building it.
+and time, and amount. Show me spec.md, interactive prototype.html, and
+expectation-only uat.md for review without starting development yet.
 ```
 
-The workflow saves progress. During review, try a filter that matches 83 orders with 20 visible on the current page. The CSV should contain 83 data rows. After approval, the agent proceeds to `sdd-tasks` and `sdd-implement`.
+During review, approve (`CONTRACT_APPROVED`) or request changes. Once approved,
+invoke `sdd-wf-deliver` to authorize delivery and execute `sdd-tasks`,
+`sdd-implement`, live UAT rehearsal, and `sdd-converge`.
 
 ## Pick a Skill by situation
 
@@ -85,8 +90,8 @@ affected subsystems and ask me to resolve any conflicts.
 ```text
 Support agents need a CSV of all matching orders across pages, with only
 order ID, order date and time, and amount. Create spec.md, an interactive
-prototype.html, and acceptance scenarios in quickstart.md covering multiple
-pages, no matches, and missing export permission.
+prototype.html, and expectation-only acceptance scenarios in uat.md covering
+multiple pages, no matches, and missing export permission.
 ```
 
 **`sdd-clarify` · The spec leaves a decision open before task breakdown**
@@ -118,7 +123,7 @@ Leave technical choices for implementation.
 **`sdd-analyze` · You want to catch gaps before coding starts**
 
 ```text
-Compare spec.md, prototype.html, quickstart.md, and tasks.md. Flag any place
+Compare spec.md, prototype.html, uat.md, and tasks.md. Flag any place
 where “all matching orders” became “current page” and check that a task
 covers denied access. Cite the locations of conflicts and omissions.
 ```
@@ -127,8 +132,9 @@ covers denied access. Cite the locations of conflicts and omissions.
 
 ```text
 Implement order export from tasks.md. Choose a technical approach consistent
-with the constitution. Run each acceptance scenario in quickstart.md, record
-actual results and evidence, and explain any scenario you couldn't run.
+with the constitution. Run each acceptance scenario in uat.md against the
+real build, record EVD-### evidence separately without modifying uat.md, and
+explain any scenario you couldn't run.
 ```
 
 **`sdd-converge` · You need to find remaining work in an existing implementation**
@@ -169,12 +175,12 @@ The installer does not add a command to `PATH`.
 
 ```text
 Initialize SDD Workflow in this repository. Check that my coding agent can
-discover twelve atomic Skills and six workflow entries and report the verification results.
+discover twelve atomic Skills and five scenario workflow entries and report the verification results.
 ```
 
 ## About the project
 
-SDD Workflow ships twelve atomic Skills and six resumable workflows for
+SDD Workflow ships twelve atomic Skills and five resumable scenario workflows for
 [Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
 deterministic progress; your coding agent (the **Harness**) runs the Skills
 and reports their results. Core does not install or start an agent.

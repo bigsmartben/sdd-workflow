@@ -2,29 +2,35 @@
 
 [Install the global Skill](installation.md), then invoke `sdd-init` in
 your project's Harness. You can start with `sdd-constitution` to record
-project principles. Ask the Harness to start the `speckit` workflow with
-your feature description.
+project principles, then use `sdd-wf-specify` to freeze a requirement contract
+and `sdd-wf-deliver` to deliver an approved contract.
 
 The Harness starts the engine using the `source` value in
 `.sdd/core.json`:
 
 ```bash
-uvx --from '<pinned-source>' sdd workflow run speckit --input 'spec=Add a keyboard shortcut to save drafts' --json
+uvx --from '<pinned-source>' sdd workflow run specify --input 'spec=Add a keyboard shortcut to save drafts' --json
 ```
 
-The first request names `sdd-specify`. After the Harness completes that
-request, review `spec.md`, `prototype.html`, and the UAT scenarios in
-`quickstart.md`. Approve or reject the review; only your decision should be
-passed to the gate. The next requests are `sdd-tasks` and
-`sdd-implement`. Tasks must cover the frozen contract; implementation
-records the actual build and UAT evidence.
+`sdd-wf-specify` runs `sdd-specify` and pauses at `review-spec` so you can
+review `spec.md`, `prototype.html`, and expectation-only `uat.md` without
+starting development. After `CONTRACT_APPROVED`, run `deliver`:
+
+```bash
+uvx --from '<pinned-source>' sdd workflow run deliver --input 'spec=specs/001-save-draft/v1/spec.md' --json
+```
+
+`sdd-wf-deliver` verifies human `DELIVERY_AUTHORIZATION`, executes `sdd-tasks`
+and `sdd-implement`, runs the real product against `uat.md` into separate
+`EVD-###` evidence records, converges remaining gaps, and hands off
+`READY_FOR_ACCEPTANCE`.
 
 If interrupted, use `workflow next <run-id> --json` with the same pin.
 The [CLI reference](workflows/cli.md) shows how the Harness reports each result
-and resumes a gate. The Skills can also be invoked individually using the
-Harness's native Skill invocation syntax.
+and resumes a gate. The twelve atomic Skills can also be invoked individually
+using the Harness's native Skill invocation syntax.
 
 ## Other entry points
 
 See [scenario workflows](workflows/scenarios.md) for exploration, delivery,
-refactoring, human decisions, interruption and manual recovery.
+acceptance, refactoring, human decisions, interruption, and manual recovery.

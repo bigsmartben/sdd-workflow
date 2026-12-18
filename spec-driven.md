@@ -15,10 +15,10 @@ stages:
 
 **Specify → Task → Implement**
 
-Specify freezes `spec.md`, the applicable `prototype.html`, and the pending UAT baseline in
-`quickstart.md`. Task converts that frozen contract into independently
+Specify freezes `spec.md`, the applicable `prototype.html`, and the expectation-only UAT contract in
+`uat.md`. Task converts that frozen contract into independently
 deliverable, requirement-level work packages. Implement chooses the technology
-and architecture, executes the work, and records UAT results.
+and architecture, executes the work, and records separate `EVD-###` evidence.
 
 There is no required core `plan.md` stage. Technical decisions belong to
 Implement, after the observable behavior and acceptance contract are stable.
@@ -59,11 +59,12 @@ is mandatory. Any UI or interaction change requires HTML. Only a justified
   context, current content or input, a primary action, contextual secondary
   actions, and state feedback. Advanced options and explanations are revealed
   progressively rather than presented as a feature tour.
-- `quickstart.md` defines pending `UAT-*` scenarios, expected observable
-  results and exact requirement references. UI contract scenarios also cite
-  exact prototype anchors. Other scenarios use `N/A` for those references.
+- `uat.md` defines expectation-only `UAT-*` scenarios, expected observable
+  results and exact requirement references (never execution results or human signoffs).
+  UI contract scenarios also cite exact prototype anchors. Other scenarios use
+  `N/A` for those references.
 
-Every UAT begins as `PENDING`. Specify does not execute the scenario, claim a
+Every UAT begins as pure expectation. Specify does not execute the scenario, claim a
 result, or supply implementation evidence. Clarification is part of this stage:
 when an important behavior is ambiguous, `sdd-clarify` resolves it and
 keeps all applicable artifacts aligned.
@@ -98,18 +99,18 @@ may inspect the codebase, evaluate existing constraints, and choose the stack,
 architecture, libraries, interfaces, files, and implementation paths needed to
 deliver them.
 
-Implementation includes the UAT work mapped by Task. For every scenario it
-executes, Implement updates only these fields in the corresponding
-`quickstart.md` entry:
+Implementation includes executing the UAT work mapped by Task against the real
+product build. For every scenario it executes, Implement leaves `uat.md`
+byte-for-byte unchanged and writes version-bound execution evidence separately
+in `EVD-###` records:
 
-- `Status`
-- `Actual Result`
-- `Evidence`
-- `Deviation`
+- `product_version` and `contract_ref` digest binding
+- `execution_status` (`PASSED` / `FAILED` / `NOT_RUN` / `UNVERIFIABLE`)
+- `actual_result` summary and artifacts
 
 The UAT identifier, user actions, expected result, requirement references, and
-prototype references remain frozen. If execution reveals a product-level
-conflict or missing rule, Implement returns it to Specify rather than silently
+prototype references remain frozen and immutable. If execution reveals a product-level
+conflict or missing rule, Implement returns it cleanly rather than silently
 rewriting the contract. A revised contract must be repackaged by Task before
 the dependent work continues.
 
@@ -126,8 +127,8 @@ untraceable changes look like progress. SDD gives each stage one clear job.
 - **Implement has the necessary flexibility.** It can make technically sound
   choices against the real repository without forcing the Task stage to
   predict files or architecture.
-- **UAT evidence stays attached to intent.** Acceptance results link to the
-  original expected behavior rather than to an implementation-only test plan.
+- **UAT evidence stays attached to intent.** Version-bound `EVD-###` results link to the
+  original expected behavior without mutating `uat.md`.
 
 When requirements change, the contract changes first. Task packages are
 regenerated from that contract, and Implement applies new technical choices
@@ -138,7 +139,7 @@ intent stay implementation decisions. Product discoveries return to Specify.
 
 ### Frozen contract
 
-`spec.md`, `quickstart.md` and the applicable `prototype.html` are one traceable product
+`spec.md`, `uat.md` and the applicable `prototype.html` are one traceable product
 contract. They are frozen as Task's input so missing information cannot be
 silently replaced with assumptions about the implementation.
 
@@ -174,9 +175,9 @@ different technologies.
 
 ### Evidence at the acceptance boundary
 
-UAT results are persisted with the corresponding acceptance scenario.
-Implement may record evidence of execution, but it cannot alter the frozen
-expectations to match the code it produced.
+UAT results are persisted in version-bound `EVD-###` evidence records separate
+from the expectation-only `uat.md`. Implement records execution evidence, but it
+cannot alter the frozen expectations to match the code it produced.
 
 ## Implementation Approaches
 
@@ -204,7 +205,7 @@ Specify turns a natural-language feature request into the frozen contract:
 2. Writes `spec.md` with testable requirements and measurable success criteria.
 3. For UI changes, inspects the product and design inputs, writes a self-contained
    `prototype.html` and maps its `data-spec-ref` anchors back to the spec.
-4. Writes `quickstart.md` with complete, pending UAT cases.
+4. Writes expectation-only `uat.md` with complete `UAT-*` cases.
 5. Validates that requirements, prototype anchors, and UAT references agree.
 
 ### `sdd-tasks`
@@ -224,8 +225,8 @@ Implement turns the accepted work packages into code and evidence:
 1. Inspects the project and chooses the technical approach.
 2. Executes packages in dependency order.
 3. Applies the constitution and repository conventions.
-4. Runs the mapped UAT scenarios.
-5. Updates only UAT `Status`, `Actual Result`, `Evidence`, and `Deviation`.
+4. Runs the mapped UAT scenarios against the real built product.
+5. Emits separate version-bound `EVD-###` evidence without modifying `uat.md`.
 
 Clarify, checklist, and analyze commands can add review around this core
 sequence. They do not transfer ownership away from Specify, Task, or Implement.
@@ -249,7 +250,7 @@ Specify creates the following contract:
 specs/003-chat-system/
 ├── spec.md
 ├── prototype.html    (required for UI or interaction changes)
-└── quickstart.md
+└── uat.md
 ```
 
 Task adds `tasks.md`. That file contains independently deliverable packages,

@@ -11,10 +11,27 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Approved Refactor Work Package
+
+When the input includes an explicit `--refactor-package`, pass its project-relative
+value to `{SCRIPT}` as a separate quoted argument. Use the returned `TASKS` path,
+`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` as the bounded planning inputs.
+Use this profile in place of Feature setup and Feature-specific coverage
+requirements. Zero applicable contracts is valid when the behavior baseline
+covers the affected scope. A failed check, insufficient baseline, or scope
+conflict yields `BLOCKED` before writing tasks.
+
+Plan stages and necessary research using the approved scope and targets. Give
+each stage observable behavior-equivalence and target checks, stop conditions,
+and recoverability criteria under the project Delivery Phase. Cite linked
+contracts where applicable. Apply the shared task ordering, stable IDs and
+incremental prerequisite rules below. Write only the returned `TASKS` file.
+Leave product code, Feature artifacts, the Feature pointer and approvals alone.
+
 ## Outline
 
 1. **Setup**: Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR`,
-   `FEATURE_SPEC`, `PROTOTYPE`, `QUICKSTART`, `AVAILABLE_DOCS`,
+   `FEATURE_SPEC`, `PROTOTYPE`, `UAT`, `AVAILABLE_DOCS`,
    `TASKS_TEMPLATE_CONTENT`, and `TASKS_TEMPLATE`. Contract and template paths
    must be absolute when provided. For arguments containing single quotes, use
    safe shell quoting.
@@ -27,8 +44,8 @@ You **MUST** consider the user input before proceeding (if not empty).
      `NOT_APPLICABLE`, omit the prototype link, inventory, coverage rows and
      `proto:` references. The `PROTOTYPE` path alone does not indicate existence.
      Check `AVAILABLE_DOCS` against the specification.
-   - **Required**: `quickstart.md` for `UAT-*`, ordered user actions, expected
-     results, requirement references, prototype references, and pending state
+   - **Required**: `uat.md` for `UAT-*`, ordered user actions, expected
+     results, pass criteria, requirement references, and prototype references
    - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints, including the
      `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`). Under
      `OFFLINE_ITERATION`, schedule no legacy compatibility, migration, dual read/write,
@@ -36,7 +53,7 @@ You **MUST** consider the user input before proceeding (if not empty).
      schedule that work only where the frozen contract requires it. A contract obligation that
      contradicts the phase is a blocking conflict for Specify or Constitution; never drop its
      coverage silently. Never schedule standalone retirement or deletion work.
-   - Treat `spec.md`, `prototype.html`, and `quickstart.md` as read-only
+   - Treat `spec.md`, `prototype.html`, and `uat.md` as read-only
      authority. Task may create or replace only `tasks.md`; it must never
      "repair" the source contract or alter UAT expectations.
    - Do not read or infer a technical plan from `plan.md`, data-model documents,
@@ -238,10 +255,11 @@ Every task MUST strictly follow this format:
 7. **Depends**: `none` or an explicit comma-separated list of minimal direct
    prerequisite task IDs.
 8. **Done when**: Observable acceptance condition derived from the frozen
-   contract. A `[UAT]` task is complete only when the matching quickstart entry
-   records `Status: PASS`, actual result, evidence, and deviation. These
-   completion conditions are the acceptance evidence Implement must produce;
-   they are not technical instructions.
+   contract. A `[UAT]` task is complete only when a current-version `EVD-###`
+   (`UAT_EXECUTION`) record establishes `PASSED` status with actual result,
+   evidence, and deviations without modifying `uat.md`. These completion
+   conditions are the acceptance evidence Implement must produce; they are not
+   technical instructions.
 
 No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
@@ -261,7 +279,7 @@ exists. Follow the Research evidence format in the template.
 **Examples**:
 
 - CORRECT: `- [ ] T001 [US1] [BUILD] Deliver the account creation outcome | Refs: FR-001, proto:account-form | Depends: none | Done when: the specified account flow and visible states are available`
-- CORRECT: `- [ ] T014 [US1] [UAT] Execute UAT-001 for account creation | Refs: UAT-001, FR-001, proto:account-form | Depends: T001 | Done when: quickstart.md records Status: PASS, actual result, evidence, and deviation`
+- CORRECT: `- [ ] T014 [US1] [UAT] Execute UAT-001 for account creation | Refs: UAT-001, FR-001, proto:account-form | Depends: T001 | Done when: version-bound EVD-### UAT_EXECUTION records PASSED against uat.md expectations`
 - WRONG: `- [ ] T001 [BUILD] Use React and create src/components/Form.tsx` (technology/path lock-in)
 - WRONG: `- [ ] T001 Deliver account creation` (missing type, references, dependencies, and completion condition)
 - WRONG: `- [ ] T014 [UAT] Run acceptance tests` (missing UAT ID and exact contract references)

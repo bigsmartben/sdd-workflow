@@ -9,7 +9,7 @@ description: "Traceable work-package template for the frozen Specify contract"
      proto: references for any task outside the UI contract. Never use N/A as an ID. -->
 - [spec.md](./spec.md)
 - [prototype.html](./prototype.html)
-- [quickstart.md](./quickstart.md)
+- [uat.md](./uat.md)
 
 **Authority**: Specify defines what must be delivered. Task translates that
 frozen contract into independently deliverable, verifiable work and owns the
@@ -83,13 +83,14 @@ Remove this phase when no cross-story obligation exists.
 
 ## Phase [N+1]: UAT Execution
 
-**Purpose**: Execute every frozen user-acceptance scenario and record evidence in
-the matching `quickstart.md` entry.
+**Purpose**: Execute every frozen user-acceptance scenario against `uat.md`
+expectations and record separate version-bound `EVD-###` evidence without
+modifying `uat.md`.
 
-- [ ] TXXX [US1] [UAT] Execute UAT-001: [scenario name] | Refs: UAT-001, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: quickstart.md records Status: PASS, actual result, evidence, and deviation
-- [ ] TXXX [US2] [UAT] Execute UAT-002: [scenario name] | Refs: UAT-002, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: quickstart.md records Status: PASS, actual result, evidence, and deviation
+- [ ] TXXX [US1] [UAT] Execute UAT-001: [scenario name] | Refs: UAT-001, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: version-bound EVD-### UAT_EXECUTION records PASSED with actual result, evidence, and deviation against uat.md
+- [ ] TXXX [US2] [UAT] Execute UAT-002: [scenario name] | Refs: UAT-002, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: version-bound EVD-### UAT_EXECUTION records PASSED with actual result, evidence, and deviation against uat.md
 
-Implement MUST leave a failed or blocked UAT task unchecked.
+Implement MUST leave a failed, unrun, or blocked UAT task unchecked.
 
 ---
 
@@ -156,7 +157,7 @@ references.
 - `Depends:` expresses minimal direct prerequisites; independent work
   packages use `Depends: none`.
 - `[BUILD]` does not prescribe a technical design.
-- `[UAT]` executes the exact frozen scenario and updates only its execution
-  fields in `quickstart.md`.
+- `[UAT]` executes the exact frozen scenario and records its result in a
+  separate version-bound `EVD-###` record while leaving `uat.md` unchanged.
 - Stop and return to Specify/Clarify for missing, conflicting, or unresolvable
   contract information.

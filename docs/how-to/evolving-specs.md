@@ -31,7 +31,7 @@ decision records to establish context rather than assuming the constitution
 alone specifies the feature.
 
 1. Use `sdd-specify` to create a new feature directory under `specs/`, or
-   revise `spec.md` and `quickstart.md` together. Reassess whether the change
+   revise `spec.md` and `uat.md` together. Reassess whether the change
    requires `prototype.html` and update the UI contract accordingly.
 2. Run `sdd-tasks` to regenerate the independently deliverable
    requirement-level work packages from that contract.
@@ -39,7 +39,7 @@ alone specifies the feature.
    implementation.
 
 Core has no dedicated command that automatically reconciles differences among
-`spec.md`, `prototype.html`, `quickstart.md`, and `tasks.md`. Analyze reports
+`spec.md`, `prototype.html`, `uat.md`, and `tasks.md`. Analyze reports
 inconsistencies without editing artifacts. Reconcile the owning stage directly,
 or use an extension according to its documented behavior. Historical or
 user-owned `plan.md` files can be preserved as technical records, but the core
@@ -56,8 +56,8 @@ specify -> tasks -> implement.
 
 1. Run `sdd-implement` against the explicit intended artifacts.
 2. Execute the mapped UAT scenarios and review the resulting implementation.
-3. Confirm Implement changed only `Status`, `Actual Result`, `Evidence`, and
-   `Deviation` in each completed `quickstart.md` UAT entry.
+3. Confirm Implement recorded execution results in separate version-bound `EVD-###`
+   evidence records and kept `uat.md` expectations byte-for-byte unchanged.
 
 If execution reveals a requirement conflict or missing mapping, return to
 Specify, correct the frozen contract, regenerate Task packages, and then resume

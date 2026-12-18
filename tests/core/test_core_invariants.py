@@ -16,7 +16,8 @@ from specify_cli.core.render import render_skills
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
-WORKFLOW_FILE = REPO_ROOT / "workflows" / "speckit" / "workflow.yml"
+WORKFLOWS_DIR = REPO_ROOT / "workflows"
+SCENARIO_WORKFLOWS = ("accept", "deliver", "explore", "refactor", "specify")
 
 CORE_COMMANDS = (
     "align",
@@ -45,7 +46,7 @@ EXPECTED_SCRIPTS = {
     "research": "resolve-template research-system-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
-    "triage": "check-prerequisites --json --require-contract --require-tasks --include-tasks --template acceptance-template",
+    "triage": "resolve-template acceptance-template --json",
 }
 
 ARTIFACT_TEMPLATES = (
@@ -55,7 +56,6 @@ ARTIFACT_TEMPLATES = (
     "checklist-template.md",
     "constitution-template.md",
     "prototype-template.md",
-    "quickstart-template.md",
     "research-component-template.md",
     "research-module-template.md",
     "research-subsystem-template.md",
@@ -63,6 +63,7 @@ ARTIFACT_TEMPLATES = (
     "research-tech-template.md",
     "spec-template.md",
     "tasks-template.md",
+    "uat-template.md",
 )
 
 _VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -221,49 +222,32 @@ def test_vertical_skill_coupling_detector_allows_scripts_and_ownership_prose(
     assert find_vertical_skill_coupling_violations(good_sample) == []
 
 
-def test_speckit_workflow_shape_is_frozen() -> None:
-    data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
-    assert data["workflow"]["id"] == "speckit"
-    steps = data["steps"]
-    assert [s["id"] for s in steps] == [
-        "specify",
-        "review-spec",
-        "tasks",
-        "implement",
-        "resolve-gaps",
-        "verify-implement",
-    ]
-    assert [s.get("command") for s in steps[:4]] == [
-        "speckit.specify",
-        None,
-        "speckit.tasks",
-        "speckit.implement",
-    ]
-    for step in steps[:4]:
-        if step.get("command"):
-            assert step["input"] == {"args": "{{ inputs.spec }}"}, step["id"]
-    gate = steps[1]
-    assert gate["type"] == "gate"
-    assert gate["verdict_input"] == "speckit_review_spec_verdict"
-    assert gate["message"] == (
-        "Review the generated specification and UAT contract before task generation."
-    )
-    assert gate["options"] == ["approve", "reject"]
-    assert gate["on_reject"] == "abort"
-    assert steps[4]["type"] == "while" and steps[4]["on_exhausted"] == "fail"
-    assert steps[4]["steps"][0]["id"] == "implementation-decision"
-    assert steps[5]["type"] == "switch" and steps[5]["on_unmatched"] == "fail"
-    inputs = data["inputs"]
-    assert inputs["spec"]["required"] is True
-    assert inputs["speckit_review_spec_verdict"]["default"] == ""
+def test_scenario_workflows_are_strictly_five_and_valid() -> None:
+    from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
+
+    discovered = sorted(p.name for p in WORKFLOWS_DIR.iterdir() if p.is_dir())
+    assert discovered == sorted(SCENARIO_WORKFLOWS)
+    assert not (WORKFLOWS_DIR / "speckit").exists()
+    assert not (WORKFLOWS_DIR / "govern").exists()
+
+    for name in SCENARIO_WORKFLOWS:
+        raw_text = (WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8")
+        data = yaml.safe_load(raw_text)
+        assert data["workflow"]["id"] == name
+        assert list(data["inputs"].keys()) == ["spec"], name
+        assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == [], name
+        assert "workflow: speckit" not in raw_text, name
+        if name != "specify":
+            assert "speckit.specify" not in raw_text, name
 
 
-def test_speckit_workflow_is_integration_neutral() -> None:
-    data = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))
-    assert "integrations" not in (data.get("requires") or {})
-    assert "integration" not in data["inputs"]
-    for step in data["steps"]:
-        assert "integration" not in step, step["id"]
+def test_scenario_workflows_are_integration_neutral() -> None:
+    for name in SCENARIO_WORKFLOWS:
+        data = yaml.safe_load((WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8"))
+        assert "integrations" not in (data.get("requires") or {}), name
+        assert "integration" not in data["inputs"], name
+        for step in data["steps"]:
+            assert "integration" not in step, (name, step["id"])
 
 
 def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
@@ -304,6 +288,7 @@ def test_core_script_sources_only_ship_python() -> None:
     scripts = REPO_ROOT / "scripts"
     assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
         f"python/{name}.py" for name in (
-            "common", "check_prerequisites", "cleanup_check", "contract_check", "create_new_feature", "research_evidence", "resolve_template", "setup_tasks"
+            "common", "check_prerequisites", "cleanup_check", "contract_check", "create_new_feature",
+            "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
         )
     }

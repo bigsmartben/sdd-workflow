@@ -32,6 +32,17 @@ def _load_fixture(name: str) -> dict:
     return json.loads((FIXTURES_DIR / name).read_text(encoding="utf-8"))
 
 
+def _mixed_accept_state() -> dict:
+    state = _load_fixture("accept_valid.json")["state_verified_pending_human"]
+    state["domain_result"]["scope"] = ["F-001"]
+    state["findings"] = state["findings"][:3]
+    state["findings"][1]["disposition"] = "DEFER"
+    state["findings"][2].update(
+        finding_nature="PENDING", reproduction_evidence="NOT_REPRODUCED", disposition="DEFER",
+    )
+    return state
+
+
 def _copy_ref_product(tmp_path: Path) -> Path:
     dest = tmp_path / "project"
     shutil.copytree(REF_PRODUCT_DIR, dest)
@@ -109,6 +120,14 @@ def test_fixtures_validate_with_optional_jsonschema() -> None:
     jsonschema.validate(minimal["delivery_authorization"], dec_schema)
     jsonschema.validate(_load_fixture("explore_valid.json")["evidence"], ev_schema)
     jsonschema.validate(_load_fixture("refactor_valid.json")["state_dual_verified"], state_schema)
+    accept_state = _mixed_accept_state()
+    jsonschema.validate(accept_state, state_schema)
+    pending = accept_state["findings"][2]
+    pending.update(reproduction_evidence="BLOCKED", disposition="CLARIFY")
+    jsonschema.validate(accept_state, state_schema)
+    pending["disposition"] = "FIX"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(accept_state, state_schema)
 
 
 def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path: Path) -> None:
@@ -751,3 +770,132 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
     assert res.returncode == 1, res.stderr
     payload = json.loads(res.stdout)
     assert payload["violations"][0]["code"] == "ALIGN_CORPUS_ISOLATION_VIOLATION"
+
+
+def test_markdown_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import clean_env, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    contract = _load_fixture("specify_valid.json")["contract_v1_approved"]
+    uat = project / contract["uat_path"]
+    original = uat.read_bytes()
+    env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": str(uat.parent), "SPECIFY_FEATURE_NO_PERSIST": "1"}
+
+    for added in (b"", b"---\nstatus: PASSED\n---\n", b"- **Actual Results**: PASSED\n"):
+        uat.write_bytes(added + original)
+        contract["content_digests"][contract["uat_path"]] = contract_check.sha256_digest(uat)
+        contract_result = contract_check.validate_contract(project, contract)
+        setup = run(py_cmd(project, "setup-tasks", "--json"), project, env)
+        if added:
+            assert "UAT_CONTAINS_EXECUTION_STATE" in _violation_codes(contract_result)
+            assert setup.returncode == 1 and "expectation-only" in setup.stderr
+        else:
+            assert contract_result["valid"], contract_result
+            assert setup.returncode == 0, setup.stderr
+        assert uat.read_bytes() == added + original
+
+
+def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import json_stdout, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    state = _mixed_accept_state()
+    state_path = project / "acceptance-state.json"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    decision = _load_fixture("accept_valid.json")["fix_authorization"]
+    decision["scope"] = {"included": ["F-001"], "excluded": ["F-002", "F-003"]}
+    decision_path = project / "DEC-010.json"
+    decision_path.write_text(json.dumps(decision), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (state_path, decision_path)}
+
+    result = run(py_cmd(project, "contract-check", "check-state", "--state", state_path.name, "--json"), project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    verified = json_stdout(result)
+    assert verified["valid"]
+    assert verified["human_decision_state"] == "PENDING"
+
+    command = py_cmd(
+        project, "contract-check", "verify-authorization", "--json",
+        "--decision", decision_path.name, "--required-kind", "FIX_AUTHORIZATION", "--scope", "F-001",
+    )
+    approved = run(command, project)
+    assert approved.returncode == 0, approved.stdout + approved.stderr
+    assert json_stdout(approved)["already_authorized"]
+    for deferred in ("F-002", "F-003"):
+        denied = run([*command, "--scope", deferred], project)
+        assert denied.returncode == 1 and not denied.stderr
+        report = json_stdout(denied)
+        assert not report["already_authorized"]
+        assert _violation_codes(report) == {"OUT_OF_AUTHORIZED_SCOPE"}
+    assert {path: path.read_bytes() for path in before} == before
+
+
+@pytest.mark.parametrize(("reproduction", "disposition", "valid"), [
+    ("BLOCKED", "CLARIFY", True),
+    ("REPRODUCED", "DEFER", False),
+    ("NOT_REPRODUCED", "FIX", False),
+    ("BLOCKED", "FIX", False),
+    ("BLOCKED", "NO_CHANGE", False),
+])
+def test_pending_accept_finding_requires_unresolved_evidence_and_disposition(
+    tmp_path: Path, reproduction: str, disposition: str, valid: bool,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _mixed_accept_state()
+    state["findings"][2].update(reproduction_evidence=reproduction, disposition=disposition)
+    result = contract_check.check_state(project, state)
+    assert result["valid"] is valid, result
+    if not valid:
+        assert "INVALID_PENDING_FINDING" in _violation_codes(result)
+        assert any(v["path"] == "findings[2]" for v in result["violations"])
+
+
+def test_already_satisfied_refactor_passes_the_installed_closeout_validator(tmp_path: Path) -> None:
+    from specify_cli.core.install import core_install
+    from tests.script_helpers import json_stdout, py_cmd, run
+
+    project = _copy_ref_product(tmp_path)
+    core_install(project, source="test-pin")
+    state = project / "refactor-state.json"
+    state.write_text(json.dumps({
+        "execution_status": "completed",
+        "scenario": "refactor",
+        "domain_result": {"outcome": "ALREADY_SATISFIED"},
+        "human_decision_state": "PENDING",
+    }), encoding="utf-8")
+    result = run(py_cmd(project, "contract-check", "check-state", "--state", state.name, "--json"), project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json_stdout(result)["outcome"] == "ALREADY_SATISFIED"
+
+
+def test_completed_refactor_phase_requires_both_evidence_kinds(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _load_fixture("refactor_valid.json")["state_dual_verified"]
+    state["domain_result"]["outcome"] = "PHASE_COMPLETED"
+    valid = contract_check.check_state(project, state)
+    assert valid["valid"], valid
+    state["evidence_records"].pop()
+    invalid = contract_check.check_state(project, state)
+    assert "INCOMPLETE_REFACTOR_EVIDENCE" in _violation_codes(invalid)
+
+
+def test_historical_source_evidence_still_checks_live_contract_digests(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    evidence = _load_fixture("refactor_valid.json")["state_dual_verified"]["evidence_records"][0]
+    source = project / "prechange.py"
+    contract = project / "scope.md"
+    source.write_bytes(b"before")
+    contract.write_bytes(b"approved scope")
+    binding = evidence["version_binding"]
+    binding["source_digests"] = {source.name: contract_check.sha256_digest(source)}
+    binding["contract_ref"] = {"content_digests": {contract.name: contract_check.sha256_digest(contract)}}
+    source.write_bytes(b"after")
+    assert contract_check.check_evidence(project, evidence, verify_source_digests=False)["valid"]
+    contract.write_bytes(b"changed scope")
+    result = contract_check.check_evidence(project, evidence, verify_source_digests=False)
+    assert _violation_codes(result) == {"STALE_EVIDENCE"}
+    assert {violation["path"] for violation in result["violations"]} == {contract.name}

@@ -76,9 +76,8 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-wf-accept",
         "sdd-wf-deliver",
         "sdd-wf-explore",
-        "sdd-wf-govern",
         "sdd-wf-refactor",
-        "sdd-wf-speckit",
+        "sdd-wf-specify",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
     for research_template in (
@@ -90,6 +89,8 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     ):
         assert (specify / "templates" / research_template).is_file()
     assert (specify / "templates" / "spec-template.md").is_file()
+    assert (specify / "templates" / "uat-template.md").is_file()
+    assert not (specify / "templates" / "quickstart-template.md").exists()
     assert not (tmp_path / "AGENTS.md").exists()
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
@@ -106,7 +107,10 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "uat-expectation.schema.json",
     ):
         assert (specify / "contracts" / contract_name).is_file(), contract_name
-    assert (specify / "workflows" / "speckit" / "workflow.yml").is_file()
+    for wf in ("accept", "deliver", "explore", "refactor", "specify"):
+        assert (specify / "workflows" / wf / "workflow.yml").is_file()
+    assert not (specify / "workflows" / "speckit").exists()
+    assert not (specify / "workflows" / "govern").exists()
     assert (specify / "memory" / "constitution.md").is_file()
     assert not (specify / "memory" / "domain.md").exists()
     assert "feature.json" in (specify / ".gitignore").read_text(encoding="utf-8")
@@ -129,7 +133,9 @@ def test_installed_workflow_loads(tmp_path: Path) -> None:
 
     _install(tmp_path)
 
-    assert WorkflowEngine(tmp_path).load_workflow("speckit").id == "speckit"
+    engine = WorkflowEngine(tmp_path)
+    for wf in ("accept", "deliver", "explore", "refactor", "specify"):
+        assert engine.load_workflow(wf).id == wf
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
@@ -336,39 +342,23 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_triage_skill_requires_tasks_and_resolves_acceptance_template(tmp_path: Path) -> None:
+def test_installed_triage_skill_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
     _install(tmp_path)
-    feature = tmp_path / "specs" / "001-accept"
-    feature.mkdir(parents=True)
-    write_feature_json(tmp_path, "specs/001-accept")
-    for name in ("spec.md", "prototype.html", "quickstart.md"):
-        (feature / name).write_text("Content", encoding="utf-8")
     skill = (tmp_path / ".sdd" / "skills" / "sdd-triage" / "SKILL.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+--template acceptance-template)`", skill)
+    command, = re.findall(r"`([^`\n]+resolve_template\.py acceptance-template --json)`", skill)
 
-    def invoke():
-        return subprocess.run(
-            shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
-            env=clean_env(), timeout=30, check=False,
-        )
-
-    missing = invoke()
-    assert missing.returncode == 1
-    assert not missing.stdout
-    assert "tasks.md" in missing.stderr
-    assert not (feature / "acceptance.md").exists()
-
-    (feature / "tasks.md").write_text("- [x] T001 [BUILD] Content", encoding="utf-8")
-    resolved = invoke()
+    resolved = subprocess.run(
+        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        env=clean_env(), timeout=30, check=False,
+    )
     assert resolved.returncode == 0, resolved.stderr
     payload = json.loads(resolved.stdout)
-    assert Path(payload["FEATURE_DIR"]) == feature
-    assert "tasks.md" in payload["AVAILABLE_DOCS"]
+    assert payload["TEMPLATE_NAME"] == "acceptance-template"
     assert payload["TEMPLATE_CONTENT"] == (
         tmp_path / ".sdd" / "templates" / "acceptance-template.md"
     ).read_text(encoding="utf-8")
     assert "sdd-triage" in payload["TEMPLATE_CONTENT"]
-    assert not (feature / "acceptance.md").exists()
+    assert "| `SUSPENDED` |" not in payload["TEMPLATE_CONTENT"]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
@@ -475,6 +465,51 @@ def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path
     assert untracked.read_text(encoding="utf-8") == "untracked"
     assert (tmp_path / ".sdd/skills/sdd-tasks/SKILL.md").is_file()
     assert (tmp_path / ".sdd/skills/sdd-align/SKILL.md").is_file()
+
+
+def test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state(
+    tmp_path: Path,
+) -> None:
+    _install(tmp_path)
+    legacy_paths = (
+        ".sdd/workflows/speckit/workflow.yml",
+        ".sdd/workflows/govern/workflow.yml",
+        ".sdd/skills/sdd-wf-speckit/SKILL.md",
+        ".sdd/skills/sdd-wf-govern/SKILL.md",
+        ".sdd/templates/quickstart-template.md",
+    )
+    _track_legacy_files(tmp_path, *legacy_paths)
+    customized_legacy = ".sdd/templates/quickstart-template.md"
+    (tmp_path / customized_legacy).write_text("custom local quickstart copy\n", encoding="utf-8")
+
+    constitution = tmp_path / ".sdd/memory/constitution.md"
+    constitution.parent.mkdir(parents=True, exist_ok=True)
+    constitution.write_text("# User Constitution\n", encoding="utf-8")
+    user_spec = tmp_path / "specs/001-demo/spec.md"
+    user_spec.parent.mkdir(parents=True, exist_ok=True)
+    user_spec.write_text("# User Spec\n", encoding="utf-8")
+
+    result = _install(tmp_path)
+
+    assert sorted(result.removed) == [
+        ".sdd/skills/sdd-wf-govern/SKILL.md",
+        ".sdd/skills/sdd-wf-speckit/SKILL.md",
+        ".sdd/workflows/govern/workflow.yml",
+        ".sdd/workflows/speckit/workflow.yml",
+    ]
+    assert result.stale_preserved == [customized_legacy]
+    assert (tmp_path / customized_legacy).read_text(encoding="utf-8") == "custom local quickstart copy\n"
+    for removed in result.removed:
+        assert not (tmp_path / removed).exists()
+    assert constitution.read_text(encoding="utf-8") == "# User Constitution\n"
+    assert user_spec.read_text(encoding="utf-8") == "# User Spec\n"
+    assert sorted(p.name for p in (tmp_path / ".sdd/workflows").iterdir()) == [
+        "accept",
+        "deliver",
+        "explore",
+        "refactor",
+        "specify",
+    ]
 
 
 def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:

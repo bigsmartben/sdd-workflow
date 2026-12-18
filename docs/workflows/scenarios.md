@@ -6,15 +6,17 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 
 | Entry | Example request | What to review |
 | --- | --- | --- |
-| `sdd-wf-govern` | Ratify repository boundaries and set delivery phase to `ONLINE_MAINTENANCE` against `v1.4.0`. | Source-evidence coverage across governed roots, any explicit delivery-phase or mandate-scope decision gate, and the temporary Sync Impact Report at the top of `.sdd/memory/constitution.md`. |
-| `sdd-wf-explore` | Compare two ways to parse a first-colon key and value. | Source observations, dated options, tradeoffs, confirmed decisions and open questions in research notes. Business code stays unchanged. |
-| `sdd-wf-deliver` | Add CSV export for the filtered order list. | Review the spec, applicable prototype and pending UAT before task generation. Approval permits Tasks and Implement. Rejection aborts. |
-| `sdd-wf-refactor` | Separate parsing from storage while preserving public behavior. | Verify prior contract approval or review a new contract. Review the target boundaries, phases, rollback plan and measured baseline before migration. |
-| `sdd-wf-accept` | During acceptance the export omits archived orders, and the date filter ignores the time zone. | One review of `acceptance.md`: each finding's reproduction, class against the contract (`MISSING`, `DEFECT`, `SPEC_CONFORMING`, `UNSPECIFIED`, `SUSPENDED`), root cause and proposed fix. Approval lets Converge and Implement fix `MISSING` and `DEFECT` findings, then reruns each reproduction. Other findings become new requirement drafts, clarification questions or suspended items. Rejection aborts. |
-| `sdd-wf-speckit` | Add a keyboard shortcut to save a draft. | Direct entry to the Specify → review → Tasks → Implement cycle (including on-demand prerequisite and research resolution) used by Deliver. The existing `workflow run speckit` command also works. |
+| `sdd-wf-explore` | Compare offline speech synthesis vs local wrong-character dictionary storage with a minimal runnable demo. | Isolated experiments and benchmarks in `tests/explore/<EXP-###>-<slug>/`, falsification or feasibility evidence (`FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`), and zero edits to product code or formal specs. |
+| `sdd-wf-specify` | Define the contract for CSV export of filtered orders across pages. | Spec (`spec.md`), applicable `prototype.html`, and expectation-only `uat.md` at `review-spec` across `CREATE`, `REVISE`, or `BASELINE` modes without auto-generating tasks or code. Approval freezes `vN` (`CONTRACT_APPROVED`). |
+| `sdd-wf-deliver` | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `错题重练`. | Human `DELIVERY_AUTHORIZATION`, gap inventory, Tasks/Implement execution, real built-product rehearsal against read-only `uat.md` into version-bound `EVD-###` evidence, Convergence remediation loops, and `READY_FOR_ACCEPTANCE` handoff (`human_decision_state=PENDING`). |
+| `sdd-wf-accept` | Triage mixed feedback items (`F-001..F-006`) against the tested build version without requiring `tasks.md`. | Three-dimensional findings in `acceptance.md` (`finding_nature` × `reproduction_evidence` × `disposition`), root plus escape causes, per-item `FIX_AUTHORIZATION` (`USE_TASKS` or `DIRECT_FIX`), before/after `REGRESSION_CHECK` evidence, and `READY_FOR_REACCEPTANCE` (`FIXED` / `VERIFIED` / `ACCEPTED` kept separate). |
+| `sdd-wf-refactor` | Refactor retry scoring responsibility or migrate SQLite store to PostgreSQL across modules. | Explicit human scope, primary/composite type (`RESPONSIBILITY_ALIGNMENT`, `DATA_FLOW_ALIGNMENT`, `ALGORITHM_OPTIMIZATION`, `INFRASTRUCTURE_MIGRATION`, `COMPOSITE`), measurable target criteria, dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), `REFACTOR_AUTHORIZATION`, and staged verification without embedded Specify. |
 
-The twelve atomic Skills remain independently callable. For example, invoke
-`sdd-research` for one investigation or `sdd-tasks` against a reviewed
+The twelve atomic Skills (`sdd-constitution`, `sdd-align`, `sdd-research`, `sdd-specify`,
+`sdd-clarify`, `sdd-checklist`, `sdd-tasks`, `sdd-analyze`, `sdd-implement`,
+`sdd-converge`, `sdd-triage`, `sdd-cleanup`) remain independently callable.
+For example, invoke `sdd-constitution` to ratify principles or delivery phase,
+`sdd-research` for source investigation, or `sdd-tasks` against a reviewed
 contract. These invocations produce domain results against current artifacts
 without binding a workflow or authorizing another step.
 
@@ -92,49 +94,48 @@ Run these commands one at a time as called for by the
 ```text
 ENGINE workflow next <run_id> --json
 ENGINE workflow definition <run_id> --json
-ENGINE workflow complete <run_id> --request <id> --status completed --evidence <verified-path> --json
+ENGINE workflow complete <run_id> --request <id> --status completed --evidence <verified-path> --result '<json>' --json
 ENGINE workflow complete <run_id> --request <id> --status failed --error "<reason>" --json
-ENGINE workflow resume <run_id> --input "<verdict_input>=<human-choice>" --json
+ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" --json
 ```
 
 Choose exactly one outcome for an outstanding request. If a reply was lost,
 inspect the original work first. A different ID means the earlier report
 no longer belongs to the pending step. For a known failure fix the cause
-before an explicit `resume`. A gate needs the actual choice, including after
-a restart. For Govern decisions and implementation exceptions, answer the current
-gate with `--gate-response "<gate_id>=<human-choice>"`. This includes selecting a
-phase, giving or correcting its online compatibility baseline, and replying to
-a later implementation question. Deliver maps its specification review to
-`speckit_review_spec_verdict`. The earlier contract and architecture gates in
-Refactor use `contract_verdict` and `architecture_verdict`. Accept uses
-`triage_verdict` for triage approval. Never preload verdicts.
+before an explicit `resume`. Every built-in gate in `explore`, `specify`,
+`deliver`, `accept`, and `refactor` records structured decisions and requires
+`--gate-response "<gate_id>=<human-choice>"` (or user text when `allow_text`
+is enabled). Never preload verdicts or approve on the user's behalf.
 
 ## Reproduce the acceptance checks
 
-See the [acceptance record](evidence/README.md) for tested versions,
-redacted reports, the independent-session experiment and remaining checks.
+See the [acceptance record](evidence/README.md) and the
+[Epic #36 / #43 evidence matrix](evidence/epic-36-acceptance.md) for tested
+versions, automated coverage, redacted reports, and remaining live checks.
 
 1. In each client, record the version, OS, shell and pin. Use separate scratch
-   projects. Check discovery, unchanged reinstall, edited files, same-pin repair,
-   declined and approved upgrades and unavailable hooks.
-2. Start `sdd-wf-speckit` with a tiny deterministic feature. Force an early
+   projects. Check discovery of strictly the 5 `sdd-wf-*` entries and 12 atomic
+   Skills, unchanged reinstall, edited files, same-pin repair, in-place upgrade
+   removing legacy entries, and unavailable hooks.
+2. Start `sdd-wf-specify` with a tiny deterministic feature. Force an early
    final response before reporting Specify. Confirm the same request ID returns
-   and the checkpoint bytes do not change. Inspect the three contract files and
-   verify no tasks exist at review.
-3. Ask a human to decide. On approval let the client finish Tasks and attempt
-   to end the turn immediately after reporting them. Check that Implement is
-   requested without a new user prompt. Verify the actual implementation and
-   UAT. In a separate run request a rejection and verify no implementation.
+   and the checkpoint bytes do not change. Inspect `spec.md`, `prototype.html`,
+   and expectation-only `uat.md`; verify no tasks exist at review and after
+   `CONTRACT_APPROVED`.
+3. Start `sdd-wf-deliver` from that approved contract, authorize delivery, and
+   approve. Verify Tasks, Implement, live UAT rehearsal (leaving `uat.md`
+   byte-identical), Converge remediation, and `READY_FOR_ACCEPTANCE` handoff.
+   In a separate run decline at a gate and verify clean abort without code
+   changes.
 4. Stop twice without progress. Check the second release, try an unrelated turn,
    another session, a permission block and a standalone Skill. Restart explicitly
    with the original ID and verify prior work is not repeated.
-5. Run each scenario independently. Compare business files before and after
-   Explore. For Refactor try both contract paths and a failing baseline. Compare
-   identical pre/post regression commands and inspect the boundary report.
-   Converge runs only after verified Tasks and Implement. Open corrective work
-   prevents a successful closeout.
+5. Exercise `sdd-wf-explore`, `sdd-wf-accept` (3D triage + per-item partial
+   authorization + direct/tasks repair), and `sdd-wf-refactor` (type routing +
+   dual baselines). Confirm zero automatic chaining between scenarios.
 
-Automated checks live in `tests/skills/`, `tests/workflows/test_scenarios.py`
-and `tests/contract/test_core_wheel.py`. They exercise real checkpoints with
-fixture outcomes. Run the [full suite](../../CONTRIBUTING.md#automated-checks)
-with `SPECKIT_TEST_WHEEL=1` and record live client evidence separately.
+Automated checks live in `tests/skills/`, `tests/workflows/test_scenarios.py`,
+`tests/workflows/test_epic36_e2e.py`, `tests/test_scenario_contracts.py`, and
+`tests/contract/test_core_wheel.py`. Run the
+[full suite](../../CONTRIBUTING.md#automated-checks) with `SPECKIT_TEST_WHEEL=1`
+and record live client / cross-platform evidence separately.

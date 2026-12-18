@@ -164,27 +164,44 @@ def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None
     rendered = render_skill(COMMANDS_DIR / "triage.md", version="1.0.0")
     text = " ".join(rendered.content.split())
     assert rendered.name == "sdd-triage"
-    assert ("check_prerequisites.py --json --require-contract --require-tasks "
-            "--include-tasks --template acceptance-template") in text
-    for label in ("`MISSING`", "`DEFECT`", "`SPEC_CONFORMING`", "`UNSPECIFIED`", "`SUSPENDED`"):
+    assert "resolve_template.py acceptance-template --json" in text
+    for label in (
+        "`MISSING`",
+        "`DEFECT`",
+        "`SPEC_CONFORMING`",
+        "`UNSPECIFIED`",
+        "`CONTRACT_CONFLICT`",
+        "`ENVIRONMENT`",
+        "`REPRODUCED`",
+        "`NOT_REPRODUCED`",
+        "`FIX`",
+        "`CHANGE_REQUEST`",
+        "`CLARIFY`",
+        "`ENVIRONMENT_ACTION`",
+        "`DEFER`",
+        "`NO_CHANGE`",
+    ):
         assert label in text
+    assert "| `SUSPENDED` |" not in rendered.content
     assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
-    assert "Reproduce before classifying" in text
+    assert "Reproduce before assigning" in text or "Reproduce safely" in text
     assert "false UAT evidence" in text
+    assert "Escape Cause" in rendered.content
+    assert "sdd-wf-specify" in text
     assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
     assert "## Handoffs" not in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content
 
 
-@pytest.mark.parametrize("key", ["absent", "speckit_review_spec_verdict", "../spec", None, []])
+@pytest.mark.parametrize("key", ["absent", "other_input", "../spec", None, []])
 def test_entry_rejects_invalid_input_and_mismatched_id(key):
     from specify_cli.core.render import render_workflow_entry
 
     root = _repo_root() / "workflows"
-    raw = yaml.safe_load((root / "speckit/workflow.yml").read_text("utf-8"))
+    raw = yaml.safe_load((root / "deliver/workflow.yml").read_text("utf-8"))
     raw["workflow"]["entry_input"] = key
     with pytest.raises(ValueError, match="entry_input"):
-        render_workflow_entry("speckit", yaml.safe_dump(raw), "", None)
+        render_workflow_entry("deliver", yaml.safe_dump(raw), "", None)
     with pytest.raises(ValueError, match="mismatched"):
         render_workflow_entry("other", yaml.safe_dump(raw), "", None)
 
@@ -193,13 +210,13 @@ def test_entry_uses_metadata_without_copying_steps():
     from specify_cli.core.render import render_workflow_entry
 
     root = _repo_root() / "workflows"
-    raw = yaml.safe_load((root / "speckit/workflow.yml").read_text("utf-8"))
+    raw = yaml.safe_load((root / "deliver/workflow.yml").read_text("utf-8"))
     template = (root / "entry.md").read_text("utf-8")
-    entry = render_workflow_entry("speckit", yaml.safe_dump(raw), template, "1")
+    entry = render_workflow_entry("deliver", yaml.safe_dump(raw), template, "1")
     metadata, body = split_frontmatter(entry.content)
-    assert metadata["name"] == "sdd-wf-speckit"
+    assert metadata["name"] == "sdd-wf-deliver"
     assert metadata["description"] == raw["workflow"]["description"]
-    assert 'workflow run speckit --input "spec=<goal>"' in body
-    assert "review-spec" not in body and "speckit.tasks" not in body
+    assert 'workflow run deliver --input "spec=<goal>"' in body
+    assert "authorize-delivery" not in body and "speckit.tasks" not in body
     raw["steps"] = raw["steps"][:1]
-    assert render_workflow_entry("speckit", yaml.safe_dump(raw), template, "1") == entry
+    assert render_workflow_entry("deliver", yaml.safe_dump(raw), template, "1") == entry
