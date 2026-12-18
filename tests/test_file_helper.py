@@ -153,13 +153,16 @@ def test_exclusive_lock_windows_avoids_pre_lock_writes_and_unlocks_cleanly(
     monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
     monkeypatch.setattr(file_helper, "os", SimpleNamespace(**{**vars(os), "write": guarded_write}))
     monkeypatch.setattr(file_helper, "time", SimpleNamespace(**{**vars(file_helper.time), "sleep": sleeps.append}))
-    monkeypatch.setitem(
-        sys.modules,
-        "msvcrt",
-        SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking),
-    )
 
     with FileHelper(root) as files:
+        real_msvcrt = sys.modules.get("msvcrt")
+        fake_msvcrt = SimpleNamespace(**{
+            **(vars(real_msvcrt) if real_msvcrt is not None else {}),
+            "LK_NBLCK": 2,
+            "LK_UNLCK": 0,
+            "locking": locking,
+        })
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
         if body_failure:
             with pytest.raises(RuntimeError, match="body failed"):
                 with files.exclusive_lock("core.lock"):
@@ -214,13 +217,16 @@ def test_exclusive_lock_windows_rejects_unexpected_lock_error_and_non_regular_fd
     monkeypatch.setattr(FileHelper, "_creation_directory", fake_creation_directory)
     monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
     monkeypatch.setattr(file_helper, "os", SimpleNamespace(**{**vars(os), "fstat": fake_fstat}))
-    monkeypatch.setitem(
-        sys.modules,
-        "msvcrt",
-        SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=locking),
-    )
 
     with FileHelper(root) as files:
+        real_msvcrt = sys.modules.get("msvcrt")
+        fake_msvcrt = SimpleNamespace(**{
+            **(vars(real_msvcrt) if real_msvcrt is not None else {}),
+            "LK_NBLCK": 2,
+            "LK_UNLCK": 0,
+            "locking": locking,
+        })
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
         expected = UnsupportedPathError if failure_mode == "non_regular_fd" else OSError
         with pytest.raises(expected):
             with files.exclusive_lock("core.lock"):
