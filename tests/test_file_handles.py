@@ -965,6 +965,81 @@ def test_missing_windows_leaf_does_not_require_project_delete_rights(
     assert calls[1][4] == 1
 
 
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("failure", [None, "convert", "body"])
+def test_windows_lock_fd_creates_or_opens_without_probing_mask(
+    kernel, monkeypatch, existing, failure
+):
+    state, calls, closed_handles = kernel
+    closed_fds = []
+    if existing:
+        state.handles = [wintypes.HANDLE(-1).value, 123]
+        monkeypatch.setattr(ctypes, "get_last_error", lambda: 80)
+        monkeypatch.setattr(
+            ctypes,
+            "WinError",
+            lambda code: FileExistsError(errno.EEXIST, f"native error {code}")
+            if code == 80
+            else OSError(code, "native error"),
+        )
+
+    def unexpected_probe():
+        raise AssertionError("Lock file open must not probe creation attributes")
+
+    def convert(handle, flags):
+        assert handle == 123
+        assert flags == os.O_WRONLY | 0x8000
+        if failure == "convert":
+            raise OSError("conversion failed")
+        return 42
+
+    monkeypatch.setattr(_file_handles, "_windows_creation_attributes", unexpected_probe)
+    monkeypatch.setattr(_file_handles.os, "O_BINARY", 0x8000, raising=False)
+    monkeypatch.setattr(_file_handles.os, "close", closed_fds.append)
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(open_osfhandle=convert))
+
+    target = Path("parent/core.lock")
+
+    def use():
+        with _file_handles._windows_lock_fd(target) as fd:
+            assert fd == 42
+            assert closed_handles == [] and closed_fds == []
+            if failure == "body":
+                raise OSError("body failed")
+
+    if failure:
+        with pytest.raises(OSError, match="failed"):
+            use()
+    else:
+        use()
+
+    expected_calls = [
+        (str(target), 0x40000080, 0x3, None, 1, 0x02200000, None),
+    ]
+    if existing:
+        expected_calls.append(
+            (str(target), 0x40000080, 0x3, None, 3, 0x02200000, None)
+        )
+    assert calls == expected_calls
+    assert closed_handles == ([123] if failure == "convert" else [])
+    assert closed_fds == ([] if failure == "convert" else [42])
+
+
+@pytest.mark.parametrize("error", [PermissionError, FileNotFoundError, OSError])
+def test_windows_lock_fd_propagates_non_exists_errors(monkeypatch, error):
+    attempted = []
+
+    def open_handle(path, **kwargs):
+        attempted.append(kwargs)
+        raise error("lock open failed")
+
+    monkeypatch.setattr(_file_handles, "_open_windows_handle", open_handle)
+    with pytest.raises(error, match="lock open failed"):
+        with _file_handles._windows_lock_fd(Path("core.lock")):
+            pytest.fail("A failed lock open yielded a descriptor")
+    assert attempted == [{"directory": False, "overwrite": True, "create_attributes": 0}]
+
+
 @pytest.mark.parametrize("directory,traverse", [(False, False), (True, False), (True, True)])
 def test_windows_handle_declares_complete_createfile_prototype(tmp_path, monkeypatch, directory, traverse):
     closed = []

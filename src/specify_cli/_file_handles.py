@@ -486,6 +486,28 @@ def _windows_overwrite_fd(path: Path, *, create: bool = True) -> Iterator[int]:
         os.close(fd)
 
 
+@contextmanager
+def _windows_lock_fd(path: Path) -> Iterator[int]:
+    """Create or open a writable non-reparse regular-file descriptor for locking."""
+    try:
+        handle = _open_windows_handle(
+            path, directory=False, overwrite=True, create_attributes=0
+        )
+    except FileExistsError:
+        handle = _open_windows_handle(path, directory=False, overwrite=True)
+    try:
+        import msvcrt
+
+        fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+    except BaseException:
+        _windows_api().CloseHandle(handle)
+        raise
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def _windows_creation_attributes() -> int:
     """Capture CRT-masked permissions in independent runtime-owned storage."""
     with tempfile.TemporaryDirectory(prefix="specify-mode-") as directory:
