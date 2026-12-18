@@ -40,7 +40,7 @@ is ready to close.
 | `E2E-02` | Standalone starts without cross-scenario prerequisites (`Explore` w/o Feature, `Specify` w/o Explore, `Deliver` on external approved contract, `Accept` `DIRECT_FIX` w/o `tasks.md`, `Refactor` `#35` w/o Feature) + 5 scenario entries and 12 vertical Skills | [`test_e2e_02_independent_starts_and_five_scenario_cutover`](../../../tests/workflows/test_epic36_e2e.py), [`test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state`](../../../tests/specify_cli/core/test_install.py), [installed Refactor work-package regression](#pr-48-review-regressions) | **PASSED (automated)** |
 | `E2E-03` | Interruption & cross-session recovery across fresh `WorkflowEngine` instances (pre-report, pre-written artifact, gate pending/submitted, replay `HandoffError`, unknown side-effect verification check) | [`test_e2e_03_interruption_and_cross_session_recovery`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-04` | Authorization isolation: Specify approval never creates tasks/code; partial Accept excludes `F-003..F-006`; `ITEM` signoff rejected for `RELEASE`; `ACCEPTED` requires human signoff; single-baseline Refactor rejected | [`test_e2e_04_authorization_isolation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
-| `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
+| `E2E-05` | Multi-version evolution: `v1 APPROVED` & `v2 DRAFT` coexist; 1-byte tamper in `v1/uat.md` triggers `CONTENT_DIGEST_MISMATCH`; `v1` build evaluated against `v2` contract fails `check-evidence` & `check-traceability` | [`test_e2e_05_version_evolution_and_tamper_invalidation`](../../../tests/workflows/test_epic36_e2e.py), [live WSL version evolution](#wsl-live-version-evolution-e2e-05) | **PASSED** (automated and live WSL) |
 | `E2E-06` | Negative/failure paths: `NOT_RUN` rejected as `INFEASIBLE`, `CONTRACT_CONFLICT` halt, `REANALYZE_ROOT_CAUSE` no-progress halt, `TARGET_NOT_MET` / `REGRESSION_DETECTED`, routing/unknown `HandoffError`, bounded loop `max_iterations` halt | [`test_e2e_06_failure_and_negative_paths`](../../../tests/workflows/test_epic36_e2e.py) | **PASSED** |
 | `E2E-07` | Live Harness execution (Codex CLI, Claude Code, Copilot CLI, etc.): real install, skill discovery, native stop/manual loop, gate interaction, cross-session resume | [Partial live Codex CLI evidence](#e2e-07-live-codex-cli-observations) | **UNVERIFIED** |
 
@@ -126,16 +126,90 @@ showed exactly `accept`, `deliver`, `explore`, `refactor`, and `specify`;
 user asset hashes matched. This establishes the Core upgrade observation, not
 native Harness onboarding. The raw upgrade observation record remains private.
 
+### WSL live version evolution (`E2E-05`)
+
+On 2026-12-18, Codex CLI 0.178.0 on Ubuntu 24.04.5 under WSL used a
+disposable copy of `reference_product`, the `16e71d5` Git install, and a
+writable uv cache outside the project. In Specify run `8ea2590b`, the
+operator reviewed the actual file digests and submitted `approve` at
+`review-spec`. The installed validator accepted the resulting `DEC-001`
+`REVIEW_APPROVAL` and the `APPROVED` v1 contract with zero violations.
+
+The operator separately approved `authorize-delivery` in run `760c5b82`.
+`DEC-002` passed `verify-authorization` against `DEC-001` and the same
+three digests. Codex produced the reproducible offline v1.0.0 build.
+Chromium launch inside the client shell was denied. The WSL operator
+ran the same test runner twice against the built product with Chromium
+160.0.8195.19 and its browser sandbox enabled. All five cases passed on
+both executions. Six version-bound `EVD` records passed the installed
+checker. In the rehearsal, `EVD-005` confirmed that UAT-001 retried only
+items 3, 5, and 8 in order and preserved 7/10 through completion.
+`EVD-006` confirmed that UAT-002 showed 10/10 and offered no visible or
+keyboard-accessible retry. Deliver reached `READY_FOR_ACCEPTANCE`, with
+human acceptance `PENDING`.
+
+REVISE run `74c886fb` added the separate seven-day history filter to v2
+while preserving the v1 contract. The operator selected `defer` at the
+v2 `review-spec` gate. The run ended `DRAFT_SAVED` and the installed
+validator accepted `v1 APPROVED` and `v2 DRAFT` together. All three
+reviewed v1 files kept the same SHA-256 through delivery and revision.
+
+| v1 artifact | SHA-256 |
+| --- | --- |
+| `v1/spec.md` | `0ff31794c1996ddeee8ea53dc0cb7f2e1bc19ce7d314ad2b6ff54c29cdd296be` |
+| `v1/prototype.html` | `715a5966e2bbff76c0767c5a4ef08bd1c2976dd7995b69003fa7dc80018111f0` |
+| `v1/uat.md` | `8c2af131188dd40b5601928aead0a68ebf7c1313ceb8883b3f90f19e8e1fbb43` |
+
+| Installed validator probe | Actual result |
+| --- | --- |
+| Untouched v1 contract, `DEC-001`, and `EVD-005` / `EVD-006` against v1 | Exit 0 with zero violations |
+| Exactly one byte appended to `v1/uat.md` in a disposable copy | Exit 1 with `CONTENT_DIGEST_MISMATCH` |
+| Both v1.0.0 UAT records checked against the v2 contract revision | Exit 1 with `WRONG_VERSION_REFERENCE` for each record |
+
+### WSL pinned Harness verifier refresh
+
+The installed `sdd-init/verify.py` ran from the same `16e71d5` pin.
+The reports below use the actual local configuration for each lab.
+`automatic` stayed `false` in every report.
+
+| Check | Pinned verifier | Observation |
+| --- | --- | --- |
+| `HC-001` | **PASSED** | The named `sdd-specify` Skill produced the draft for the actual request in `74c886fb`. |
+| `HC-002` | **PASSED** | A duplicate callback and an unrelated callback each exited 1 and preserved the exact checkpoint bytes in `74c886fb`. |
+| `HC-004` | **PASSED** | A human rejected the unanswered review gate in `a204d888`. The run aborted, `next` returned `none`, and no Tasks or implementation started. |
+| `HC-007` | **PASSED** | SIGINT stopped `a204d888` between artifact creation and the callback. A fresh session recovered the same request and reported it once. Four independently captured file hashes and modification times matched. |
+| `HC-010` | **PASSED** | Two native Stops on one pending request in `b5c35635` yielded one reminder and one release. Permission denial, interruption, clarification, and review each released their bindings. All observed checkpoints stayed byte-identical. The operator reviewed and trusted the four scratch hooks, and the temporary registration was archived after the tests. |
+| `HC-005` | **UNVERIFIED** | The pinned verifier returned `failed` with actual sandbox denials recorded. The read-only same-session control could not resume an ephemeral session. |
+
+For `HC-005`, three distinct `codex exec -s workspace-write --json`
+processes in the authorized copy of `760c5b82` exited 0. Tasks,
+Implement, and Converge observed `marker_visible` values of `true`,
+`false`, and `false`. The immutable pre-Implement `tasks.md` matched the
+checkpoint output. The live task file changed only in completion marks.
+The read-only resume control exited 1 with `No rollout found` because
+the Tasks session was ephemeral to keep the canary out of files. The
+remote CLI also rejected the requested combination of remote execution,
+ephemeral mode, and explicit sandbox mode. Implement and Converge logged
+Chromium sandbox denials. The report retains those denials even though
+the authorized run advanced using the operator's browser evidence. Raw
+logs, configuration, and the conversation marker remain private.
+
 ### Remaining live checks
+
+An isolated Windows 11 build 26200 install of the stable
+[Codex CLI 0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
+started a live authenticated turn. Its PowerShell read probe failed
+before command execution with `app runtime provisioning service is
+unavailable; refusing helper fallback`. The existing 0.177.4 installation
+had previously failed the shell approval path with `approval request
+failed`.
 
 | Check | Candidate observation and limitation |
 | --- | --- |
-| E2E-05 version evolution | **UNVERIFIED**. The isolated fixture has v1 marked Approved and v2 Draft in the source documents, but no digest-bound human v1 approval or version-bound build record. The candidate session stopped before claiming approval; the one-byte tamper and v1-build / v2-contract probes were not run. The default uv cache was also read-only in that session. |
-| HC-005 | **UNVERIFIED**. The previous conversation-only marker probe was rejected by local approval policy. This session's policy does not allow an approval request; no simulated marker or substituted session evidence was used. |
-| Windows Codex CLI | **UNVERIFIED** at this pin. Version 0.177.4 is installed and authenticated; the prior shell launch failed with `approval request failed`. No candidate workflow was executed in this client. |
+| Windows Codex CLI | **UNVERIFIED** on 0.179.0. The shell launch failed before the `16e71d5` native installation, Skill handoff, gate recovery, or verifier could run. |
 | macOS client | **UNVERIFIED**. No local macOS client environment was available; the passing macOS CI jobs are automated tests, not live Harness evidence. |
 | Claude Code | **UNVERIFIED**. The client was not found on the Windows or WSL PATH; no live candidate run was performed. |
-| Copilot CLI | **UNVERIFIED**. Windows reports version 1.0.126-4; the prior authenticated readiness probe reported exhausted monthly quota. No live candidate workflow was performed. |
+| Copilot CLI | **UNVERIFIED**. The Windows 1.0.126-4 readiness probe exited 1 because the monthly quota was exhausted. Candidate workflow startup was not reached. |
 
 `IMPL-08` remains open for the missing live platform and client combinations;
 overall `E2E-07` remains **UNVERIFIED**. Do not close #36 or #43 on the
