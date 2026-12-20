@@ -5,7 +5,7 @@ description = "SDD Workflow Skills, installer, and resumable workflow engine."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "typer>=0.29.3",
+    "typer>=0.29.4",
     "click>=8.5.1",
     "rich",
     "pyyaml>=6.0",
