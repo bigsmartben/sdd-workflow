@@ -564,6 +564,48 @@ def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     assert not core_status(tmp_path).installed
 
 
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_uninstall_preserves_identical_preexisting_file(tmp_path: Path, force: bool, legacy: bool) -> None:
+    planned = next(item for item in plan_core_files() if item.rel == ".sdd/.gitignore")
+    existing = tmp_path / planned.rel
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(planned.content)
+
+    first = _install(tmp_path)
+    assert planned.rel in first.unchanged
+    if legacy:
+        manifest_path = tmp_path / ".sdd/core.manifest.json"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        data.setdefault("ownership_modes", {}).pop(planned.rel, None)
+        manifest_path.write_text(json.dumps(data), encoding="utf-8")
+
+    else:
+        # Reinstalling must not promote a file Core never wrote to owned.
+        again = _install(tmp_path)
+        assert planned.rel in again.unchanged
+    removed = core_uninstall(tmp_path, force=force)
+    assert planned.rel in removed.preserved
+    assert existing.read_bytes() == planned.content
+    assert TASKS_SKILL in removed.removed
+    assert not (tmp_path / TASKS_SKILL).exists()
+
+
+def test_upgrade_preserves_preexisting_file_no_longer_shipped(tmp_path: Path, monkeypatch) -> None:
+    planned = next(item for item in plan_core_files() if item.rel == ".sdd/.gitignore")
+    existing = tmp_path / planned.rel
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(planned.content)
+    _install(tmp_path)
+
+    remaining = [item for item in plan_core_files() if item.rel != planned.rel]
+    monkeypatch.setattr("specify_cli.core.install.plan_core_files", lambda **_: remaining)
+    refreshed = _install(tmp_path, force=True)
+    assert planned.rel in refreshed.stale_preserved
+    assert existing.read_bytes() == planned.content
+    assert planned.rel not in CoreManifest.load_project(tmp_path).files
+
+
 def test_uninstall_force_removes_modified_files(tmp_path: Path) -> None:
     _install(tmp_path)
     (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")

@@ -346,7 +346,7 @@ def _install_files(
                 manifest.record_installed_file(item.rel, digest, written=False)
                 result.unchanged.append(item.rel)
                 continue
-            tracked = item.rel in prior and not manifest.is_recovered(item.rel)
+            tracked = item.rel in prior and manifest.owns_file(item.rel)
             if not force and not (tracked and current == prior[item.rel]):
                 (result.preserved if item.rel in prior else result.skipped).append(item.rel)
                 continue
@@ -369,7 +369,7 @@ def _install_files(
         if path.anchor or ".." in path.parts:
             continue
         try:
-            if not stat.S_ISREG(files.stat(path).st_mode):
+            if not stat.S_ISREG(files.stat(path).st_mode) or not manifest.owns_file(rel):
                 result.stale_preserved.append(rel)
             elif not force and _current_hash(files, path) != prior[rel]:
                 result.stale_preserved.append(rel)
