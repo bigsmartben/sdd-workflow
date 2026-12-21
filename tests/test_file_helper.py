@@ -265,6 +265,75 @@ def test_exclusive_lock_handles_concurrent_first_creation(root):
         assert (root / lock_name).is_file()
 
 
+def test_exclusive_lock_nonblocking_raises_immediately_when_held(root):
+    error: list[BaseException] = []
+
+    def contend():
+        try:
+            with FileHelper(root) as contender, contender.exclusive_lock("core.lock", blocking=False):
+                pytest.fail("Non-blocking lock unexpectedly acquired while held")
+        except BaseException as exc:
+            error.append(exc)
+
+    with FileHelper(root) as files, files.exclusive_lock("core.lock"):
+        worker = threading.Thread(target=contend, daemon=True)
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive()
+
+    assert len(error) == 1
+    assert isinstance(error[0], BlockingIOError)
+
+
+@pytest.mark.parametrize("lock_errno", [errno.EACCES, errno.EDEADLK])
+def test_exclusive_lock_windows_nonblocking_raises_without_sleep(root, monkeypatch, lock_errno):
+    real_open = os.open
+    real_close = os.close
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    sleeps: list[float] = []
+
+    @contextmanager
+    def fake_creation_directory(self, directory):
+        yield directory
+
+    @contextmanager
+    def fake_lock_fd(target, *, create=True):
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        fd = real_open(target, flags, 0o600)
+        opened_fds.append(fd)
+        try:
+            yield fd
+        finally:
+            real_close(fd)
+            closed_fds.append(fd)
+
+    def locking(fd, operation, nbytes):
+        raise OSError(lock_errno, "locked by contender")
+
+    monkeypatch.setattr(FileHelper, "_creation_directory", fake_creation_directory)
+    monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
+    monkeypatch.setattr(file_helper, "time", SimpleNamespace(**{**vars(file_helper.time), "sleep": sleeps.append}))
+
+    with FileHelper(root) as files:
+        real_msvcrt = sys.modules.get("msvcrt")
+        fake_msvcrt = SimpleNamespace(**{
+            **(vars(real_msvcrt) if real_msvcrt is not None else {}),
+            "LK_NBLCK": 2,
+            "LK_UNLCK": 0,
+            "locking": locking,
+        })
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+        with pytest.raises(BlockingIOError):
+            with files.exclusive_lock("core.lock", blocking=False):
+                pytest.fail("Non-blocking Windows lock unexpectedly acquired")
+
+    assert sleeps == []
+    assert len(opened_fds) == 1
+    assert closed_fds == opened_fds
+
+
+
 @pytest.fixture
 def windows_delete_model(monkeypatch):
     locations = {}

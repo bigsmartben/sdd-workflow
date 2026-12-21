@@ -151,38 +151,242 @@ class TestWorkflowStartupArtifacts:
         assert not (project_dir / "replacement.txt").exists()
         assert not (project_dir / ".sdd" / "workflows" / "runs").exists()
 
-    @pytest.mark.parametrize("initial_status", ["paused", "completed"])
-    def test_successful_startup_reuses_run_id(
-        self, project_dir, startup_workflows, initial_status
+    def _command_workflow(self, project_dir):
+        path = project_dir / "command-original.yml"
+        path.write_text(yaml.safe_dump({
+            "schema_version": "1.0",
+            "workflow": {"id": "command-original", "name": "Command Original", "version": "1.0.0"},
+            "steps": [
+                {"id": "prefix", "type": "shell", "run": "echo prefix>>prefix.txt"},
+                {"id": "plan", "type": "command", "command": "speckit.tasks", "input": {"args": "plan"}},
+                {"id": "suffix", "type": "shell", "run": "echo suffix>>suffix.txt"},
+            ],
+        }), encoding="utf-8")
+        return path
+
+    def _failing_workflow(self, project_dir):
+        path = project_dir / "failing-original.yml"
+        path.write_text(yaml.safe_dump({
+            "schema_version": "1.0",
+            "workflow": {"id": "failing-original", "name": "Failing Original", "version": "1.0.0"},
+            "steps": [
+                {"id": "boom", "type": "shell", "run": "exit 1"},
+            ],
+        }), encoding="utf-8")
+        return path
+
+    @pytest.mark.parametrize("initial_status", ["paused_gate", "paused_command", "completed", "failed"])
+    @pytest.mark.parametrize("transport", ["runner", "subprocess"])
+    def test_reject_existing_run_id_preserves_artifacts_and_resumes(
+        self, project_dir, startup_workflows, initial_status, transport
     ):
-        arguments = ["--input", "verdict=approve"] if initial_status == "completed" else []
+        if initial_status == "paused_gate":
+            source, args, expected_status, expected_wf = startup_workflows, [], "paused", "original"
+        elif initial_status == "paused_command":
+            source, args, expected_status, expected_wf = (
+                self._command_workflow(project_dir), [], "paused", "command-original"
+            )
+        elif initial_status == "completed":
+            source, args, expected_status, expected_wf = (
+                startup_workflows, ["--input", "verdict=approve"], "completed", "original"
+            )
+        else:
+            source, args, expected_status, expected_wf = (
+                self._failing_workflow(project_dir), [], "failed", "failing-original"
+            )
+
         code, stdout, stderr = self._invoke(
-            project_dir, ["run", str(startup_workflows), "--json", *arguments]
+            project_dir, ["run", str(source), "--json", *args], transport
         )
-        assert code == 0, (stdout, stderr)
+        assert code == (1 if initial_status == "failed" else 0), (stdout, stderr)
         original = json.loads(stdout)
-        assert original["status"] == initial_status
+        assert original["status"] == expected_status
+        assert original["run_id"] == "reused-startup"
         run_dir = project_dir / ".sdd" / "workflows" / "runs" / original["run_id"]
-        previous_log = (run_dir / "log.jsonl").read_bytes()
+        before = self._artifacts(run_dir)
+        assert {"workflow.yml", "state.json", "inputs.json", "log.jsonl"} <= before.keys()
+
         replacement = self._replacement(project_dir, {"type": "number", "default": "7"})
+        code, stdout, stderr = self._invoke(
+            project_dir, ["run", str(replacement), "--json"], transport
+        )
 
-        code, stdout, stderr = self._invoke(project_dir, ["run", str(replacement), "--json"])
+        assert code == 1
+        assert stdout == ""
+        assert "reused-startup" in stderr
+        assert "resume" in stderr
+        assert "Traceback" not in stderr
+        assert not (project_dir / "replacement.txt").exists()
+        assert not (project_dir / "replacement-after.txt").exists()
+        after = self._artifacts(run_dir)
+        assert before.keys() == after.keys()
+        changed = sorted(key for key in before if before[key] != after[key])
+        assert changed == [], f"Changed artifacts: {changed}"
+        assert yaml.safe_load((run_dir / "workflow.yml").read_text(encoding="utf-8"))["workflow"]["id"] == expected_wf
 
-        assert code == 0, (stdout, stderr)
-        outcome = json.loads(stdout)
-        assert outcome["run_id"] == original["run_id"]
-        assert outcome["workflow_id"] == "replacement"
-        assert outcome["status"] == "completed"
-        assert (project_dir / "replacement.txt").read_text().splitlines() == ["ran"]
-        assert yaml.safe_load((run_dir / "workflow.yml").read_text())["workflow"]["id"] == "replacement"
-        state = json.loads((run_dir / "state.json").read_text())
-        assert state["workflow_id"] == "replacement"
-        assert state["inputs"] == {"value": 7}
-        assert set(state["step_results"]) == {"replacement", "replacement-after"}
-        assert json.loads((run_dir / "inputs.json").read_text()) == {"inputs": {"value": 7}}
-        current_log = (run_dir / "log.jsonl").read_bytes()
-        assert current_log.startswith(previous_log)
-        assert len(current_log) > len(previous_log)
+        if initial_status == "paused_gate":
+            resume_code, resume_stdout, resume_stderr = self._invoke(
+                project_dir,
+                ["resume", original["run_id"], "--input", "verdict=approve", "--json"],
+                transport,
+            )
+            assert resume_code == 0, (resume_stdout, resume_stderr)
+            resumed = json.loads(resume_stdout)
+            assert resumed["status"] == "completed"
+            assert resumed["workflow_id"] == "original"
+            assert (project_dir / "prefix.txt").read_text(encoding="utf-8").splitlines() == ["prefix"]
+            assert (project_dir / "suffix.txt").read_text(encoding="utf-8").splitlines() == ["suffix"]
+        elif initial_status == "paused_command":
+            req_id = original["request"]["request_id"]
+            complete_code, complete_stdout, complete_stderr = self._invoke(
+                project_dir,
+                ["complete", original["run_id"], "--request", req_id, "--status", "completed", "--json"],
+                transport,
+            )
+            assert complete_code == 0, (complete_stdout, complete_stderr)
+            completed = json.loads(complete_stdout)
+            assert completed["status"] == "completed"
+            assert completed["workflow_id"] == "command-original"
+            assert (project_dir / "prefix.txt").read_text(encoding="utf-8").splitlines() == ["prefix"]
+            assert (project_dir / "suffix.txt").read_text(encoding="utf-8").splitlines() == ["suffix"]
+
+    def test_concurrent_creators_same_run_id_threads(self, project_dir):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+
+        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
+
+        defs = {}
+        for label in ("alpha", "beta"):
+            defs[label] = WorkflowDefinition({
+                "schema_version": "1.0",
+                "workflow": {"id": f"race-{label}", "name": label, "version": "1.0.0"},
+                "steps": [
+                    {"id": f"step-{label}", "type": "shell", "run": f"echo {label}>{label}.txt"},
+                    {"id": f"hold-{label}", "type": "gate", "message": "Wait"},
+                ],
+            })
+        barrier = threading.Barrier(2)
+
+        def launch(label):
+            barrier.wait(timeout=5)
+            try:
+                state = WorkflowEngine(project_dir, allow_gate_prompt=False).execute(
+                    defs[label], run_id="race-run"
+                )
+                return ("succeeded", label, state.workflow_id)
+            except ValueError as exc:
+                assert "race-run" in str(exc)
+                return ("rejected", label, None)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(launch, ("alpha", "beta")))
+
+        assert sorted(item[0] for item in results) == ["rejected", "succeeded"]
+        winner = next(item[1] for item in results if item[0] == "succeeded")
+        loser = next(item[1] for item in results if item[0] == "rejected")
+        assert (project_dir / f"{winner}.txt").read_text(encoding="utf-8").splitlines() == [winner]
+        assert not (project_dir / f"{loser}.txt").exists()
+
+        run_dir = project_dir / ".sdd" / "workflows" / "runs" / "race-run"
+        saved_def = yaml.safe_load((run_dir / "workflow.yml").read_text(encoding="utf-8"))
+        saved_state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        saved_inputs = json.loads((run_dir / "inputs.json").read_text(encoding="utf-8"))
+        log_entries = [json.loads(line) for line in (run_dir / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert saved_def["workflow"]["id"] == f"race-{winner}"
+        assert saved_state["workflow_id"] == f"race-{winner}"
+        assert saved_inputs == {"inputs": {}}
+        assert set(saved_state["step_results"]) == {f"step-{winner}", f"hold-{winner}"}
+        assert all(loser not in json.dumps(entry) for entry in log_entries)
+
+    def test_concurrent_creators_same_run_id_subprocess(self, project_dir):
+        import time
+
+        ready_files = [project_dir / "ready-alpha", project_dir / "ready-beta"]
+        go_file = project_dir / "go"
+        script = (
+            "import json, sys, time\n"
+            "from pathlib import Path\n"
+            "from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine\n"
+            "root = Path(sys.argv[1])\n"
+            "label = sys.argv[2]\n"
+            "ready = Path(sys.argv[3])\n"
+            "go = Path(sys.argv[4])\n"
+            "defn = WorkflowDefinition({\n"
+            "    'schema_version': '1.0',\n"
+            "    'workflow': {'id': f'proc-{label}', 'name': label, 'version': '1.0.0'},\n"
+            "    'steps': [{'id': f'step-{label}', 'type': 'shell', 'run': f'echo {label}>{label}.txt'}],\n"
+            "})\n"
+            "ready.write_text('1', encoding='utf-8')\n"
+            "deadline = time.monotonic() + 10\n"
+            "while not go.exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.01)\n"
+            "try:\n"
+            "    state = WorkflowEngine(root, allow_gate_prompt=False).execute(defn, run_id='subproc-race')\n"
+            "    print(json.dumps({'outcome': 'succeeded', 'label': label, 'workflow_id': state.workflow_id}))\n"
+            "except ValueError as exc:\n"
+            "    print(json.dumps({'outcome': 'rejected', 'label': label, 'error': str(exc)}))\n"
+        )
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, str(project_dir), label, str(ready), str(go_file)],
+                cwd=project_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            for label, ready in zip(("alpha", "beta"), ready_files)
+        ]
+        try:
+            import time as _t
+
+            deadline = _t.monotonic() + 10
+            while not all(p.exists() for p in ready_files) and _t.monotonic() < deadline:
+                time.sleep(0.01)
+            assert all(p.exists() for p in ready_files)
+            go_file.write_text("go", encoding="utf-8")
+            outputs = []
+            for proc in procs:
+                out, err = proc.communicate(timeout=20)
+                assert proc.returncode == 0, (out, err)
+                outputs.append(json.loads(out.strip()))
+        finally:
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
+        assert sorted(item["outcome"] for item in outputs) == ["rejected", "succeeded"]
+        winner = next(item["label"] for item in outputs if item["outcome"] == "succeeded")
+        loser = next(item["label"] for item in outputs if item["outcome"] == "rejected")
+        assert (project_dir / f"{winner}.txt").read_text(encoding="utf-8").splitlines() == [winner]
+        assert not (project_dir / f"{loser}.txt").exists()
+        run_dir = project_dir / ".sdd" / "workflows" / "runs" / "subproc-race"
+        assert yaml.safe_load((run_dir / "workflow.yml").read_text(encoding="utf-8"))["workflow"]["id"] == f"proc-{winner}"
+        assert json.loads((run_dir / "state.json").read_text(encoding="utf-8"))["workflow_id"] == f"proc-{winner}"
+
+    def test_auto_generated_run_id_retries_on_collision(self, project_dir, startup_workflows, monkeypatch):
+        import uuid
+
+        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
+
+        monkeypatch.delenv("SPECKIT_WORKFLOW_RUN_ID", raising=False)
+        existing_id = "11111111"
+        fresh_id = "22222222"
+        engine = WorkflowEngine(project_dir, allow_gate_prompt=False)
+        first = engine.execute(WorkflowDefinition.from_yaml(startup_workflows), run_id=existing_id)
+        assert first.status.value == "paused"
+        run_dir = project_dir / ".sdd" / "workflows" / "runs" / existing_id
+        before = self._artifacts(run_dir)
+
+        generated = iter([
+            uuid.UUID("11111111-0000-0000-0000-000000000000"),
+            uuid.UUID("22222222-0000-0000-0000-000000000000"),
+        ])
+        monkeypatch.setattr(uuid, "uuid4", lambda: next(generated))
+        replacement = self._replacement(project_dir, {"type": "number", "default": "7"})
+        second = engine.execute(WorkflowDefinition.from_yaml(replacement))
+
+        assert second.run_id == fresh_id
+        assert second.status.value == "completed"
+        assert self._artifacts(run_dir) == before
 
 
 class TestWorkflowRunNumberInputs:

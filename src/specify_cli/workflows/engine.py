@@ -16,6 +16,7 @@ import re
 import tempfile
 import threading
 import uuid
+from contextlib import ExitStack
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1028,6 +1029,8 @@ class WorkflowEngine:
         if unsupported_fields:
             raise ValueError(" ".join(unsupported_fields))
 
+        from .._file_policy import prepare_init_root
+        from ..file_helper import FileHelper
         from . import STEP_REGISTRY
 
         effective_run_id = run_id
@@ -1036,66 +1039,118 @@ class WorkflowEngine:
             if env_run_id:
                 effective_run_id = env_run_id
 
-        state = RunState(
-            run_id=effective_run_id,
-            workflow_id=definition.id,
-            project_root=self.project_root,
-            installed_workflow_id=installed_workflow_id,
-            installed_registry_root=(
-                str(installed_registry_root)
-                if installed_registry_root is not None
-                else None
-            ),
+        explicit_run_id = effective_run_id is not None
+        if explicit_run_id:
+            RunState._validate_run_id(effective_run_id)
+        installed_registry_root_str = (
+            str(installed_registry_root)
+            if installed_registry_root is not None
+            else None
         )
-        self._execution_state.set(state)
+        RunState._validate_installed_origin(
+            installed_workflow_id, installed_registry_root_str
+        )
 
-        # Validate inputs before creating or replacing any run artifacts.
+        # Validate inputs before creating or claiming any run artifacts.
         resolved_inputs = self._resolve_inputs(definition, inputs or {})
-
-        # Persist the definition the run was started with. Storage contract
-        # (see RunState.definition_path): read by resume and by
-        # `sdd workflow definition`; do not change location or content.
-        state.runs_dir.mkdir(parents=True, exist_ok=True)
-        with open(state.definition_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(definition.data, f, sort_keys=False, allow_unicode=True)
-
-        state.inputs = resolved_inputs
-        workflow_dir = workflow_dir_for(definition)
-        state.workflow_dir = workflow_dir
-        state.status = RunStatus.RUNNING
-        state.save()
-
-        context = StepContext(
-            inputs=resolved_inputs,
-            project_root=str(self.project_root),
-            run_id=state.run_id,
-            workflow_dir=workflow_dir,
-            allow_gate_prompt=self.allow_gate_prompt,
+        definition_yaml = yaml.safe_dump(
+            definition.data, sort_keys=False, allow_unicode=True
         )
+        workflow_dir = workflow_dir_for(definition)
 
-        # Execute steps
-        try:
-            self._execute_steps(definition.steps, context, state, STEP_REGISTRY)
-        except KeyboardInterrupt:
-            state.status = RunStatus.PAUSED
-            state.append_log({"event": "workflow_interrupted"})
-            state.save()
-            return state
-        except Exception as exc:
-            if state._checkpoint_failed:
-                raise
-            state.status = RunStatus.FAILED
-            state.error = str(exc)
-            state._recorded_exception = exc
-            state.append_log({"event": "workflow_failed", "error": str(exc)})
-            state.save()
-            raise
+        storage = Path(".sdd", "workflows")
+        runs_root = storage / "runs"
+        max_attempts = 1 if explicit_run_id else 32
 
-        if state.status == RunStatus.RUNNING:
-            state.status = RunStatus.COMPLETED
-        state.append_log({"event": "workflow_finished", "status": state.status.value})
-        state.save()
-        return state
+        prepare_init_root(self.project_root)
+        with FileHelper(self.project_root) as files:
+            files.mkdir(runs_root, parents=True, exist_ok=True)
+            with ExitStack() as run_lock:
+                candidate_id: str | None = None
+                for _ in range(max_attempts):
+                    attempt_id = (
+                        effective_run_id
+                        if explicit_run_id
+                        else str(uuid.uuid4())[:8]
+                    )
+                    try:
+                        run_lock.enter_context(
+                            files.exclusive_lock(
+                                storage / f".{attempt_id}.lock", blocking=False
+                            )
+                        )
+                    except BlockingIOError:
+                        if explicit_run_id:
+                            raise ValueError(
+                                f"Workflow run {attempt_id!r} already exists or is currently running. "
+                                f"Use 'sdd workflow resume {attempt_id}' to continue it or choose a different run ID."
+                            ) from None
+                        continue
+                    try:
+                        files.mkdir(runs_root / attempt_id, parents=False, exist_ok=False)
+                    except FileExistsError:
+                        run_lock.close()
+                        if explicit_run_id:
+                            raise ValueError(
+                                f"Workflow run {attempt_id!r} already exists. "
+                                f"Use 'sdd workflow resume {attempt_id}' to continue it or choose a different run ID."
+                            ) from None
+                        continue
+                    # Persist the definition the run was started with. Storage contract
+                    # (see RunState.definition_path): read by resume and by
+                    # `sdd workflow definition`; do not change location or content.
+                    files.create_text(
+                        runs_root / attempt_id / "workflow.yml", definition_yaml
+                    )
+                    candidate_id = attempt_id
+                    break
+                if candidate_id is None:
+                    raise RuntimeError("Could not allocate a unique workflow run ID.")
+
+                state = RunState(
+                    run_id=candidate_id,
+                    workflow_id=definition.id,
+                    project_root=self.project_root,
+                    installed_workflow_id=installed_workflow_id,
+                    installed_registry_root=installed_registry_root_str,
+                )
+                self._execution_state.set(state)
+                state.inputs = resolved_inputs
+                state.workflow_dir = workflow_dir
+                state.status = RunStatus.RUNNING
+                state.save()
+
+                context = StepContext(
+                    inputs=resolved_inputs,
+                    project_root=str(self.project_root),
+                    run_id=state.run_id,
+                    workflow_dir=workflow_dir,
+                    allow_gate_prompt=self.allow_gate_prompt,
+                )
+
+                # Execute steps
+                try:
+                    self._execute_steps(definition.steps, context, state, STEP_REGISTRY)
+                except KeyboardInterrupt:
+                    state.status = RunStatus.PAUSED
+                    state.append_log({"event": "workflow_interrupted"})
+                    state.save()
+                    return state
+                except Exception as exc:
+                    if state._checkpoint_failed:
+                        raise
+                    state.status = RunStatus.FAILED
+                    state.error = str(exc)
+                    state._recorded_exception = exc
+                    state.append_log({"event": "workflow_failed", "error": str(exc)})
+                    state.save()
+                    raise
+
+                if state.status == RunStatus.RUNNING:
+                    state.status = RunStatus.COMPLETED
+                state.append_log({"event": "workflow_finished", "status": state.status.value})
+                state.save()
+                return state
 
     def resume(
         self,
