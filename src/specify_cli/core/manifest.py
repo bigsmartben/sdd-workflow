@@ -623,7 +623,13 @@ class CoreManifest(IntegrationManifest):
         self._files[relative] = digest
         if written:
             self._ownership_modes[relative] = "whole"
+        else:
+            # Matching bytes prove content, not that Core created the file.
+            self._ownership_modes.setdefault(relative, "shared")
         self._recovered_files.discard(relative)
+
+    def owns_file(self, relative: str) -> bool:
+        return self._ownership_modes.get(relative) == "whole" and not self.is_recovered(relative)
 
     def _manifest_path_for(self, root: Path) -> Path:
         return root / ".sdd" / "core.manifest.json"
@@ -635,4 +641,12 @@ class CoreManifest(IntegrationManifest):
     @classmethod
     def load_project(cls, project_root: Path) -> CoreManifest:
         """Load the Core manifest; raise ``FileNotFoundError`` when absent."""
-        return cls.load(CORE_MANIFEST_KEY, project_root)
+        manifest = cls.load(CORE_MANIFEST_KEY, project_root)
+        # Older Core installs explicitly marked written files whole, but left
+        # identical pre-existing files without an ownership marker.
+        for relative in manifest._files:
+            if manifest.is_recovered(relative):
+                manifest._ownership_modes[relative] = "shared"
+            else:
+                manifest._ownership_modes.setdefault(relative, "shared")
+        return manifest
