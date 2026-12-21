@@ -632,7 +632,7 @@ class FileHelper:
         self.write_bytes(path, content.encode(encoding), mode=mode)
 
     @contextmanager
-    def exclusive_lock(self, path: Path | str) -> Iterator[None]:
+    def exclusive_lock(self, path: Path | str, *, blocking: bool = True) -> Iterator[None]:
         """Hold an exclusive OS lock on a persistent in-root file."""
         destination = self._path(path, allow_missing=True)
         with ExitStack() as stack:
@@ -651,6 +651,10 @@ class FileHelper:
                     except OSError as exc:
                         if exc.errno not in (errno.EACCES, errno.EDEADLK):
                             raise
+                        if not blocking:
+                            raise BlockingIOError(
+                                errno.EAGAIN, f"Lock already held: {destination}"
+                            ) from exc
                         time.sleep(0.05)
 
                 def _unlock() -> None:
@@ -670,7 +674,15 @@ class FileHelper:
                 stack.callback(os.close, fd)
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
                     raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                lock_mode = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    fcntl.flock(fd, lock_mode)
+                except OSError as exc:
+                    if not blocking and exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                        raise BlockingIOError(
+                            exc.errno, f"Lock already held: {destination}"
+                        ) from exc
+                    raise
             yield
 
     def overwrite_text(

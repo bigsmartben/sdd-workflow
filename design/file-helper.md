@@ -211,9 +211,11 @@ descriptor-relative or change their documented concurrency limitations.
   hard-link identity are not preserved. Atomic means same-directory
   `os.replace`, not crash durability. `write_bytes(..., respect_umask=True)`
   creates the temporary file with a mode narrowed by the process umask.
-- `exclusive_lock(path)` acquires an OS lock on a regular in-root file with
-  existing parents. Keep the lock file after use so concurrent operations
-  always lock the same entry. Core install and uninstall share this lock.
+- `exclusive_lock(path, blocking=True)` acquires an OS lock on a regular in-root
+  file with existing parents. With `blocking=False`, raises `BlockingIOError`
+  immediately when another holder owns the lock. Keep the lock file after use so
+  concurrent operations always lock the same entry. Core install/uninstall and
+  workflow run creation/resume share this primitive.
 - `overwrite_text(path, content, encoding="utf-8")` is a **non-atomic** text
   upsert with existing parents, used for configuration compatibility. It uses
   the same accessed-path/link/containment checks as other operations, follows
