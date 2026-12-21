@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.1]
+
+- Reject reuse of an existing workflow run ID without overwriting its state (#56).
+- Recover interrupted workflow checkpoints safely and refresh pending requests when inputs change (#57).
+- Continue authorized Refactor remediation in the same run and recheck both baselines before closeout (#58).
+- Preserve pre-existing project files that match the Core package during uninstall and upgrade (#59).
+
 ## [0.2.0]
 
 - Replace the legacy workflow with five standalone scenarios: Explore,
