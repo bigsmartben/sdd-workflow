@@ -1881,6 +1881,75 @@ def test_refactor_closeout_preserves_the_verified_phase_outcome(project, claimed
         assert result["status"] == "failed" and result["type"] == "resume"
 
 
+@pytest.mark.parametrize(
+    ("pending", "verified"),
+    [("TASKS_APPENDED", "REFACTOR_VERIFIED"), ("EXISTING_TASKS_PENDING", "PHASE_COMPLETED")],
+)
+def test_refactor_remediates_convergence_on_same_run(project, pending, verified):
+    driver = awaiting_implementation(project, "refactor")
+    run_id = driver.run
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
+
+    fix = driver.reply("converge", result={"outcome": pending, "gap_fingerprint": "T008"})
+    assert fix["request"]["skill"] == "sdd-implement"
+    assert "--refactor-package" in fix["request"]["args"]
+    assert "T008" in fix["request"]["args"]
+    assert driver.next() == fix
+    paired = driver.reply("convergence-implement", result={"outcome": "COMPLETE"})
+    assert "BEHAVIOR_BASELINE" in paired["request"]["prompt"]
+    assert "REFACTOR_TARGET_CHECK" in paired["request"]["prompt"]
+    recheck = driver.reply("reverify-convergence", result={"outcome": verified})
+    assert recheck["request"]["skill"] == "sdd-converge"
+    assert "--refactor-package" in recheck["request"]["args"]
+    assert "reverify-convergence" in recheck["request"]["args"]
+    closeout = driver.reply("recheck-convergence", result={"outcome": "CONVERGED"})
+    assert closeout["request"]["step_id"] == "closeout"
+    assert driver.reply("closeout", result={"outcome": verified})["type"] == "done"
+    assert RunState.load(run_id, project).run_id == run_id
+
+
+def test_refactor_convergence_stalls_without_closing_out(project):
+    driver = awaiting_implementation(project, "refactor")
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
+    pending = {"outcome": "TASKS_APPENDED", "gap_fingerprint": "unchanged"}
+    driver.reply("converge", result=pending)
+    first = driver.next()["request"]["request_id"]
+
+    for _ in range(2):
+        driver.reply("convergence-implement", result={"outcome": "COMPLETE"})
+        driver.reply("reverify-convergence", result={"outcome": "REFACTOR_VERIFIED"})
+        action = driver.reply("recheck-convergence", result=pending)
+        if action["type"] != "request":
+            break
+        assert action["request"]["skill"] == "sdd-implement"
+        assert action["request"]["request_id"] != first
+    assert action["status"] == "failed" and action["type"] == "resume"
+
+
+def test_refactor_convergence_conflict_does_not_dispatch_remediation(project):
+    driver = awaiting_implementation(project, "refactor")
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
+    stopped = driver.reply("converge", result={"outcome": "CONTRACT_CONFLICT"})
+    assert stopped["status"] == "failed" and stopped["type"] == "resume"
+
+
+def test_refactor_convergence_remediation_requires_human_for_scope_change(project):
+    driver = awaiting_implementation(project, "refactor")
+    driver.reply("implement", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result={"outcome": "REFACTOR_VERIFIED"})
+    driver.reply("converge", result={"outcome": "TASKS_APPENDED", "gap_fingerprint": "scope"})
+    gate = driver.reply("convergence-implement", result={
+        "outcome": "NEEDS_DECISION", "question": "T008 crosses the approved boundary?",
+    })
+    assert gate["type"] == "gate"
+    assert "T008" in gate["gate"]["message"]
+    stopped = driver.answer("convergence-scope-decision", "reject")
+    assert stopped["type"] != "request"
+
+
 def test_explore_research_can_report_an_early_block_without_an_artifact(project):
     driver = Driver(project, "explore")
     request = driver.reply("frame-question", result={"outcome": "FRAMED"})["request"]

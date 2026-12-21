@@ -351,9 +351,90 @@ steps:
             Confirm zero unexplained dual-track code paths, dangling dependencies, modified approved contracts,
             or unaddressed data risks.
 
+      - id: converge-remediation
+        type: while
+        condition: >-
+          {{ (steps.recheck-convergence.output.result | default(steps.converge.output.result) | get('outcome')) in ['TASKS_APPENDED', 'EXISTING_TASKS_PENDING'] }}
+        max_iterations: 6
+        on_exhausted: fail
+        progress_key: >-
+          {{ [steps.recheck-convergence.output.result | default(steps.converge.output.result) | get('outcome'),
+              steps.recheck-convergence.output.result | default(steps.converge.output.result) | get('gap_fingerprint') | default(''),
+              steps.recheck-convergence.output.result | default(steps.converge.output.result) | get('progress'),
+              steps.convergence-implement.output.result | get('outcome'),
+              steps.convergence-implement.output.result | get('completed_tasks') | default([]),
+              steps.convergence-implement.output.result | get('question') | default(''),
+              steps.convergence-scope-decision.output.decisions | default([])] }}
+        steps:
+          - id: convergence-implement
+            command: speckit.implement
+            require_evidence: true
+            outcomes: [COMPLETE, PHASE_COMPLETED, NEEDS_DECISION, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, PARTIAL, BLOCKED]
+            input:
+              args: |-
+                --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+                Address only the pending Converge work for {{ inputs.spec }} within the frozen, authorized refactor package.
+                Latest assessment: {{ steps.recheck-convergence.output.result | default(steps.converge.output.result) | to_json }}.
+                Assessment evidence: {{ (steps.recheck-convergence.output.evidence | default(steps.converge.output.evidence) | default([])) | join(', ') }}.
+                Human response: {{ steps.convergence-scope-decision.output.choice | default('') | to_json }}.
+                If work requires wider scope, make no out-of-scope writes and return NEEDS_DECISION.
+                A retry decision never expands or replaces the recorded authorization.
+
+          - id: check-convergence-implement
+            type: switch
+            expression: "{{ steps.convergence-implement.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              COMPLETE: []
+              PHASE_COMPLETED: []
+              NEEDS_DECISION:
+                - id: convergence-scope-decision
+                  type: gate
+                  record_decisions: true
+                  message: |-
+                    {{ steps.convergence-implement.output.result | get('question') | default('Convergence requires work outside the approved refactor scope.') }}
+                    Retry only within the existing authorization, or stop to replan. This decision cannot expand scope.
+                  options: [retry-within-scope, reject]
+                  on_reject: abort
+
+          - id: verify-convergence-remediation
+            type: if
+            condition: "{{ steps.convergence-implement.output.result.outcome in ['COMPLETE', 'PHASE_COMPLETED'] }}"
+            then:
+              - id: reverify-convergence
+                type: prompt
+                require_evidence: true
+                outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, REGRESSION_DETECTED, TARGET_NOT_MET, BLOCKED]
+                prompt: >-
+                  Re-verify both baselines after the authorized remediation for {{ inputs.spec }}
+                  using work package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}.
+                  Produce fresh paired BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK evidence:
+                  behavior and approved contracts remain invariant, and the package-specific type targets hold.
+                  Report PHASE_COMPLETED rather than full verification for a clean intermediate phase.
+                  Return REGRESSION_DETECTED, TARGET_NOT_MET or BLOCKED if checks do not pass.
+
+              - id: check-reverified-convergence
+                type: switch
+                expression: "{{ steps.reverify-convergence.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  REFACTOR_VERIFIED: []
+                  PHASE_COMPLETED: []
+
+              - id: recheck-convergence
+                command: speckit.converge
+                require_evidence: true
+                outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
+                input:
+                  args: >-
+                    --refactor-package {{ steps.prepare-refactor-package.output.result.work_package | to_json }}
+                    Re-check convergence for {{ inputs.spec }} against the fresh paired verification evidence
+                    {{ steps.reverify-convergence.output.evidence | join(', ') }}.
+                    Do not close out unresolved work or expand authorized scope.
+
       - id: check-converge
         type: switch
-        expression: "{{ steps.converge.output.result.outcome }}"
+        expression: "{{ steps.recheck-convergence.output.result | default(steps.converge.output.result) | get('outcome') }}"
         on_unmatched: fail
         cases:
           CONVERGED: []
@@ -365,7 +446,7 @@ steps:
     prompt: >-
       Use approved work package {{ steps.prepare-refactor-package.output.result.work_package | default('') | to_json }}
       when the run performed migration work.
-      Report the recorded outcome {{ (steps.verify.output.result | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome')) }}.
+      Report the recorded outcome {{ (steps.reverify-convergence.output.result | default(steps.verify.output.result) | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome')) }}.
       Run .sdd/scripts/python/contract_check.py check-state requiring both BEHAVIOR_BASELINE and
       REFACTOR_TARGET_CHECK EVD-### records (unless ALREADY_SATISFIED). Summarize before/after comparisons,
       type-target evidence, architectural decisions, migration artifacts, known deviations, and leave
@@ -374,7 +455,7 @@ steps:
   - id: check-closeout
     type: switch
     expression: >-
-      {{ [steps.closeout.output.result.outcome, (steps.verify.output.result | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome'))] | join(':') }}
+      {{ [steps.closeout.output.result.outcome, (steps.reverify-convergence.output.result | default(steps.verify.output.result) | default(steps.rediagnose-scope.output.result) | default(steps.scope-and-diagnose.output.result) | get('outcome'))] | join(':') }}
     on_unmatched: fail
     cases:
       "REFACTOR_VERIFIED:REFACTOR_VERIFIED": []
