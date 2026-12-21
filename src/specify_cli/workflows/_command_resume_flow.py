@@ -53,10 +53,18 @@ def resume_run(
         raise cli.typer.Exit(1)
 
     if outcome is not None:
+        from ._recovery import assess_orphaned_run, is_run_active
         from .handoff import HandoffError, check_outcome
 
+        allow_orphaned_running = (
+            pre_state.status.value == "running"
+            and not is_run_active(project_root, run_id)
+            and assess_orphaned_run(pre_state).kind == "pending_request"
+        )
         try:
-            check_outcome(pre_state, outcome)
+            check_outcome(
+                pre_state, outcome, allow_orphaned_running=allow_orphaned_running
+            )
         except HandoffError as exc:
             err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
             raise cli.typer.Exit(1)
@@ -102,16 +110,32 @@ def resume_run(
     err_msg = cli._failed_step_error(state)
     if err_msg:
         cli.console.print(f"[red]Error:[/red] {cli._escape_markup(err_msg)}")
-    print_pending_request(state)
+    recovery = getattr(state, "recovery", None)
+    if (
+        state.status.value == "paused"
+        and isinstance(recovery, dict)
+        and recovery.get("status") == "verification_required"
+    ):
+        options = ", ".join(cli._escape_markup(o) for o in recovery["options"])
+        cli.console.print(f"\n{cli._escape_markup(recovery['message'])}")
+        cli.console.print(f"Options: {options}")
+        cli.console.print(
+            "Decide with: [cyan]workflow resume "
+            f"{cli._escape_markup(state.run_id)} --gate-response "
+            f"{cli._escape_markup(recovery['gate_id'])}=<choice>[/cyan]"
+        )
+    else:
+        print_pending_request(state)
 
     raise cli.typer.Exit(cli._run_outcome_exit_code(state.status.value))
 
 
-def print_pending_request(state: Any) -> bool:
+def print_pending_request(state: Any, request: dict[str, Any] | None = None) -> bool:
     """Print the run's pending step request and how to settle it."""
     from .handoff import pending_request
 
-    request = pending_request(state)
+    if request is None:
+        request = pending_request(state)
     if request is None:
         return False
     work = request.get("skill") if request.get("kind") == "command" else "prompt"

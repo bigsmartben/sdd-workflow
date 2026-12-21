@@ -685,6 +685,56 @@ class FileHelper:
                     raise
             yield
 
+    def is_exclusively_locked(self, path: Path | str) -> bool:
+        """Probe whether an existing in-root lock file is held without creating it."""
+        destination = self._path(path, allow_missing=True)
+        try:
+            mode = self._entry_mode(destination)
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(mode):
+            raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
+        with ExitStack() as stack:
+            parent = stack.enter_context(self._creation_directory(destination.parent))
+            if isinstance(parent, Path):
+                import msvcrt
+
+                try:
+                    fd = stack.enter_context(_windows_lock_fd(destination, create=False))
+                except FileNotFoundError:
+                    return False
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
+                os.lseek(fd, 0, os.SEEK_SET)
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    if exc.errno in (errno.EACCES, errno.EDEADLK):
+                        return True
+                    raise
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                return False
+
+            import fcntl
+
+            flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+            try:
+                fd = os.open(destination.name, flags, dir_fd=parent)
+            except FileNotFoundError:
+                return False
+            stack.callback(os.close, fd)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise UnsupportedPathError(f"Expected a regular lock file: {destination}")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                    return True
+                raise
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return False
+
     def overwrite_text(
         self, path: Path | str, content: str, *, encoding: str = "utf-8"
     ) -> None:

@@ -216,6 +216,8 @@ descriptor-relative or change their documented concurrency limitations.
   immediately when another holder owns the lock. Keep the lock file after use so
   concurrent operations always lock the same entry. Core install/uninstall and
   workflow run creation/resume share this primitive.
+- `is_exclusively_locked(path)` probes whether an existing regular in-root lock
+  file is currently held by another owner without creating a missing file.
 - `overwrite_text(path, content, encoding="utf-8")` is a **non-atomic** text
   upsert with existing parents, used for configuration compatibility. It uses
   the same accessed-path/link/containment checks as other operations, follows

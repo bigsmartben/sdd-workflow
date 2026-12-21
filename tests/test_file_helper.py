@@ -333,6 +333,73 @@ def test_exclusive_lock_windows_nonblocking_raises_without_sleep(root, monkeypat
     assert closed_fds == opened_fds
 
 
+def test_is_exclusively_locked_reports_state_without_creating_missing_file(root):
+    lock_path = root / "missing.lock"
+    with FileHelper(root) as files:
+        assert files.is_exclusively_locked("missing.lock") is False
+        assert not lock_path.exists()
+
+        lock_path.write_bytes(b"")
+        assert files.is_exclusively_locked("missing.lock") is False
+
+        with files.exclusive_lock("missing.lock"):
+            with FileHelper(root) as observer:
+                assert observer.is_exclusively_locked("missing.lock") is True
+
+        assert files.is_exclusively_locked("missing.lock") is False
+
+        (root / "dir.lock").mkdir()
+        with pytest.raises(UnsupportedPathError):
+            files.is_exclusively_locked("dir.lock")
+
+
+@pytest.mark.parametrize("lock_errno", [None, errno.EACCES, errno.EDEADLK])
+def test_is_exclusively_locked_windows_checks_without_creating(root, monkeypatch, lock_errno):
+    lock_path = root / "win.lock"
+    lock_path.write_bytes(b"")
+    real_open = os.open
+    real_close = os.close
+    create_flags: list[bool] = []
+    events: list[str] = []
+
+    @contextmanager
+    def fake_creation_directory(self, directory):
+        yield directory
+
+    @contextmanager
+    def fake_lock_fd(target, *, create=True):
+        create_flags.append(create)
+        fd = real_open(target, os.O_RDWR | getattr(os, "O_BINARY", 0))
+        try:
+            yield fd
+        finally:
+            real_close(fd)
+
+    def locking(fd, operation, nbytes):
+        if operation == 2:
+            events.append("lock")
+            if lock_errno is not None:
+                raise OSError(lock_errno, "locked")
+            return
+        events.append("unlock")
+
+    monkeypatch.setattr(FileHelper, "_creation_directory", fake_creation_directory)
+    monkeypatch.setattr(file_helper, "_windows_lock_fd", fake_lock_fd)
+
+    with FileHelper(root) as files:
+        real_msvcrt = sys.modules.get("msvcrt")
+        fake_msvcrt = SimpleNamespace(**{
+            **(vars(real_msvcrt) if real_msvcrt is not None else {}),
+            "LK_NBLCK": 2,
+            "LK_UNLCK": 0,
+            "locking": locking,
+        })
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+        assert files.is_exclusively_locked("win.lock") is (lock_errno is not None)
+
+    assert create_flags == [False]
+    assert events == (["lock"] if lock_errno is not None else ["lock", "unlock"])
+
 
 @pytest.fixture
 def windows_delete_model(monkeypatch):

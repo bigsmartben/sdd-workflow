@@ -637,6 +637,7 @@ class RunState:
         self.current_step_id: str | None = None
         self.step_results: dict[str, dict[str, Any]] = {}
         self.execution: dict[str, Any] | None = None
+        self.recovery: dict[str, Any] | None = None
         self._checkpoint_failed = False
         # The exception this process just recorded as the run's failure (never
         # persisted), so the CLI can tell it apart from an older failure.
@@ -745,6 +746,8 @@ class RunState:
             }
             if self.execution is not None:
                 state_data["execution"] = self.execution
+            if self.recovery is not None:
+                state_data["recovery"] = self.recovery
             try:
                 self._atomic_write_json(runs_dir / "state.json", state_data)
                 self._atomic_write_json(runs_dir / "inputs.json", {"inputs": self.inputs})
@@ -892,6 +895,10 @@ class RunState:
             from ._execution import validate_execution
 
             validate_execution(state.execution)
+        if "recovery" in state_data:
+            from ._recovery import validate_recovery_state
+
+            state.recovery = validate_recovery_state(state_data["recovery"])
 
         inputs_path = runs_dir / "inputs.json"
         if "inputs" not in state_data and inputs_path.exists():
@@ -1183,7 +1190,30 @@ class WorkflowEngine:
         storage = Path(".sdd", "workflows")
         with FileHelper(self.project_root) as files:
             files.stat(storage / "runs" / run_id / "state.json")
-            with files.exclusive_lock(storage / f".{run_id}.lock"):
+            lock_path = storage / f".{run_id}.lock"
+            with ExitStack() as run_lock:
+                try:
+                    run_lock.enter_context(
+                        files.exclusive_lock(lock_path, blocking=False)
+                    )
+                except BlockingIOError:
+                    current = RunState.load(run_id, self.project_root)
+                    if outcome is not None and current.status == RunStatus.PAUSED:
+                        run_lock.enter_context(
+                            files.exclusive_lock(lock_path, blocking=True)
+                        )
+                    elif outcome is not None:
+                        from .handoff import HandoffError
+
+                        raise HandoffError(
+                            f"Run {run_id!r} is currently running in another process; "
+                            "concurrent takeover is not allowed."
+                        ) from None
+                    else:
+                        raise ValueError(
+                            f"Cannot resume run {run_id!r} with status 'running': "
+                            "another executor currently holds this run."
+                        ) from None
                 return self._resume_locked(run_id, inputs, outcome, gate_response)
 
     def _resume_locked(
@@ -1192,17 +1222,71 @@ class WorkflowEngine:
     ) -> RunState:
         state = RunState.load(run_id, self.project_root)
         self._execution_state.set(state)
-        if outcome is not None:
-            from .handoff import check_outcome
 
-            check_outcome(state, outcome)
-        if state.status not in (RunStatus.PAUSED, RunStatus.FAILED):
+        pending_recovery = (
+            state.status == RunStatus.PAUSED
+            and isinstance(state.recovery, dict)
+            and state.recovery.get("status") == "verification_required"
+        )
+        assessment = None
+        if state.status == RunStatus.RUNNING:
+            from ._recovery import assess_orphaned_run
+
+            assessment = assess_orphaned_run(state)
+
+        if outcome is not None:
+            from .handoff import HandoffError, check_outcome
+
+            if pending_recovery:
+                raise HandoffError(
+                    f"Run {run_id!r} requires recovery verification before completing step requests."
+                )
+            check_outcome(
+                state,
+                outcome,
+                allow_orphaned_running=(
+                    assessment is not None and assessment.kind == "pending_request"
+                ),
+            )
+        if state.status not in (RunStatus.PAUSED, RunStatus.FAILED, RunStatus.RUNNING):
             msg = f"Cannot resume run {run_id!r} with status {state.status.value!r}."
             raise ValueError(msg)
 
-        if gate_response is not None:
+        if pending_recovery:
+            if gate_response is None:
+                if inputs:
+                    raise ValueError(
+                        f"Run {run_id!r} requires --gate-response "
+                        f"{state.recovery['gate_id']}=retry|abort before resuming."
+                    )
+                return state
             if inputs or outcome is not None:
                 raise ValueError("A gate response must be submitted by itself.")
+            validated_recovery = self._validate_gate_response(state, gate_response)
+            if validated_recovery.choice == "abort":
+                recovery_record = state.recovery
+                state.recovery = {**recovery_record, "status": "aborted", "choice": "abort"}
+                state.status = RunStatus.ABORTED
+                state.error = (
+                    f"Aborted during recovery verification for step "
+                    f"{recovery_record['step_id']!r}."
+                )
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_recovery_aborted",
+                        "step_id": recovery_record["step_id"],
+                    }
+                )
+                return state
+            gate_response = None
+        elif gate_response is not None:
+            if inputs or outcome is not None:
+                raise ValueError("A gate response must be submitted by itself.")
+            if assessment is not None and assessment.kind != "pending_gate":
+                raise ValueError(
+                    f"Run {run_id!r} has no pending gate matching the response."
+                )
             gate_response = self._validate_gate_response(state, gate_response)
 
         # Load the workflow definition — try the persisted copy in the
@@ -1241,10 +1325,101 @@ class WorkflowEngine:
         if unsupported_fields:
             raise ValueError(" ".join(unsupported_fields))
 
+        if inputs and assessment is not None and assessment.kind == "verification_required":
+            raise ValueError(
+                f"Run {run_id!r} has ambiguous side effects and requires recovery "
+                "verification before supplying inputs."
+            )
+
         # Merge any newly-supplied inputs over the persisted ones and
         # re-validate through the same typing path as the initial run.
+        merged_inputs = (
+            self._merge_inputs(definition, state.inputs, inputs)
+            if inputs
+            else state.inputs
+        )
+
+        if assessment is not None:
+            from ._recovery import build_recovery_gate, clear_stale_active_flags
+
+            if assessment.kind == "verification_required":
+                clear_stale_active_flags(state.execution)
+                state.recovery = build_recovery_gate(
+                    state.run_id, assessment.ambiguous_steps
+                )
+                state.status = RunStatus.PAUSED
+                state.error = None
+                state.current_step_id = state.recovery["step_id"]
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_recovery_required",
+                        "step_id": state.recovery["step_id"],
+                        "ambiguous_steps": state.recovery["ambiguous_steps"],
+                    }
+                )
+                return state
+            if assessment.kind == "pending_request" and outcome is None:
+                clear_stale_active_flags(state.execution)
+                state.inputs = merged_inputs
+                state.status = RunStatus.PAUSED
+                state.error = None
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_recovered",
+                        "reason": assessment.reason,
+                        "kind": assessment.kind,
+                    }
+                )
+                return state
+            if assessment.kind == "pending_gate" and gate_response is None and not inputs:
+                clear_stale_active_flags(state.execution)
+                state.status = RunStatus.PAUSED
+                state.error = None
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_recovered",
+                        "reason": assessment.reason,
+                        "kind": assessment.kind,
+                    }
+                )
+                return state
+            if assessment.kind == "finalize_completed":
+                state.status = RunStatus.COMPLETED
+                state.error = None
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_finished",
+                        "status": state.status.value,
+                        "recovered": True,
+                    }
+                )
+                return state
+            if assessment.kind == "finalize_aborted":
+                clear_stale_active_flags(state.execution)
+                state.status = RunStatus.ABORTED
+                state.error = assessment.error
+                state.save()
+                state.append_log(
+                    {
+                        "event": "workflow_finished",
+                        "status": state.status.value,
+                        "recovered": True,
+                    }
+                )
+                return state
+            clear_stale_active_flags(state.execution)
+
+        recovery_retry_step = None
+        if pending_recovery:
+            recovery_retry_step = state.recovery["step_id"]
+            state.recovery = None
+
         if inputs:
-            state.inputs = self._merge_inputs(definition, state.inputs, inputs)
+            state.inputs = merged_inputs
 
         # Restore context
         context = StepContext(
@@ -1262,6 +1437,18 @@ class WorkflowEngine:
         state.error = None
         state.status = RunStatus.RUNNING
         state.save()
+        if recovery_retry_step is not None:
+            state.append_log(
+                {"event": "workflow_recovery_retry", "step_id": recovery_retry_step}
+            )
+        elif assessment is not None:
+            state.append_log(
+                {
+                    "event": "workflow_recovered",
+                    "reason": assessment.reason,
+                    "kind": assessment.kind,
+                }
+            )
 
         # Resume from the current step — re-execute it so gates
         # can prompt interactively again.
@@ -1334,6 +1521,25 @@ class WorkflowEngine:
 
     @staticmethod
     def _validate_gate_response(state: RunState, response: GateResponse) -> GateResponse:
+        recovery = getattr(state, "recovery", None)
+        if (
+            state.status == RunStatus.PAUSED
+            and isinstance(recovery, dict)
+            and recovery.get("status") == "verification_required"
+        ):
+            if not response.gate_id or recovery.get("gate_id") != response.gate_id:
+                raise ValueError(
+                    "The gate response does not match the pending gate. Read workflow next."
+                )
+            if not isinstance(response.choice, str):
+                raise ValueError("A gate response must be text.")
+            choice = resolve_choice(response.choice, list(recovery["options"]), False)
+            if choice is None:
+                raise ValueError(
+                    "Invalid gate response. Submit a displayed option or the requested text."
+                )
+            return GateResponse(response.gate_id, choice)
+
         from ._execution import active_step
 
         active = active_step(state.execution) if state.execution is not None else None

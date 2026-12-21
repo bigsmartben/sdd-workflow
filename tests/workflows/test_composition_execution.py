@@ -426,6 +426,10 @@ def test_resume_accepts_paused_and_failed_tree_backed_runs(tmp_path, probe, stat
 
 
 def test_resume_rejects_running_tree_backed_run_without_writes(tmp_path, probe):
+    from pathlib import Path
+
+    from specify_cli.file_helper import FileHelper
+
     state = WorkflowEngine(tmp_path).execute(
         definition("parent", [{"id": "wait", "type": "probe", "await": True}])
     )
@@ -435,10 +439,27 @@ def test_resume_rejects_running_tree_backed_run_without_writes(tmp_path, probe):
     path.write_text(json.dumps(data))
     before = path.read_bytes()
 
-    with pytest.raises(ValueError, match="Cannot resume run .* 'running'"):
-        WorkflowEngine(tmp_path).resume(state.run_id)
+    lock_path = Path(".sdd", "workflows", f".{state.run_id}.lock")
+    with FileHelper(tmp_path) as files, files.exclusive_lock(lock_path):
+        with pytest.raises(ValueError, match="another executor"):
+            WorkflowEngine(tmp_path).resume(state.run_id)
 
     assert path.read_bytes() == before
+
+
+def test_resume_recovers_unlocked_running_tree_backed_run(tmp_path, probe):
+    state = WorkflowEngine(tmp_path).execute(
+        definition("parent", [{"id": "wait", "type": "probe", "await": True}])
+    )
+    path = state.runs_dir / "state.json"
+    data = json.loads(path.read_text())
+    data["status"] = RunStatus.RUNNING.value
+    path.write_text(json.dumps(data))
+
+    resumed = WorkflowEngine(tmp_path).resume(state.run_id)
+
+    assert resumed.status == RunStatus.PAUSED
+    assert resumed.run_id == state.run_id
 
 
 def test_legacy_resume_adapts_once(tmp_path, probe):
@@ -662,7 +683,7 @@ def test_bound_call_without_source_path_resumes_with_null_workflow_dir(
 
 
 @pytest.mark.parametrize("failure_after_replace", [False, True])
-def test_checkpoint_failure_leaves_running_run_not_resumable(
+def test_checkpoint_failure_running_run_recovers_safely(
     tmp_path, monkeypatch, probe, failure_after_replace
 ):
     from specify_cli.workflows._execution import CheckpointError
@@ -691,10 +712,15 @@ def test_checkpoint_failure_leaves_running_run_not_resumable(
     node = disk["execution"]["sequence"]["nodes"][0]
     assert node["phase"] == ("done" if failure_after_replace else "ready")
     assert ("work" in disk["step_results"]) is failure_after_replace
-    with pytest.raises(
-        ValueError, match="Cannot resume run 'fault' with status 'running'"
-    ):
-        WorkflowEngine(tmp_path).resume("fault")
+
+    resumed = WorkflowEngine(tmp_path).resume("fault")
+    if failure_after_replace:
+        assert resumed.status == RunStatus.COMPLETED
+        assert resumed.recovery is None
+    else:
+        assert resumed.status == RunStatus.PAUSED
+        assert resumed.recovery["status"] == "verification_required"
+        assert [s["step_id"] for s in resumed.recovery["ambiguous_steps"]] == ["work"]
     assert probe["work"] == 1
 
 

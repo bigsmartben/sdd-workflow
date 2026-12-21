@@ -34,6 +34,15 @@ def workflow_status(
             err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
             raise cli.typer.Exit(1)
 
+        orphaned = False
+        recovery_summary = None
+        if state.status.value == "running":
+            from ._recovery import assess_orphaned_run, is_run_active
+
+            if not is_run_active(project_root, run_id):
+                orphaned = True
+                recovery_summary = assess_orphaned_run(state).to_dict()
+
         if json_output:
             # Build on the shared run/resume payload so the common fields
             # (including current_step_index) stay identical across commands.
@@ -46,6 +55,9 @@ def workflow_status(
                     for sid, sd in state.step_results.items()
                 },
             }
+            if orphaned:
+                payload["orphaned"] = True
+                payload["recovery"] = recovery_summary
             cli._emit_workflow_json(payload)
             return
 
@@ -62,6 +74,10 @@ def workflow_status(
         cli.console.print(f"\n[bold cyan]Workflow Run: {state.run_id}[/bold cyan]")
         cli.console.print(f"  Workflow: {state.workflow_id}")
         cli.console.print(f"  Status:   [{color}]{state.status.value}[/{color}]")
+        if orphaned and recovery_summary is not None:
+            cli.console.print(
+                f"  Recovery: [yellow]orphaned ({cli._escape_markup(recovery_summary['status'])})[/yellow]"
+            )
         cli.console.print(f"  Created:  {state.created_at}")
         cli.console.print(f"  Updated:  {state.updated_at}")
 
