@@ -135,6 +135,15 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    elif os.name == "nt":
+        # Match the POSIX fault fixture: stop this test's entire process
+        # tree before deliberately retrying its interrupted shell step.
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        )
     else:
         proc.kill()
     proc.wait(timeout=10)
@@ -310,8 +319,14 @@ def test_crash_after_completed_step_does_not_redo_step(tmp_path: Path) -> None:
     assert step3_log.read_text(encoding="utf-8").splitlines() == ["s3"]
 
 
-@pytest.mark.parametrize("recovery_mode", ["resume_then_complete", "direct_complete"])
-def test_crash_after_pending_request_saved_preserves_request_id(tmp_path: Path, recovery_mode: str) -> None:
+@pytest.mark.parametrize(
+    ("recovery_mode", "args"),
+    [("resume_then_complete", None), ("resume_then_complete", "plan"),
+     ("resume_then_complete", "revise"), ("direct_complete", None)],
+)
+def test_crash_after_pending_request_saved_reconciles_inputs(
+    tmp_path: Path, recovery_mode: str, args: str | None,
+) -> None:
     project = _write_project(tmp_path)
     log_script = _write_log_script(project)
     step1_log = project / "step1.log"
@@ -321,9 +336,10 @@ def test_crash_after_pending_request_saved_preserves_request_id(tmp_path: Path, 
         {
             "schema_version": "1.0",
             "workflow": {"id": "pending-req", "name": "Pending Req", "version": "1.0.0"},
+            "inputs": {"topic": {"type": "string", "default": "plan"}},
             "steps": [
                 {"id": "step1", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step1_log}" s1'},
-                {"id": "step2", "type": "command", "command": "speckit.tasks", "input": {"args": "plan"}},
+                {"id": "step2", "type": "command", "command": "speckit.tasks", "input": {"args": "{{ inputs.topic }}"}},
                 {"id": "step3", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step3_log}" s3'},
             ],
         },
@@ -341,14 +357,24 @@ def test_crash_after_pending_request_saved_preserves_request_id(tmp_path: Path, 
     assert nxt["type"] == "request"
     assert nxt["request"]["request_id"] == saved_req_id
 
+    request_id = saved_req_id
     if recovery_mode == "resume_then_complete":
-        res = _sdd_cmd(project, "resume", run_id, "--json")
+        options = ["--input", f"topic={args}"] if args is not None else []
+        res = _sdd_cmd(project, "resume", run_id, *options, "--json")
         assert res.returncode == 0, (res.stdout, res.stderr)
         paused = json.loads(res.stdout)
         assert paused["status"] == "paused"
-        assert paused["request"]["request_id"] == saved_req_id
+        request_id = paused["request"]["request_id"]
+        assert paused["request"]["args"] == (args or "plan")
+        if args == "revise":
+            assert request_id != saved_req_id
+            stale = _sdd_cmd(project, "complete", run_id, "--request", saved_req_id,
+                             "--status", "completed", "--json")
+            assert stale.returncode != 0
+        else:
+            assert request_id == saved_req_id
 
-    done = _sdd_cmd(project, "complete", run_id, "--request", saved_req_id, "--status", "completed", "--json")
+    done = _sdd_cmd(project, "complete", run_id, "--request", request_id, "--status", "completed", "--json")
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert json.loads(done.stdout)["status"] == "completed"
     assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]

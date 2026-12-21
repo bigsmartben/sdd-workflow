@@ -1359,9 +1359,14 @@ class WorkflowEngine:
                     }
                 )
                 return state
-            if assessment.kind == "pending_request" and outcome is None:
+            # Preserve the pending request only when its inputs are unchanged.
+            # Otherwise the normal resume path rebinds and re-evaluates it.
+            if (
+                assessment.kind == "pending_request"
+                and outcome is None
+                and merged_inputs == state.inputs
+            ):
                 clear_stale_active_flags(state.execution)
-                state.inputs = merged_inputs
                 state.status = RunStatus.PAUSED
                 state.error = None
                 state.save()
