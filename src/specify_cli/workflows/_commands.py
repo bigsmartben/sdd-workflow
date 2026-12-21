@@ -150,6 +150,9 @@ def _workflow_run_payload(state: Any) -> dict[str, Any]:
         scopes = scope_summaries(state.execution, state.status.value)
         if scopes:
             payload["workflow_scopes"] = scopes
+    recovery = getattr(state, "recovery", None)
+    if recovery is not None:
+        payload["recovery"] = recovery
     return payload
 
 
@@ -171,22 +174,8 @@ def _is_gate_step(step: dict[str, Any]) -> bool:
     return isinstance(output, dict) and "on_reject" in output
 
 
-def _gate_outcome(state: Any) -> dict[str, Any] | None:
-    """Gate detail for the structured outcome, when the run rests at a gate.
-
-    A paused or gate-aborted run is otherwise indistinguishable from any
-    other pause/abort in the machine-readable payload; surfacing the gate's
-    prompt, options, and (after an interactive choice) the decision lets
-    orchestrators drive review gates without parsing the human-facing stream.
-    """
-    # Two run states rest *on* a gate: `paused` (awaiting a decision) and
-    # `aborted` (a gate rejected with `on_reject: abort` — the only path that
-    # sets ABORTED, leaving current_step_id on that gate). Any other status —
-    # notably `completed`/`failed` — must be suppressed: current_step_id is
-    # not cleared when a run whose last executed step was a gate moves on, so
-    # without this guard it would surface stale detail (run/resume/status).
-    if getattr(state.status, "value", state.status) not in ("paused", "aborted"):
-        return None
+def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
+    """Build gate metadata from the active step without checking top-level status."""
     step = (getattr(state, "step_results", None) or {}).get(state.current_step_id)
     step_id = state.current_step_id
     scope_path = None
@@ -221,6 +210,39 @@ def _gate_outcome(state: Any) -> dict[str, Any] | None:
     if scope_path:
         detail["scope_path"] = scope_path
     return detail
+
+
+def _gate_outcome(state: Any) -> dict[str, Any] | None:
+    """Gate detail for the structured outcome, when the run rests at a gate.
+
+    A paused or gate-aborted run is otherwise indistinguishable from any
+    other pause/abort in the machine-readable payload; surfacing the gate's
+    prompt, options, and (after an interactive choice) the decision lets
+    orchestrators drive review gates without parsing the human-facing stream.
+    """
+    # Two run states rest *on* a gate: `paused` (awaiting a decision) and
+    # `aborted` (a gate rejected with `on_reject: abort` — the only path that
+    # sets ABORTED, leaving current_step_id on that gate). Any other status —
+    # notably `completed`/`failed` — must be suppressed: current_step_id is
+    # not cleared when a run whose last executed step was a gate moves on, so
+    # without this guard it would surface stale detail (run/resume/status).
+    if getattr(state.status, "value", state.status) not in ("paused", "aborted"):
+        return None
+    recovery = getattr(state, "recovery", None)
+    if isinstance(recovery, dict) and recovery.get("status") in (
+        "verification_required",
+        "aborted",
+    ):
+        return {
+            "step_id": recovery["step_id"],
+            "message": recovery["message"],
+            "options": list(recovery["options"]),
+            "choice": recovery.get("choice"),
+            "gate_id": recovery["gate_id"],
+            "recovery": True,
+            "ambiguous_steps": list(recovery["ambiguous_steps"]),
+        }
+    return _extract_gate_from_execution(state)
 
 
 def _normalize_gate_options(options: Any) -> list[str] | None:

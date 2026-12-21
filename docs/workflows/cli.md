@@ -74,3 +74,13 @@ For a known failure, report `--status failed --error <reason>` and inspect
 the checkpoint even on nonzero exit. Core stores supplied paths without
 certifying their contents. The Harness must verify them before reporting
 success. Concurrent writers serialize by run and recheck the pending ID.
+
+Reusing an existing or active run ID with `workflow run` is rejected atomically
+without modifying the original run; continue that run with `workflow resume`.
+If a process exits abnormally and leaves `status: running` without holding the
+run lock, `workflow next` and `workflow status <run-id>` report `orphaned: true`
+with a recovery classification. Resuming an orphaned run preserves completed
+steps and pending request or gate IDs. If an interrupted step could have left
+incomplete side effects, `resume` pauses at a recovery verification gate with
+`options: ["retry", "abort"]` until `--gate-response <gate_id>=retry|abort` is
+provided explicitly.

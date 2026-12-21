@@ -487,13 +487,16 @@ def _windows_overwrite_fd(path: Path, *, create: bool = True) -> Iterator[int]:
 
 
 @contextmanager
-def _windows_lock_fd(path: Path) -> Iterator[int]:
+def _windows_lock_fd(path: Path, *, create: bool = True) -> Iterator[int]:
     """Create or open a writable non-reparse regular-file descriptor for locking."""
-    try:
-        handle = _open_windows_handle(
-            path, directory=False, overwrite=True, create_attributes=0
-        )
-    except FileExistsError:
+    if create:
+        try:
+            handle = _open_windows_handle(
+                path, directory=False, overwrite=True, create_attributes=0
+            )
+        except FileExistsError:
+            handle = _open_windows_handle(path, directory=False, overwrite=True)
+    else:
         handle = _open_windows_handle(path, directory=False, overwrite=True)
     try:
         import msvcrt

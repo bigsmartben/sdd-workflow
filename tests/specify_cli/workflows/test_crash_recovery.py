@@ -1,0 +1,624 @@
+"""Crash-recovery and live-executor exclusion tests for workflow runs (#57)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+def _sdd_cmd(project_dir: Path, *args: str, env_extra: dict[str, str] | None = None):
+    executable = shutil.which("sdd", path=str(Path(sys.executable).parent))
+    assert executable is not None, "checkout's sdd executable is required"
+    env = {**os.environ, **(env_extra or {})}
+    return subprocess.run(
+        [str(Path(executable).absolute()), "workflow", *args],
+        cwd=project_dir,
+        input="",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+    )
+
+
+def _wait_for_file(path: Path, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert path.exists(), f"Timed out waiting for {path}"
+
+
+def _write_project(tmp_path: Path) -> Path:
+    project = tmp_path / "proj"
+    (project / ".sdd").mkdir(parents=True)
+    return project
+
+
+def _write_yaml(path: Path, data: dict) -> Path:
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def _write_log_script(project: Path) -> Path:
+    script = project / "log_step.py"
+    script.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "log = Path(sys.argv[1])\n"
+        "label = sys.argv[2]\n"
+        "with log.open('a', encoding='utf-8') as f:\n"
+        "    f.write(label + '\\n')\n",
+        encoding="utf-8",
+    )
+    return script
+
+
+def _write_wait_script(project: Path) -> Path:
+    script = project / "wait_step.py"
+    script.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "ready = Path(sys.argv[1])\n"
+        "release = Path(sys.argv[2])\n"
+        "log = Path(sys.argv[3]) if len(sys.argv) > 3 else None\n"
+        "if log is not None:\n"
+        "    with log.open('a', encoding='utf-8') as f:\n"
+        "        f.write('entered\\n')\n"
+        "ready.write_text('ready', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 20\n"
+        "while not release.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.02)\n"
+        "if not release.exists():\n"
+        "    sys.exit(2)\n"
+        "if log is not None:\n"
+        "    with log.open('a', encoding='utf-8') as f:\n"
+        "        f.write('finished\\n')\n",
+        encoding="utf-8",
+    )
+    return script
+
+
+def _run_crash_subprocess(project: Path, wf_path: Path, run_id: str, mode: str) -> subprocess.CompletedProcess:
+    code = (
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "from specify_cli.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine\n"
+        "root, wf_file, run_id, mode = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]\n"
+        "orig_save = RunState.save\n"
+        "def crash_save(self):\n"
+        "    orig_save(self)\n"
+        "    if mode == 'before_execution' and self.status.value == 'running' and self.execution is None:\n"
+        "        os._exit(137)\n"
+        "    if mode == 'after_step1' and self.execution is not None:\n"
+        "        nodes = self.execution['sequence']['nodes']\n"
+        "        if len(nodes) >= 2 and nodes[0]['phase'] == 'done' and nodes[1]['phase'] == 'ready':\n"
+        "            os._exit(137)\n"
+        "    if mode == 'after_pending_request' and self.execution is not None:\n"
+        "        nodes = self.execution['sequence']['nodes']\n"
+        "        if len(nodes) >= 2 and nodes[1]['phase'] == 'blocked' and nodes[1].get('outcome') == 'paused' and self.status.value == 'running':\n"
+        "            os._exit(137)\n"
+        "    if mode == 'after_last_step' and self.execution is not None:\n"
+        "        nodes = self.execution['sequence']['nodes']\n"
+        "        if all(n['phase'] == 'done' for n in nodes) and self.status.value == 'running':\n"
+        "            os._exit(137)\n"
+        "    if mode == 'after_gate_abort' and self.execution is not None:\n"
+        "        nodes = self.execution['sequence']['nodes']\n"
+        "        if any(n.get('outcome') == 'aborted' for n in nodes) and self.status.value == 'running':\n"
+        "            os._exit(137)\n"
+        "RunState.save = crash_save\n"
+        "engine = WorkflowEngine(root, allow_gate_prompt=False)\n"
+        "engine.execute(WorkflowDefinition.from_yaml(wf_file), run_id=run_id)\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", code, str(project), str(wf_path), run_id, mode],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif os.name == "nt":
+        # Match the POSIX fault fixture: stop this test's entire process
+        # tree before deliberately retrying its interrupted shell step.
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        )
+    else:
+        proc.kill()
+    proc.wait(timeout=10)
+
+
+def test_live_executor_blocks_concurrent_takeover(tmp_path: Path) -> None:
+    project = _write_project(tmp_path)
+    wait_script = _write_wait_script(project)
+    ready = project / "live.ready"
+    release = project / "live.release"
+    wf = _write_yaml(
+        project / "live.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "live-wf", "name": "Live", "version": "1.0.0"},
+            "steps": [
+                {
+                    "id": "hold",
+                    "type": "shell",
+                    "run": f'"{sys.executable}" "{wait_script}" "{ready}" "{release}"',
+                }
+            ],
+        },
+    )
+    run_id = "live-run"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine\n"
+                "WorkflowEngine(Path(sys.argv[1]), allow_gate_prompt=False).execute("
+                "WorkflowDefinition.from_yaml(Path(sys.argv[2])), run_id=sys.argv[3])\n"
+            ),
+            str(project),
+            str(wf),
+            run_id,
+        ],
+        cwd=project,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        _wait_for_file(ready)
+        state_path = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
+        before_bytes = state_path.read_bytes()
+
+        nxt = _sdd_cmd(project, "next", run_id, "--json")
+        assert nxt.returncode == 0, nxt.stderr
+        nxt_payload = json.loads(nxt.stdout)
+        assert nxt_payload["status"] == "running"
+        assert nxt_payload["type"] == "none"
+        assert not nxt_payload.get("orphaned")
+
+        res = _sdd_cmd(project, "resume", run_id, "--json")
+        assert res.returncode == 1
+        assert res.stdout == ""
+        assert "another executor" in res.stderr.lower()
+        assert state_path.read_bytes() == before_bytes
+
+        dup = _sdd_cmd(
+            project,
+            "run",
+            str(wf),
+            "--json",
+            env_extra={"SPECKIT_WORKFLOW_RUN_ID": run_id},
+        )
+        assert dup.returncode == 1
+        assert dup.stdout == ""
+        assert state_path.read_bytes() == before_bytes
+
+        release.write_text("go", encoding="utf-8")
+        out, err = proc.communicate(timeout=20)
+        assert proc.returncode == 0, (out, err)
+        final_state = json.loads(state_path.read_text(encoding="utf-8"))
+        assert final_state["status"] == "completed"
+    finally:
+        _kill_process_tree(proc)
+
+
+def test_crash_before_execution_checkpoint_recovers_once(tmp_path: Path) -> None:
+    project = _write_project(tmp_path)
+    log_script = _write_log_script(project)
+    step1_log = project / "step1.log"
+    step3_log = project / "step3.log"
+    wf = _write_yaml(
+        project / "pre-exec.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "pre-exec", "name": "Pre Exec", "version": "1.0.0"},
+            "steps": [
+                {"id": "step1", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step1_log}" s1'},
+                {"id": "step2", "type": "command", "command": "speckit.tasks", "input": {"args": "plan"}},
+                {"id": "step3", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step3_log}" s3'},
+            ],
+        },
+    )
+    run_id = "crash-pre-exec"
+    crashed = _run_crash_subprocess(project, wf, run_id, "before_execution")
+    assert crashed.returncode == 137
+
+    state_data = json.loads((project / ".sdd/workflows/runs" / run_id / "state.json").read_text(encoding="utf-8"))
+    assert state_data["status"] == "running"
+    assert "execution" not in state_data
+
+    nxt = _sdd_cmd(project, "next", run_id, "--json")
+    assert nxt.returncode == 0, nxt.stderr
+    nxt_payload = json.loads(nxt.stdout)
+    assert nxt_payload["orphaned"] is True
+    assert nxt_payload["type"] == "resume"
+
+    res = _sdd_cmd(project, "resume", run_id, "--json")
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    paused = json.loads(res.stdout)
+    assert paused["run_id"] == run_id
+    assert paused["status"] == "paused"
+    req_id = paused["request"]["request_id"]
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+
+    nxt2 = json.loads(_sdd_cmd(project, "next", run_id, "--json").stdout)
+    assert nxt2["request"]["request_id"] == req_id
+    res2 = json.loads(_sdd_cmd(project, "resume", run_id, "--json").stdout)
+    assert res2["request"]["request_id"] == req_id
+
+    done = _sdd_cmd(project, "complete", run_id, "--request", req_id, "--status", "completed", "--json")
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert json.loads(done.stdout)["status"] == "completed"
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+    assert step3_log.read_text(encoding="utf-8").splitlines() == ["s3"]
+
+
+def test_crash_after_completed_step_does_not_redo_step(tmp_path: Path) -> None:
+    project = _write_project(tmp_path)
+    log_script = _write_log_script(project)
+    step1_log = project / "step1.log"
+    step3_log = project / "step3.log"
+    wf = _write_yaml(
+        project / "post-step.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "post-step", "name": "Post Step", "version": "1.0.0"},
+            "steps": [
+                {"id": "step1", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step1_log}" s1'},
+                {"id": "step2", "type": "command", "command": "speckit.tasks", "input": {"args": "plan"}},
+                {"id": "step3", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step3_log}" s3'},
+            ],
+        },
+    )
+    run_id = "crash-post-step"
+    crashed = _run_crash_subprocess(project, wf, run_id, "after_step1")
+    assert crashed.returncode == 137
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+
+    nxt = json.loads(_sdd_cmd(project, "next", run_id, "--json").stdout)
+    assert nxt["orphaned"] is True
+    assert nxt["type"] == "resume"
+
+    res = _sdd_cmd(project, "resume", run_id, "--json")
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    paused = json.loads(res.stdout)
+    assert paused["status"] == "paused"
+    req_id = paused["request"]["request_id"]
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+
+    done = _sdd_cmd(project, "complete", run_id, "--request", req_id, "--status", "completed", "--json")
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert json.loads(done.stdout)["status"] == "completed"
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+    assert step3_log.read_text(encoding="utf-8").splitlines() == ["s3"]
+
+
+@pytest.mark.parametrize(
+    ("recovery_mode", "args"),
+    [("resume_then_complete", None), ("resume_then_complete", "plan"),
+     ("resume_then_complete", "revise"), ("direct_complete", None)],
+)
+def test_crash_after_pending_request_saved_reconciles_inputs(
+    tmp_path: Path, recovery_mode: str, args: str | None,
+) -> None:
+    project = _write_project(tmp_path)
+    log_script = _write_log_script(project)
+    step1_log = project / "step1.log"
+    step3_log = project / "step3.log"
+    wf = _write_yaml(
+        project / "pending-req.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "pending-req", "name": "Pending Req", "version": "1.0.0"},
+            "inputs": {"topic": {"type": "string", "default": "plan"}},
+            "steps": [
+                {"id": "step1", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step1_log}" s1'},
+                {"id": "step2", "type": "command", "command": "speckit.tasks", "input": {"args": "{{ inputs.topic }}"}},
+                {"id": "step3", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step3_log}" s3'},
+            ],
+        },
+    )
+    run_id = f"crash-req-{recovery_mode}"
+    crashed = _run_crash_subprocess(project, wf, run_id, "after_pending_request")
+    assert crashed.returncode == 137
+
+    state_data = json.loads((project / ".sdd/workflows/runs" / run_id / "state.json").read_text(encoding="utf-8"))
+    assert state_data["status"] == "running"
+    saved_req_id = state_data["execution"]["sequence"]["nodes"][1]["result"]["output"]["request"]["request_id"]
+
+    nxt = json.loads(_sdd_cmd(project, "next", run_id, "--json").stdout)
+    assert nxt["orphaned"] is True
+    assert nxt["type"] == "request"
+    assert nxt["request"]["request_id"] == saved_req_id
+
+    request_id = saved_req_id
+    if recovery_mode == "resume_then_complete":
+        options = ["--input", f"topic={args}"] if args is not None else []
+        res = _sdd_cmd(project, "resume", run_id, *options, "--json")
+        assert res.returncode == 0, (res.stdout, res.stderr)
+        paused = json.loads(res.stdout)
+        assert paused["status"] == "paused"
+        request_id = paused["request"]["request_id"]
+        assert paused["request"]["args"] == (args or "plan")
+        if args == "revise":
+            assert request_id != saved_req_id
+            stale = _sdd_cmd(project, "complete", run_id, "--request", saved_req_id,
+                             "--status", "completed", "--json")
+            assert stale.returncode != 0
+        else:
+            assert request_id == saved_req_id
+
+    done = _sdd_cmd(project, "complete", run_id, "--request", request_id, "--status", "completed", "--json")
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert json.loads(done.stdout)["status"] == "completed"
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+    assert step3_log.read_text(encoding="utf-8").splitlines() == ["s3"]
+
+
+@pytest.mark.parametrize("decision", ["abort", "retry"])
+def test_crash_during_shell_step_requires_recovery_decision(tmp_path: Path, decision: str) -> None:
+    project = _write_project(tmp_path)
+    log_script = _write_log_script(project)
+    wait_script = _write_wait_script(project)
+    step1_log = project / "step1.log"
+    step2_log = project / "step2.log"
+    step3_log = project / "step3.log"
+    ready = project / "step2.ready"
+    release = project / "step2.release"
+    wf = _write_yaml(
+        project / "mid-shell.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "mid-shell", "name": "Mid Shell", "version": "1.0.0"},
+            "steps": [
+                {"id": "step1", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step1_log}" s1'},
+                {
+                    "id": "step2",
+                    "type": "shell",
+                    "run": f'"{sys.executable}" "{wait_script}" "{ready}" "{release}" "{step2_log}"',
+                },
+                {"id": "step3", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{step3_log}" s3'},
+            ],
+        },
+    )
+    run_id = f"crash-shell-{decision}"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine\n"
+                "WorkflowEngine(Path(sys.argv[1]), allow_gate_prompt=False).execute("
+                "WorkflowDefinition.from_yaml(Path(sys.argv[2])), run_id=sys.argv[3])\n"
+            ),
+            str(project),
+            str(wf),
+            run_id,
+        ],
+        cwd=project,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        _wait_for_file(ready)
+        _kill_process_tree(proc)
+    finally:
+        _kill_process_tree(proc)
+
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+    assert step2_log.read_text(encoding="utf-8").splitlines() == ["entered"]
+    assert not step3_log.exists()
+
+    nxt = json.loads(_sdd_cmd(project, "next", run_id, "--json").stdout)
+    assert nxt["orphaned"] is True
+    assert nxt["recovery"]["status"] == "verification_required"
+    assert any(item["step_id"] == "step2" for item in nxt["recovery"]["ambiguous_steps"])
+
+    res = _sdd_cmd(project, "resume", run_id, "--json")
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    paused = json.loads(res.stdout)
+    assert paused["status"] == "paused"
+    gate = paused["gate"]
+    assert gate["recovery"] is True
+    assert gate["options"] == ["retry", "abort"]
+    assert gate["step_id"] == "step2"
+    assert gate["gate_id"].startswith("recovery-")
+    assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+    assert step2_log.read_text(encoding="utf-8").splitlines() == ["entered"]
+    assert not step3_log.exists()
+
+    nxt_gate = json.loads(_sdd_cmd(project, "next", run_id, "--json").stdout)
+    assert nxt_gate["type"] == "gate"
+    assert nxt_gate["gate"]["gate_id"] == gate["gate_id"]
+    assert nxt_gate["gate"]["options"] == ["retry", "abort"]
+
+    res_again = _sdd_cmd(project, "resume", run_id, "--json")
+    assert res_again.returncode == 0
+    assert json.loads(res_again.stdout)["gate"]["gate_id"] == gate["gate_id"]
+    assert step2_log.read_text(encoding="utf-8").splitlines() == ["entered"]
+
+    state_path = project / ".sdd/workflows/runs" / run_id / "state.json"
+    before_bad = state_path.read_bytes()
+    for bad_resp in ("wrong=retry", f"{gate['gate_id']}=approve"):
+        bad = _sdd_cmd(project, "resume", run_id, "--gate-response", bad_resp, "--json")
+        assert bad.returncode == 1
+        assert state_path.read_bytes() == before_bad
+
+    if decision == "abort":
+        aborted = _sdd_cmd(project, "resume", run_id, "--gate-response", f"{gate['gate_id']}=abort", "--json")
+        assert aborted.returncode == 1
+        payload = json.loads(aborted.stdout)
+        assert payload["status"] == "aborted"
+        assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+        assert step2_log.read_text(encoding="utf-8").splitlines() == ["entered"]
+        assert not step3_log.exists()
+    else:
+        release.write_text("go", encoding="utf-8")
+        retried = _sdd_cmd(project, "resume", run_id, "--gate-response", f"{gate['gate_id']}=retry", "--json")
+        assert retried.returncode == 0, (retried.stdout, retried.stderr)
+        assert json.loads(retried.stdout)["status"] == "completed"
+        assert step1_log.read_text(encoding="utf-8").splitlines() == ["s1"]
+        assert step2_log.read_text(encoding="utf-8").splitlines() == ["entered", "entered", "finished"]
+        assert step3_log.read_text(encoding="utf-8").splitlines() == ["s3"]
+
+
+def test_crash_after_last_step_finalizes_completed_and_aborted(tmp_path: Path) -> None:
+    project = _write_project(tmp_path)
+    log_script = _write_log_script(project)
+    done_log = project / "done.log"
+    wf_done = _write_yaml(
+        project / "done.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "done-wf", "name": "Done", "version": "1.0.0"},
+            "steps": [{"id": "only", "type": "shell", "run": f'"{sys.executable}" "{log_script}" "{done_log}" once'}],
+        },
+    )
+    crashed_done = _run_crash_subprocess(project, wf_done, "crash-done", "after_last_step")
+    assert crashed_done.returncode == 137
+    res_done = _sdd_cmd(project, "resume", "crash-done", "--json")
+    assert res_done.returncode == 0, (res_done.stdout, res_done.stderr)
+    assert json.loads(res_done.stdout)["status"] == "completed"
+    assert done_log.read_text(encoding="utf-8").splitlines() == ["once"]
+
+    wf_abort = _write_yaml(
+        project / "abort.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "abort-wf", "name": "Abort", "version": "1.0.0"},
+            "inputs": {"verdict": {"type": "string", "default": "reject"}},
+            "steps": [
+                {
+                    "id": "review",
+                    "type": "gate",
+                    "message": "Review",
+                    "options": ["approve", "reject"],
+                    "verdict_input": "verdict",
+                    "on_reject": "abort",
+                }
+            ],
+        },
+    )
+    crashed_abort = _run_crash_subprocess(project, wf_abort, "crash-abort", "after_gate_abort")
+    assert crashed_abort.returncode == 137
+    res_abort = _sdd_cmd(project, "resume", "crash-abort", "--json")
+    assert res_abort.returncode == 1
+    assert json.loads(res_abort.stdout)["status"] == "aborted"
+
+
+def test_orphaned_fan_out_verification_and_replay_done_item(tmp_path: Path) -> None:
+    project = _write_project(tmp_path)
+    items_log = project / "items.log"
+    ready1 = project / "item1.ready"
+    release1 = project / "item1.release"
+    fan_script = project / "fan_step.py"
+    fan_script.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "item, log, ready, release = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])\n"
+        "with log.open('a', encoding='utf-8') as f:\n"
+        "    f.write(f'{item}:start\\n')\n"
+        "if item == '1' and not release.exists():\n"
+        "    ready.write_text('ready', encoding='utf-8')\n"
+        "    deadline = time.monotonic() + 20\n"
+        "    while not release.exists() and time.monotonic() < deadline:\n"
+        "        time.sleep(0.02)\n"
+        "    sys.exit(2)\n"
+        "with log.open('a', encoding='utf-8') as f:\n"
+        "    f.write(f'{item}:done\\n')\n",
+        encoding="utf-8",
+    )
+    wf = _write_yaml(
+        project / "fan.yml",
+        {
+            "schema_version": "1.0",
+            "workflow": {"id": "fan-wf", "name": "Fan", "version": "1.0.0"},
+            "steps": [
+                {
+                    "id": "fan",
+                    "type": "fan-out",
+                    "items": ["0", "1"],
+                    "max_concurrency": 1,
+                    "step": {
+                        "id": "item",
+                        "type": "shell",
+                        "run": f'"{sys.executable}" "{fan_script}" "{{{{ item }}}}" "{items_log}" "{ready1}" "{release1}"',
+                    },
+                }
+            ],
+        },
+    )
+    run_id = "crash-fan"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine\n"
+                "WorkflowEngine(Path(sys.argv[1]), allow_gate_prompt=False).execute("
+                "WorkflowDefinition.from_yaml(Path(sys.argv[2])), run_id=sys.argv[3])\n"
+            ),
+            str(project),
+            str(wf),
+            run_id,
+        ],
+        cwd=project,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=(os.name == "posix"),
+    )
+    try:
+        _wait_for_file(ready1)
+        _kill_process_tree(proc)
+    finally:
+        _kill_process_tree(proc)
+
+    res = _sdd_cmd(project, "resume", run_id, "--json")
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    paused = json.loads(res.stdout)
+    assert paused["status"] == "paused"
+    gate = paused["gate"]
+    assert gate["recovery"] is True
+    assert any("fan:item:1" == item["step_id"] for item in gate["ambiguous_steps"])
+
+    release1.write_text("go", encoding="utf-8")
+    retried = _sdd_cmd(project, "resume", run_id, "--gate-response", f"{gate['gate_id']}=retry", "--json")
+    assert retried.returncode == 0, (retried.stdout, retried.stderr)
+    assert json.loads(retried.stdout)["status"] == "completed"
+    lines = items_log.read_text(encoding="utf-8").splitlines()
+    assert lines.count("0:start") == 1
+    assert lines.count("0:done") == 1
+    assert lines.count("1:done") == 1

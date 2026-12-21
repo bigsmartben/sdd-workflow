@@ -467,9 +467,15 @@ def handoff_state(
     return state, consumed
 
 
-def pending_request(state: Any) -> dict[str, Any] | None:
+def pending_request(
+    state: Any, *, allow_orphaned_running: bool = False
+) -> dict[str, Any] | None:
     """The run's single pending step request, if it is paused on one."""
-    if getattr(state.status, "value", state.status) != "paused":
+    recovery = getattr(state, "recovery", None)
+    if isinstance(recovery, dict) and recovery.get("status") == "verification_required":
+        return None
+    status = getattr(state.status, "value", state.status)
+    if status != "paused" and not (allow_orphaned_running and status == "running"):
         return None
     execution = getattr(state, "execution", None)
     if not execution:
@@ -550,14 +556,16 @@ def read_output_file(path: Path) -> str:
         raise HandoffError(f"Cannot read output file {path}: {exc}") from exc
 
 
-def check_outcome(state: Any, outcome: dict[str, Any]) -> dict[str, Any]:
+def check_outcome(
+    state: Any, outcome: dict[str, Any], *, allow_orphaned_running: bool = False
+) -> dict[str, Any]:
     """Return the pending request *outcome* settles, or raise ``HandoffError``."""
     status = getattr(state.status, "value", state.status)
-    if status != "paused":
+    if status != "paused" and not (allow_orphaned_running and status == "running"):
         raise HandoffError(
             f"Run {state.run_id!r} is {status}; it has no pending step request."
         )
-    request = pending_request(state)
+    request = pending_request(state, allow_orphaned_running=allow_orphaned_running)
     if request is None:
         raise HandoffError(f"Run {state.run_id!r} has no pending step request.")
     if request["request_id"] != outcome["request_id"]:

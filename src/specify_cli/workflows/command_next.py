@@ -9,6 +9,7 @@ from . import _commands as cli
 
 def next_action(state: Any) -> dict[str, Any]:
     """What a Harness must do next to advance *state*."""
+    from ._recovery import assess_orphaned_run, is_run_active
     from .handoff import pending_request
 
     status = state.status.value
@@ -19,6 +20,21 @@ def next_action(state: Any) -> dict[str, Any]:
         action.update(type="request", request=request)
     elif gate is not None:
         action.update(type="gate", gate=gate)
+        recovery = getattr(state, "recovery", None)
+        if recovery is not None:
+            action["recovery"] = recovery
+    elif status == "running" and not is_run_active(state.project_root, state.run_id):
+        assessment = assess_orphaned_run(state)
+        action["orphaned"] = True
+        action["recovery"] = assessment.to_dict()
+        if assessment.kind == "pending_request" and assessment.request is not None:
+            action.update(type="request", request=assessment.request)
+        elif assessment.kind == "pending_gate" and assessment.gate is not None:
+            action.update(type="gate", gate=assessment.gate)
+        else:
+            action["type"] = "resume"
+            if assessment.error is not None:
+                action["error"] = assessment.error
     elif status in ("paused", "failed"):
         action["type"] = "resume"
         error = cli._failed_step_error(state)
@@ -62,7 +78,9 @@ def workflow_next(
     if kind == "request":
         from ._command_resume_flow import print_pending_request
 
-        print_pending_request(state)
+        if action.get("orphaned"):
+            cli.console.print(f"Run {rid} appears orphaned (no active executor).")
+        print_pending_request(state, request=action["request"])
         request = action["request"]
         if request.get("kind") == "prompt":
             cli.console.print(f"\n{cli._escape_markup(str(request.get('prompt', '')))}")
@@ -70,6 +88,8 @@ def workflow_next(
             cli.console.print(f"Arguments: {cli._escape_markup(str(request['args']))}")
     elif kind == "gate":
         gate = action["gate"]
+        if action.get("orphaned"):
+            cli.console.print(f"Run {rid} appears orphaned (no active executor).")
         cli.console.print(
             f"Run {rid} is waiting at gate "
             f"[cyan]{cli._escape_markup(str(gate['step_id']))}[/cyan]: "
@@ -84,6 +104,13 @@ def workflow_next(
             response = "--input <name>=<choice>"
         cli.console.print(f"Decide with: [cyan]workflow resume {rid} {response}[/cyan]")
     elif kind == "resume":
+        if action.get("orphaned"):
+            cli.console.print(f"Run {rid} appears orphaned (no active executor).")
+            recovery = action.get("recovery") or {}
+            if recovery.get("status") == "verification_required":
+                cli.console.print(
+                    "Interrupted step has ambiguous side effects; recovery verification required."
+                )
         if action.get("error"):
             cli.console.print(f"[red]Error:[/red] {cli._escape_markup(action['error'])}")
         cli.console.print(f"Continue with: [cyan]workflow resume {rid}[/cyan]")
