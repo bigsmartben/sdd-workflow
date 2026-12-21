@@ -75,7 +75,11 @@ def _write_wait_script(project: Path) -> Path:
         "        f.write('entered\\n')\n"
         "ready.write_text('ready', encoding='utf-8')\n"
         "deadline = time.monotonic() + 20\n"
+        "interrupted = ready.with_suffix('.interrupted')\n"
         "while not release.exists() and time.monotonic() < deadline:\n"
+        "    if interrupted.exists():\n"
+        "        ready.with_suffix('.stopped').write_text('stopped', encoding='utf-8')\n"
+        "        sys.exit(2)\n"
         "    time.sleep(0.02)\n"
         "if not release.exists():\n"
         "    sys.exit(2)\n"
@@ -431,7 +435,19 @@ def test_crash_during_shell_step_requires_recovery_decision(tmp_path: Path, deci
     )
     try:
         _wait_for_file(ready)
-        _kill_process_tree(proc)
+        if os.name == "nt":
+            # taskkill /T can report a child failure to the still-live engine.
+            # Kill the executor before letting the fixture command return, so
+            # the persisted state is an interruption, not a recorded failure.
+            assert proc.poll() is None, "executor exited before the simulated crash"
+            proc.kill()
+            proc.wait(timeout=10)
+            interrupted = ready.with_suffix(".interrupted")
+            interrupted.touch()
+            _wait_for_file(ready.with_suffix(".stopped"))
+            interrupted.unlink()
+        else:
+            _kill_process_tree(proc)
     finally:
         _kill_process_tree(proc)
 
