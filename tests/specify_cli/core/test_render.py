@@ -139,7 +139,7 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
         return " ".join(render_skill(COMMANDS_DIR / f"{name}.md").content.split())
 
     tasks = skill("tasks")
-    assert ".sdd/memory/research/" in tasks and "<FEATURE_DIR>/research/" in tasks
+    assert "tests/research/" in tasks and "tests/explore/" in tasks
     assert "reuse the existing ID" in tasks
     assert "`TASKS_READY`" in tasks and "`EVIDENCE_REUSED`" in tasks
     implement = skill("implement")

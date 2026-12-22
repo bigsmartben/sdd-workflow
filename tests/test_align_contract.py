@@ -46,7 +46,7 @@ def test_align_command_defines_repository_dsl_corpus_and_scope_guard() -> None:
         "## Boundary References",
         "## Deprecated & Disambiguation",
         "Corpus bootstrap / sync mode",
-        ".sdd/memory/research/*",
+        "tests/research/*",
     ):
         assert required in text, f"Missing {required!r} in templates/commands/align.md"
 

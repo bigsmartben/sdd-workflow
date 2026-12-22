@@ -16,7 +16,7 @@ JSON definitions in `.sdd/contracts/` and checked deterministically by
 
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
-| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `.sdd/memory/research/`, `.sdd/memory/domain.md`, `.sdd/contracts/*.json` | Constitution governs principles/phase; research records non-authoritative source evidence; `.sdd/contracts/` is read-only Core policy | `.sdd/memory/domain.md` is strictly isolated to explicit `sdd-align` reads and writes |
+| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `.sdd/memory/domain.md`, `.sdd/contracts/*.json` | Constitution governs principles/phase; `.sdd/contracts/` is read-only Core policy | `.sdd/memory/domain.md` is strictly isolated to explicit `sdd-align` reads and writes |
 | `requirement_contract` | `specs/<feature>/spec.md`, `prototype.html` (if `REQUIRED`), `uat.md` | Authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
 | `product_implementation` | Target repository source, config, build, and migration paths | Follows target repository layout (`project-layout`); implements approved contracts | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
 | `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests guard regressions; experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
@@ -267,3 +267,5 @@ Implement and Converge must independently check scoped actual technology
 against the records, including appropriate project-owned executable checks.
 A change to the approved baseline requires a governance decision and a new
 authorized Deliver run; unrelated implementation details remain autonomous.
+
+Research snapshots and source inspection records are non-authoritative project test assets under tests/research/. Explore experiment records remain under tests/explore/.

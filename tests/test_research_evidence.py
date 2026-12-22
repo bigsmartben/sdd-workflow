@@ -13,7 +13,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/python/research_evidence
 
 @pytest.fixture
 def project(tmp_path):
-    evidence = tmp_path / ".sdd/memory/research/evidence"
+    (tmp_path / ".sdd").mkdir()
+    evidence = tmp_path / "tests/research/evidence"
     evidence.mkdir(parents=True)
     for name in ("main", "api", "helper", "other", "last"):
         (tmp_path / f"{name}.py").write_text(f"def {name}(): pass", encoding="utf-8")
@@ -26,7 +27,7 @@ def project(tmp_path):
 
 
 def check(root, manifest, *, error=False):
-    path = root / ".sdd/memory/research/evidence/sys-demo.json"
+    path = root / "tests/research/evidence/sys-demo.json"
     path.write_text(json.dumps(manifest), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "sys-demo", "--json"], cwd=root,
@@ -132,7 +133,8 @@ def test_scoped_refresh_includes_external_interface_and_config(tmp_path, project
 
 def test_producer_agnostic_evidence_contract_accepts_valid_and_rejects_narrow_or_stale(tmp_path):
     """Any compliant producer's evidence passes without producer tags; narrow/stale fails."""
-    (tmp_path / ".sdd/memory/research/evidence").mkdir(parents=True)
+    (tmp_path / ".sdd").mkdir()
+    (tmp_path / "tests/research/evidence").mkdir(parents=True)
     (tmp_path / "pkg").mkdir()
     (tmp_path / "other_pkg").mkdir()
     (tmp_path / "pkg/core.py").write_text("class CoreEngine: pass\n", encoding="utf-8")
@@ -183,3 +185,22 @@ def test_producer_agnostic_evidence_contract_accepts_valid_and_rejects_narrow_or
     stale_report = check(tmp_path, compliant)
     assert stale_report["stale"] == ["other_pkg/worker.py"]
     assert not stale_report["meets_minimum"]
+
+
+def test_migrated_record_preserves_bytes_without_legacy_fallback(tmp_path, project):
+    inspect_files(tmp_path, project)
+    assert check(tmp_path, project)["meets_minimum"]
+    canonical = tmp_path / "tests/research/evidence/sys-demo.json"
+    original = canonical.read_bytes()
+    old = tmp_path / ".sdd/memory/research/evidence/sys-demo.json"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(original)
+    canonical.unlink()
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "sys-demo", "--json"], cwd=tmp_path,
+        env={**os.environ, "SPECIFY_INIT_DIR": str(tmp_path)}, capture_output=True, text=True,
+    )
+    assert result.returncode == 1  # never read an old path silently
+    canonical.write_bytes(old.read_bytes())
+    assert canonical.read_bytes() == original == old.read_bytes()
+    assert check(tmp_path, project)["meets_minimum"]

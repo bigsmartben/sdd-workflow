@@ -1030,6 +1030,15 @@ def check_ownership(
                 )
             )
 
+    research_path = policy_path.startswith("tests/research/")
+    if research_path:
+        # Path ownership takes precedence over a caller-supplied category or kind.
+        asset_category = "test_assets"
+        artifact_kind = "research_evidence"
+        if operation != "read" and actor != "sdd-research":
+            violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by sdd-research."))
+    if operation != "read" and actor == "sdd-research" and not research_path and not policy_path.startswith("tests/explore/"):
+        violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research writes are restricted to tests/research/ or declared tests/explore/."))
     if artifact_kind is None:
         if norm_path.endswith("/spec.md") or norm_path == "spec.md":
             artifact_kind = "spec"
@@ -1047,8 +1056,6 @@ def check_ownership(
             artifact_kind = "constitution"
         elif norm_path.startswith("tests/explore/"):
             artifact_kind = "explore_experiments"
-        elif norm_path.startswith(".sdd/memory/research/"):
-            artifact_kind = "research_evidence"
 
     is_req_contract = asset_category == "requirement_contract" or artifact_kind in {
         "spec",
@@ -1389,6 +1396,65 @@ def check_evidence(
         execution_status=exec_status,
         reusable=reusable,
     )
+
+
+
+def find_experiment_evidence(project_root: Path, *, target_refs: tuple[str, ...]) -> dict[str, Any]:
+    """Find candidate Explore records; scope/constraints still require consumer evaluation."""
+    root = project_root / "tests" / "explore"
+    candidates: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    if not root.exists():
+        return _result(errors, candidates=candidates)
+    for directory in (project_root, root.parent, root):
+        if _is_symlink_or_reparse(directory) or not directory.is_dir():
+            raise ContractIOError(f"Linked or invalid experiment directory: {directory}")
+    for folder in sorted(root.iterdir()):
+        if not re.fullmatch(r"EXP-[0-9]{3,}-[a-z0-9-]+", folder.name):
+            continue
+        if _is_symlink_or_reparse(folder) or not folder.is_dir():
+            errors.append(_violation("INVALID_EXPERIMENT_DIRECTORY", folder.name, "Expected a regular experiment directory."))
+            continue
+        for file in sorted(folder.glob("EVD-*.json")):
+            rel = file.relative_to(project_root).as_posix()
+            try:
+                data = load_strict_json(checked_regular_file(project_root, rel))
+                if not isinstance(data, dict):
+                    raise ContractIOError("Expected one existing evidence record per EVD file.")
+                subject = data.get("subject")
+                if not isinstance(subject, dict) or not isinstance(subject.get("object_id"), str):
+                    raise ContractIOError("Invalid experiment subject.")
+                refs = subject.get("target_refs", [])
+                if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+                    raise ContractIOError("Invalid experiment target_refs.")
+                if not set(refs + [subject.get("object_id")]).intersection(target_refs):
+                    continue
+                result = check_evidence(project_root, data, require_runnable_demo=False)
+                record_id = data.get("evidence_id")
+                binding = data.get("version_binding")
+                source_digests = binding.get("source_digests") if isinstance(binding, dict) else None
+                if (data.get("evidence_kind") != "EXPERIMENT_RUN"
+                    or subject.get("object_kind") != "experiment"
+                    or not folder.name.startswith(str(subject.get("object_id")) + "-")
+                    or file.stem != record_id
+                    or not source_digests):
+                    raise ContractIOError("Experiment identity, filename or live source binding missing or inconsistent.")
+                candidates.append({"path": rel, "evidence_id": record_id,
+                                   "subject": subject, "execution_status": result["execution_status"],
+                                   "candidate_valid": result["reusable"],
+                                   "violations": result["violations"]})
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                errors.append(_violation("INVALID_EXPERIMENT_EVIDENCE", rel, str(exc)))
+    counts: dict[str, int] = {}
+    for item in candidates:
+        ident = item["evidence_id"]
+        counts[ident] = counts.get(ident, 0) + 1
+    for item in candidates:
+        if counts[item["evidence_id"]] > 1:
+            item["candidate_valid"] = False
+            item["violations"].append(_violation("DUPLICATE_EVIDENCE_ID", item["path"], "Multiple records claim the same evidence ID."))
+    return _result(errors, candidates=candidates)
+
 
 
 def _check_routing_cleanliness(domain_result: Any, violations: list[dict[str, str]]) -> None:
@@ -1967,6 +2033,10 @@ def _build_parser() -> argparse.ArgumentParser:
     add_common(p_governance)
     p_governance.add_argument("--compare", action="store_true", help="Require SDD_EXPECTED_ENGINEERING_GOVERNANCE to match the initial run fingerprint")
 
+    p_find = subparsers.add_parser("find-experiment-evidence", help="Find scoped Explore evidence candidates in tests/explore.")
+    add_common(p_find)
+    p_find.add_argument("--target-ref", action="append", required=True, help="Relevant experiment or requirement reference (repeatable)")
+
     p_own = subparsers.add_parser("check-ownership", help="Check read/write/append/delete ownership against asset-ownership.json.")
     add_common(p_own)
     p_own.add_argument("--actor", required=True)
@@ -2061,6 +2131,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.compare and not (expected and DIGEST_RE.fullmatch(expected)):
                 raise ContractIOError("Missing or invalid initial engineering governance fingerprint.")
             payload = check_engineering_governance(root, expected=expected)
+        elif args.command == "find-experiment-evidence":
+            payload = find_experiment_evidence(root, target_refs=tuple(args.target_ref))
         elif args.command == "check-ownership":
             matrix = load_ownership_matrix(root)
             payload = check_ownership(

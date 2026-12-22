@@ -7,7 +7,7 @@
   "capabilities": {
     "sdd-constitution": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "governance.research_evidence", "governance.research_snapshots"],
+      "reads": ["governance.constitution", "test_assets.research_evidence"],
       "writes": ["governance.constitution"],
       "restrictions": [
         "Does not read .sdd/memory/domain.md.",
@@ -17,7 +17,7 @@
     },
     "sdd-align": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "governance.domain_corpus", "governance.research_snapshots", "requirement_contract"],
+      "reads": ["governance.constitution", "governance.domain_corpus", "test_assets.research_evidence", "requirement_contract"],
       "writes": ["governance.domain_corpus"],
       "restrictions": [
         "Runs only when explicitly invoked; never added as an automatic workflow step.",
@@ -26,11 +26,11 @@
     },
     "sdd-research": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "governance.research_evidence", "product_implementation", "test_assets", "requirement_contract"],
-      "writes": ["governance.research_snapshots", "governance.research_evidence", "test_assets.explore_experiments"],
+      "reads": ["governance.constitution", "test_assets.research_evidence", "product_implementation", "test_assets", "requirement_contract"],
+      "writes": ["test_assets.research_evidence", "test_assets.explore_experiments"],
       "restrictions": [
         "Non-authoritative snapshots only; never modifies product_implementation or requirement_contract.",
-        "Explore findings write only within declared test_assets experimental scope, not .sdd/memory/research/."
+        "Explore findings write only within declared test_assets experimental scope, not tests/research/."
       ]
     },
     "sdd-specify": {
@@ -62,7 +62,7 @@
     },
     "sdd-tasks": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "requirement_contract", "governance.research_snapshots", "delivery_acceptance_records.tasks"],
+      "reads": ["governance.constitution", "requirement_contract", "test_assets.research_evidence", "test_assets.explore_experiments", "delivery_acceptance_records.tasks"],
       "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"],
       "restrictions": [
         "Never writes requirement_contract or product_implementation.",
@@ -71,7 +71,7 @@
     },
     "sdd-analyze": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "governance.research_snapshots", "test_assets", "product_implementation"],
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "test_assets.research_evidence", "test_assets", "product_implementation"],
       "writes": [],
       "restrictions": [
         "Read-only cross-artifact consistency analyzer."
@@ -152,11 +152,11 @@
   },
   "asset_categories": {
     "governance": {
-      "description": "Repository-wide principles, boundaries, delivery phase, source-SSOT inspection records, and opt-in Align DSL corpus.",
-      "authority": "constitution.md is normative repository governance; research snapshots/evidence are non-authoritative fact records; domain.md is isolated to sdd-align.",
+      "description": "Repository-wide principles, boundaries, delivery phase, and opt-in Align DSL corpus.",
+      "authority": "constitution.md is normative repository governance; domain.md is isolated to sdd-align.",
       "layout_policy": "Core governance lives under .sdd/memory/ and repository root AGENTS.md; .sdd/contracts/ holds read-only Core schemas.",
-      "versioning": "Semantic version in constitution.md; SHA-256 content hashes in research evidence manifests.",
-      "validity_and_invalidation": "Source evidence invalidates whenever tracked file SHA-256, anchor, or dependency graph drifts; Align corpus is never auto-loaded by other Skills.",
+      "versioning": "Semantic version in constitution.md; explicit human governance decisions bind their owning artifacts.",
+      "validity_and_invalidation": "Approved governance decisions invalidate when bound content digests drift; Align corpus is never auto-loaded by other Skills.",
       "artifacts": {
         "constitution": {
           "paths": [".sdd/memory/constitution.md"],
@@ -167,11 +167,6 @@
           "paths": ["AGENTS.md"],
           "writers": ["human"],
           "readers": ["all"]
-        },
-        "research_evidence": {
-          "paths": [".sdd/memory/research/"],
-          "writers": ["sdd-research"],
-          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-tasks", "sdd-analyze", "sdd-implement"]
         },
         "domain_corpus": {
           "paths": [".sdd/memory/domain.md"],
@@ -230,12 +225,17 @@
       }
     },
     "test_assets": {
-      "description": "Formal verification suites, desensitized fixtures, benchmarks, architecture checks, UAT automation, and isolated Explore experiments.",
+      "description": "Formal verification suites, desensitized fixtures, benchmarks, architecture checks, UAT automation, non-authoritative Research snapshots, and isolated Explore experiments.",
       "authority": "Formal suites guard regressions and verify contracts; Explore experiments remain non-authoritative until explicitly promoted.",
-      "layout_policy": "Follows project test layout; Explore experiments default to tests/explore/<EXP-###>-<slug>/ and stay excluded from routine CI.",
+      "layout_policy": "Research assets live in tests/research/; Explore experiments live in tests/explore/<EXP-###>-<slug>/ and stay excluded from routine CI. Both remain separate from formal tests.",
       "versioning": "Stable TST-### (formal) and EXP-### (experimental) IDs with lifecycle EXPERIMENTAL, PROMOTED, DEPRECATED, RETIRED, DISCARDED.",
-      "validity_and_invalidation": "Production source must never import experimental assets; experiments promote only with desensitized data, reproducible methods, and explicit promotion records.",
+      "validity_and_invalidation": "Production source must never import research or experimental assets; source inspection evidence invalidates on SHA-256, anchor or dependency drift. Experiments promote only with desensitized data, reproducible methods, and explicit promotion records.",
       "artifacts": {
+        "research_evidence": {
+          "paths": ["tests/research/"],
+          "writers": ["sdd-research"],
+          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-tasks", "sdd-analyze", "sdd-implement"]
+        },
         "formal_tests": {
           "paths": ["project-test-layout"],
           "writers": ["sdd-implement"],

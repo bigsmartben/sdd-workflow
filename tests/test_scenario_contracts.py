@@ -943,3 +943,54 @@ def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
     assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
     constitution.write_text("# Constitution\n", encoding="utf-8")
     assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
+
+
+def test_explore_reuse_matches_refs_and_revalidates_live_sources(tmp_path: Path):
+    root = _copy_ref_product(tmp_path)
+    experiment = root / "tests/explore/EXP-001-speech-offline"
+    record = _load_fixture("explore_valid.json")["evidence"]
+    # Existing negative result is evidence for the old constraint, never UAT.
+    file = experiment / "EVD-001.json"
+    file.write_text(json.dumps(record), encoding="utf-8")
+    result = contract_check.find_experiment_evidence(root, target_refs=("FR-001",))
+    assert result["valid"] and len(result["candidates"]) == 1
+    candidate = result["candidates"][0]
+    assert candidate["candidate_valid"] and candidate["execution_status"] == "FALSIFIED"
+    assert candidate["path"].endswith("/EVD-001.json")
+    assert not contract_check.find_experiment_evidence(root, target_refs=("FR-999",))["candidates"]
+    # A separately verified positive candidate does not erase the negative result.
+    alternative = root / "tests/explore/EXP-002-speech-light"
+    alternative.mkdir()
+    alt_demo = alternative / "demo.py"
+    alt_demo.write_text("print('ok')", encoding="utf-8")
+    valid = deepcopy(record)
+    valid["evidence_id"] = "EVD-002"
+    valid["subject"] = {"object_kind": "experiment", "object_id": "EXP-002", "target_refs": ["EXP-002", "FR-001"]}
+    rel = alt_demo.relative_to(root).as_posix()
+    valid["version_binding"]["source_digests"] = {rel: contract_check.sha256_digest(alt_demo)}
+    valid["execution_status"] = "PASSED"
+    valid["test_asset"].update(test_id="EXP-002", asset_path=rel)
+    valid["actual_result"].update(summary="Light alternative fits under the bound", artifacts=[rel])
+    (alternative / "EVD-002.json").write_text(json.dumps(valid), encoding="utf-8")
+    combined = contract_check.find_experiment_evidence(root, target_refs=("FR-001",))
+    assert [item["execution_status"] for item in combined["candidates"]] == ["FALSIFIED", "PASSED"]
+    assert all(item["candidate_valid"] for item in combined["candidates"])
+
+    # A fresh process reopens the canonical file rather than relying on session state.
+    again = _run_validator(root, "find-experiment-evidence", "--target-ref", "FR-001")
+    assert again.returncode == 0 and json.loads(again.stdout)["candidates"] == combined["candidates"]
+    (experiment / "demo.py").write_text("changed source", encoding="utf-8")
+    stale = contract_check.find_experiment_evidence(root, target_refs=("FR-001",))["candidates"][0]
+    assert not stale["candidate_valid"]
+    assert "STALE_EVIDENCE" in {v["code"] for v in stale["violations"]}
+
+
+def test_research_asset_owner_and_retired_locations():
+    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    def check(actor, path):
+        return contract_check.check_ownership(matrix, actor=actor, path=path, operation="write")
+    assert check("sdd-research", "tests/research/tech-terminal.md")["valid"]
+    assert not check("sdd-implement", "tests/research/tech-terminal.md")["valid"]
+    assert not check("sdd-research", ".sdd/memory/research/tech-terminal.md")["valid"]
+    assert not check("sdd-research", "specs/001/research/a.md")["valid"]
+    assert check("sdd-research", "tests/explore/EXP-001-demo/README.md")["valid"]

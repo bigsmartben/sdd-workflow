@@ -57,7 +57,7 @@ def inventory(root, roots, exclude):
     def visit(directory, inside):
         for item in directory.iterdir():
             name = item.relative_to(root).as_posix()
-            if item.name == ".git" or name == ".sdd" or name in exclude:
+            if item.name == ".git" or name in {".sdd", "tests/research", "tests/explore"} or name in exclude:
                 continue
             included = inside or name in selected
             if not included and name not in ancestors:
@@ -150,7 +150,7 @@ def main():
                 "Expected a sys-, sub- or cmp- scope slug")
         root = get_repo_root(Path(__file__))
         path = root
-        for part in (".sdd", "memory", "research", "evidence", args.scope + ".json"):
+        for part in ("tests", "research", "evidence", args.scope + ".json"):
             path = path / part
             mode = checked_mode(path)
         require(stat.S_ISREG(mode), "Expected a regular evidence file")

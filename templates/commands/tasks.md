@@ -149,8 +149,12 @@ validate the combined result. Do not regenerate unrelated phases.
 
 1. Match each material unknown to frozen refs and a stable subject (boundary,
    module or decision question). Inspect relevant snapshots in
-   `.sdd/memory/research/` and `<FEATURE_DIR>/research/` even if absent from
-   `AVAILABLE_DOCS`, regardless of which producer created them. Treat them as
+   `tests/research/` and `tests/explore/` even if absent from
+   `AVAILABLE_DOCS`, regardless of producer. Use
+   `contract_check.py find-experiment-evidence --target-ref <ref> --json`
+   for relevant EXP records (not full-tree reads); compare actual conditions,
+   version, question and scope, including falsified findings. Inspect matching
+   snapshots by stable subject, not Feature directory. Treat them as
    evidence only. Verify cited anchors, versions, applicable constraints and
    scope against current sources. Read only what is needed for verification.
    Never derive requirements or prescribe implementation from these sources.

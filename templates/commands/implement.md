@@ -307,14 +307,18 @@ without invoking other Skills.
 
 Only Task may add tasks or change edges (`__SPECKIT_COMMAND_TASKS__` owns the
 task graph and `Depends:` edges; `__SPECKIT_COMMAND_RESEARCH__` or any
-compliant producer owns research snapshots under `<FEATURE_DIR>/research/` and
-`.sdd/memory/research/`). Implement **MUST NOT** directly invoke or delegate to
+compliant producer owns research snapshots under `tests/research/` and Explore assets
+under `tests/explore/`). Implement **MUST NOT** directly invoke or delegate to
 other Skills, keep a cross-Skill request open, or store session-recovery
 pointers in `tasks.md`. On resume with updated artifacts, reload the original
 selection from `$ARGUMENTS`, revalidate `tasks.md`, and recheck saved snapshots.
 
 1. **Verify existing snapshots regardless of producer**: Recheck applicable
-   snapshots under `<FEATURE_DIR>/research/` and `.sdd/memory/research/` against
+   snapshots under `tests/research/` and `tests/explore/` against
+   current refs using Task's recorded paths and
+   `contract_check.py find-experiment-evidence --target-ref <ref> --json` where
+   relevant. Candidate records do not decide suitability; verify actual
+   conditions and question against the consuming task. Check the snapshots against
    current source anchors, versions, constraints, and `Done when`. Accept any
    valid snapshot whose anchors, scope, and freshness satisfy the task contract,
    regardless of whether it was produced by `__SPECKIT_COMMAND_RESEARCH__` or

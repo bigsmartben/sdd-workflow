@@ -69,7 +69,7 @@ steps:
         sources. Reuse existing valid, fresh evidence without re-running; reject stale or
         mismatched evidence. Support single-hypothesis checks without forcing two candidates.
         Write any Explore snapshot ONLY inside the declared tests/explore/<EXP-###>-<slug>/
-        directory (NEVER .sdd/memory/research/ or specs/). If a runnable Demo or empirical
+        directory (NEVER tests/research/, .sdd/ or specs/). If a runnable Demo or empirical
         measurement is still required (docs/screenshots never satisfy a Demo request), emit
         NEEDS_EVIDENCE with remaining gaps. Never edit product code or formal contracts.
 
@@ -114,7 +114,8 @@ steps:
               identical control conditions for comparisons, zero edits to product code/production
               config/formal specs/routine CI suites, and zero reverse imports from product code.
               Fix bugs in the experiment code before faulting the technical approach.
-              Record an EVD-### evidence record (evidence_kind: EXPERIMENT_RUN, demo_runnable,
+              Record an EVD-### JSON file named EVD-###.json inside the declared experiment directory
+              (evidence_kind: EXPERIMENT_RUN, demo_runnable,
               test_asset with lifecycle_state: EXPERIMENTAL, ci_discovery: excluded,
               reverse_imports: []) and validate it with
               .sdd/scripts/python/contract_check.py check-evidence and check-ownership.

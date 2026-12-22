@@ -102,7 +102,8 @@ earlier-ID restriction and blanket ban on reading research in Task. It applies
 to Tasks, Analyze, Implement, Research and their artifact templates. Existing
 BUILD/UAT lists remain valid. Frozen Specify inputs stay unchanged.
 
-Task alone plans work. It matches feature and repository evidence by subject,
+Task alone plans work. It matches feature and repository evidence in tests/research/
+and isolated Explore evidence in tests/explore/ by subject,
 source refs and constraints, cites reusable findings, and schedules only
 material gaps. A research question has a mode (SYS/SUB/CMP/MOD or TECH),
 source refs and an observable answer condition. Evidence can satisfy several
