@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
@@ -898,6 +899,61 @@ def verify_authorization(
         decision_kind=kind,
         already_authorized=not violations,
     )
+
+
+def check_engineering_governance(project_root: Path, *, expected: str | None = None) -> dict[str, Any]:
+    """Validate explicit Constitution-governed engineering decisions."""
+    violations: list[dict[str, str]] = []
+    constitution = ".sdd/memory/constitution.md"
+    path = project_root / constitution
+    records: list[dict[str, Any]] = []
+    snapshot: dict[str, Any] = {}
+    if path.exists() or path.is_symlink():
+        text = checked_regular_file(project_root, constitution).read_text(encoding="utf-8")
+        headings = list(re.finditer(r"^## Approved Engineering Decisions[ \t]*$", text, re.MULTILINE))
+        if len(headings) > 1:
+            violations.append(_violation("DUPLICATE_GOVERNANCE_SECTION", constitution, "Declare one engineering decision section."))
+        elif headings:
+            tail = text[headings[0].end():]
+            section = re.split(r"^##\s", tail, maxsplit=1, flags=re.MULTILINE)[0]
+            paths = []
+            for line in section.splitlines():
+                if not line.strip():
+                    continue
+                match = re.fullmatch(r"- Decision: `([^`]+\.json)`", line.strip())
+                if not match:
+                    violations.append(_violation("INVALID_GOVERNANCE_REFERENCE", constitution, f"Invalid decision reference: {line!r}."))
+                else:
+                    paths.append(match[1])
+            if not paths or len(paths) != len(set(paths)):
+                violations.append(_violation("INVALID_GOVERNANCE_REFERENCES", constitution, "Declare non-empty unique decision references."))
+            snapshot[constitution] = sha256_digest(path)
+            seen = set()
+            for ref in sorted(set(paths)):
+                try:
+                    file = checked_regular_file(project_root, ref)
+                    decision = load_strict_json(file)
+                    check = verify_authorization(project_root, decision, required_kind="GOVERNANCE_DECISION")
+                    if not check["valid"]:
+                        violations.extend(check["violations"])
+                        continue
+                    if decision["decision_id"] in seen:
+                        raise ContractIOError("Duplicate engineering decision ID.")
+                    seen.add(decision["decision_id"])
+                    target = decision["target"]
+                    if target.get("object_kind") != "constitution" or not target.get("object_id") or not target.get("version"):
+                        raise ContractIOError("Engineering decision must identify its Constitution-governed object and version.")
+                    bound = target["content_digests"]
+                    if not any(name != constitution for name in bound):
+                        raise ContractIOError("Engineering decision must bind at least one owning engineering artifact.")
+                    snapshot[ref] = sha256_digest(file)
+                    records.append({"decision": decision["decision_id"], "record": ref, "target": target, "scope": decision["scope"]})
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    violations.append(_violation("INVALID_GOVERNANCE_DECISION", ref, str(exc)))
+    fingerprint = "sha256:" + hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode("utf-8")).hexdigest()
+    if expected is not None and fingerprint != expected:
+        violations.append(_violation("GOVERNANCE_BASELINE_CHANGED", constitution, "Engineering authority changed since Deliver started; reauthorize current scope."))
+    return _result(violations, fingerprint=fingerprint, decisions=records)
 
 
 def check_ownership(
@@ -1907,6 +1963,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_auth.add_argument("--now", help="Reference RFC 3339 timestamp for expiry checks")
     p_auth.add_argument("--no-verify-digests", action="store_true")
 
+    p_governance = subparsers.add_parser("check-engineering-governance", help="Validate Constitution-governed locked engineering decisions.")
+    add_common(p_governance)
+    p_governance.add_argument("--compare", action="store_true", help="Require SDD_EXPECTED_ENGINEERING_GOVERNANCE to match the initial run fingerprint")
+
     p_own = subparsers.add_parser("check-ownership", help="Check read/write/append/delete ownership against asset-ownership.json.")
     add_common(p_own)
     p_own.add_argument("--actor", required=True)
@@ -1996,6 +2056,11 @@ def main(argv: list[str] | None = None) -> int:
                 now=now_dt,
                 verify_digests=not args.no_verify_digests,
             )
+        elif args.command == "check-engineering-governance":
+            expected = os.getenv("SDD_EXPECTED_ENGINEERING_GOVERNANCE") if args.compare else None
+            if args.compare and not (expected and DIGEST_RE.fullmatch(expected)):
+                raise ContractIOError("Missing or invalid initial engineering governance fingerprint.")
+            payload = check_engineering_governance(root, expected=expected)
         elif args.command == "check-ownership":
             matrix = load_ownership_matrix(root)
             payload = check_ownership(

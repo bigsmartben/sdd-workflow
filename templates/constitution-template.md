@@ -132,6 +132,15 @@
 -->
 
 [GOVERNANCE_RULES]
+<!-- Optional separately ratified engineering decisions: if present, add a
+  section named '## Approved Engineering Decisions' containing one line per
+  existing verified human GOVERNANCE_DECISION record:
+  - Decision: `project-relative/path/to/DEC-001.json`
+  Bind the actual owning engineering artifact(s), version and applicable scope
+  in the decision's content_digests and scope. Do not copy technology choices
+  into this template or add an empty section. Only Constitution may establish
+  or amend these references after explicit human approval.
+-->
 <!--
   Example: All PRs/reviews verify compliance; SYS/SUB/CMP boundary changes use
   this constitution's amendment process and version; feature artifacts may

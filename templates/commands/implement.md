@@ -114,6 +114,14 @@ or `COMPLETE` for the completed selection once its checks pass.
      `__SPECKIT_COMMAND_SPECIFY__`. Preserve `N/A` for non-UI scenarios.
    - **REQUIRED**: Read uat.md for UAT scenarios and expected results
    - **IF EXISTS**: Read .sdd/memory/constitution.md for governance constraints
+   - Resolve Constitution-approved engineering decisions using
+     `contract_check.py check-engineering-governance`; within Deliver compare
+     the initial run fingerprint before each selected BUILD or resumed write.
+     Read the owning artifacts and applicable decision scope. Invalid, altered
+     or missing references block affected writes. A proposed deviation requires
+     NEEDS_DECISION and explicit governance approval; a general delivery
+     authorization is insufficient. If the governing baseline changes, stop the
+     old Deliver and reauthorize with the newly ratified baseline.
    - Do not use `plan.md`, data-model, research, or API-contract artifacts as
      authority. Task owns work decomposition; Implement owns the technical
      design and may choose the repository structures required by the task.
@@ -134,7 +142,8 @@ or `COMPLETE` for the completed selection once its checks pass.
    - **Choose the technical approach**: Select the architecture, languages,
      libraries, component boundaries, testing mechanisms, and file paths that
      best satisfy the selected work, frozen outcomes, and constitution.
-     Decide autonomously even for high-impact or irreversible choices. Observe
+     Decide autonomously even for high-impact or irreversible choices only where
+     no ratified engineering decision constrains that choice. Observe
      explicit Constitution approvals, frozen scope and execution permissions.
      Record the choice and supporting citations in Research evidence when used.
    - Optional file paths in legacy/custom tasks are hints only; generate and

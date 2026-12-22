@@ -899,3 +899,47 @@ def test_historical_source_evidence_still_checks_live_contract_digests(tmp_path:
     result = contract_check.check_evidence(project, evidence, verify_source_digests=False)
     assert _violation_codes(result) == {"STALE_EVIDENCE"}
     assert {violation["path"] for violation in result["violations"]} == {contract.name}
+
+
+def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
+    root = tmp_path
+    constitution = root / ".sdd/memory/constitution.md"
+    constitution.parent.mkdir(parents=True)
+    constitution.write_text("# Constitution\n", encoding="utf-8")
+    old = contract_check.check_engineering_governance(root)
+    assert old["valid"] and not old["decisions"]
+
+    baseline = root / "engineering-baseline.md"
+    baseline.write_text("Terminal engine A", encoding="utf-8")
+    locked = {
+        "schema_version": "1.0",
+        "decision_id": "DEC-001",
+        "decision_kind": "GOVERNANCE_DECISION",
+        "verdict": "APPROVE",
+        "actor": {"actor_id": "owner", "actor_kind": "human", "role": "owner"},
+        "source": {"channel": "interactive_session", "trust_level": "verified_human", "reference": "owner-choice"},
+        "target": {"object_kind": "constitution", "object_id": "terminal-engine", "version": "1",
+                   "content_digests": {"engineering-baseline.md": contract_check.sha256_digest(baseline)}},
+        "scope": {"included": ["terminal"], "excluded": []},
+        "decided_at": "2026-01-01T00:00:00Z",
+    }
+    record = root / "DEC-001.json"
+    record.write_text(json.dumps(locked), encoding="utf-8")
+    constitution.write_text("# Constitution\n## Approved Engineering Decisions\n- Decision: `DEC-001.json`\n", encoding="utf-8")
+    current = contract_check.check_engineering_governance(root)
+    assert current["valid"] and current["decisions"][0]["decision"] == "DEC-001"
+    assert not contract_check.check_engineering_governance(root, expected=old["fingerprint"])["valid"]
+    assert contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
+    baseline.write_text("Terminal engine B", encoding="utf-8")
+    assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
+    locked["target"]["content_digests"]["engineering-baseline.md"] = contract_check.sha256_digest(baseline)
+    locked["target"]["version"] = "2"
+    locked["verdict"] = "REJECT"
+    record.write_text(json.dumps(locked), encoding="utf-8")
+    assert not contract_check.check_engineering_governance(root)["valid"]
+    locked["verdict"] = "APPROVE"
+    record.write_text(json.dumps(locked), encoding="utf-8")
+    assert contract_check.check_engineering_governance(root)["valid"]
+    assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
+    constitution.write_text("# Constitution\n", encoding="utf-8")
+    assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]

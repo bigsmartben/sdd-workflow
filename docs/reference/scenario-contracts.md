@@ -245,3 +245,25 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contrac
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   check-traceability --bundle bundle.json --json
 ```
+
+### Ratified engineering decisions in Deliver
+
+Constitution is the superior repository norm. If the owner has locked an
+engineering choice, Constitution may reference the existing verified human
+GOVERNANCE_DECISION record from an optional exact section:
+
+```markdown
+## Approved Engineering Decisions
+- Decision: `decisions/DEC-001.json`
+```
+
+The record uses the existing decision schema (constitution object, stable
+object ID/version, scope and live SHA-256 of the owning engineering artifacts).
+Do not add the section to an unlocked project. Research evidence is not an
+approval. Deliver validates the declared records with the read-only
+contract checker at entry, before implementation and at handoff; the shell
+steps compare the original fingerprint and reject unauthorized changes.
+Implement and Converge must independently check scoped actual technology
+against the records, including appropriate project-owned executable checks.
+A change to the approved baseline requires a governance decision and a new
+authorized Deliver run; unrelated implementation details remain autonomous.

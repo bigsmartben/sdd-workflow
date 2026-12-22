@@ -79,6 +79,13 @@ Follow this execution flow:
      boundaries and drift reporting under `.sdd/memory/research/`. Never invoke or delegate to
      another Skill, identify a caller, start or advance a workflow run, or perform a second
      repository survey here.
+   - When the owner has explicitly locked engineering choices, use the optional
+      `## Approved Engineering Decisions` section (one backtick-quoted project-relative
+      JSON path after `- Decision:` per verified human GOVERNANCE_DECISION).
+      Bind owning engineering artifact digests, version, and scope in the
+      existing decision record; the user must approve any new or changed
+      reference. Do not infer approval from Research findings. Omit the section
+      when no decisions are locked.
    - Only production / main source code and executable project manifests and engineering
      configurations establish current facts within their respective domains. Tests and
      comments / docstrings are supporting evidence only (`main > test`). Prose documents,

@@ -56,6 +56,7 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
    - Treat `spec.md`, `prototype.html`, and `uat.md` as read-only
      authority. Task may create or replace only `tasks.md`; it must never
      "repair" the source contract or alter UAT expectations.
+   - Resolve Constitution's approved engineering decision references using the existing contract_check.py check-engineering-governance validator; treat applicable decisions as constraints, not new functional requirements. Report BLOCKED for invalid references or contradictory constraints.
    - Do not read or infer a technical plan from `plan.md`, data-model documents,
      API contracts, the current implementation, or unstated
      repository conventions. Implement owns those decisions.
