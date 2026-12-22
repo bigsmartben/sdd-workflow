@@ -153,6 +153,22 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
     proc.wait(timeout=10)
 
 
+def _interrupt_running_step(proc: subprocess.Popen, ready: Path) -> None:
+    if os.name == "nt":
+        # Stop the executor first: taskkill /T can deliver a child failure
+        # while the engine is still alive, recording a failure instead of
+        # the intended orphaned running checkpoint.
+        assert proc.poll() is None, "executor exited before the simulated crash"
+        proc.kill()
+        proc.wait(timeout=10)
+        interrupted = ready.with_suffix(".interrupted")
+        interrupted.touch()
+        _wait_for_file(ready.with_suffix(".stopped"))
+        interrupted.unlink()
+    else:
+        _kill_process_tree(proc)
+
+
 def test_live_executor_blocks_concurrent_takeover(tmp_path: Path) -> None:
     project = _write_project(tmp_path)
     wait_script = _write_wait_script(project)
@@ -435,19 +451,7 @@ def test_crash_during_shell_step_requires_recovery_decision(tmp_path: Path, deci
     )
     try:
         _wait_for_file(ready)
-        if os.name == "nt":
-            # taskkill /T can report a child failure to the still-live engine.
-            # Kill the executor before letting the fixture command return, so
-            # the persisted state is an interruption, not a recorded failure.
-            assert proc.poll() is None, "executor exited before the simulated crash"
-            proc.kill()
-            proc.wait(timeout=10)
-            interrupted = ready.with_suffix(".interrupted")
-            interrupted.touch()
-            _wait_for_file(ready.with_suffix(".stopped"))
-            interrupted.unlink()
-        else:
-            _kill_process_tree(proc)
+        _interrupt_running_step(proc, ready)
     finally:
         _kill_process_tree(proc)
 
@@ -567,7 +571,11 @@ def test_orphaned_fan_out_verification_and_replay_done_item(tmp_path: Path) -> N
         "if item == '1' and not release.exists():\n"
         "    ready.write_text('ready', encoding='utf-8')\n"
         "    deadline = time.monotonic() + 20\n"
+        "    interrupted = ready.with_suffix('.interrupted')\n"
         "    while not release.exists() and time.monotonic() < deadline:\n"
+        "        if interrupted.exists():\n"
+        "            ready.with_suffix('.stopped').write_text('stopped', encoding='utf-8')\n"
+        "            sys.exit(2)\n"
         "        time.sleep(0.02)\n"
         "    sys.exit(2)\n"
         "with log.open('a', encoding='utf-8') as f:\n"
@@ -618,7 +626,7 @@ def test_orphaned_fan_out_verification_and_replay_done_item(tmp_path: Path) -> N
     )
     try:
         _wait_for_file(ready1)
-        _kill_process_tree(proc)
+        _interrupt_running_step(proc, ready1)
     finally:
         _kill_process_tree(proc)
 
@@ -637,4 +645,5 @@ def test_orphaned_fan_out_verification_and_replay_done_item(tmp_path: Path) -> N
     lines = items_log.read_text(encoding="utf-8").splitlines()
     assert lines.count("0:start") == 1
     assert lines.count("0:done") == 1
+    assert lines.count("1:start") == 2
     assert lines.count("1:done") == 1
