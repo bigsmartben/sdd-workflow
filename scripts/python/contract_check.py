@@ -1437,6 +1437,7 @@ def find_experiment_evidence(project_root: Path, *, target_refs: tuple[str, ...]
                     or subject.get("object_kind") != "experiment"
                     or not folder.name.startswith(str(subject.get("object_id")) + "-")
                     or file.stem != record_id
+                    or not isinstance(source_digests, dict)
                     or not source_digests):
                     raise ContractIOError("Experiment identity, filename or live source binding missing or inconsistent.")
                 candidates.append({"path": rel, "evidence_id": record_id,

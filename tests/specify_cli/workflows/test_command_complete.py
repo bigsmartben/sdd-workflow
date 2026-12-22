@@ -92,7 +92,14 @@ class FakeHarness:
         return payload
 
 
+def _install_deliver_core(project_dir: Path) -> None:
+    from specify_cli.core.install import core_install
+
+    core_install(project_dir, source="test-pin")
+
+
 def _start(project_dir: Path) -> dict:
+    _install_deliver_core(project_dir)
     return _json(
         _invoke(
             project_dir,
@@ -196,6 +203,7 @@ def test_missing_output_file_rejected(project_dir):
 
 
 def test_human_output_explains_how_to_complete(project_dir):
+    _install_deliver_core(project_dir)
     result = _invoke(
         project_dir, ["workflow", "run", str(DELIVER), "--input", "spec=x"]
     )

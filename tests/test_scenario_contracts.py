@@ -994,3 +994,15 @@ def test_research_asset_owner_and_retired_locations():
     assert not check("sdd-research", ".sdd/memory/research/tech-terminal.md")["valid"]
     assert not check("sdd-research", "specs/001/research/a.md")["valid"]
     assert check("sdd-research", "tests/explore/EXP-001-demo/README.md")["valid"]
+
+
+@pytest.mark.parametrize("bad_digests", [["pretend"], "pretend", {}, {"missing.py": "sha256:" + "a" * 64}, {"missing.py": "bad"}])
+def test_experiment_candidate_requires_verified_digest_map(tmp_path: Path, bad_digests):
+    root = _copy_ref_product(tmp_path)
+    record = _load_fixture("explore_valid.json")["evidence"]
+    record["version_binding"]["source_digests"] = bad_digests
+    path = root / "tests/explore/EXP-001-speech-offline/EVD-001.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    result = contract_check.find_experiment_evidence(root, target_refs=("FR-001",))
+    assert not any(candidate["candidate_valid"] for candidate in result["candidates"])
+    assert result["violations"] or result["candidates"][0]["violations"]
