@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.2]
+
+- Bind Deliver to constitution-approved engineering decisions and reject unapproved changes to the recorded baseline during delivery (#70).
+- Unify research snapshots and runnable experiment evidence under `tests/research/` and `tests/explore/`, with live verification before evidence reuse (#71). Existing research assets are not automatically moved or deleted.
+
 ## [0.2.1]
 
 - Reject reuse of an existing workflow run ID without overwriting its state (#56).
