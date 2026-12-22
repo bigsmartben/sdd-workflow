@@ -34,13 +34,12 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   **Downstream Evidence Obligations** without claiming them satisfied here.
 - **Allowed write**: for `constitution-sync`, maintain the matching project-owned
   inspection record described below alongside the repository snapshot under
-  `.sdd/memory/research/`. For Explore (`tests/explore/`) evaluations, create or
+  `tests/research/`. For Explore (`tests/explore/`) evaluations, create or
   refresh research notes ONLY inside the declared isolated test-asset path under
-  `tests/explore/<EXP-###>-<slug>/` (NEVER in `.sdd/memory/research/` or `specs/`).
-  Otherwise create or refresh only the target research snapshot file
-  (under `.sdd/memory/research/` for repository-level research,
-  `<FEATURE_DIR>/research/` for feature-scoped research, or an explicit
-  non-authoritative output path requested by the user inside the repository).
+  `tests/explore/<EXP-###>-<slug>/` (NEVER in `tests/research/`, `.sdd/` or `specs/`).
+  Otherwise create or refresh only the target snapshot under `tests/research/`,
+  for repository, feature or refactor scope alike. Identify scope and stable
+  subject in metadata and the slug; never duplicate a snapshot solely for a consumer.
 - **STRICTLY READ-ONLY elsewhere**: You **MUST NOT** create, modify, or delete
   application source code, formal tests, dependencies/lockfiles,
   `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, `spec.md`,
@@ -59,7 +58,7 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
 For an explicit `--refactor-package`, run .sdd/scripts/python/check_prerequisites.py
 with `--json --require-tasks --refactor-package <project-relative path>` before
 matching task IDs. Use the returned `TASKS` path and the authorized scope,
-and store non-authoritative snapshots in the work package's `research/` directory.
+and store non-authoritative snapshots in `tests/research/` with the work package scope in metadata.
 On a failed check return `BLOCKED` with the concrete reason, scope and any
 available evidence references. Leave files untouched. Use the same task-matching and
 reuse rules as for Feature research. Keep contracts and the Feature pointer
@@ -71,7 +70,7 @@ optional prior snapshot or gap — regardless of caller identity), match the
 feature and task ID in `tasks.md` when a task ID is supplied. Verify question,
 `Mode`, `Refs` and `Done when` against `tasks.md`. Mode takes precedence over
 the task ID and other inference below. Report mismatches as domain outcome
-`UNRESOLVED` without writing. For Feature tasks use `<FEATURE_DIR>/research/`.
+`UNRESOLVED` without writing. For Feature tasks use `tests/research/` with Feature identity in scope metadata.
 Use a stable subject slug in either profile. Reuse matching repository evidence
 by citation, leaving
 repository snapshots untouched.
@@ -99,7 +98,7 @@ checklists below. Follow outline steps 1–4 for context and template resolution
 then use this procedure in place of steps 5–7 and the general Done When list.
 Use SYS for the governed repository, SUB or CMP for a scoped amendment.
 For other scenarios omit the Source Inspection section of the L1–L3 templates.
-Keep both outputs under `.sdd/memory/research/` even with an active feature.
+Keep both outputs under `tests/research/` even with an active feature.
 
 `__SPECKIT_COMMAND_CONSTITUTION__` owns governance policy, scope acceptance,
 and ratification; Research owns factual inspection and may propose boundaries
@@ -260,20 +259,17 @@ Skill.
        targeted in `$ARGUMENTS`): write ONLY inside the declared
        `tests/explore/<EXP-###>-<slug>/` directory (e.g.
        `tests/explore/EXP-001-speech-offline/README.md` or notes file). Never
-       write Explore findings to `.sdd/memory/research/` or `specs/`.
-     - Repository-level (`constitution-sync` or standalone architectural/repo
-       grounding without feature context): `.sdd/memory/research/<mode-or-level>-<slug>.md`
-       (for example, `.sdd/memory/research/sys-repository.md`,
-       `.sdd/memory/research/sub-workflow-engine.md`, or
-       `.sdd/memory/research/tech-storage-engine.md`).
-     - Feature-level (active feature context):
-       `<FEATURE_DIR>/research/<mode-or-level>-<slug>.md` (for example,
-       `<FEATURE_DIR>/research/cmp-003.md`,
-       `<FEATURE_DIR>/research/mod-t001.md`, or
-       `<FEATURE_DIR>/research/tech-oauth-library.md`).
-     - If the user explicitly provides a non-authoritative output path inside
-       the repository that does not collide with authoritative or Core-managed
-       files (and respects `.sdd/memory/domain.md` isolation), use it.
+       write Explore findings to `tests/research/`, `.sdd/` or `specs/`.
+     - All ordinary Research: `tests/research/<mode-or-level>-<slug>.md`,
+       with repository, Feature or Refactor identity when needed to disambiguate
+       the subject. Reuse an existing matching subject, verify scope, and retain
+       its metadata. For example `tests/research/sys-repository.md` or
+       `tests/research/tech-oauth-library.md`. The paired source inspection
+       record is `tests/research/evidence/<scope>.json`.
+     - Older research locations are not production destinations. If an older
+       referenced snapshot is encountered, verify and preserve it; use the
+       explicit migration described in the project reference guide. Do not
+       overwrite, duplicate, delete or silently use stale references.
 
 3. **Detect Repository Mode (`brownfield` / `greenfield` / `hybrid`)**:
    - Inspect whether the target scope already has real implementation code,

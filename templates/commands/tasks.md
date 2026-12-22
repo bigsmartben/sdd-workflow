@@ -56,6 +56,7 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
    - Treat `spec.md`, `prototype.html`, and `uat.md` as read-only
      authority. Task may create or replace only `tasks.md`; it must never
      "repair" the source contract or alter UAT expectations.
+   - Resolve Constitution's approved engineering decision references using the existing contract_check.py check-engineering-governance validator; treat applicable decisions as constraints, not new functional requirements. Report BLOCKED for invalid references or contradictory constraints.
    - Do not read or infer a technical plan from `plan.md`, data-model documents,
      API contracts, the current implementation, or unstated
      repository conventions. Implement owns those decisions.
@@ -148,8 +149,12 @@ validate the combined result. Do not regenerate unrelated phases.
 
 1. Match each material unknown to frozen refs and a stable subject (boundary,
    module or decision question). Inspect relevant snapshots in
-   `.sdd/memory/research/` and `<FEATURE_DIR>/research/` even if absent from
-   `AVAILABLE_DOCS`, regardless of which producer created them. Treat them as
+   `tests/research/` and `tests/explore/` even if absent from
+   `AVAILABLE_DOCS`, regardless of producer. Use
+   `contract_check.py find-experiment-evidence --target-ref <ref> --json`
+   for relevant EXP records (not full-tree reads); compare actual conditions,
+   version, question and scope, including falsified findings. Inspect matching
+   snapshots by stable subject, not Feature directory. Treat them as
    evidence only. Verify cited anchors, versions, applicable constraints and
    scope against current sources. Read only what is needed for verification.
    Never derive requirements or prescribe implementation from these sources.

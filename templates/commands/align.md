@@ -60,7 +60,7 @@ with stable typed symbol IDs:
         `uat.md`) and production code or executable configuration —
         factual baseline for current behavior (`As-Is`) and established product
         names. Read defining passages even if the user did not cite the term.
-     4. Non-authoritative references (`.sdd/memory/research/*`, drafts,
+     4. Non-authoritative references (`tests/research/*`, drafts,
         isolated examples) — may inform discussion, but **never** establish a
         confirmed DSL symbol automatically without explicit user confirmation.
    - Distinguish `ACT-*` (who acts), `OP-*` (semantic business action), `UI-*`

@@ -76,9 +76,16 @@ Follow this execution flow:
    - Constitution owns policy, scope, evidence acceptance, stable IDs and ratification.
      `__SPECKIT_COMMAND_RESEARCH__` (or any compliant evidence producer) owns inventory,
      classification, source inspection, dependency analysis, coverage accounting, candidate
-     boundaries and drift reporting under `.sdd/memory/research/`. Never invoke or delegate to
+     boundaries and drift reporting under `tests/research/`. Never invoke or delegate to
      another Skill, identify a caller, start or advance a workflow run, or perform a second
      repository survey here.
+   - When the owner has explicitly locked engineering choices, use the optional
+      `## Approved Engineering Decisions` section (one backtick-quoted project-relative
+      JSON path after `- Decision:` per verified human GOVERNANCE_DECISION).
+      Bind owning engineering artifact digests, version, and scope in the
+      existing decision record; the user must approve any new or changed
+      reference. Do not infer approval from Research findings. Omit the section
+      when no decisions are locked.
    - Only production / main source code and executable project manifests and engineering
      configurations establish current facts within their respective domains. Tests and
      comments / docstrings are supporting evidence only (`main > test`). Prose documents,
@@ -91,7 +98,7 @@ Follow this execution flow:
      the user's decision and its date as the authority instead. If the draft would change any
      other section, reclassify it as evidence-backed and apply this step in full.
    - Select a repository-level `constitution-sync` scope (e.g. `sys-repository`) under
-     `.sdd/memory/research/`. Accept valid matching snapshots and `evidence/<scope>.json`
+     `tests/research/`. Accept valid matching snapshots and `evidence/<scope>.json`
      records regardless of producer (`__SPECKIT_COMMAND_RESEARCH__` or pre-existing compliant
      evidence). For existing evidence run
      `uv run --no-project --python ">=3.11" python -X utf8 scripts/python/research_evidence.py sys-repository --json`
@@ -267,7 +274,7 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
   evidence-backed, `deferred_intents`, `summary`).
 - `UNCHANGED`: current `.sdd/memory/constitution.md` already satisfies the
   mandate without edits (`version`, `delivery_phase`, `summary`).
-- `NEEDS_EVIDENCE`: source evidence under `.sdd/memory/research/` is missing,
+- `NEEDS_EVIDENCE`: source evidence under `tests/research/` is missing,
   stale, narrower than the mandate, or fails coverage/anchor validation;
   `.sdd/memory/constitution.md` was **not** written (`scope`, `mode`, `roots`,
   `gates`, `applicable_ids`, `gaps`, `pending_paths`, `record_sha256`,

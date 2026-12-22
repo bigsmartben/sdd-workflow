@@ -74,7 +74,7 @@ cannot determine whether the file exists or cannot read an existing file,
 it reports the error without writing. Alignment replies stay in the
 conversation (no alignment report file is created) and never advance or approve
 the delivery workflow. Non-authoritative research snapshots
-(`.sdd/memory/research/*`), draft proposals, and unresolved conflicts do not
+(`tests/research/*`), draft proposals, and unresolved conflicts do not
 become confirmed DSL entries without explicit user confirmation.
 
 To try both structured contracts in a scratch project, give the Harness a
@@ -132,8 +132,8 @@ one of five templates through `resolve_template.py` (honoring
   and a non-authoritative recommendation.
 
 Research snapshots are non-authoritative evidence written to
-`.sdd/memory/research/` (repository-level) or `<FEATURE_DIR>/research/`
-(feature-level). Research never modifies source code, tests, dependencies,
+`tests/research/` for repository, Feature and Refactor scopes. Explore
+experiments and their evidence remain in `tests/explore/`. Research never modifies source code, tests, dependencies,
 `.sdd/memory/constitution.md`, or frozen feature contracts, and never advances
 the workflow.
 
@@ -164,8 +164,8 @@ sdd-research constitution-sync SYS full for the repository
 sdd-constitution Review the observed system boundaries and flag drift
 ```
 
-Research pairs `.sdd/memory/research/sys-repository.md` with
-`.sdd/memory/research/evidence/sys-repository.json`. Use matching `sub-*` or
+Research pairs `tests/research/sys-repository.md` with
+`tests/research/evidence/sys-repository.json`. Use matching `sub-*` or
 `cmp-*` names for a narrower scope. This profile focuses on responsibilities,
 enforced constraints and drift. The read-only project script checks the
 working tree, including uncommitted edits:
@@ -448,3 +448,19 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/cleanup
 The result is `CLEAN` only when no unexpected change, broken link or
 retired reference remains and the project's regression checks pass;
 otherwise it is `BLOCKED` with the exact residue.
+
+### Migrating previously recorded Research
+
+The stable asset roots are tests/research/ and tests/explore/. For existing
+project snapshots, migrate only known Research-owned files from the old
+.sdd/memory/research/, Feature research/ and Refactor research/ directories,
+using their stable subject and recorded scope. Preserve bytes, dates and
+IDs; keep a distinct scope-qualified slug if names collide, never overwrite.
+Copy and verify byte hashes before updating references in their owning
+non-frozen artifacts; keep the old asset until all existing references have
+been reconciled and the owner approves deletion. Do not modify immutable
+contracts or previously approved evidence/decision records to change a hash.
+If immutable references cannot be retained or verified, stop the migration
+for those assets and report the exact conflict; do not claim a new proof.
+New research and discovery use the two asset roots only. Core installs and
+upgrades never delete user-owned historical evidence.

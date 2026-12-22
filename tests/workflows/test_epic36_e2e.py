@@ -464,3 +464,34 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
         if last["status"] == "failed":
             break
     assert last is not None and last["status"] == "failed" and "max_iterations" in last["error"]
+
+
+def test_deliver_governance_drift(tmp_path: Path) -> None:
+    """The real shell guard blocks a changed baseline even with canned green Skill replies."""
+    proj = tmp_path / "p"
+    shutil.copytree(FIXTURES_DIR / "reference_product", proj)
+    core_install(proj, source="e2e-pin")
+    constitution = proj / ".sdd/memory/constitution.md"
+    baseline = proj / "engineering-baseline.md"
+    baseline.write_text("Engine A", encoding="utf-8")
+    import hashlib
+    digest = "sha256:" + hashlib.sha256(baseline.read_bytes()).hexdigest()
+    record = {
+        "schema_version": "1.0", "decision_id": "DEC-001",
+        "decision_kind": "GOVERNANCE_DECISION", "verdict": "APPROVE",
+        "actor": {"actor_id": "owner", "actor_kind": "human", "role": "owner"},
+        "source": {"channel": "interactive_session", "trust_level": "verified_human", "reference": "test"},
+        "target": {"object_kind": "constitution", "object_id": "engine", "version": "1",
+                   "content_digests": {"engineering-baseline.md": digest}},
+        "scope": {"included": ["ALL"], "excluded": []},
+        "decided_at": "2026-01-01T00:00:00Z",
+    }
+    (proj / "DEC-001.json").write_text(json.dumps(record), encoding="utf-8")
+    constitution.write_text("# Constitution\n## Approved Engineering Decisions\n- Decision: `DEC-001.json`\n", encoding="utf-8")
+    runner = _E2ERunner(proj, "deliver", "specs/001-wrong-char-retry/v1/spec.md")
+    runner.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    runner.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    baseline.write_text("Engine B", encoding="utf-8")
+    runner.reply("tasks", result={"outcome": "TASKS_READY"})
+    assert RunState.load(runner.run_id, proj).status is RunStatus.FAILED
+    assert "sdd-implement" not in runner.dispatched_skills()

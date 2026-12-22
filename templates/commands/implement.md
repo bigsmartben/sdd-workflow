@@ -114,6 +114,14 @@ or `COMPLETE` for the completed selection once its checks pass.
      `__SPECKIT_COMMAND_SPECIFY__`. Preserve `N/A` for non-UI scenarios.
    - **REQUIRED**: Read uat.md for UAT scenarios and expected results
    - **IF EXISTS**: Read .sdd/memory/constitution.md for governance constraints
+   - Resolve Constitution-approved engineering decisions using
+     `contract_check.py check-engineering-governance`; within Deliver compare
+     the initial run fingerprint before each selected BUILD or resumed write.
+     Read the owning artifacts and applicable decision scope. Invalid, altered
+     or missing references block affected writes. A proposed deviation requires
+     NEEDS_DECISION and explicit governance approval; a general delivery
+     authorization is insufficient. If the governing baseline changes, stop the
+     old Deliver and reauthorize with the newly ratified baseline.
    - Do not use `plan.md`, data-model, research, or API-contract artifacts as
      authority. Task owns work decomposition; Implement owns the technical
      design and may choose the repository structures required by the task.
@@ -134,7 +142,8 @@ or `COMPLETE` for the completed selection once its checks pass.
    - **Choose the technical approach**: Select the architecture, languages,
      libraries, component boundaries, testing mechanisms, and file paths that
      best satisfy the selected work, frozen outcomes, and constitution.
-     Decide autonomously even for high-impact or irreversible choices. Observe
+     Decide autonomously even for high-impact or irreversible choices only where
+     no ratified engineering decision constrains that choice. Observe
      explicit Constitution approvals, frozen scope and execution permissions.
      Record the choice and supporting citations in Research evidence when used.
    - Optional file paths in legacy/custom tasks are hints only; generate and
@@ -298,14 +307,18 @@ without invoking other Skills.
 
 Only Task may add tasks or change edges (`__SPECKIT_COMMAND_TASKS__` owns the
 task graph and `Depends:` edges; `__SPECKIT_COMMAND_RESEARCH__` or any
-compliant producer owns research snapshots under `<FEATURE_DIR>/research/` and
-`.sdd/memory/research/`). Implement **MUST NOT** directly invoke or delegate to
+compliant producer owns research snapshots under `tests/research/` and Explore assets
+under `tests/explore/`). Implement **MUST NOT** directly invoke or delegate to
 other Skills, keep a cross-Skill request open, or store session-recovery
 pointers in `tasks.md`. On resume with updated artifacts, reload the original
 selection from `$ARGUMENTS`, revalidate `tasks.md`, and recheck saved snapshots.
 
 1. **Verify existing snapshots regardless of producer**: Recheck applicable
-   snapshots under `<FEATURE_DIR>/research/` and `.sdd/memory/research/` against
+   snapshots under `tests/research/` and `tests/explore/` against
+   current refs using Task's recorded paths and
+   `contract_check.py find-experiment-evidence --target-ref <ref> --json` where
+   relevant. Candidate records do not decide suitability; verify actual
+   conditions and question against the consuming task. Check the snapshots against
    current source anchors, versions, constraints, and `Done when`. Accept any
    valid snapshot whose anchors, scope, and freshness satisfy the task contract,
    regardless of whether it was produced by `__SPECKIT_COMMAND_RESEARCH__` or

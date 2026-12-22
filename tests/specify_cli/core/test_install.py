@@ -262,7 +262,7 @@ def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Pat
 
     source = tmp_path / "main.py"
     source.write_text("def run(): pass", encoding="utf-8")
-    evidence = tmp_path / ".sdd/memory/research/evidence/sys-repository.json"
+    evidence = tmp_path / "tests/research/evidence/sys-repository.json"
     evidence.parent.mkdir(parents=True)
     record = {
         "policy": "source-ssot-v1", "mode": "full", "roots": ["."], "exclude": {},

@@ -126,6 +126,14 @@ Load only the minimal necessary context from each artifact:
 **From constitution (if not an unfilled template):**
 
 - Principle names and MUST/SHOULD normative statements
+- Resolve the approved engineering decisions and owning artifact digests via
+  `contract_check.py check-engineering-governance` (compare the Deliver run
+  fingerprint if provided). Include each applicable decision as a separate
+  technical obligation; check actual manifests, source, runtime configuration
+  and existing declared project checks. Record evidence and exact locations.
+  Return BLOCKED if the authority is invalid or changed; report a concrete
+  implementation deviation as corrective work, never CONVERGED merely because
+  the product UATs passed. Do not treat Research recommendations as ratified.
 - If `## Repository Architecture` exists, build a boundary inventory from:
   - `SYS-*` system purpose and boundary
   - `SUB-*` subsystem responsibility and boundary

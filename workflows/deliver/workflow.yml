@@ -10,6 +10,11 @@ inputs:
   spec: {type: string, required: true}
 
 steps:
+  - id: engineering-governance
+    type: shell
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-engineering-governance --json
+    output_format: json
+
   - id: verify-authorization
     type: prompt
     require_evidence: true
@@ -17,7 +22,9 @@ steps:
     prompt: >-
       Verify the approved requirement contract, constitution, target environment,
       and human delivery authorization for {{ inputs.spec }} without modifying code
-      or starting sdd-wf-specify.
+      or starting sdd-wf-specify. Inspect the validated engineering governance
+      snapshot {{ steps.engineering-governance.output.data | to_json }} and respect
+      applicable decisions for the entire run, including resumed and remedial work.
       Run .sdd/scripts/python/contract_check.py validate-contract and
       verify-authorization --required-kind REVIEW_APPROVAL against live SHA-256
       digests of spec.md, applicable prototype.html, and expectation-only uat.md.
@@ -96,6 +103,7 @@ steps:
           args: >-
             {{ inputs.spec }}
             Authorized scope and gap inventory: {{ steps.inventory-gaps.output.result | to_json }}.
+            Ratified engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
       - id: check-tasks
         type: switch
@@ -105,6 +113,13 @@ steps:
           TASKS_READY: []
           EVIDENCE_REUSED: []
 
+      - id: recheck-engineering-governance
+        type: shell
+        run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-engineering-governance --compare --json
+        env:
+          SDD_EXPECTED_ENGINEERING_GOVERNANCE: "{{ steps.engineering-governance.output.data.fingerprint }}"
+        output_format: json
+
       - id: implement
         command: speckit.implement
         require_evidence: true
@@ -113,6 +128,7 @@ steps:
           args: >-
             {{ inputs.spec }}
             Authorized scope: {{ steps.inventory-gaps.output.result | to_json }}.
+            Ratified engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
       - id: resolve-gaps
         type: while
@@ -194,6 +210,7 @@ steps:
               args: |-
                 {{ steps.implement.output.request.args }}
 
+                Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
                 Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
                 Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
                 Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
@@ -242,7 +259,9 @@ steps:
         Backcheck the implemented codebase and current-version EVD-### records
         {{ steps.rehearse-uat.output.evidence | join(', ') }} against the frozen
         spec.md, applicable prototype.html, expectation-only uat.md, and Constitution
-        for {{ inputs.spec }}.
+        for {{ inputs.spec }}. Independently check all applicable locked choices
+        against actual implementation (even when UAT passes).
+        Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
   - id: remediate-loop
     type: while
@@ -273,6 +292,7 @@ steps:
           args: |-
             Remediate convergence findings for {{ inputs.spec }} against the latest
             Converge assessment {{ (steps.recheck-converge.output.evidence | default(steps.converge.output.evidence) | default([])) | join(', ') }}.
+            Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
             Recorded decision: {{ steps.remediate-decision.output.choice | default('') | to_json }}
             Decisions in this run: {{ steps.remediate-decision.output.decisions | default([]) | to_json }}
             Derived prerequisite research: {{ steps.remediate-derived-research.output.result | default('') | to_json }}.
@@ -370,13 +390,22 @@ steps:
     cases:
       CONVERGED: []
 
+  - id: verify-final-engineering-governance
+    type: shell
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-engineering-governance --compare --json
+    env:
+      SDD_EXPECTED_ENGINEERING_GOVERNANCE: "{{ steps.engineering-governance.output.data.fingerprint }}"
+    output_format: json
+
   - id: handoff-acceptance
     type: prompt
     require_evidence: true
     outcomes: [READY_FOR_ACCEPTANCE, BLOCKED]
     prompt: >-
       Verify via .sdd/scripts/python/contract_check.py check-evidence and check-state
-      that all authorized scope items have zero unresolved deviations, every objective
+      that all authorized scope items have zero unresolved deviations, including
+      each applicable ratified engineering decision and its project verification evidence,
+      every objective
       UAT has current-version PASSED EVD-### evidence, expectation-only uat.md is unchanged,
       the runnable product version, entrypoint, and safe sample data are documented, and
       subjective judgments remain marked for human acceptance with human_decision_state=PENDING.
@@ -388,3 +417,10 @@ steps:
     on_unmatched: fail
     cases:
       READY_FOR_ACCEPTANCE: []
+
+  - id: verify-delivered-engineering-governance
+    type: shell
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-engineering-governance --compare --json
+    env:
+      SDD_EXPECTED_ENGINEERING_GOVERNANCE: "{{ steps.engineering-governance.output.data.fingerprint }}"
+    output_format: json
