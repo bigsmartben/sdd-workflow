@@ -32,22 +32,24 @@ class _E2ERunner:
     def next(self) -> dict:
         return next_action(RunState.load(self.run_id, self.root))
 
-    def reply(self, step: str, *, result: dict | None = None, output: str | None = None, status: str = "completed") -> dict:
+    def reply(self, step: str, *, result: dict | None = None, output: str | None = None, status: str = "completed", evidence: list[str] | None = None) -> dict:
         action = self.next()
         assert action["type"] == "request", action
         req = action["request"]
         base_id = re.sub(r":\d+$", "", req["step_id"])
         assert base_id.endswith(step), req
-        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", req["step_id"])
-        evd = self.root / f"{safe}-{self.run_id}.txt"
-        evd.write_text(f"evidence for {req['step_id']}", encoding="utf-8")
+        if evidence is None:
+            safe = re.sub(r"[^A-Za-z0-9_.-]", "_", req["step_id"])
+            evd = self.root / f"{safe}-{self.run_id}.txt"
+            evd.write_text(f"evidence for {req['step_id']}", encoding="utf-8")
+            evidence = [evd.name]
         self.engine.resume(
             self.run_id,
             outcome=build_outcome(
                 req["request_id"],
                 status,
                 output=output,
-                evidence=[evd.name],
+                evidence=evidence,
                 result=result,
             ),
         )
@@ -108,19 +110,22 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     assert "sdd-tasks" not in specify.dispatched_skills() and "sdd-implement" not in specify.dispatched_skills()
 
     # 3. Deliver: human explicitly starts Deliver on approved v1 contract + converges missing 全对时隐藏入口
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    deliver_exit = stage_deliver_exit(proj)
     deliver = _E2ERunner(proj, "deliver", "specs/001-wrong-char-retry/v1/spec.md scope:错题重练")
     deliver.reply("verify-authorization", result={"outcome": "NEEDS_AUTHORIZATION"})
     deliver.gate("approve")
-    deliver.reply("record-authorization", result={"outcome": "AUTHORIZED"})
+    deliver.reply("record-authorization", result=deliver_exit["auth"])
     deliver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     deliver.reply("tasks", result={"outcome": "TASKS_READY"})
     deliver.reply("implement", result={"outcome": "COMPLETE"})
     deliver.reply("verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     deliver.reply("converge", result={"outcome": "TASKS_APPENDED", "gap_fingerprint": "missing:全对时隐藏入口"})
     deliver.reply("remediate-implement", result={"outcome": "COMPLETE"})
-    deliver.reply("remediate-verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
-    deliver.reply("recheck-converge", result={"outcome": "CONVERGED"})
-    assert deliver.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
+    deliver.reply("remediate-verify-deliverable", result=deliver_exit["deliverable"])
+    deliver.reply("recheck-converge", result=deliver_exit["converge"])
+    assert deliver.reply("handoff-acceptance", result=deliver_exit["handoff"], evidence=[deliver_exit["state_path"]])["type"] == "done"
     assert "sdd-specify" not in deliver.dispatched_skills()
 
     # 4. Accept: 6-item mixed batch, partial F-001 & F-002 fix only, EVD-020 before/after regression

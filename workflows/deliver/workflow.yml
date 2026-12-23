@@ -32,7 +32,9 @@ steps:
       ambiguous contract revisions. Check existing DELIVERY_AUTHORIZATION records
       for the requested scope (full, batch, resume, incremental revision, or
       existing-implementation takeover); if valid authorization is absent or
-      narrower than the requested scope, return NEEDS_AUTHORIZATION.
+      narrower than the requested scope, return NEEDS_AUTHORIZATION. When
+      returning AUTHORIZED, include the approved scope object
+      (`{object_id, contract_revision, included, excluded}`).
 
   - id: check-authorization
     type: switch
@@ -61,6 +63,8 @@ steps:
             on the reviewed version and scope (choice {{ steps.authorize-delivery.output.choice | to_json }})
             and validated via .sdd/scripts/python/contract_check.py verify-authorization
             --required-kind DELIVERY_AUTHORIZATION with prerequisite REVIEW_APPROVAL.
+            Return AUTHORIZED with the approved scope object
+            (`{object_id, contract_revision, included, excluded}`).
 
         - id: confirm-authorized
           type: switch
@@ -253,7 +257,8 @@ steps:
       with the cause when the deliverable is not usable as documented, BLOCKED when
       the runtime environment or required sample data is unavailable (the deliverable
       stays unverified), or CONTRACT_CONFLICT if the approved contract itself is
-      contradictory.
+      contradictory. Return the actual verified build `product_version` in the
+      DELIVERABLE_READY domain result.
 
   - id: check-deliverable
     type: switch
@@ -281,7 +286,11 @@ steps:
         missing, skipped, filtered, failing, stale, or not executed as remaining work.
         Reuse results that are still valid and do not rerun unchanged suites.
         Independently check all applicable locked choices against actual
-        implementation (even when the tests pass).
+        implementation (even when the tests pass). When returning CONVERGED,
+        include the independently audited `required_conditions` list
+        (`[{condition_ref, layer}, ...]`, with `not_applicable: true` only for
+        justified INTEGRATION items) so the engine enforces every required layer
+        at exit.
         Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
   - id: remediate-loop
@@ -338,7 +347,8 @@ steps:
                 unaffected. Rerun only missing, invalidated, or failed automated tests
                 and their downstream checks through the project's standard test entry,
                 keeping every result that is still valid for the current build.
-                Keep expectation-only uat.md unchanged.
+                Keep expectation-only uat.md unchanged. Return the actual
+                verified build `product_version` in DELIVERABLE_READY.
 
             - id: check-remediate-deliverable
               type: switch
@@ -358,6 +368,8 @@ steps:
                   the current-build test results and deliverable evidence
                   {{ steps.remediate-verify-deliverable.output.evidence | join(', ') }}.
                   Recheck only the affected layers and their downstream results.
+                  When returning CONVERGED, include the independently audited
+                  `required_conditions` list (`[{condition_ref, layer}, ...]`).
           NEEDS_DECISION:
             - id: remediate-decision
               type: gate
@@ -444,7 +456,9 @@ steps:
       frozen contract, and the subjective judgments left for human acceptance with
       human_decision_state=PENDING. Return READY_FOR_ACCEPTANCE only when check-state
       passes, without signing off, merging, releasing, or starting Accept; otherwise
-      return BLOCKED listing each gap.
+      return BLOCKED listing each gap. Write the validated state JSON to a
+      project-relative file, pass it in `--evidence`, and return its `state_path`
+      in the domain result so the engine enforces read-only `check-deliver-exit`.
 
   - id: verify-handoff
     type: switch
@@ -452,6 +466,18 @@ steps:
     on_unmatched: fail
     cases:
       READY_FOR_ACCEPTANCE: []
+
+  - id: verify-deliver-exit
+    type: shell
+    strict: true
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-deliver-exit --json
+    env:
+      SDD_DELIVER_AUTHORIZATION: "{{ (steps.record-authorization.output.result | default(steps.verify-authorization.output.result)) | to_json }}"
+      SDD_DELIVER_DELIVERABLE: "{{ (steps.remediate-verify-deliverable.output.result | default(steps.verify-deliverable.output.result)) | to_json }}"
+      SDD_DELIVER_CONVERGE: "{{ (steps.recheck-converge.output.result | default(steps.converge.output.result)) | to_json }}"
+      SDD_DELIVER_HANDOFF: "{{ steps.handoff-acceptance.output.result | to_json }}"
+      SDD_DELIVER_HANDOFF_EVIDENCE: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+    output_format: json
 
   - id: verify-delivered-engineering-governance
     type: shell
