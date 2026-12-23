@@ -153,6 +153,9 @@ def _workflow_run_payload(state: Any) -> dict[str, Any]:
     recovery = getattr(state, "recovery", None)
     if recovery is not None:
         payload["recovery"] = recovery
+    budget = getattr(state, "budget", None)
+    if isinstance(budget, dict):
+        payload["budget"] = dict(budget)
     return payload
 
 

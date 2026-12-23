@@ -42,19 +42,18 @@ Apply the shared task ordering, stable IDs, deduplication, and incremental
 prerequisite rules below. Write only the returned `TASKS` file. Leave product
 code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
 
-### Remediation Specifications (from read-only `sdd-converge`)
+### Role, Mode & Remediation Contract
 
-When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload (findings with
-`finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`,
-`correction_target`, `reverification_conditions`, and `gap_fingerprint`),
-**match against every existing task in `tasks.md` first**:
+Owned exclusively by Role `sdd-planner` (operation `speckit.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph in `tasks.md` and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `[X]` checkboxes, or edits contracts/code.
+
+When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKIT_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.md` first**:
 - Reuse an existing unchecked task whose type, refs, and observable `Done when`
   already cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
 - Only add a new typed task (next ID = max existing ID + 1) classified by
   deviation nature / `recommended_task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`,
   `DEMO`, or `REFACTOR`; never `BUILD`) when no active task covers the
   remediation; preserve all prior completed history and IDs.
-- Never add `[UAT]` tasks or put `UAT-###` / `F-###` / finding IDs inside `Depends:`.
+- Link obligations and sources in `Refs:` and task IDs only in `Depends:`; never add `[UAT]` tasks or put `UAT-###` / `F-###` / finding IDs inside `Depends:`.
 
 ## Outline
 

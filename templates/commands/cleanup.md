@@ -11,15 +11,16 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
 
-Cleanup applies only when explicitly invoked. It is not a workflow step or a
-hook. It neither invokes nor is invoked by another Skill, and it never starts,
-advances or resumes a workflow run. It can run at any time from a clean Git
-state; it needs no workflow run, prior Skill, Research snapshot or constitution
-amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
+Owned exclusively by explicit-only Role `sdd-cleanup`. Cleanup applies **only** when explicitly requested by the user; it is never automatically triggered. Executes in one explicit mode (`PLAN` or `APPLY`; defaults to `PLAN`):
 
-- Cleanup is the only Skill that deletes retired content. Delete only
+- **`PLAN` (strictly read-only — zero deletions or writes)**: runs `{SCRIPT}`, verifies clean committed Git state (`base_commit`), effective delivery phase, protected paths, and retired candidates; outputs a concrete deletion plan with `PLAN_READY`, `NOTHING_TO_CLEAN`, or `BLOCKED`.
+- **`APPLY` (post-human-confirmation execution & residue verification)**: re-verifies `base_commit`, clean Git working tree, protected paths, and exact match with the human-confirmed plan before touching any file. Any plan or `base_commit` drift invalidates prior confirmation and returns `PLAN_DRIFTED` without deleting anything. After applying only confirmed deletions and reference repairs, re-runs `{SCRIPT} --retired ...` and regression checks; reports `CLEAN` only if zero unintended residue, zero broken links, zero retired references, and passing regressions hold, otherwise `BLOCKED` listing actual changes and remaining issues.
+
+Cleanup never invokes another Role/Command and never starts, advances, or resumes a workflow run. It reads `.sdd/memory/constitution.md` only for its delivery phase.
+
+- Cleanup is the only operation that deletes retired content. Delete only
   tracked, committed files or text that are **wholly** retired, after the user
   confirms the plan. Git history is the only archive; do not copy deleted
   content elsewhere.
@@ -32,7 +33,7 @@ amendment. It reads `.sdd/memory/constitution.md` only for its delivery phase.
   permission configuration, data of unknown origin, or Core-managed files under
   `.sdd/` other than project memory.
   Rebuildable data never authorizes deleting project files.
-- `.sdd/memory/domain.md` belongs exclusively to Align. Never read, modify or
+- `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify or
   delete it. Exclude it from inventory, reference repairs and residue checks.
   Continue scanning other project memory.
 - Never write new features, refactor surviving behavior, amend the

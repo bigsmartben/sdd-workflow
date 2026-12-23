@@ -146,7 +146,17 @@ def print_pending_request(state: Any, request: dict[str, Any] | None = None) -> 
         request = pending_request(state)
     if request is None:
         return False
-    work = request.get("skill") if request.get("kind") == "command" else "prompt"
+    if request.get("kind") == "command":
+        role = request.get("role") or "?"
+        op = request.get("operation") or "?"
+        mode = request.get("mode")
+        work = f"{role} · {op}({mode})" if mode else f"{role} · {op}"
+        role_flags = f" --role {cli._escape_markup(str(role))}"
+        if mode:
+            role_flags += f" --mode {cli._escape_markup(str(mode))}"
+    else:
+        work = "prompt"
+        role_flags = ""
     cli.console.print(
         f"\nPending step request [cyan]{cli._escape_markup(request['request_id'])}[/cyan] "
         f"for step [cyan]{cli._escape_markup(str(request.get('step_id')))}[/cyan] "
@@ -155,6 +165,6 @@ def print_pending_request(state: Any, request: dict[str, Any] | None = None) -> 
     cli.console.print(
         "Record the result with: [cyan]workflow complete "
         f"{cli._escape_markup(state.run_id)} --request "
-        f"{cli._escape_markup(request['request_id'])} --status completed|failed[/cyan]"
+        f"{cli._escape_markup(request['request_id'])} --status completed|failed{role_flags}[/cyan]"
     )
     return True

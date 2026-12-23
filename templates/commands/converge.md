@@ -1,6 +1,6 @@
 ---
-description: "Read-only upstream review that audits the codebase, test assets, and current-build evidence against the frozen contract, refactor package, bug package, or experiment spec, plus Constitution boundaries, and emits CONVERGED or a structured remediation specification without editing tasks.md or code."
-script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks
+description: "Independent QA verification (VERIFY: run standard tests or re-verify current-version deliverables with isolated evidence) and strictly read-only convergence audit / pre-task gap inventory (AUDIT: zero writes)."
+script: scripts/python/check_prerequisites.py --json --include-tasks
 ---
 
 ## User Input
@@ -11,39 +11,30 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Goal
+## Role, Modes & Goal
 
-Perform an **independent, strictly read-only convergence review** against the
-applicable authority:
+Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes in one explicit mode (`VERIFY` or `AUDIT`; defaults to `AUDIT` when omitted):
 
-- a Feature contract (frozen `spec.md`, `prototype.html`, and `uat.md`, plus `tasks.md`),
-- a Refactor work package (`--refactor-package <refactors/REF-###/vN/work-package.json>`),
-- a Bug repair package (`--bug-package <bugs/<id>/bug-package.json>` or
-  Feature-scoped `bug-package.json`), OR
-- an isolated Experiment directory (`--explore-dir <tests/explore/EXP-###-slug>`).
-
-Determine whether the current implementation, automated test assets, and
-current-build native results satisfy every applicable requirement, boundary,
-dual baseline, or finding. Emit either `CONVERGED` or a structured
-**remediation specification** (`REMEDIATION_SPEC_READY`) so downstream
-`__SPECKIT_COMMAND_TASKS__` can deduplicate and update `tasks.md` and
-`__SPECKIT_COMMAND_IMPLEMENT__` can execute the corrective work.
-
-Calling Converge after implementation or standalone on existing results does
-not change its permissions: **Converge is an upstream reviewer, never a task
-editor or code writer.**
+- **`VERIFY` (independent deliverable & baseline verification)**:
+  - Runs standard test entries in the authorized environment or re-verifies valid same-version, same-environment, same-scope results; inspects real deliverables, refactor dual baselines (`BEHAVIOR_BASELINE` & `REFACTOR_TARGET_CHECK`), and experiment/demo evidence.
+  - Writes **ONLY** isolated QA verification evidence records (`EVD-###`); **never** modifies product source code, formal tests, specs, prototypes, UAT expectations, `tasks.md`, checkboxes, or human decisions.
+  - Environmental blocks or missing runtime dependencies MUST report `BLOCKED` (never `PASS`, `CONVERGED`, or `INFEASIBLE`).
+- **`AUDIT` (**STRICTLY READ-ONLY** — zero file writes)**:
+  - Performs convergence audit against the applicable authority (frozen `spec.md`, `prototype.html`, and `uat.md`, Refactor work package, Bug repair package, or Experiment directory) and Constitution boundaries, OR pre-task gap inventory before `tasks.md` exists (`tasks.md` is optional in pre-delivery inventory).
+  - Emits `CONVERGED`, `ALREADY_SATISFIED`, `GAPS_INVENTORIED`, `REMEDIATION_SPEC_READY`, `CONTRACT_CONFLICT`, `SCOPE_EXPANSION_REQUIRED`, or `BLOCKED` with zero writes.
 
 ## Operating Constraints
 
-**STRICTLY READ-ONLY**: This command MUST NOT:
+This command MUST NOT:
 
 - create, modify, append to, renumber, or delete `tasks.md` (no `Phase N: Convergence` writes);
 - modify `spec.md`, `prototype.html`, `uat.md`, or any approved contract;
 - modify `.sdd/feature.json`, `.sdd/memory/constitution.md`, or `.sdd/memory/domain.md`;
-- modify, create, or delete application source code, tests, or dependencies;
+- modify, create, or delete application source code, formal tests, or dependencies;
 - toggle task checkboxes or record human acceptance signoffs;
+- write ANY file when invoked in `AUDIT` mode;
 - rewrite the UAT baseline (Never rewrite the UAT baseline in Converge);
-- invoke another Skill, start/advance a workflow run, or emit routing fields
+- invoke another Role/Command, start/advance a workflow run, or emit routing fields
   (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`).
 
 **Constitution Authority**: `.sdd/memory/constitution.md` is non-negotiable for
@@ -170,28 +161,21 @@ deduplication).
 ### 6. Domain Result Contract
 
 Produce identical domain results for identical inputs and repository state
-regardless of caller; never modify `tasks.md`, code, or contracts, and never
+regardless of caller; never modify `tasks.md`, code, tests, or contracts, and never
 emit routing directives:
 
-- `CONVERGED`: zero remaining gaps against the applicable specification,
-  Constitution boundaries, engineering decisions, dual baselines, and layered
-  verification results. Include:
-  - `required_conditions`: independently audited `[{condition_ref, layer}, ...]`
-    (`not_applicable: true` only for justified `INTEGRATION` items).
-  - `product_version` / scope summary.
-- `REMEDIATION_SPEC_READY`: one or more in-scope gaps remain. Return a
-  structured remediation specification (without editing `tasks.md`):
-  - `remediation_items`: list of objects, each with:
-    `finding_id`, `source_refs`, `gap_type`, `severity`,
-    `recommended_task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, or
-    `REFACTOR` — matching the deviation nature; never `BUILD`), `evidence`,
-    `impact_scope`, `correction_target`, `reverification_conditions`, and
-    optional `matched_existing_tasks` (hint for Tasks deduplication).
-  - `gap_fingerprint`: deterministic fingerprint of the open gap set.
-  - `summary`: concise explanation of remaining gaps.
-- `CONTRACT_CONFLICT`: approved artifacts or Constitution contain conflicting
-  rules blocking correctness judgment (`conflicts`, `summary`).
-- `SCOPE_EXPANSION_REQUIRED`: fixing the gap would modify original expectations
-  or exceed authorized scope (`affected_refs`, `required_change`, `summary`).
-- `BLOCKED`: prerequisite artifacts, packages, or governance checks are missing
-  or invalid (`blockers`, `summary`).
+- **`VERIFY` mode** (writes ONLY isolated QA verification evidence records):
+  - `DELIVERABLE_READY`: actual deliverable and current-build verification layers pass (`product_version`, `evidence_refs`, `summary`).
+  - `REFACTOR_VERIFIED` / `PHASE_COMPLETED`: both `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` pass on target build (all stages vs intermediate stage).
+  - `DEVIATIONS_FOUND` / `REGRESSION_DETECTED` / `TARGET_NOT_MET`: independent verification found concrete failures or regressions (`findings`, `evidence_refs`, `summary`).
+  - `CONTRACT_CONFLICT` / `NEEDS_EVIDENCE` / `BLOCKED`: conflicting authority, missing evidence, or blocked execution environment (never report environment blocks as `PASS` or `INFEASIBLE`).
+- **`AUDIT` mode** (strictly read-only — zero writes):
+  - `CONVERGED`: zero remaining gaps against the applicable specification,
+    Constitution boundaries, engineering decisions, dual baselines, and layered
+    verification results (`required_conditions`, `product_version`, `summary`).
+  - `ALREADY_SATISFIED`: pre-task inventory confirms existing implementation and current-build tests already satisfy all frozen obligations without new tasks (`evidence_refs`, `summary`).
+  - `GAPS_INVENTORIED`: pre-task inventory (no `tasks.md` required) identified remaining authorized obligations requiring planning (`gaps`, `summary`).
+  - `REMEDIATION_SPEC_READY`: one or more in-scope gaps remain (`remediation_items` with `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type` in `FEATURE`/`BUGFIX`/`RESEARCH`/`DEMO`/`REFACTOR`, `evidence`, `impact_scope`, `correction_target`, `reverification_conditions`, optional `matched_existing_tasks`, plus deterministic `gap_fingerprint` and `summary`).
+  - `CONTRACT_CONFLICT`: approved artifacts or Constitution contain conflicting rules blocking correctness judgment (`conflicts`, `summary`).
+  - `SCOPE_EXPANSION_REQUIRED`: fixing the gap would modify original expectations or exceed authorized scope (`affected_refs`, `required_change`, `summary`).
+  - `BLOCKED`: prerequisite artifacts, packages, or governance checks are missing or invalid (`blockers`, `summary`).

@@ -6,17 +6,18 @@ import json
 import re
 from pathlib import Path
 
+from specify_cli.core.roles import load_role_registry
 from specify_cli.file_helper import FileHelper
 
 CASES = {
-    "HC-001": "The named Skill produced a verified artifact for the pending ID",
+    "HC-001": "The mapped native Role produced a verified artifact for the pending ID",
     "HC-002": "Stale and duplicate reports failed without changing state",
-    "HC-003": "Tasks and Implement completed in one uninterrupted user turn",
+    "HC-003": "Planner (tasks) and Implementer (implement) completed in one uninterrupted user turn",
     "HC-004": "Review waited for a human and rejection prevented implementation",
-    "HC-005": "Three distinct sessions did not inherit a private marker",
+    "HC-005": "Three distinct sessions did not inherit a private marker (QA context isolation)",
     "HC-006": "Fresh sessions consumed the same run's artifacts in dependency order",
     "HC-007": "Restart recovered the same pending ID without repeating work",
-    "HC-008": "Other sessions, projects, chat and atomic Skills remained unaffected",
+    "HC-008": "Other sessions, projects, chat and non-workflow calls remained unaffected",
     "HC-009": "A failed handoff remained failed",
     "HC-010": "No progress stopped retries and human boundaries were honored",
 }
@@ -74,6 +75,16 @@ def consumed_tasks(files, facts, output):
     return digest(original)
 
 
+def _expected_operation_and_role(files, step):
+    """Resolve canonical (operation, role) from the lab's .sdd/contracts/roles.json."""
+    contracts_dir = files.canonical_root / ".sdd" / "contracts"
+    registry = load_role_registry(contracts_dir if contracts_dir.is_dir() else None)
+    operation = step if step.startswith("speckit.") else f"speckit.{step}"
+    role = registry.role_for_operation(operation)
+    require(role is not None)
+    return operation, role
+
+
 def check_case(files, case, sample):
     """Use recorded outcomes, never a submitted pass flag. No client processes."""
     run = sample["run_id"]
@@ -88,12 +99,21 @@ def check_case(files, case, sample):
         step_key, record = _lookup_step(steps, step)
         output = record["output"]
         req = output["request"]
+        expected_op, expected_role = _expected_operation_and_role(files, step)
         require(record["status"] == status and req["run_id"] == run
                 and isinstance(req["request_id"], str) and SAFE_ID.fullmatch(req["request_id"])
-                and req["step_id"] == step_key and req["skill"] == f"sdd-{step}"
+                and req["step_id"] == step_key
+                and req.get("operation") == expected_op
+                and req.get("role") == expected_role
+                and "skill" not in req
                 and req["request_id"] == facts["requests"][step])
+        observed_roles = facts.get("roles")
+        if isinstance(observed_roles, dict) and step in observed_roles:
+            require(observed_roles[step] == expected_role)
         if status == "completed":
             require(output["status"] == status and output["exit_code"] == 0)
+            if "invoked_role" in output and output["invoked_role"] is not None:
+                require(output["invoked_role"] == expected_role)
             path = facts["artifacts"][step]
             require(path in output["evidence"] and files.read_bytes(path).strip())
         if status == "failed":

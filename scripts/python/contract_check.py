@@ -1009,6 +1009,16 @@ def check_engineering_governance(project_root: Path, *, expected: str | None = N
     return _result(violations, fingerprint=fingerprint, decisions=records)
 
 
+def _mode_allows_write(mode_writes: list[str], targets: tuple[str, ...]) -> bool:
+    for target in targets:
+        if any(
+            entry == target or target.startswith(f"{entry}.") or entry.startswith(f"{target}.")
+            for entry in mode_writes
+        ):
+            return True
+    return False
+
+
 def check_ownership(
     matrix: dict[str, Any],
     *,
@@ -1019,6 +1029,10 @@ def check_ownership(
     artifact_kind: str | None = None,
     field: str | None = None,
     contract_state: str | None = None,
+    role: str | None = None,
+    mode: str | None = None,
+    human_approved: bool | None = None,
+    has_assignment: bool | None = None,
 ) -> dict[str, Any]:
     violations: list[dict[str, str]] = []
     if operation not in {"read", "write", "append", "delete"}:
@@ -1026,8 +1040,72 @@ def check_ownership(
     norm_path = validate_rel_path(path) if path != "project-layout" else path
     capabilities = matrix.get("capabilities", {})
     if actor not in capabilities:
-        violations.append(_violation("UNKNOWN_ACTOR", norm_path, f"Unknown actor {actor!r} not in asset-ownership capabilities."))
-        return _result(violations, actor=actor, path=norm_path, operation=operation)
+        violations.append(_violation("UNKNOWN_ACTOR", norm_path, f"Unknown or retired actor {actor!r} not in asset-ownership capabilities."))
+        return _result(violations, actor=actor, path=norm_path, operation=operation, role=role, mode=mode)
+
+    cap = capabilities[actor]
+    expected_role = cap.get("role")
+    if role is not None and role != expected_role:
+        violations.append(
+            _violation(
+                "ROLE_MISMATCH",
+                norm_path,
+                f"Operation {actor!r} binds exclusively to Role {expected_role!r}, not {role!r}.",
+            )
+        )
+
+    effective_mode = mode
+    cap_modes = cap.get("modes")
+    mode_spec: dict[str, Any] | None = None
+    if isinstance(cap_modes, dict) and cap_modes:
+        if effective_mode is None:
+            if actor == "speckit.converge":
+                effective_mode = "AUDIT"
+            elif actor == "speckit.cleanup":
+                effective_mode = "PLAN"
+            elif actor == "speckit.architect":
+                effective_mode = "PROPOSE"
+            elif len(cap_modes) == 1:
+                effective_mode = next(iter(cap_modes))
+        if effective_mode is not None:
+            if effective_mode not in cap_modes:
+                violations.append(
+                    _violation(
+                        "INVALID_MODE",
+                        norm_path,
+                        f"Mode {effective_mode!r} is not valid for {actor!r}; allowed: {', '.join(sorted(cap_modes))}.",
+                    )
+                )
+            else:
+                mode_spec = cap_modes[effective_mode]
+
+    if mode_spec is not None and operation != "read":
+        mode_writes = list(mode_spec.get("writes") or [])
+        if not mode_writes:
+            violations.append(
+                _violation(
+                    "MODE_WRITE_VIOLATION",
+                    norm_path,
+                    f"Operation {actor!r} in mode {effective_mode!r} is strictly read-only and cannot {operation} {norm_path!r}.",
+                )
+            )
+        required_decision = mode_spec.get("requires_human_decision")
+        if required_decision and human_approved is False:
+            violations.append(
+                _violation(
+                    "MISSING_HUMAN_APPROVAL",
+                    norm_path,
+                    f"Operation {actor!r} in mode {effective_mode!r} requires verified {required_decision} before {operation} on {norm_path!r}.",
+                )
+            )
+        if mode_spec.get("requires_non_empty_assignment") and has_assignment is False:
+            violations.append(
+                _violation(
+                    "EMPTY_TASK_ASSIGNMENT",
+                    norm_path,
+                    f"Operation {actor!r} requires an explicit non-empty Engine task assignment before {operation} on {norm_path!r}.",
+                )
+            )
 
     isolation = matrix.get("isolation_rules", {})
     align_rule = isolation.get("align_corpus", {})
@@ -1088,11 +1166,15 @@ def check_ownership(
         # Path ownership takes precedence over a caller-supplied category or kind.
         asset_category = "test_assets"
         artifact_kind = "research_evidence"
-        if operation != "read" and actor != "sdd-research":
-            violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by sdd-research."))
-    if operation != "read" and actor == "sdd-research" and not research_path and not policy_path.startswith("tests/explore/"):
+        if operation != "read" and actor != "speckit.research":
+            violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by speckit.research."))
+        elif operation != "read" and effective_mode in {"EVALUATE", "ARCHIVE"}:
+            violations.append(_violation("MODE_WRITE_VIOLATION", norm_path, f"speckit.research in mode {effective_mode!r} writes only inside tests/explore/."))
+    if operation != "read" and actor == "speckit.research" and not research_path and not policy_path.startswith("tests/explore/"):
         violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research writes are restricted to tests/research/ or declared tests/explore/."))
+
     if artifact_kind is None:
+        base_name = Path(norm_path).name
         if norm_path.endswith("/spec.md") or norm_path == "spec.md":
             artifact_kind = "spec"
         elif norm_path.endswith("/prototype.html") or norm_path == "prototype.html":
@@ -1111,8 +1193,14 @@ def check_ownership(
             artifact_kind = "refactor_packages"
         elif norm_path == ".sdd/memory/constitution.md":
             artifact_kind = "constitution"
+        elif norm_path == "AGENTS.md":
+            artifact_kind = "agents_entrypoint"
+        elif base_name in {"user-case.md", "blueprint.md"}:
+            artifact_kind = "architecture_assets"
         elif norm_path.startswith("tests/explore/"):
             artifact_kind = "explore_experiments"
+        elif norm_path.startswith("evidence/"):
+            artifact_kind = "evidence_records"
 
     is_req_contract = asset_category == "requirement_contract" or artifact_kind in {
         "spec",
@@ -1140,10 +1228,10 @@ def check_ownership(
                 )
             )
         allowed_req_writers = {
-            "spec": {"sdd-specify", "sdd-clarify"},
-            "prototype": {"sdd-specify"},
-            "uat_expectation": {"sdd-specify"},
-            "checklists": {"sdd-specify", "sdd-clarify", "sdd-checklist"},
+            "spec": {"speckit.specify", "speckit.clarify"},
+            "prototype": {"speckit.specify"},
+            "uat_expectation": {"speckit.specify"},
+            "checklists": {"speckit.specify", "speckit.clarify", "speckit.checklist"},
         }
         kind_key = artifact_kind if artifact_kind in allowed_req_writers else "spec"
         if actor not in allowed_req_writers[kind_key]:
@@ -1151,30 +1239,49 @@ def check_ownership(
             violations.append(
                 _violation(code, norm_path, f"Actor {actor!r} cannot {operation} requirement contract artifact {kind_key!r} ({norm_path!r}).")
             )
+        elif kind_key == "checklists":
+            is_author_self_check = field == "author_self_check" or norm_path.endswith("/checklists/requirements.md") or norm_path == "checklists/requirements.md"
+            is_qa_review = field == "qa_review_checklist" or (not is_author_self_check and "/checklists/" in f"/{norm_path}")
+            if is_author_self_check and actor == "speckit.checklist":
+                violations.append(
+                    _violation(
+                        "FIELD_OWNERSHIP_VIOLATION",
+                        norm_path,
+                        "QA speckit.checklist maintains independent QA review checklists, not Analyst's built-in checklists/requirements.md.",
+                    )
+                )
+            if is_qa_review and actor in {"speckit.specify", "speckit.clarify"}:
+                violations.append(
+                    _violation(
+                        "FIELD_OWNERSHIP_VIOLATION",
+                        norm_path,
+                        f"Analyst operation {actor!r} cannot write QA review checklist {norm_path!r}.",
+                    )
+                )
 
     if artifact_kind == "tasks" and operation != "read":
         if field == "runtime_continuation_pointers":
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Runtime continuation pointers must live in Engine checkpoints, never tasks.md.")
             )
-        elif field == "checkboxes" and actor != "sdd-implement":
+        elif field == "checkboxes" and actor != "speckit.implement":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-implement' may update task checkboxes, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may update task checkboxes, not {actor!r}.")
             )
         elif field == "task_graph":
-            if actor != "sdd-tasks":
+            if actor != "speckit.tasks":
                 violations.append(
-                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-tasks' may edit task_graph in tasks.md, not {actor!r}.")
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may edit task_graph in tasks.md, not {actor!r}.")
                 )
         elif field == "convergence_phase":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; sdd-converge is strictly read-only and sdd-tasks owns the task graph.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; speckit.converge never writes tasks.md and speckit.tasks owns the task graph.")
             )
-        elif field == "research_evidence_table" and actor not in {"sdd-tasks", "sdd-implement"}:
+        elif field == "research_evidence_table" and actor not in {"speckit.tasks", "speckit.implement"}:
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence_table in tasks.md.")
             )
-        elif field is None and actor not in {"sdd-tasks", "sdd-implement"}:
+        elif field is None and actor not in {"speckit.tasks", "speckit.implement"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.md.")
             )
@@ -1197,50 +1304,95 @@ def check_ownership(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Verification execution results belong in version-bound evidence records, not expectation contracts.")
             )
         elif field == "repair_verification_links" and (
-            actor not in {"sdd-implement", "sdd-bug"} or operation != "append"
+            actor not in {"speckit.implement", "speckit.bug"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-implement or sdd-bug may append repair_verification_links, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only speckit.implement or speckit.bug may append repair_verification_links, not {actor!r} via {operation!r}.")
             )
         elif field == "scenario_progress" and (
-            actor not in {"sdd-bug", "human"} or operation != "append"
+            actor not in {"speckit.bug", "human"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-bug or a human may append scenario_progress, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only speckit.bug or a human may append scenario_progress, not {actor!r} via {operation!r}.")
             )
-        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"sdd-bug", "human"}:
+        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"speckit.bug", "human"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify acceptance.md.")
             )
 
-    if artifact_kind == "bug_packages" and operation != "read" and actor not in {"sdd-bug", "human"}:
+    if artifact_kind == "bug_packages" and operation != "read" and actor not in {"speckit.bug", "human"}:
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-bug' or a verified human may write bug packages, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.bug' or a verified human may write bug packages, not {actor!r}.")
         )
 
-    if artifact_kind == "refactor_packages" and operation != "read" and actor not in {"sdd-refactor", "human"}:
+    if artifact_kind == "refactor_packages" and operation != "read" and actor not in {"speckit.refactor", "human"}:
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-refactor' or a verified human may write refactor packages, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.refactor' or a verified human may write refactor packages, not {actor!r}.")
         )
 
     if (
         operation != "read"
-        and actor in {"sdd-specify", "sdd-research", "sdd-refactor", "sdd-bug", "sdd-converge"}
+        and actor in {
+            "speckit.specify",
+            "speckit.clarify",
+            "speckit.align",
+            "speckit.research",
+            "speckit.refactor",
+            "speckit.bug",
+            "speckit.architect",
+            "speckit.constitution",
+            "speckit.tasks",
+            "speckit.checklist",
+            "speckit.analyze",
+            "speckit.converge",
+        }
         and (asset_category == "product_implementation" or artifact_kind in {"source_and_config", "formal_tests"})
     ):
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Upstream spec producer {actor!r} cannot modify product implementation or formal tests.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify product implementation or formal tests.")
         )
 
-    if artifact_kind == "constitution" and operation != "read" and actor != "sdd-constitution":
+    if artifact_kind == "constitution" and operation != "read" and actor != "speckit.constitution":
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-constitution' may update constitution.md, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.constitution' (sdd-architect) may update constitution.md, not {actor!r}.")
         )
+
+    if artifact_kind in {"agents_entrypoint", "architecture_assets"} and operation != "read":
+        if actor not in {"speckit.architect", "human"}:
+            violations.append(
+                _violation(
+                    "OWNERSHIP_VIOLATION",
+                    norm_path,
+                    f"Only 'speckit.architect' (APPLY with approval) or a human may update upper-tier asset {norm_path!r}, not {actor!r}.",
+                )
+            )
 
     if (artifact_kind == "human_decision" or field == "decision_record") and operation != "read" and actor != "human":
         violations.append(
             _violation("OWNERSHIP_VIOLATION", norm_path, f"Only a verified human actor may write human decision records, not {actor!r}.")
         )
+
+    if operation != "read" and not violations:
+        if mode_spec is not None:
+            mode_writes = list(mode_spec.get("writes") or [])
+            candidate_targets: list[str] = []
+            if asset_category and artifact_kind:
+                candidate_targets.append(f"{asset_category}.{artifact_kind}")
+            if asset_category:
+                candidate_targets.append(asset_category)
+            if artifact_kind:
+                for cat_name, cat_body in asset_categories.items():
+                    if artifact_kind in (cat_body.get("artifacts") or {}):
+                        candidate_targets.append(f"{cat_name}.{artifact_kind}")
+                        candidate_targets.append(cat_name)
+            if candidate_targets and not _mode_allows_write(mode_writes, tuple(candidate_targets)):
+                violations.append(
+                    _violation(
+                        "MODE_WRITE_VIOLATION",
+                        norm_path,
+                        f"Actor {actor!r} in mode {effective_mode!r} lacks write permission for {norm_path!r}.",
+                    )
+                )
 
     if operation != "read" and asset_category and not violations:
         cat_spec = asset_categories.get(asset_category, {})
@@ -1256,7 +1408,7 @@ def check_ownership(
                     )
                 )
         else:
-            cap_writes = set(capabilities[actor].get("writes", []))
+            cap_writes = set(cap.get("writes", []))
             cat_match = any(
                 entry == asset_category or entry.startswith(f"{asset_category}.")
                 for entry in cap_writes
@@ -1266,7 +1418,14 @@ def check_ownership(
                     _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} lacks write ownership for asset category {asset_category!r}.")
                 )
 
-    return _result(violations, actor=actor, path=norm_path, operation=operation)
+    return _result(
+        violations,
+        actor=actor,
+        role=role or expected_role,
+        mode=effective_mode,
+        path=norm_path,
+        operation=operation,
+    )
 
 
 def check_evidence(
@@ -4920,6 +5079,684 @@ def check_traceability(
     )
 
 
+_ASSIGNMENT_ALLOWED_TYPES: dict[str, frozenset[str]] = {
+    "EXPERIMENT": frozenset({"RESEARCH", "DEMO"}),
+    "BUG_FIX": frozenset({"BUGFIX", "RESEARCH"}),
+    "REFACTOR": frozenset({"REFACTOR", "RESEARCH"}),
+    "DELIVER": frozenset({"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"}),
+    "REMEDIATION": frozenset({"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"}),
+}
+_FEASIBILITY_BLOCKING_CONCLUSIONS = frozenset(
+    {"INFEASIBLE", "FALSIFIED", "INCONCLUSIVE", "UNRESOLVED", "CONDITIONALLY_FEASIBLE_UNVERIFIED"}
+)
+
+
+def compute_task_assignment(
+    project_root: Path,
+    *,
+    tasks_path: str,
+    work_kind: str = "DELIVER",
+    authorized_refs: list[str] | None = None,
+    excluded_refs: list[str] | None = None,
+    excluded_tasks: list[str] | None = None,
+    research_conclusions: Mapping[str, str] | None = None,
+    explore_dir: str | None = None,
+    max_batch: int | None = None,
+) -> dict[str, Any]:
+    """Deterministically compute the next non-empty, dependency-ordered task batch.
+
+    Replaces model-owned task selection: verifies task DAG integrity first,
+    enforces work_kind type bounds, authorized_refs/excluded_refs (never
+    pulling in excluded or unauthorized incomplete prerequisites), and research
+    feasibility gating (blocking only tasks dependent on falsified/unresolved
+    research while keeping independent DEMO or authorized work assignable).
+    Never mutates any file and never returns an empty ``TASKS_ASSIGNED``.
+    """
+    graph_check = check_tasks(project_root, tasks_path, mode="graph")
+    if not graph_check["valid"]:
+        return _result(
+            list(graph_check["violations"]),
+            outcome="BLOCKED",
+            tasks_path=tasks_path,
+            work_kind=work_kind,
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+        )
+
+    rel = validate_rel_path(tasks_path)
+    text = checked_regular_file(project_root, rel).read_text(encoding="utf-8")
+    parsed, _ = parse_tasks_markdown(text)
+    by_id: dict[str, dict[str, Any]] = {t["task_id"]: t for t in parsed}
+
+    # Deterministic topological order (Kahn's algorithm, stable tie-break by task_id)
+    in_degree: dict[str, int] = {tid: 0 for tid in by_id}
+    dependents: dict[str, list[str]] = {tid: [] for tid in by_id}
+    for tid, task in by_id.items():
+        for dep in task["depends"]:
+            if dep in by_id:
+                in_degree[tid] += 1
+                dependents[dep].append(tid)
+    ready = sorted(tid for tid, deg in in_degree.items() if deg == 0)
+    topo_order: list[str] = []
+    while ready:
+        cur = ready.pop(0)
+        topo_order.append(cur)
+        for nxt in dependents[cur]:
+            in_degree[nxt] -= 1
+            if in_degree[nxt] == 0:
+                ready.append(nxt)
+                ready.sort()
+
+    norm_work_kind = (work_kind or "DELIVER").strip().upper()
+    allowed_types = _ASSIGNMENT_ALLOWED_TYPES.get(
+        norm_work_kind, _ASSIGNMENT_ALLOWED_TYPES["DELIVER"]
+    )
+    auth_ref_set = {r for r in (authorized_refs or []) if isinstance(r, str) and r.strip()}
+    enforce_auth_refs = bool(auth_ref_set) and "ALL" not in auth_ref_set
+    excl_ref_set = {r for r in (excluded_refs or []) if isinstance(r, str) and r.strip()}
+    excl_task_set = {t for t in (excluded_tasks or []) if isinstance(t, str) and t.strip()}
+    conclusions = {
+        str(k): str(v).strip().upper()
+        for k, v in (research_conclusions or {}).items()
+        if isinstance(k, str) and isinstance(v, str)
+    }
+
+    completed_tasks = [tid for tid in topo_order if by_id[tid]["checked"]]
+    unchecked_ids = [tid for tid in topo_order if not by_id[tid]["checked"]]
+    if not unchecked_ids:
+        return _result(
+            [],
+            outcome="ALREADY_SATISFIED",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            explore_dir=explore_dir or "",
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+            assigned_task_types=[],
+            required_guides=[],
+            completed_tasks=completed_tasks,
+            remaining_unchecked_count=0,
+            authorized_refs=sorted(auth_ref_set),
+            excluded_refs=sorted(excl_ref_set),
+            research_conclusions=conclusions,
+        )
+
+    assigned: list[str] = []
+    assigned_set: set[str] = set()
+    exclusion_reasons: list[dict[str, str]] = []
+    excluded_ids: set[str] = set()
+
+    for tid in unchecked_ids:
+        task = by_id[tid]
+        ttype = task["task_type"]
+        refs = set(task["refs"])
+        reason: str | None = None
+
+        if tid in excl_task_set:
+            reason = "EXPLICITLY_EXCLUDED"
+        elif ttype not in allowed_types:
+            reason = f"DISALLOWED_TYPE_FOR_{norm_work_kind}"
+        elif excl_ref_set and (refs & excl_ref_set):
+            reason = "EXCLUDED_REF"
+        elif enforce_auth_refs and not (refs & auth_ref_set):
+            reason = "OUT_OF_AUTHORIZED_SCOPE"
+        else:
+            # Check direct & transitive dependencies in topological order
+            for dep in task["depends"]:
+                if dep not in by_id:
+                    reason = "MISSING_PREREQUISITE"
+                    break
+                dep_task = by_id[dep]
+                if dep in excluded_ids:
+                    reason = "EXCLUDED_OR_UNAUTHORIZED_PREREQUISITE"
+                    break
+                if not dep_task["checked"] and dep not in assigned_set:
+                    reason = "UNSATISFIED_PREREQUISITE"
+                    break
+                if dep_task["task_type"] == "RESEARCH" and ttype != "RESEARCH":
+                    dep_conc = conclusions.get(dep)
+                    if dep_conc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
+                        reason = f"RESEARCH_BLOCKED:{dep}:{dep_conc}"
+                        break
+                    if not dep_task["checked"] and dep_conc is None:
+                        # Dependent non-RESEARCH task waits until research concludes & is verified
+                        reason = f"AWAITING_RESEARCH_CONCLUSION:{dep}"
+                        break
+            if reason is None and ttype != "RESEARCH":
+                for rdep in sorted(_collect_direct_research_prereqs(tid, by_id)):
+                    rconc = conclusions.get(rdep)
+                    if rconc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
+                        reason = f"RESEARCH_BLOCKED:{rdep}:{rconc}"
+                        break
+
+        if reason is not None:
+            excluded_ids.add(tid)
+            exclusion_reasons.append({"task_id": tid, "reason": reason})
+            continue
+        if max_batch is not None and max_batch >= 1 and len(assigned) >= max_batch:
+            excluded_ids.add(tid)
+            exclusion_reasons.append({"task_id": tid, "reason": "DEFERRED_TO_NEXT_BATCH"})
+            continue
+        assigned.append(tid)
+        assigned_set.add(tid)
+
+    if not assigned:
+        return _result(
+            [],
+            outcome="NO_ASSIGNABLE_TASKS",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            explore_dir=explore_dir or "",
+            assigned_tasks=[],
+            excluded_tasks=[item["task_id"] for item in exclusion_reasons],
+            exclusion_reasons=exclusion_reasons,
+            assigned_task_types=[],
+            required_guides=[],
+            completed_tasks=completed_tasks,
+            remaining_unchecked_count=len(unchecked_ids),
+            authorized_refs=sorted(auth_ref_set),
+            excluded_refs=sorted(excl_ref_set),
+            research_conclusions=conclusions,
+        )
+
+    excl_id_list = [item["task_id"] for item in exclusion_reasons]
+    assign_check = check_tasks(
+        project_root,
+        rel,
+        mode="assignment",
+        assigned_tasks=assigned,
+        excluded_tasks=excl_id_list,
+        work_kind=norm_work_kind,
+        explore_dir=explore_dir or None,
+        research_conclusions=conclusions or None,
+        authorized_refs=sorted(auth_ref_set) if enforce_auth_refs else None,
+        excluded_refs=sorted(excl_ref_set) if excl_ref_set else None,
+    )
+    if not assign_check["valid"]:
+        return _result(
+            list(assign_check["violations"]),
+            outcome="BLOCKED",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            assigned_tasks=[],
+            excluded_tasks=excl_id_list,
+            exclusion_reasons=exclusion_reasons,
+        )
+
+    assigned_types = sorted({by_id[tid]["task_type"] for tid in assigned})
+    required_guides = [
+        f".sdd/commands/implement/guides/{ttype.lower()}.md"
+        for ttype in assigned_types
+    ]
+    return _result(
+        [],
+        outcome="TASKS_ASSIGNED",
+        tasks_path=rel,
+        work_kind=norm_work_kind,
+        explore_dir=explore_dir or "",
+        assigned_tasks=assigned,
+        excluded_tasks=excl_id_list,
+        exclusion_reasons=exclusion_reasons,
+        assigned_task_types=assigned_types,
+        required_guides=required_guides,
+        completed_tasks=completed_tasks,
+        remaining_unchecked_count=len(unchecked_ids),
+        authorized_refs=sorted(auth_ref_set),
+        excluded_refs=sorted(excl_ref_set),
+        research_conclusions=conclusions,
+    )
+
+
+def verify_authorization_check(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic Stage 01/05 authorization and baseline check.
+
+    Replaces the baseline model prompt ``verify-authorization``. Returns
+    ``valid=True`` with a deterministic routing ``outcome`` (``AUTHORIZED``,
+    ``NEEDS_AUTHORIZATION``, ``NEEDS_SPEC_REVIEW``, ``NEEDS_SPEC``, or
+    ``GOVERNANCE_DRIFT``) so the workflow switches deterministically.
+    """
+    required_kind = str(inputs.get("required_kind") or "DELIVERY_AUTHORIZATION").strip()
+    expected_gov = inputs.get("expected_governance_fingerprint")
+    if isinstance(expected_gov, str) and expected_gov.strip():
+        gov = check_engineering_governance(project_root, expected=expected_gov.strip())
+        if not gov["valid"]:
+            return _result(
+                [],
+                outcome="GOVERNANCE_DRIFT",
+                details=gov["violations"],
+                summary="Governance baseline drifted; re-verify authority before delivery.",
+            )
+
+    contract_path = str(inputs.get("contract_path") or "").strip()
+    review_path = str(inputs.get("review_approval_path") or "").strip()
+    auth_path = str(inputs.get("authorization_path") or "").strip()
+    raw_scope = inputs.get("requested_scope") or []
+    requested_scope = tuple(s for s in raw_scope if isinstance(s, str) and s.strip())
+
+    contract_doc: dict[str, Any] | None = None
+    if contract_path:
+        try:
+            contract_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(contract_path)))
+        except (OSError, ValueError, ContractIOError) as exc:
+            return _result(
+                [],
+                outcome="NEEDS_SPEC",
+                details=[_violation("MISSING_CONTRACT", contract_path, str(exc))],
+                summary=f"Requirement contract {contract_path!r} is missing or unreadable.",
+            )
+        vc = validate_contract(project_root, contract_doc)
+        if not vc["valid"]:
+            return _result(
+                [],
+                outcome="NEEDS_SPEC",
+                details=vc["violations"],
+                summary=f"Requirement contract {contract_path!r} failed validation.",
+            )
+        if contract_doc.get("lifecycle_state") != "APPROVED":
+            return _result(
+                [],
+                outcome="NEEDS_SPEC_REVIEW",
+                details=[_violation("CONTRACT_NOT_APPROVED", contract_path, f"Contract state is {contract_doc.get('lifecycle_state')!r}, not APPROVED.")],
+                summary=f"Requirement contract {contract_path!r} is not APPROVED.",
+            )
+
+    prereqs: list[dict[str, Any]] = []
+    if review_path:
+        try:
+            review_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(review_path)))
+        except (OSError, ValueError, ContractIOError) as exc:
+            return _result(
+                [],
+                outcome="NEEDS_SPEC_REVIEW",
+                details=[_violation("MISSING_REVIEW_APPROVAL", review_path, str(exc))],
+                summary=f"Review approval {review_path!r} is missing or unreadable.",
+            )
+        rc = verify_authorization(project_root, review_doc, required_kind="REVIEW_APPROVAL")
+        if not rc["valid"]:
+            return _result(
+                [],
+                outcome="NEEDS_SPEC_REVIEW",
+                details=rc["violations"],
+                summary="REVIEW_APPROVAL is invalid or stale against live contract digests.",
+            )
+        prereqs.append(review_doc)
+
+    if not auth_path:
+        return _result(
+            [],
+            outcome="NEEDS_AUTHORIZATION",
+            contract_path=contract_path,
+            summary=f"No {required_kind} record supplied; human authorization is required.",
+        )
+
+    try:
+        auth_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(auth_path)))
+    except (OSError, ValueError, ContractIOError) as exc:
+        return _result(
+            [],
+            outcome="NEEDS_AUTHORIZATION",
+            details=[_violation("MISSING_AUTHORIZATION", auth_path, str(exc))],
+            summary=f"Authorization record {auth_path!r} is missing or unreadable.",
+        )
+
+    ac = verify_authorization(
+        project_root,
+        auth_doc,
+        required_kind=required_kind,
+        contract_id=contract_doc.get("contract_id") if isinstance(contract_doc, dict) else None,
+        contract_revision=contract_doc.get("revision") if isinstance(contract_doc, dict) else None,
+        requested_scope=requested_scope,
+        prerequisites=tuple(prereqs),
+    )
+    if not ac["valid"]:
+        return _result(
+            [],
+            outcome="NEEDS_AUTHORIZATION",
+            details=ac["violations"],
+            summary=f"{required_kind} record failed verification; re-authorization is required.",
+        )
+
+    scope_obj = auth_doc.get("scope") or {}
+    target_obj = auth_doc.get("target") or {}
+    return _result(
+        [],
+        outcome="AUTHORIZED",
+        decision_id=auth_doc.get("decision_id"),
+        authorization_ref=auth_path,
+        scope={
+            "object_id": target_obj.get("object_id") or "",
+            "contract_revision": target_obj.get("contract_revision") or target_obj.get("version") or "v1",
+            "included": list(scope_obj.get("included") or []),
+            "excluded": list(scope_obj.get("excluded") or []),
+        },
+        included=list(scope_obj.get("included") or []),
+        excluded=list(scope_obj.get("excluded") or []),
+        summary=f"Verified {required_kind} ({auth_doc.get('decision_id')}).",
+    )
+
+
+def evaluate_cycle_state(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic workflow cycle transition & canonical progress fingerprint.
+
+    Replaces the baseline model prompt ``evaluate-cycle``. Computes the exact
+    next cycle outcome and a progress fingerprint derived strictly from factual
+    completed tasks, open gap fingerprints, remaining obligations, versions,
+    and settled outcomes — explicitly excluding round counters, timestamps,
+    request IDs, or reworded prose so no-progress loops terminate reliably.
+    """
+    primary = str(inputs.get("primary_outcome") or "").strip()
+    work_kind = str(inputs.get("work_kind") or "").strip().upper()
+    engineering_ran = inputs.get("engineering_ran", True) is not False
+    stage06_ran = inputs.get("stage06_ran", True) is not False
+    stage07_ran = inputs.get("stage07_ran", True) is not False
+    accept_ran = inputs.get("accept_ran", True) is not False
+    bug_ran = inputs.get("bug_ran", True) is not False
+
+    planning_outcome = str(inputs.get("planning_outcome") or "").strip() if engineering_ran else ""
+    assignment_outcome = str(inputs.get("assignment_outcome") or "").strip() if engineering_ran else ""
+    implement_outcome = str(inputs.get("implement_outcome") or "").strip() if (engineering_ran and stage06_ran) else ""
+    verify_outcome = str(inputs.get("verify_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
+    converge_outcome = str(inputs.get("converge_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
+    handoff_outcome = str(inputs.get("handoff_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
+    gap_fp = str(inputs.get("converge_gap_fingerprint") or "").strip() if (engineering_ran and stage07_ran) else ""
+    research_outcome = str(inputs.get("research_outcome") or "").strip()
+    refactor_outcome = str(inputs.get("refactor_outcome") or "").strip()
+    accept_prepare = str(inputs.get("accept_prepare_outcome") or "").strip() if accept_ran else ""
+    accept_present = str(inputs.get("accept_present_outcome") or "").strip() if accept_ran else ""
+    accept_feedback = str(inputs.get("accept_feedback_outcome") or "").strip() if accept_ran else ""
+    accept_signoff = str(inputs.get("accept_signoff_outcome") or "").strip() if accept_ran else ""
+    confirm_explore_choice = str(inputs.get("confirm_explore_choice") or "").strip()
+    previous_product_version = str(inputs.get("previous_product_version") or "").strip()
+    product_version = (
+        previous_product_version
+        if (accept_ran and not engineering_ran and previous_product_version)
+        else str(inputs.get("product_version") or "").strip()
+    )
+    new_version_exit_path = str(inputs.get("new_version_exit_path") or "").strip() if (engineering_ran and stage07_ran) else ""
+    completed_tasks = sorted(
+        str(t) for t in (inputs.get("completed_tasks") or []) if isinstance(t, str) and t.strip()
+    )
+    remaining_obligations = sorted(
+        str(o) for o in (inputs.get("remaining_obligations") or []) if isinstance(o, str) and o.strip()
+    )
+    governance_valid = inputs.get("governance_valid", True) is not False
+    governance_applied = (inputs.get("governance_applied", False) is True) if engineering_ran else False
+    requires_engineering = inputs.get("requires_engineering", True) is not False
+    has_new_version_exit = (inputs.get("has_new_version_exit", False) is True) if (engineering_ran and stage07_ran) else False
+    bug_outcome = str(inputs.get("bug_outcome") or "").strip() if bug_ran else ""
+    bug_auth_outcome = str(inputs.get("bug_auth_outcome") or "").strip() if bug_ran else ""
+
+    if not governance_valid:
+        outcome = "GOVERNANCE_DRIFT"
+    elif (
+        planning_outcome in {"NEEDS_CLARIFICATION", "SPEC_ISSUES", "CONTRACT_CONFLICT"}
+        or implement_outcome in {"NEEDS_DECISION", "SCOPE_EXCEEDED", "CONTRACT_CONFLICT"}
+        or converge_outcome in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}
+        or verify_outcome == "CONTRACT_CONFLICT"
+        or research_outcome == "NEEDS_DECISION"
+    ):
+        outcome = "EXIT_TO_UPSTREAM"
+    elif governance_applied and not requires_engineering:
+        outcome = "GOVERNANCE_APPLIED"
+    elif assignment_outcome == "NO_ASSIGNABLE_TASKS":
+        outcome = "PARTIAL" if completed_tasks else "BLOCKED"
+    elif converge_outcome == "REMEDIATION_SPEC_READY":
+        outcome = "REMEDIATION_REQUIRED"
+    elif verify_outcome in {"DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"} and converge_outcome != "CONVERGED":
+        outcome = "REMEDIATION_REQUIRED"
+    elif primary == "ACCEPT":
+        if accept_signoff == "ACCEPTED" or accept_feedback == "SIGNED_OFF":
+            outcome = "SIGNED_OFF"
+        elif accept_feedback == "PAUSED":
+            outcome = "PAUSED"
+        elif accept_feedback == "NO_DEVIATIONS" or accept_present == "ALL_COMPLETED":
+            outcome = "READY_FOR_SIGNOFF"
+        elif accept_prepare == "NEEDS_CLARIFICATION":
+            outcome = "NEEDS_CLARIFICATION"
+        elif bug_outcome == "NO_FIX_REQUIRED":
+            outcome = "NO_FIX_REQUIRED"
+        elif bug_auth_outcome == "NO_FIX_AUTHORIZED":
+            outcome = "PAUSED"
+        elif bug_outcome == "NEEDS_CLARIFICATION" and bug_auth_outcome != "FIX_AUTHORIZED":
+            outcome = "NEEDS_CLARIFICATION"
+        elif converge_outcome == "CONVERGED" or handoff_outcome in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
+            version_fresh = (
+                not previous_product_version
+                or (bool(product_version) and product_version != previous_product_version)
+            )
+            exit_ready = False
+            if new_version_exit_path:
+                readiness = check_accept_entry_readiness(
+                    project_root,
+                    inputs={
+                        "prepare": {"product_version": product_version} if product_version else {},
+                        "engineering_exit_path": new_version_exit_path,
+                    },
+                )
+                exit_ready = bool(readiness["valid"]) and version_fresh
+            elif has_new_version_exit and version_fresh:
+                exit_ready = True
+            if converge_outcome == "CONVERGED" and exit_ready:
+                outcome = "NEEDS_REACCEPTANCE"
+            else:
+                outcome = "REPAIR_VERIFIED_NEEDS_EXIT"
+        elif implement_outcome == "PARTIAL":
+            outcome = "PARTIAL"
+        else:
+            outcome = "PAUSED"
+    elif work_kind == "EXPERIMENT" and research_outcome in {
+        "FEASIBLE",
+        "CONDITIONALLY_FEASIBLE",
+        "INFEASIBLE",
+        "INCONCLUSIVE",
+    }:
+        if research_outcome == "FEASIBLE" and remaining_obligations:
+            outcome = "MORE_TASKS_REMAINING"
+        else:
+            outcome = research_outcome
+    elif primary == "RESEARCH" and confirm_explore_choice == "defer":
+        outcome = "DEFERRED"
+    elif work_kind == "REFACTOR" and converge_outcome == "CONVERGED":
+        if (
+            handoff_outcome == "PHASE_COMPLETED"
+            or implement_outcome == "PHASE_COMPLETED"
+            or verify_outcome == "PHASE_COMPLETED"
+        ):
+            outcome = "MORE_TASKS_REMAINING" if remaining_obligations else "PHASE_COMPLETED"
+        else:
+            outcome = "REFACTOR_VERIFIED"
+    elif primary == "REFACTOR" and refactor_outcome == "ALREADY_SATISFIED":
+        outcome = "ALREADY_SATISFIED"
+    elif converge_outcome == "CONVERGED":
+        if remaining_obligations:
+            outcome = "MORE_TASKS_REMAINING"
+        elif handoff_outcome == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"}:
+            outcome = "READY_FOR_ACCEPTANCE"
+        else:
+            outcome = "CONVERGED"
+    elif implement_outcome == "PHASE_COMPLETED":
+        outcome = "MORE_TASKS_REMAINING" if remaining_obligations else "PHASE_COMPLETED"
+    elif implement_outcome == "PARTIAL":
+        outcome = "PARTIAL"
+    elif research_outcome in {"FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE"}:
+        outcome = research_outcome
+    elif bug_outcome == "NO_FIX_REQUIRED":
+        outcome = "NO_FIX_REQUIRED"
+    elif bug_auth_outcome == "NO_FIX_AUTHORIZED":
+        outcome = "PAUSED"
+    elif assignment_outcome == "ALREADY_SATISFIED" or planning_outcome == "ALREADY_SATISFIED":
+        outcome = "ALREADY_SATISFIED"
+    else:
+        outcome = "BLOCKED"
+
+    # Canonical progress fingerprint: strictly excludes round, timestamp, request_id, or prose
+    progress_material = {
+        "outcome": outcome,
+        "work_kind": work_kind,
+        "product_version": product_version,
+        "completed_tasks": completed_tasks,
+        "gap_fingerprint": gap_fp,
+        "remaining_obligations": remaining_obligations,
+        "planning_outcome": planning_outcome,
+        "research_outcome": research_outcome,
+        "accept_feedback": accept_feedback,
+        "accept_signoff": accept_signoff,
+        "governance_applied": governance_applied,
+    }
+    progress_fingerprint = (
+        "sha256:"
+        + hashlib.sha256(
+            json.dumps(progress_material, sort_keys=True, ensure_ascii=True).encode("utf-8")
+        ).hexdigest()
+    )
+    return _result(
+        [],
+        outcome=outcome,
+        work_kind=work_kind,
+        product_version=product_version,
+        completed_tasks=completed_tasks,
+        remaining_obligations=remaining_obligations,
+        gap_fingerprint=gap_fp,
+        progress_fingerprint=progress_fingerprint,
+    )
+
+
+def validate_contract_check(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic read-only Stage 03 contract structure & digest check."""
+    contract_path = str(inputs.get("contract_path") or "").strip()
+    strict = bool(inputs.get("strict", False))
+    if not contract_path:
+        return _result([], outcome="NO_CONTRACT_JSON", summary="No Feature contract.json required for this context.")
+    try:
+        contract_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(contract_path)))
+        uat_path = str(inputs.get("uat_path") or "").strip()
+        prev_path = str(inputs.get("previous_contract_path") or "").strip()
+        uat_data = None
+        uat_md = None
+        if uat_path:
+            uat_file = checked_regular_file(project_root, validate_rel_path(uat_path))
+            if uat_file.suffix.lower() == ".json":
+                uat_data = load_strict_json(uat_file)
+            else:
+                uat_md = uat_file.read_text(encoding="utf-8")
+        prev_doc = (
+            load_strict_json(checked_regular_file(project_root, validate_rel_path(prev_path)))
+            if prev_path
+            else None
+        )
+    except (OSError, ValueError, ContractIOError) as exc:
+        v = [_violation("CONTRACT_READ_ERROR", contract_path, str(exc))]
+        return _result(v if strict else [], outcome="GAPS_FOUND", details=v)
+
+    checked = validate_contract(
+        project_root,
+        contract_doc,
+        uat_data=uat_data,
+        uat_markdown=uat_md,
+        previous_contract=prev_doc,
+        verify_digests=True,
+    )
+    if checked["valid"]:
+        return _result([], outcome="VALID", contract_path=contract_path)
+    return _result(
+        list(checked["violations"]) if strict else [],
+        outcome="GAPS_FOUND",
+        contract_path=contract_path,
+        details=list(checked["violations"]),
+    )
+
+
+def cleanup_plan_check(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic read-only check that Git HEAD and clean tree still match a Cleanup plan."""
+    import subprocess
+
+    expected_commit = str(inputs.get("expected_base_commit") or "").strip()
+    if not expected_commit:
+        return _result(
+            [],
+            outcome="PLAN_DRIFTED",
+            reason="Missing expected_base_commit from Cleanup PLAN.",
+        )
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet", "HEAD"],
+            capture_output=True,
+            check=False,
+        )
+        if head.returncode != 0:
+            return _result([], outcome="PLAN_DRIFTED", reason="Repository lacks a committed HEAD.")
+        current_commit = head.stdout.decode("ascii", errors="replace").strip()
+        if current_commit != expected_commit:
+            return _result(
+                [],
+                outcome="PLAN_DRIFTED",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                reason=f"HEAD moved from {expected_commit} to {current_commit}; confirmation invalidated.",
+            )
+        status = subprocess.run(
+            ["git", "-C", str(project_root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            capture_output=True,
+            check=False,
+        )
+        if status.returncode != 0:
+            return _result(
+                [],
+                outcome="PLAN_DRIFTED",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                reason="Git working tree status check failed; re-run Cleanup PLAN.",
+            )
+        dirty: list[str] = []
+        raw_entries = iter(status.stdout.decode("utf-8", errors="replace").split("\0"))
+        for entry in raw_entries:
+            if len(entry) < 4:
+                continue
+            code = entry[:2]
+            rel_path = entry[3:]
+            if code[0] in "RC" or code[1] in "RC":
+                next(raw_entries, "")
+            # Ignore only untracked workflow-engine runtime checkpoints created by this run.
+            if code == "??" and rel_path.startswith(".sdd/workflows/runs/"):
+                continue
+            dirty.append(rel_path)
+        if dirty:
+            return _result(
+                [],
+                outcome="PLAN_DRIFTED",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                dirty=sorted(dirty),
+                reason="Git working tree is no longer clean; re-run Cleanup PLAN.",
+            )
+    except OSError as exc:
+        return _result([], outcome="PLAN_DRIFTED", reason=f"Git check failed: {exc}")
+    return _result(
+        [],
+        outcome="PLAN_VALID",
+        expected_base_commit=expected_commit,
+        current_base_commit=expected_commit,
+    )
+
+
 def _emit_json(payload: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(payload, ensure_ascii=True, separators=(",", ":")) + "\n")
 
@@ -4964,12 +5801,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_own = subparsers.add_parser("check-ownership", help="Check read/write/append/delete ownership against asset-ownership.json.")
     add_common(p_own)
     p_own.add_argument("--actor", required=True)
+    p_own.add_argument("--role")
+    p_own.add_argument("--mode")
     p_own.add_argument("--path", required=True)
     p_own.add_argument("--operation", default="write", choices=["read", "write", "append", "delete"])
     p_own.add_argument("--asset-category")
     p_own.add_argument("--artifact-kind")
     p_own.add_argument("--field")
     p_own.add_argument("--contract-state")
+    p_own.add_argument("--human-approved", dest="human_approved", action="store_true", default=None)
+    p_own.add_argument("--no-human-approved", dest="human_approved", action="store_false")
+    p_own.add_argument("--no-assignment", dest="has_assignment", action="store_false", default=None)
 
     p_ev = subparsers.add_parser("check-evidence", help="Validate evidence freshness, binding, promotion, and producer neutrality.")
     add_common(p_ev)
@@ -5107,6 +5949,10 @@ def main(argv: list[str] | None = None) -> int:
                 artifact_kind=args.artifact_kind,
                 field=args.field,
                 contract_state=args.contract_state,
+                role=args.role,
+                mode=args.mode,
+                human_approved=args.human_approved,
+                has_assignment=args.has_assignment,
             )
         elif args.command == "check-evidence":
             evidence_data = load_strict_json(checked_cli_file(root, args.evidence))

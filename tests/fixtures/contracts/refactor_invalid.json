@@ -40,7 +40,8 @@
     ]
   },
   "align_corpus_read_by_research": {
-    "actor": "sdd-research",
+    "actor": "speckit.research",
+    "role": "sdd-analyst",
     "path": ".sdd/memory/domain.md",
     "operation": "read",
     "asset_category": "governance",

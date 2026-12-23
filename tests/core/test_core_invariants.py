@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from specify_cli.core.render import render_skills
+from specify_cli.core.render import render_commands, render_roles
+from specify_cli.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
@@ -22,6 +23,7 @@ BUNDLED_WORKFLOWS = ("sdd",)
 CORE_COMMANDS = (
     "align",
     "analyze",
+    "architect",
     "bug",
     "checklist",
     "clarify",
@@ -37,13 +39,14 @@ CORE_COMMANDS = (
 
 EXPECTED_SCRIPTS = {
     "align": "resolve-template align-template --json",
-    "analyze": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "analyze": "check-prerequisites --json --require-spec --include-tasks",
+    "architect": "contract-check check-engineering-governance --json",
     "bug": "resolve-template acceptance-template --json",
     "checklist": "check-prerequisites --json --template checklist-template",
     "clarify": "check-prerequisites --json --require-contract",
     "cleanup": "cleanup-check --json",
     "constitution": "resolve-template constitution-template --json",
-    "converge": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "converge": "check-prerequisites --json --include-tasks",
     "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "refactor": "resolve-template refactor-template --json",
     "research": "resolve-template research-system-template --json",
@@ -142,6 +145,12 @@ def _frontmatter(path: Path) -> dict:
 def test_core_command_set_is_complete() -> None:
     names = sorted(p.stem for p in COMMANDS_DIR.glob("*.md"))
     assert names == sorted(CORE_COMMANDS)
+    registry = load_role_registry()
+    assert set(registry.roles) == set(REQUIRED_ROLES)
+    assert not (set(registry.roles) & set(FORBIDDEN_ROLE_NAMES))
+    assert registry.role_for_operation("speckit.tasks") == "sdd-planner"
+    roles = render_roles(version="1.0.0")
+    assert [r.name for r in roles] == sorted(REQUIRED_ROLES)
 
 
 def test_core_commands_keep_python_script_contracts() -> None:
@@ -159,7 +168,7 @@ def test_core_commands_declare_no_static_handoffs() -> None:
     for name in CORE_COMMANDS:
         frontmatter = _frontmatter(COMMANDS_DIR / f"{name}.md")
         assert "handoffs" not in frontmatter, name
-    for rendered in render_skills(COMMANDS_DIR, version="1.0.0"):
+    for rendered in render_commands(COMMANDS_DIR, version="1.0.0", role_registry=load_role_registry()):
         assert "## Handoffs" not in rendered.content, rendered.name
         assert "may run without further confirmation" not in rendered.content, rendered.name
 
@@ -171,7 +180,7 @@ def test_vertical_skills_remain_independent_across_templates_and_rendered_skills
     for guide in sorted((COMMANDS_DIR / "implement" / "guides").glob("*.md")):
         raw = guide.read_text(encoding="utf-8")
         assert find_vertical_skill_coupling_violations(raw) == [], f"guide:{guide.stem}"
-    for rendered in render_skills(COMMANDS_DIR, version="1.0.0"):
+    for rendered in render_commands(COMMANDS_DIR, version="1.0.0", role_registry=load_role_registry()):
         assert find_vertical_skill_coupling_violations(rendered.content) == [], rendered.name
         for rel, content in rendered.supporting_files:
             assert find_vertical_skill_coupling_violations(content) == [], f"{rendered.name}/{rel}"

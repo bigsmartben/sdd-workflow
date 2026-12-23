@@ -201,7 +201,8 @@ steps:
         )
         # Iteration 0: research -> FEASIBLE, reassess -> gap-2 (distinct progress!)
         req_res_0 = pending_request(state)
-        assert req_res_0["skill"] == "sdd-research"
+        assert req_res_0["operation"] == "speckit.research"
+        assert req_res_0["role"] == "sdd-analyst"
         assert req_res_0["args"] == "gap-1"
         state = engine.resume(
             state.run_id,

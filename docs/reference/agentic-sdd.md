@@ -1,51 +1,42 @@
-# Agentic SDD
+# Agentic SDD: Native Roles and Command Modules
 
-The Core Skills support Spec-Driven Development (SDD). For a guided
-workflow run, see the [quickstart](../quickstart.md). For Core layout and
-unified scenario routing, see the [Core overview](../overview/core.md) and
+SDD Workflow exposes **one runtime project Skill** (`sdd-workflow`) and organizes
+all professional capabilities into **six native Harness Roles** and **fourteen
+on-demand Command modules** (authoritatively declared in `contracts/roles.json`,
+installed under `.sdd/roles/` and `.sdd/commands/`, with five `implement` guides
+under `.sdd/commands/implement/guides/`). For a guided workflow run, see the
+[quickstart](../quickstart.md), [Core overview](../overview/core.md), and
 [workflow scenarios](../workflows/scenarios.md).
 
-The core process has three delivery stages. `sdd-specify` freezes the
-product contract, `sdd-tasks` packages that contract without making
-technical decisions, and `sdd-implement` owns and delivers the
-implementation. `sdd-converge` then closes the loop by checking the
-implementation against that contract, the existing tasks, and the Constitution
-principles and system boundary map. The clarify, checklist, and analyze
-commands are optional quality gates around those stages.
+Users express goals through `sdd-workflow` without picking Roles or vertical
+Skills. The Workflow Engine orchestrates eight logical stages (`01` Intent →
+`02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
+`04` Human Confirmation & Authorization → `05–07` Autonomous Planning,
+Execution, QA Verification & Exit → `08` Independent Human Acceptance), plus
+explicit standalone `ALIGN`, `CLEANUP`, and read-only `AUDIT` branches.
 
-Use each Skill name with your Harness's native invocation form.
-The canonical workflow runs Specify, waits for
-human review, then runs Tasks and Implement. The other Skills are invoked
-separately when needed.
+## Native Roles and Command Modules
 
-```text
-sdd-specify -> review-spec -> sdd-tasks -> sdd-implement
-```
+After `sdd-init`, the Harness registers these six native Roles and maps the
+fourteen on-demand Command modules exclusively as follows (retired vertical
+Skills including `sdd-tasks` are no longer distributed):
 
-Use `sdd-constitution` before this flow when the project has no agreed
-principles. Add `sdd-clarify` and `sdd-checklist` before Task, and
-`sdd-analyze` after Task and before Implement, when the added review is
-useful. Run `sdd-converge` after an implementation pass; it emits a read-only
-`REMEDIATION_SPEC_READY` specification (declaring `recommended_task_type`) for
-`sdd-tasks` and `sdd-implement`.
-
-## Skill overview
-
-After `sdd-init`, the Harness can invoke these Skills:
-
-| Skill | Purpose |
-| --- | --- |
-| `sdd-align` | On explicit request, maintain the repository DSL corpus and align requirements or solutions with a structured DSL contract |
-| `sdd-research` | On demand, produce Constitution-governed grounding (`SYS/SUB/CMP/MOD`) and technical evaluation (`TECH`) snapshots |
-| `sdd-cleanup` | On explicit request, delete wholly retired tracked content from a clean Git state under the delivery phase |
-| `sdd-constitution` | Establish or update project principles and the system boundary map |
-| `sdd-specify` | Define requirements, pending UAT and a binding prototype for UI changes |
-| `sdd-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
-| `sdd-implement` | Make technical decisions, execute the work, and persist UAT results |
-| `sdd-converge` | Read-only audit of implemented behavior, evidence, and boundaries, emitting `CONVERGED` or `REMEDIATION_SPEC_READY` |
-| `sdd-clarify` | Resolve ambiguity before task generation |
-| `sdd-analyze` | Check artifact consistency after tasks and before implementation |
-| `sdd-checklist` | Generate requirements-quality checklists |
+| Command (`speckit.*`) | Owning Role | Controlled Modes | Core Responsibility |
+| --- | --- | --- | --- |
+| `speckit.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only intent/obligation classification; unified spec, prototype, UAT, and author self-check authoring |
+| `speckit.align` | `sdd-analyst` | `ALIGN` | Explicit-only domain terminology alignment and `.sdd/memory/domain.md` DSL maintenance |
+| `speckit.clarify` | `sdd-analyst` | `CLARIFY` | Cross-domain ambiguity resolution into editable draft specs |
+| `speckit.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE`, `ARCHIVE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions |
+| `speckit.bug` | `sdd-analyst` | `TRIAGE` | Append `F-###` findings, reproduction evidence, root/escape causes, and fix packages |
+| `speckit.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
+| `speckit.constitution` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance amendments (`PROPOSE`) and ratified `.sdd/memory/constitution.md` updates (`APPLY`) |
+| `speckit.architect` | `sdd-architect` | `PROPOSE`, `APPLY` | Pre-freeze candidate product/system architecture (`PROPOSE`) and ratified `AGENTS.md`/`user-case.md`/`blueprint.md` sync (`APPLY`) |
+| `speckit.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.md` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
+| `speckit.implement` | `sdd-implement` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and task checkboxes on non-empty Engine assignments (loads matching guides only) |
+| `speckit.checklist` | `sdd-qa` | `DESIGN`, `RECORD_REVIEW` | Unchecked QA quality checklists and version-bound QA review conclusions |
+| `speckit.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.md` required) and post-planning coverage audit |
+| `speckit.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Independent deliverable/baseline verification (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
+| `speckit.cleanup` | `sdd-cleanup` | `PLAN`, `APPLY` | Explicit-only retired tracked asset deletion from a clean Git tree after human confirmation |
 
 ## `sdd-align`
 

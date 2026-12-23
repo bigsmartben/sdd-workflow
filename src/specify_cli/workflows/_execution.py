@@ -768,6 +768,41 @@ class Execution:
                 # The node keeps its result so resume can retry after reinstalling.
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
+            budget = getattr(self.state, "budget", None)
+            is_settling_handoff = (
+                kind in HANDOFF_STEP_TYPES
+                and self.handoff is not None
+                and isinstance((node.get("result") or {}).get("output", {}).get("request"), dict)
+                and (node.get("result") or {}).get("status") == "paused"
+                and (node.get("result") or {})["output"]["request"].get("request_id")
+                == self.handoff.get("request_id")
+            )
+            is_settling_gate = (
+                kind == "gate"
+                and self.gate_response is not None
+                and (node.get("result") or {}).get("output", {}).get("gate_id")
+                == self.gate_response.gate_id
+            )
+            if isinstance(budget, dict) and not is_settling_handoff and not is_settling_gate:
+                max_steps = budget.get("max_steps")
+                used_steps = int(budget.get("steps_executed", 0))
+                if max_steps is not None and used_steps >= max_steps:
+                    return StepResult(
+                        StepStatus.FAILED,
+                        output={
+                            "budget": {
+                                "steps_executed": used_steps,
+                                "max_steps": max_steps,
+                                "exhausted": True,
+                            }
+                        },
+                        error=(
+                            f"Whole-run step budget exhausted before step {qualified!r} "
+                            f"(steps_executed={used_steps}, max_steps={max_steps})."
+                        ),
+                    )
+                with self.state._lock:
+                    budget["steps_executed"] = used_steps + 1
             if kind in HANDOFF_STEP_TYPES:
                 handoff, consumed = handoff_state(node, qualified, self.handoff)
                 if consumed:

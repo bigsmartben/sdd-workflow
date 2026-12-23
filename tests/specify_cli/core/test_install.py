@@ -25,7 +25,8 @@ from specify_cli.core.manifest import CoreManifest
 from tests.script_helpers import clean_env, write_feature_json
 
 SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
-TASKS_SKILL = ".sdd/skills/sdd-tasks/SKILL.md"
+TASKS_CMD = ".sdd/commands/tasks.md"
+WORKFLOW_SKILL = ".sdd/skills/sdd-workflow/SKILL.md"
 
 
 def _install(root: Path, **kwargs):
@@ -60,25 +61,37 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     result = _install(tmp_path)
 
     specify = tmp_path / ".sdd"
-    assert sorted(p.name for p in (specify / "skills").iterdir()) == [
-        "sdd-align",
-        "sdd-analyze",
-        "sdd-bug",
-        "sdd-checklist",
-        "sdd-clarify",
-        "sdd-cleanup",
-        "sdd-constitution",
-        "sdd-converge",
-        "sdd-implement",
-        "sdd-refactor",
-        "sdd-research",
-        "sdd-specify",
-        "sdd-tasks",
-        "sdd-workflow",
+    # Strictly ONE runtime project Skill: sdd-workflow
+    assert sorted(p.name for p in (specify / "skills").iterdir()) == ["sdd-workflow"]
+    # Strictly SIX native Role definitions (zero sdd-tasks)
+    assert sorted(p.name for p in (specify / "roles").iterdir()) == [
+        "sdd-analyst.md",
+        "sdd-architect.md",
+        "sdd-cleanup.md",
+        "sdd-implement.md",
+        "sdd-planner.md",
+        "sdd-qa.md",
+    ]
+    # Strictly FOURTEEN on-demand Command modules + FIVE implement guides
+    assert sorted(p.stem for p in (specify / "commands").glob("*.md")) == [
+        "align",
+        "analyze",
+        "architect",
+        "bug",
+        "checklist",
+        "clarify",
+        "cleanup",
+        "constitution",
+        "converge",
+        "implement",
+        "refactor",
+        "research",
+        "specify",
+        "tasks",
     ]
     assert sorted(
-        p.relative_to(specify / "skills" / "sdd-implement").as_posix()
-        for p in (specify / "skills" / "sdd-implement" / "guides").glob("*.md")
+        p.relative_to(specify / "commands" / "implement").as_posix()
+        for p in (specify / "commands" / "implement" / "guides").glob("*.md")
     ) == [
         "guides/bugfix.md",
         "guides/demo.md",
@@ -109,6 +122,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "evidence-record.schema.json",
         "human-decision.schema.json",
         "requirement-contract.schema.json",
+        "roles.json",
         "scenario-state.schema.json",
         "step-outcome.schema.json",
         "step-request.schema.json",
@@ -129,7 +143,10 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert state["engine"] == f"uvx --from {SOURCE} sdd"
     assert state["script"] == "py"
     assert result.constitution_created
-    assert TASKS_SKILL in result.written
+    assert TASKS_CMD in result.written
+    assert ".sdd/roles/sdd-planner.md" in result.written
+    assert WORKFLOW_SKILL in result.written
+    assert ".sdd/contracts/roles.json" in result.written
     assert ".sdd/contracts/asset-ownership.json" in result.written
     assert ".sdd/scripts/python/contract_check.py" in result.written
     assert (specify / "core.manifest.json").is_file()
@@ -145,16 +162,14 @@ def test_installed_workflow_loads(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_python_skill_ignores_host_project_python_requirement(tmp_path: Path) -> None:
+def test_installed_python_command_ignores_host_project_python_requirement(tmp_path: Path) -> None:
     _install(tmp_path)
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
         encoding="utf-8",
     )
-    skill = (tmp_path / ".sdd" / "skills" / "sdd-align" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-    command, = re.findall(r"`([^`\n]+align-template --json)`", skill)
+    cmd_text = (tmp_path / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+align-template --json)`", cmd_text)
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
@@ -186,15 +201,17 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
     assert payload["TEMPLATE_NAME"] == "agents-template"
     assert payload["TEMPLATE_CONTENT"] == installed_template
     assert "__SPECKIT_COMMAND_" not in payload["TEMPLATE_CONTENT"]
-    for skill_name in (
-        "sdd-constitution",
-        "sdd-align",
-        "sdd-research",
-        "sdd-specify",
-        "sdd-tasks",
+    for token in (
+        "sdd-workflow",
+        "sdd-analyst",
+        "sdd-architect",
+        "sdd-planner",
         "sdd-implement",
+        "sdd-qa",
+        "sdd-cleanup",
     ):
-        assert skill_name in payload["TEMPLATE_CONTENT"]
+        assert token in payload["TEMPLATE_CONTENT"]
+    assert "sdd-tasks" not in payload["TEMPLATE_CONTENT"]
 
     override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
     override.parent.mkdir(parents=True)
@@ -219,9 +236,9 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
 
 @pytest.mark.skipif(shutil.which("uv") is None or shutil.which("git") is None,
                     reason="uv or git not available")
-def test_installed_cleanup_skill_checks_clean_state_and_phase(tmp_path: Path) -> None:
+def test_installed_cleanup_command_checks_clean_state_and_phase(tmp_path: Path) -> None:
     _install(tmp_path)
-    text = (tmp_path / ".sdd/skills/sdd-cleanup/SKILL.md").read_text(encoding="utf-8")
+    text = (tmp_path / ".sdd/commands/cleanup.md").read_text(encoding="utf-8")
     command, = set(re.findall(r"`([^`\n]+cleanup_check.py --json)`", text))
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
@@ -253,8 +270,8 @@ def test_installed_cleanup_skill_checks_clean_state_and_phase(tmp_path: Path) ->
 def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Path) -> None:
     _install(tmp_path)
     commands = []
-    for skill in ("sdd-research", "sdd-constitution"):
-        text = (tmp_path / ".sdd/skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    for cmd_name in ("research.md", "constitution.md"):
+        text = (tmp_path / ".sdd/commands" / cmd_name).read_text(encoding="utf-8")
         command, = re.findall(r"`([^`\n]+research_evidence.py sys-repository --json)`", text)
         commands.append(shlex.split(command))
     assert commands[0] == commands[1]
@@ -290,10 +307,8 @@ def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Pat
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
 def test_installed_research_templates_resolve_and_support_override(tmp_path: Path) -> None:
     _install(tmp_path)
-    skill = (tmp_path / ".sdd" / "skills" / "sdd-research" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-    base_command, = re.findall(r"`([^`\n]+research-system-template --json)`", skill)
+    cmd_text = (tmp_path / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
+    base_command, = re.findall(r"`([^`\n]+research-system-template --json)`", cmd_text)
 
     for template_name in (
         "research-system-template",
@@ -348,10 +363,10 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_bug_skill_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
+def test_installed_bug_command_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
     _install(tmp_path)
-    skill = (tmp_path / ".sdd" / "skills" / "sdd-bug" / "SKILL.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+resolve_template\.py acceptance-template --json)`", skill)
+    cmd_text = (tmp_path / ".sdd" / "commands" / "bug.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+resolve_template\.py acceptance-template --json)`", cmd_text)
 
     resolved = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
@@ -363,17 +378,17 @@ def test_installed_bug_skill_resolves_acceptance_template_without_tasks(tmp_path
     assert payload["TEMPLATE_CONTENT"] == (
         tmp_path / ".sdd" / "templates" / "acceptance-template.md"
     ).read_text(encoding="utf-8")
-    assert "sdd-bug" in payload["TEMPLATE_CONTENT"]
+    assert "speckit.bug" in payload["TEMPLATE_CONTENT"] or "sdd-bug" in payload["TEMPLATE_CONTENT"]
     assert "| `SUSPENDED` |" not in payload["TEMPLATE_CONTENT"]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -> None:
+def test_installed_python_command_reports_unicode_feature_errors(tmp_path: Path) -> None:
     _install(tmp_path)
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
-    skill = (tmp_path / ".sdd" / "skills" / "sdd-analyze" / "SKILL.md").read_text(encoding="utf-8")
-    command = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)[0]
+    cmd_text = (tmp_path / ".sdd" / "commands" / "analyze.md").read_text(encoding="utf-8")
+    command = re.findall(r"`(uv run [^`\n]+check_prerequisites\.py[^`\n]*)`", cmd_text)[0]
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         env={**clean_env(), "PYTHONUTF8": "0"}, timeout=30, check=False,
@@ -388,40 +403,40 @@ def test_reinstall_is_idempotent_and_preserves_user_edits(tmp_path: Path) -> Non
     _install(tmp_path)
     constitution = tmp_path / ".sdd" / "memory" / "constitution.md"
     constitution.write_text("my constitution", encoding="utf-8")
-    skill = tmp_path / TASKS_SKILL
-    skill.write_text("edited", encoding="utf-8")
+    cmd_file = tmp_path / TASKS_CMD
+    cmd_file.write_text("edited", encoding="utf-8")
 
     result = _install(tmp_path)
 
     assert result.written == []
-    assert result.preserved == [TASKS_SKILL]
-    assert skill.read_text(encoding="utf-8") == "edited"
+    assert result.preserved == [TASKS_CMD]
+    assert cmd_file.read_text(encoding="utf-8") == "edited"
     assert constitution.read_text(encoding="utf-8") == "my constitution"
     assert not result.constitution_created
-    assert core_status(tmp_path).modified == [TASKS_SKILL]
+    assert core_status(tmp_path).modified == [TASKS_CMD]
 
 
 def test_force_overwrites_user_edits(tmp_path: Path) -> None:
     _install(tmp_path)
-    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+    (tmp_path / TASKS_CMD).write_text("edited", encoding="utf-8")
 
     result = _install(tmp_path, force=True)
 
-    assert result.written == [TASKS_SKILL]
+    assert result.written == [TASKS_CMD]
     assert core_status(tmp_path).modified == []
 
 
 def test_untracked_existing_file_is_skipped_unless_forced(tmp_path: Path) -> None:
-    existing = tmp_path / TASKS_SKILL
+    existing = tmp_path / TASKS_CMD
     existing.parent.mkdir(parents=True)
     existing.write_text("mine", encoding="utf-8")
 
     result = _install(tmp_path)
-    assert TASKS_SKILL in result.skipped
+    assert TASKS_CMD in result.skipped
     assert existing.read_text(encoding="utf-8") == "mine"
 
     forced = _install(tmp_path, force=True)
-    assert TASKS_SKILL in forced.written
+    assert TASKS_CMD in forced.written
     assert existing.read_text(encoding="utf-8") != "mine"
 
 
@@ -431,7 +446,7 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
     modified = ".sdd/scripts/powershell/common.ps1"
     bash = ".sdd/scripts/bash/common.sh"
     untracked = ".sdd/scripts/powershell/custom.ps1"
-    _track_legacy_files(tmp_path, removed, modified, bash, TASKS_SKILL)
+    _track_legacy_files(tmp_path, removed, modified, bash, TASKS_CMD)
     (tmp_path / modified).write_text("customized", encoding="utf-8")
     (tmp_path / untracked).write_text("untracked", encoding="utf-8")
     assert core_status(tmp_path).script_type == "ps"
@@ -444,7 +459,7 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
     assert (tmp_path / untracked).read_text(encoding="utf-8") == "untracked"
     assert not (tmp_path / removed).exists()
     assert not (tmp_path / bash).exists()
-    assert "uv run --no-project" in (tmp_path / TASKS_SKILL).read_text(encoding="utf-8")
+    assert "uv run --no-project" in (tmp_path / TASKS_CMD).read_text(encoding="utf-8")
     status = core_status(tmp_path)
     assert status.script_type == "py"
     assert status.source == SOURCE
@@ -452,13 +467,13 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
     assert not status.missing
 
 
-def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path) -> None:
+def test_upgrade_retires_legacy_vertical_skills_without_discarding_customizations(tmp_path: Path) -> None:
     _install(tmp_path)
-    old_tasks = ".sdd/skills/speckit-tasks/SKILL.md"
-    old_align = ".sdd/skills/speckit-align/SKILL.md"
+    old_tasks = ".sdd/skills/sdd-tasks/SKILL.md"
+    old_align = ".sdd/skills/sdd-align/SKILL.md"
     _track_legacy_files(tmp_path, old_tasks, old_align)
     (tmp_path / old_align).write_text("customized", encoding="utf-8")
-    untracked = tmp_path / ".sdd/skills/speckit-custom/SKILL.md"
+    untracked = tmp_path / ".sdd/skills/custom-user-skill/SKILL.md"
     untracked.parent.mkdir(parents=True)
     untracked.write_text("untracked", encoding="utf-8")
 
@@ -469,8 +484,10 @@ def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path
     assert not (tmp_path / old_tasks).exists()
     assert (tmp_path / old_align).read_text(encoding="utf-8") == "customized"
     assert untracked.read_text(encoding="utf-8") == "untracked"
-    assert (tmp_path / ".sdd/skills/sdd-tasks/SKILL.md").is_file()
-    assert (tmp_path / ".sdd/skills/sdd-align/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/commands/tasks.md").is_file()
+    assert (tmp_path / ".sdd/roles/sdd-planner.md").is_file()
+    assert (tmp_path / ".sdd/commands/align.md").is_file()
+    assert (tmp_path / ".sdd/skills/sdd-workflow/SKILL.md").is_file()
 
 
 def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
@@ -489,6 +506,8 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
         ".sdd/skills/sdd-wf-refactor/SKILL.md",
         ".sdd/skills/sdd-wf-specify/SKILL.md",
         ".sdd/skills/sdd-triage/SKILL.md",
+        ".sdd/skills/sdd-tasks/SKILL.md",
+        ".sdd/skills/sdd-specify/SKILL.md",
         ".sdd/templates/quickstart-template.md",
     )
     _track_legacy_files(tmp_path, *legacy_paths)
@@ -509,14 +528,15 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body, encoding="utf-8")
 
-    # Simulate a pre-upgrade non-Shell specify run (no checkpoint_schema).
+    # Simulate a pre-v3 run (checkpoint_schema=2) — must be reported as legacy & untouched.
     legacy_run_dir = tmp_path / ".sdd/workflows/runs/legacy-spec"
     legacy_run_dir.mkdir(parents=True, exist_ok=True)
     legacy_state_bytes = json.dumps(
         {
             "run_id": "legacy-spec",
-            "workflow_id": "specify",
-            "installed_workflow_id": "specify",
+            "workflow_id": "sdd",
+            "checkpoint_schema": 2,
+            "installed_workflow_id": "sdd",
             "installed_registry_root": str(tmp_path.resolve()),
             "status": "paused",
             "step_results": {},
@@ -537,9 +557,11 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
     assert (tmp_path / "refactors/REF-001/v1/work-package.json").is_file()
     assert (tmp_path / "tests/explore/EXP-001-demo/notes.md").is_file()
     assert [p.name for p in (tmp_path / ".sdd/workflows").iterdir() if p.name != "runs"] == ["sdd"]
-    assert (tmp_path / ".sdd/skills/sdd-workflow/SKILL.md").is_file()
-    assert (tmp_path / ".sdd/skills/sdd-bug/SKILL.md").is_file()
-    assert (tmp_path / ".sdd/skills/sdd-refactor/SKILL.md").is_file()
+    assert sorted(p.name for p in (tmp_path / ".sdd/skills").iterdir()) == ["sdd-workflow"]
+    assert (tmp_path / ".sdd/commands/bug.md").is_file()
+    assert (tmp_path / ".sdd/commands/refactor.md").is_file()
+    assert (tmp_path / ".sdd/commands/architect.md").is_file()
+    assert (tmp_path / ".sdd/roles/sdd-planner.md").is_file()
     assert (tmp_path / ".sdd/templates/refactor-template.md").is_file()
     assert len(result.legacy_runs) == 1
     assert result.legacy_runs[0]["run_id"] == "legacy-spec"
@@ -570,27 +592,27 @@ def test_status_reports_missing_and_uninstalled(tmp_path: Path) -> None:
     assert not core_status(tmp_path).installed
 
     _install(tmp_path)
-    (tmp_path / TASKS_SKILL).unlink()
+    (tmp_path / TASKS_CMD).unlink()
     status = core_status(tmp_path)
 
     assert status.installed
     assert status.source == SOURCE
     assert status.script_type == "py"
-    assert status.missing == [TASKS_SKILL]
+    assert status.missing == [TASKS_CMD]
 
 
 def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     _install(tmp_path)
-    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+    (tmp_path / TASKS_CMD).write_text("edited", encoding="utf-8")
     run_state = tmp_path / ".sdd" / "workflows" / "runs" / "r1" / "state.json"
     run_state.parent.mkdir(parents=True)
     run_state.write_text("{}", encoding="utf-8")
 
     result = core_uninstall(tmp_path)
 
-    assert result.preserved == [TASKS_SKILL]
+    assert result.preserved == [TASKS_CMD]
     assert CORE_STATE_FILE in result.removed
-    assert (tmp_path / TASKS_SKILL).exists()
+    assert (tmp_path / TASKS_CMD).exists()
     assert (tmp_path / ".sdd" / "memory" / "constitution.md").exists()
     assert run_state.exists()
     assert not (tmp_path / ".sdd" / "templates").exists()
@@ -622,8 +644,8 @@ def test_uninstall_preserves_identical_preexisting_file(tmp_path: Path, force: b
     removed = core_uninstall(tmp_path, force=force)
     assert planned.rel in removed.preserved
     assert existing.read_bytes() == planned.content
-    assert TASKS_SKILL in removed.removed
-    assert not (tmp_path / TASKS_SKILL).exists()
+    assert TASKS_CMD in removed.removed
+    assert not (tmp_path / TASKS_CMD).exists()
 
 
 def test_upgrade_preserves_preexisting_file_no_longer_shipped(tmp_path: Path, monkeypatch) -> None:
@@ -643,12 +665,14 @@ def test_upgrade_preserves_preexisting_file_no_longer_shipped(tmp_path: Path, mo
 
 def test_uninstall_force_removes_modified_files(tmp_path: Path) -> None:
     _install(tmp_path)
-    (tmp_path / TASKS_SKILL).write_text("edited", encoding="utf-8")
+    (tmp_path / TASKS_CMD).write_text("edited", encoding="utf-8")
 
     result = core_uninstall(tmp_path, force=True)
 
     assert result.preserved == []
     assert not (tmp_path / ".sdd" / "skills").exists()
+    assert not (tmp_path / ".sdd" / "commands").exists()
+    assert not (tmp_path / ".sdd" / "roles").exists()
 
 
 def test_uninstall_without_install_fails(tmp_path: Path) -> None:
@@ -675,7 +699,7 @@ def test_symlinked_managed_directory_is_never_written(tmp_path: Path) -> None:
 
     result = _install(project)
 
-    assert TASKS_SKILL in result.skipped
+    assert WORKFLOW_SKILL in result.skipped
     assert list(outside.iterdir()) == []
 
 
@@ -694,14 +718,14 @@ def test_implement_guides_upgrade_status_uninstall_and_fail_closed(tmp_path: Pat
     proj.mkdir()
     _install(proj)
     guide_rels = [
-        f".sdd/skills/sdd-implement/guides/{g}.md"
+        f".sdd/commands/implement/guides/{g}.md"
         for g in ("bugfix", "demo", "feature", "refactor", "research")
     ]
     for rel in guide_rels:
         assert (proj / rel).is_file(), rel
 
-    # Simulate pre-#82 install (missing guides) with user business assets preserved.
-    shutil.rmtree(proj / ".sdd/skills/sdd-implement/guides")
+    # Simulate missing guides with user business assets preserved.
+    shutil.rmtree(proj / ".sdd/commands/implement/guides")
     status_missing = core_status(proj)
     assert sorted(status_missing.missing) == guide_rels
     user_tasks = proj / "specs/001-demo/tasks.md"
@@ -716,21 +740,21 @@ def test_implement_guides_upgrade_status_uninstall_and_fail_closed(tmp_path: Pat
     assert "Legacy task" in user_tasks.read_text(encoding="utf-8")
 
     # Modifying one guide is detected by status and preserved on reinstall/uninstall.
-    feature_guide = proj / ".sdd/skills/sdd-implement/guides/feature.md"
+    feature_guide = proj / ".sdd/commands/implement/guides/feature.md"
     feature_guide.write_text("custom feature guide", encoding="utf-8")
-    assert core_status(proj).modified == [".sdd/skills/sdd-implement/guides/feature.md"]
+    assert core_status(proj).modified == [".sdd/commands/implement/guides/feature.md"]
     uninst = core_uninstall(proj)
-    assert ".sdd/skills/sdd-implement/guides/feature.md" in uninst.preserved
+    assert ".sdd/commands/implement/guides/feature.md" in uninst.preserved
     assert feature_guide.read_text(encoding="utf-8") == "custom feature guide"
-    assert not (proj / ".sdd/skills/sdd-implement/guides/bugfix.md").exists()
+    assert not (proj / ".sdd/commands/implement/guides/bugfix.md").exists()
 
     # Forced uninstall on a fresh install removes modified guide and prunes empty guides/ directory.
     proj_force = tmp_path / "proj_force"
     proj_force.mkdir()
     _install(proj_force)
-    (proj_force / ".sdd/skills/sdd-implement/guides/feature.md").write_text("custom feature guide", encoding="utf-8")
+    (proj_force / ".sdd/commands/implement/guides/feature.md").write_text("custom feature guide", encoding="utf-8")
     core_uninstall(proj_force, force=True)
-    assert not (proj_force / ".sdd/skills/sdd-implement/guides").exists()
+    assert not (proj_force / ".sdd/commands/implement/guides").exists()
 
     # Missing required guide fails closed at plan_core_files.
     base_assets = locate_core_assets()

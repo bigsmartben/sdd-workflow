@@ -11,13 +11,18 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
 
-This Skill is a **read-only upstream specification producer** for refactoring.
+Owned exclusively by Role `sdd-analyst` (mode `SPECIFY`). This Command is a
+**read-only upstream specification producer** for refactoring; architecture
+impact proposals belong to `__SPECKIT_COMMAND_ARCHITECT__` (`sdd-architect`),
+migration execution belongs to `__SPECKIT_COMMAND_IMPLEMENT__` (`sdd-implement`),
+and independent post-change dual-baseline verification belongs to
+`__SPECKIT_COMMAND_CONVERGE__` (`VERIFY`, `sdd-qa`).
 
 - **Allowed writes**: ONLY the refactor specification (`refactors/<REF-###>/<vN>/spec.md`),
   versioned work package (`refactors/<REF-###>/<vN>/work-package.json`), and
-  dual-baseline evidence records (`BEHAVIOR_BASELINE` and
+  pre-change dual-baseline evidence records (`BEHAVIOR_BASELINE` and
   `REFACTOR_TARGET_CHECK` JSON files) inside `refactors/<REF-###>/<vN>/`.
 - **Strictly read-only elsewhere**: You **MUST NOT** create, modify, or delete
   product source code, formal tests, dependencies, `.sdd/memory/constitution.md`,

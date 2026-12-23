@@ -1,7 +1,7 @@
-# Install Spec Kit Core
+# Install SDD Workflow Core
 
-Use a Harness that can expose project Skills and run commands, plus Git and
-[uv](https://docs.astral.sh/uv/). See the
+Use a Harness that supports project Skills, custom native Roles/subagents, and
+command execution, plus Git and [uv](https://docs.astral.sh/uv/). See the
 [supported operating systems](../SUPPORT.md#operating-system-support). Choose a
 tested SHA or tag from `bigsmartben/sdd-workflow` in the command below. The
 unqualified PyPI package belongs to a different repository.
@@ -10,47 +10,47 @@ unqualified PyPI package belongs to a different repository.
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-This one `uvx` command writes `sdd-init/SKILL.md` and its Python connection helpers to `~/.agents/skills/`;
-you do not need to install a global CLI first. Supply
-`--dest <directory>` to choose the global Skills location for your Harness.
-Only this Skill is installed globally. The installer embeds the Git URL and
-resolved commit so project commands remain tied to the intended engine.
+This single `uvx` command installs ONLY the global `sdd-init` onboarding Skill
+and its helper scripts (`adapt_roles.py`, `guard.py`, `verify.py`) to
+`~/.agents/skills/sdd-init/` (pass `--dest <directory>` if your Harness reads
+global Skills elsewhere). No global CLI command is added to `PATH`. The
+installer embeds the reviewed Git URL and resolved commit so project commands
+remain tied to the intended engine.
 
-Open the target project in the Harness and run `sdd-init`. It installs
-Core, twelve atomic Skills and five generated workflow entries under `.sdd/` when Core is absent,
-managed files are missing, or you approve a pin change. At the same pin,
-an installation with no missing managed files is reused without rerunning
-the installer; locally modified files are reported, not overwritten.
-Next, `sdd-init` resolves `agents-template` (including any project override
-in `.sdd/templates/overrides/agents-template.md`) to initialize or merge
-the repository's top-level `AGENTS.md` as the global governance entrypoint
-and index, preserving existing content and asking before replacing
-conflicting guidance. If the Harness already discovers `.sdd/skills/` and
-invokes Skills by name, no duplicate Skills or dispatch mapping is needed.
-Otherwise, `sdd-init` uses the smallest native project configuration
-necessary, adding only a minimal bridge to `AGENTS.md` if the Harness does
-not read `AGENTS.md` automatically.
+Open the target project in your Harness and invoke `sdd-init`. It:
 
-For an unchanged, previously verified setup, only Core status, workflow
-loading, `AGENTS.md`, and Skill discovery are checked. A new or changed
-Harness connection also checks prerequisites and verifies [one handoff, a
-human gate decision, and checkpoint recovery](workflows/cli.md) in a
-separate scratch project.
+1. Installs Core into `.sdd/`: `.sdd/roles/` (six native Role definitions),
+   `.sdd/commands/` (fourteen Command modules + five `implement` guides),
+   `.sdd/contracts/` (including `roles.json` and `asset-ownership.json` v2.0),
+   `.sdd/scripts/python/`, `.sdd/templates/`, `.sdd/workflows/sdd/workflow.yml`,
+   and the **sole project runtime Skill** `.sdd/skills/sdd-workflow/SKILL.md`.
+   At the same pin with no missing managed files, the installation is reused
+   without overwriting locally modified files.
+2. Resolves `agents-template` (respecting `.sdd/templates/overrides/agents-template.md`)
+   to mechanically initialize or update the managed SDD entrypoint block in
+   root `AGENTS.md`, preserving existing content. Ongoing product/system
+   governance content belongs to `sdd-architect` (`speckit.architect` /
+   `speckit.constitution`).
+3. Runs `adapt_roles.py` to generate native project Role definitions for the
+   target Harness directly from `.sdd/contracts/roles.json`, retires unmodified
+   legacy vertical Skill copies (including `sdd-tasks`), preserves custom user
+   Skills/Roles/YAML, and verifies discovery and handoff (including real
+   `role`, `mode`, and `role_evidence` reporting).
 
-The project stores its pin and engine invocation in `.sdd/core.json`.
-For a new installation, the engine is `uvx --from <pinned-source> sdd`.
-`sdd check` checks for `uv`, `uvx`, and Git. Project Skills run Python 3.11
-or newer through `uv run --no-project`, without using or changing the host
-project's Python environment. Core does not require Bash or PowerShell.
-The first invocation may download an interpreter or tool environment;
-Spec Kit does not install a command on `PATH`.
+The project stores its pin and engine invocation (`uvx --from <pinned-source> sdd`)
+in `.sdd/core.json`. Project scripts run Python 3.11+ via `uv run --no-project`,
+without modifying the host project's Python environment.
 
-## Client setup
+## Supported Harnesses & Native Role Paths
 
-Use the default global Skill directory for Codex or pass
-`--dest ~/.claude/skills` for Claude Code. On Windows use the expanded
-absolute directory for the selected client. Run `sdd-init` separately in
-each client. Verify all six workflows with `workflow list` and
-`workflow info <id>`. Check the twelve standalone Skills independently.
-The optional [project connection](workflows/scenarios.md#connect-the-client)
-covers registration, approval, a real Stop test and the manual fallback.
+| Harness | Project-level native Role path | Adapter notes |
+| --- | --- | --- |
+| Codex CLI | `.codex/agents/<role>.toml` | TOML Role definitions with optional model/reasoning settings |
+| AGY | `.agents/agents/<role>.md` | Markdown Role definitions; never fabricates unsupported reasoning-effort fields |
+| CodeBuddy | `.codebuddy/agents/<role>.md` | Markdown Role definitions with tool/permission boundaries |
+| GitHub Copilot CLI | `.github/agents/<role>.md` | Markdown Role definitions with `infer: true` and repository instruction inheritance |
+
+Run `sdd-init` separately for each Harness used on the repository. Re-running
+`sdd-init` is idempotent and produces zero duplicate registrations. See
+[scenarios, review gates, and recovery](workflows/scenarios.md) for optional
+session continuation and manual fallback.

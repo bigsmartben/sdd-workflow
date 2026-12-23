@@ -12,29 +12,41 @@ can register step types or expression functions.
   shared across concurrent workers; keep them stateless and keep run data
   in `StepContext` or the engine's persisted occurrence records.
 - `command` and `prompt` return a paused Harness request, never a subprocess.
+  No `RoleStep` or extra orchestration layer exists: built-in `speckit.*`
+  `command` steps statically validate `command` and `mode` against
+  `contracts/roles.json`, emit canonical `operation`, `role`, `mode`, and
+  `args` (never legacy `skill` dispatch), and enforce per-step `max_attempts`.
   They settle from a validated Harness outcome carrying execution status
-  (`completed` or `failed`), raw `output` text, `evidence` paths, and an
-  optional structured domain `result` (`{"outcome": "<CODE>", ...}`). Steps
-  may declare `outcomes` to require a specific set of domain outcome codes,
-  and the handoff layer rejects routing instructions disguised as domain
+  (`completed` or `failed`), real `--role`, `--mode`, and `--role-evidence`
+  from the actual Harness Role invocation (for built-in `command` steps), raw
+  `output` text, `evidence` paths, and an optional structured domain `result`
+  (`{"outcome": "<CODE>", ...}`). Steps may declare `outcomes` to require a
+  specific set of domain outcome codes, and the handoff layer rejects routing
+  instructions (including `next_role` / `target_role`) disguised as domain
   results. With `require_evidence` enabled, `evidence_optional_for` can allow
-  selected declared outcomes to settle without an artifact. `gate` prompts only in interactive mode or reads a declared verdict
-  input; `validate` executes a fixed allowlist of read-only deterministic checks
-  reusing the packaged `contract_check.py` (never arbitrary commands, script
-  paths, or dynamic check expressions). It has no external side effects, is
-  safe across concurrent workers and retries, and fails explicitly with
-  structured `violations` when a gate precondition or exit contract fails.
-  The unified built-in `workflows/sdd/workflow.yml` uses `validate` for all
-  deterministic gates. `shell` is retired and explicitly rejected on
-  validation, execution, and unfinished-run resume (completed historical runs
-  remain readable). Core must not add Harness-specific command building,
-  dispatch, or SDD business rules.
+  selected declared outcomes to settle without an artifact. `gate` prompts only
+  in interactive mode or reads a declared verdict input (zero `gate` steps are
+  permitted inside Stages 05–07 of `workflows/sdd/workflow.yml`); `validate`
+  executes a fixed allowlist of read-only deterministic checks reusing the
+  packaged `contract_check.py` (including `verify_authorization`,
+  `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
+  `cleanup_plan_check`, `engineering_governance`, `task_assignment`,
+  `task_completion`, and exit guards — never arbitrary commands, script paths,
+  or dynamic check expressions). It has no external side effects, is safe across
+  concurrent workers and retries, and fails explicitly with structured
+  `violations` when a gate precondition or exit contract fails. `shell` is
+  retired and explicitly rejected on validation, execution, and unfinished-run
+  resume (completed historical runs remain readable). Core must not add
+  Harness-specific command building, dispatch, or SDD business rules.
 - `if`, `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`
   use the execution tree for branching, iteration, scoped calls, and replay.
   `switch` supports `on_unmatched: fail` so unexpected outcomes cannot fall
   through silently. `while` and `do-while` support `on_exhausted: fail` and
-  persisted `progress_key` checks so non-converging loops terminate
-  deterministically across interruptions and resumes.
+  persisted `progress_key` checks (using canonical progress fingerprints
+  excluding round counters, timestamps, request IDs, and prose) so
+  non-converging loops terminate deterministically across interruptions and
+  resumes. Workflows may declare a finite whole-run `workflow.max_steps` budget
+  persisted in `RunState.budget` so resume never resets execution budgets.
   The engine checkpoints the bound child definition and private inputs
   before executing a call. Imported definitions are not live dependencies
   once bound. Preserve scoped results during resume.

@@ -9,50 +9,58 @@ Every command below runs through `uvx --from <pinned-source> sdd`, where
 | `workflow info <id>` | Inspect a local definition and step graph. |
 | `workflow run <id-or-yaml> --input key=value --json` | Start a new run. Repeat `--input` as needed. |
 | `workflow next <run-id> --json` | Read the next action without advancing the run. |
-| `workflow complete <run-id> --request <id> --status completed --json` | Record the current Harness result and advance. |
-| `workflow resume <run-id> --input key=value --json` | Continue a paused run or retry a failed run. |
-| `workflow status [run-id] --json` | Inspect one run or list known runs. |
+| `workflow complete <run-id> --request <id> --status completed [--role <role>] [--mode <mode>] [--role-evidence <ref>] --json` | Record the current Harness Role/prompt result and advance. |
+| `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json` | Continue a paused run (gate response or deliberate retry). |
+| `workflow status [run-id] --json` | Inspect one run (including persistent `budget`) or list known runs. |
 | `workflow definition <run-id> --json` | Read the saved definition and bound child scopes. |
 
-`next` reports `request`, `gate`, `resume`, `done`, or `none`. For a
-command request, invoke the named `skill` with `args`; for a prompt request,
-work from `prompt`. Return the exact `request_id`. Optionally attach a UTF-8
-`--output-file`, pass a structured JSON domain result with `--result <json>` or
-`--result-file <file>`, and repeat `--evidence <path>` to record evidence paths.
-The output and result files must be regular UTF-8 files (not symlinks) of at
-most 1 MiB.
+`next` reports `request`, `gate`, `resume`, `done`, or `none`. For a `command`
+request, verify `operation`, `role`, and `mode` against the fixed Command-to-Role
+mapping in `.sdd/skills/sdd-workflow/SKILL.md` (rendered from
+`contracts/roles.json`) and invoke that exact native Role with `operation`,
+`mode`, and `args` (legacy `skill` dispatch is retired). For a `prompt` request,
+follow the resolved Main Agent `prompt`. Return the exact `request_id`. For
+built-in `speckit.*` command requests, supply the actual `--role <invoked_role>`,
+`--mode <invoked_mode>`, and Harness-originated `--role-evidence <ref>` along
+with optional `--output-file`, `--result <json>` / `--result-file <file>`, and
+repeatable `--evidence <path>`. Output and result files must be regular UTF-8
+files (not symlinks) of at most 1 MiB.
 
 Execution status and domain results are separate:
 
-- `--status completed` means the Skill executed normally within its artifact
-  boundaries, even when its domain outcome reports an unmet prerequisite or
-  negative finding (such as `NEEDS_EVIDENCE`, `NEEDS_PREREQUISITES`,
-  `INFEASIBLE`, `UNRESOLVED`, `PARTIAL`, or `BLOCKED`). `--status failed` is
-  reserved for execution, tool, or protocol failures and may include
-  `--error <message>`.
+- `--status completed` means the Role executed normally within its artifact
+  and permission boundaries, even when its domain outcome reports an unmet
+  prerequisite or negative finding (such as `NEEDS_EVIDENCE`,
+  `NEEDS_PREREQUISITES`, `INFEASIBLE`, `UNRESOLVED`, `PARTIAL`, or `BLOCKED`).
+  `--status failed` is reserved for execution, tool, or protocol failures and
+  may include `--error <message>` (retries increment `attempt` up to `max_attempts`).
 - Raw `--output-file` text is always preserved verbatim in
-  `steps.<id>.output.output` for compatibility with text reports. A structured
-  domain result (`{"outcome": "<CODE>", ...}`) supplied via `--result`,
-  `--result-file`, or a JSON `--output-file` object declaring `outcome` is
-  stored at `steps.<id>.output.result`.
+  `steps.<id>.output.output`. A structured domain result
+  (`{"outcome": "<CODE>", ...}`) supplied via `--result`, `--result-file`, or a
+  JSON `--output-file` object declaring `outcome` is stored at
+  `steps.<id>.output.result`.
 - Domain results describe domain facts, gaps, or decision needs only. Routing
-  directives (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`,
-  `target_skill`, or `CALL_*` / `INVOKE_*` / `GOTO_*` / `RUN_*` outcome codes)
-  are rejected. Stale, duplicate, mismatched, or undeclared outcomes are
-  rejected without advancing the run.
+  directives (`next_skill`, `next_role`, `target_role`, `next_command`,
+  `next_step`, `dispatch`, `invoke`, `target_skill`, or `CALL_*` / `INVOKE_*` /
+  `GOTO_*` / `RUN_*` outcome codes) are rejected. Wrong-role, wrong-mode,
+  missing-role-evidence, stale, duplicate, mismatched, or undeclared outcomes
+  are rejected without advancing the run.
 - Optional shared protocol fields on `result` (`scope`, `evidence_refs`,
   `blockers`, `remaining_items`, `recovery_refs`, `progress`, `budget`,
   `side_effects`, `human_decision_state`) are type-checked by the Engine and
-  share checkpoint state across resumptions; see
-  [Scenario contracts](../reference/scenario-contracts.md).
+  share checkpoint state (`checkpoint_schema: 3`) across resumptions; see
+  [Scenario contracts](../reference/scenario-contracts.md). Whole-run
+  `workflow.max_steps` budgets persist in `RunState.budget` and never reset on
+  resume.
 
-For `review-spec`, `authorize-delivery`, `review-triage`, `review-refactor-plan`,
-and other human gates, ask the user for their decision and resume with
-`--gate-response "<gate_id>=<choice>"` when a gate ID is returned (all five
-built-in scenario workflows use `record_decisions: true` gates); custom local
-workflows using `verdict_input` use `--input <verdict_input>=<choice>`. Never
-substitute a Harness decision for the user. If the Harness restarts, read `next`
-for the same run instead of starting over.
+For `review-spec`, `authorize-delivery`, `review-bug-triage`,
+`review-refactor-plan`, `confirm-cleanup-plan`, `upstream-reentry-gate`, and
+other human gates (all strictly outside Stages 05–07), ask the user for their
+decision and resume with `--gate-response "<gate_id>=<choice>"` when a gate ID
+is returned; custom local workflows using `verdict_input` use
+`--input <verdict_input>=<choice>`. Never substitute a Harness decision for the
+user. If the Harness restarts, read `next` for the same run instead of starting
+over (pre-v3 runs are rejected read-only).
 
 ## Driver protocol
 

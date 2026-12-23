@@ -43,7 +43,9 @@
     }
   },
   "mutate_approved_v1_ownership": {
-    "actor": "sdd-specify",
+    "actor": "speckit.specify",
+    "role": "sdd-analyst",
+    "mode": "AUTHOR",
     "path": "specs/001-wrong-char-retry/v1/spec.md",
     "operation": "write",
     "asset_category": "requirement_contract",

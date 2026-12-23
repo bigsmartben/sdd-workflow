@@ -47,9 +47,15 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     def complete(request, *args):
         evd = tmp_path / "evd.txt"
         evd.write_text("fixture evidence", encoding="utf-8")
+        role_args = []
+        if request.get("kind") == "command":
+            role_args.extend(["--role", request["role"]])
+            if request.get("mode"):
+                role_args.extend(["--mode", request["mode"]])
+            role_args.extend(["--role-evidence", f"{host}:{request['role']}:{request['request_id']}"])
         return workflow(
             "complete", run, "--request", request["request_id"],
-            "--status", "completed", "--evidence", "evd.txt", *args,
+            "--status", "completed", *role_args, "--evidence", "evd.txt", *args,
         )
 
     def check_stop(request):
@@ -65,23 +71,28 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
     check_stop(start["request"])
-    auth_req = complete(start["request"], "--result", '{"outcome":"DELIVER","context_kind":"feature"}')["request"]
-    inv = complete(auth_req, "--result", json.dumps(exit_fx["auth"]))["request"]
+    # classify-goal -> deterministic verify-authorization -> authorize-delivery gate!
+    auth_gate = complete(start["request"], "--result", '{"outcome":"DELIVER","context_kind":"feature","work_kind":"DELIVER"}')["gate"]
+    assert auth_gate["step_id"].endswith("authorize-delivery")
+    rec_auth = workflow("resume", run, "--gate-response", f"{auth_gate['gate_id']}=approve")["request"]
+    inv = complete(rec_auth, "--result", json.dumps(exit_fx["auth"]))["request"]
+    assert inv["role"] == "sdd-qa" and inv["mode"] == "AUDIT"
     complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     tasks = workflow("next", run)["request"]
-    assert tasks["skill"] == "sdd-tasks"
+    assert tasks["operation"] == "speckit.tasks"
+    assert tasks["role"] == "sdd-planner"
     bind()
     check_stop(tasks)
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
     tasks_path = tmp_path / tasks_rel
     tasks_path.parent.mkdir(parents=True, exist_ok=True)
     tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
-    assign_req = complete(tasks, "--result", '{"outcome":"TASKS_READY"}')["request"]
-    implement = complete(assign_req, "--result", json.dumps({
-        "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
-        "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "DELIVER",
-    }))["request"]
-    assert implement["skill"] == "sdd-implement"
+    qa_review = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
+    assert qa_review["role"] == "sdd-qa" and qa_review["mode"] == "TASK_REVIEW"
+    # Deterministic compute_task_assignment runs automatically after qa-task-review!
+    implement = complete(qa_review, "--result", '{"outcome":"PASS"}')["request"]
+    assert implement["operation"] == "speckit.implement"
+    assert implement["role"] == "sdd-implement"
     check_stop(implement)
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
@@ -104,23 +115,27 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         "product_version": "1.0.0", "evidence_records": [evd_rel],
     }))["request"]
     assert verify["step_id"].split(":")[-1] == "verify-deliverable"
+    assert verify["role"] == "sdd-qa" and verify["mode"] == "VERIFY"
     converge = complete(verify, "--result", json.dumps(exit_fx["deliverable"]))["request"]
-    assert converge["skill"] == "sdd-converge"
+    assert converge["operation"] == "speckit.converge" and converge["role"] == "sdd-qa" and converge["mode"] == "AUDIT"
     handoff = complete(converge, "--result", json.dumps(exit_fx["converge"]))["request"]
     assert handoff["step_id"].split(":")[-1] == "handoff-acceptance"
-    eval_req = workflow(
+    # Deterministic validate-deliver-exit and evaluate-cycle settle the run automatically!
+    done = workflow(
         "complete", run, "--request", handoff["request_id"], "--status", "completed",
         "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]),
-    )["request"]
-    assert complete(eval_req, "--result", '{"outcome":"READY_FOR_ACCEPTANCE","round":1,"progress":{"step":"done"}}')["status"] == "completed"
+    )
+    assert done["status"] == "completed"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 
     rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
     spec_req = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["request"]
-    consistency = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
-    gate = complete(consistency, "--result", '{"outcome":"READY_FOR_REVIEW"}')["gate"]
+    chk_design = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
+    qa_spec = complete(chk_design, "--result", '{"outcome":"CHECKLIST_READY"}')["request"]
+    chk_rec = complete(qa_spec, "--result", '{"outcome":"PASS"}')["request"]
+    gate = complete(chk_rec, "--result", '{"outcome":"REVIEW_RECORDED"}')["gate"]
     bind()
     assert workflow("resume", run, "--gate-response", f"{gate['gate_id']}=reject",
                     code=1)["status"] == "aborted"

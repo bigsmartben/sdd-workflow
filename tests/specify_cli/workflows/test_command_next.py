@@ -32,18 +32,29 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         outcome = "SPECIFY"
     elif base.startswith("specify"):
         outcome = "DRAFT_READY"
-    elif base.startswith("check-consistency"):
-        outcome = "READY_FOR_REVIEW"
+    elif base.startswith("qa-checklist-design"):
+        outcome = "CHECKLIST_READY"
+    elif base.startswith("qa-spec-review"):
+        outcome = "PASS"
+    elif base.startswith("qa-checklist-record"):
+        outcome = "REVIEW_RECORDED"
     elif base.startswith("finalize-review"):
         outcome = "CONTRACT_APPROVED"
     else:
-        outcome = "READY_FOR_REVIEW"
+        outcome = "PASS"
     (project_dir / "evd.txt").write_text("fixture evidence", encoding="utf-8")
+    role_args: list[str] = []
+    if request.get("kind") == "command":
+        role_args.extend(["--role", request["role"]])
+        if request.get("mode"):
+            role_args.extend(["--mode", request["mode"]])
+        role_args.extend(["--role-evidence", f"harness:{request['role']}:{request['request_id']}"])
     result = _invoke(
         project_dir,
         [
             "workflow", "complete", run_id, "--request", request["request_id"],
-            "--status", "completed", "--evidence", "evd.txt", "--result", json.dumps({"outcome": outcome}), "--json",
+            "--status", "completed", *role_args, "--evidence", "evd.txt",
+            "--result", json.dumps({"outcome": outcome}), "--json",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -70,7 +81,14 @@ def test_interrupted_harness_continues_from_next(project_dir):
             assert action["request"] == run.get("request") or run.get("request") is None
             run = _complete(project_dir, run_id, action["request"])
         elif action["type"] == "gate":
-            assert action["gate"]["options"] == ["approve", "request-changes", "defer", "abandon", "reject"]
+            assert action["gate"]["options"] == [
+                "approve",
+                "approve-and-authorize",
+                "request-changes",
+                "defer",
+                "abandon",
+                "reject",
+            ]
             gate_id = action["gate"]["gate_id"]
             run = json.loads(
                 _invoke(
@@ -83,7 +101,8 @@ def test_interrupted_harness_continues_from_next(project_dir):
             )
         else:
             break
-    assert seen == ["request", "request", "request", "gate", "request", "done"]
+    # classify-goal -> specify -> qa-checklist-design -> qa-spec-review -> qa-checklist-record -> review-spec gate -> finalize-review -> done
+    assert seen == ["request", "request", "request", "request", "request", "gate", "request", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

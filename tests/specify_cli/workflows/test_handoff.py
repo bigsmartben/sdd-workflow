@@ -58,21 +58,23 @@ def _state_file(project_dir: Path, run_id: str) -> Path:
 
 
 class TestHandoffStep:
-    def test_skill_names_preserve_other_command_namespaces(self):
+    def test_role_names_resolve_from_registry_and_preserve_custom_namespaces(self):
         context = StepContext(run_id="r1")
         core = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
-            operation="speckit.tasks",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN",
         )
         other = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
             operation="custom.tasks",
         )
         assert core.output["request"]["operation"] == "speckit.tasks"
-        assert core.output["request"]["skill"] == "sdd-tasks"
-        assert other.output["request"]["skill"] == "custom-tasks"
+        assert core.output["request"]["role"] == "sdd-planner"
+        assert core.output["request"]["mode"] == "PLAN"
+        assert "skill" not in core.output["request"]
+        assert other.output["request"]["role"] == "custom-tasks"
 
-    def test_legacy_skill_name_is_not_reused_as_pending_request(self):
+    def test_legacy_skill_request_is_not_reused_as_pending_request(self):
         context = StepContext(run_id="r1")
         previous = {
             "request_id": "original",
@@ -80,22 +82,24 @@ class TestHandoffStep:
             "step_id": "t",
             "kind": "command",
             "operation": "speckit.tasks",
-            "skill": "speckit-tasks",
+            "skill": "sdd-tasks",
             "args": "a",
             "attempt": 1,
         }
         reissued = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         assert reissued.output["request"]["request_id"] != previous["request_id"]
-        assert reissued.output["request"]["skill"] == "sdd-tasks"
+        assert reissued.output["request"]["role"] == "sdd-planner"
+        assert reissued.output["request"]["mode"] == "PLAN"
+        assert "skill" not in reissued.output["request"]
 
         same = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": reissued.output["request"], "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         assert same.output["request"] == reissued.output["request"]
 
@@ -210,7 +214,9 @@ class TestEngineHandoff:
         request = pending_request(state)
         assert request["kind"] == "command"
         assert request["operation"] == "speckit.specify"
-        assert request["skill"] == "sdd-specify"
+        assert request["role"] == "sdd-analyst"
+        assert request["mode"] == "AUTHOR"
+        assert "skill" not in request
         assert request["args"] == "build it"
         assert request["attempt"] == 1
         assert request["run_id"] == state.run_id

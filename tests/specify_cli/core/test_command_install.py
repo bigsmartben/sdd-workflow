@@ -25,7 +25,10 @@ def test_install_json_result(tmp_path: Path) -> None:
     assert payload["ok"] is True
     assert payload["source"] == SOURCE
     assert payload["script"] == "py"
-    assert ".sdd/skills/sdd-tasks/SKILL.md" in payload["written"]
+    assert ".sdd/commands/tasks.md" in payload["written"]
+    assert ".sdd/roles/sdd-planner.md" in payload["written"]
+    assert ".sdd/skills/sdd-workflow/SKILL.md" in payload["written"]
+    assert ".sdd/skills/sdd-tasks/SKILL.md" not in payload["written"]
 
 
 def test_install_defaults_to_current_directory(
@@ -60,7 +63,10 @@ def test_core_uses_sdd_without_accessing_old_project_directory(
     installed = runner.invoke(app, ["core", "install", "--source", SOURCE, "--json"])
     assert installed.exit_code == 0, installed.output
     written = json.loads(installed.stdout)["written"]
-    assert ".sdd/skills/sdd-tasks/SKILL.md" in written
+    assert ".sdd/commands/tasks.md" in written
+    assert ".sdd/roles/sdd-planner.md" in written
+    assert ".sdd/skills/sdd-workflow/SKILL.md" in written
+    assert ".sdd/skills/sdd-tasks/SKILL.md" not in written
     assert (tmp_path / ".sdd" / "core.json").is_file()
 
     workflows = runner.invoke(app, ["workflow", "list"])

@@ -37,6 +37,12 @@ def fixture(files, case):
     if is_deliver:
         files.write_text("contract.md", "spec")
         facts["artifacts"]["contract"] = "contract.md"
+    role_by_step = {
+        "specify": "sdd-analyst",
+        "tasks": "sdd-planner",
+        "implement": "sdd-implement",
+        "converge": "sdd-qa",
+    }
     for step in step_names:
         path = step + ".md"
         files.write_text(path, step)
@@ -46,7 +52,8 @@ def fixture(files, case):
             "status": "completed",
             "output": {"status": "completed", "exit_code": 0, "evidence": [path],
                        "request": {"request_id": step + "-id", "step_id": step,
-                                   "run_id": "r1", "skill": "sdd-" + step}},
+                                   "run_id": "r1", "operation": "speckit." + step,
+                                   "role": role_by_step[step]}},
         }
     if is_deliver:
         steps["authorize-delivery"] = {"output": {"choice": "approve"}}

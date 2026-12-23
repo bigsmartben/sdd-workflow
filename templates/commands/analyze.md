@@ -1,6 +1,6 @@
 ---
-description: Analyze consistency and complete traceability across the frozen Specify contract and tasks.md.
-script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks
+description: Independent read-only QA review of draft specifications (SPEC_REVIEW, no tasks.md required) and post-planning task coverage and traceability (TASK_REVIEW).
+script: scripts/python/check_prerequisites.py --json --require-spec --include-tasks
 ---
 
 ## User Input
@@ -11,30 +11,33 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Goal
+## Role, Modes & Goal
 
-Identify inconsistencies, duplications, ambiguities, and traceability gaps across
-`spec.md`, `prototype.html`, `uat.md`, and `tasks.md` before
-implementation. This command MUST run only after `__SPECKIT_COMMAND_TASKS__`
-has successfully produced a complete `tasks.md`.
+Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes strictly read-only in one of two explicit modes:
+
+- **`SPEC_REVIEW` (pre-freeze, zero `tasks.md` required)**:
+  - Audits draft `spec.md`, applicable `prototype.html`, expectation-only `uat.md`, refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, delivery obligation coverage, and verification design before human review and freeze.
+  - Does **not** require `tasks.md` and never turns non-Feature work packages into Feature contracts.
+- **`TASK_REVIEW` (post-planning, requires `tasks.md`)**:
+  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `spec.md`, `prototype.html`, `uat.md`, and `tasks.md` (or non-Feature work packages and `tasks.md`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
 
 ## Operating Constraints
 
-**STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
+**STRICTLY READ-ONLY**: Do **not** modify any files (including checklists, specs, tasks, code, or tests). Output a structured analysis report and domain result (`PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or `BLOCKED`). Recording version-bound checklist pass/fail status belongs to `__SPECKIT_COMMAND_CHECKLIST__` (`RECORD_REVIEW`).
 
 Supports Feature contracts as well as non-Feature contexts via
 `--refactor-package <path>`, `--explore-dir <tests/explore/EXP-###-slug>`, or
-`--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}`. Non-Feature
+`--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}` (add `--require-tasks` in `TASK_REVIEW`). Non-Feature
 checks never touch `.sdd/feature.json` and enforce strict `Refs` vs `Depends`
 separation (`UAT-###`/`F-###`/findings belong in `Refs:`, never `Depends:`),
-sole `sdd-tasks` graph ownership (no `sdd-converge` writes), zero new `[UAT]`
+sole `sdd-planner` (`__SPECKIT_COMMAND_TASKS__`) graph ownership (no `__SPECKIT_COMMAND_CONVERGE__` writes), zero new `[UAT]`
 tasks, and experiment isolation (`tests/explore/`, `ci_discovery: excluded`,
 zero reverse imports).
 
 **Constitution Authority**: The project constitution (`.sdd/memory/constitution.md`)
 is **non-negotiable** within this analysis scope. Constitution conflicts are
-automatically CRITICAL and require adjustment at the owner phase: Specify for
-contract conflicts or Task for work-package gaps. Never dilute, reinterpret, or
+automatically CRITICAL and require adjustment at the owner phase: Analyst/Architect for
+contract/governance conflicts or Planner for work-package gaps. Never dilute, reinterpret, or
 silently ignore a principle.
 
 ## Execution Steps

@@ -73,7 +73,7 @@ steps:
       args: "{{ inputs.spec }}"
 
   - id: step-two
-    command: speckit.plan
+    command: speckit.tasks
     input:
       args: "{{ steps.step-one.output.command }}"
 """
@@ -4571,7 +4571,7 @@ steps:
         command: speckit.specify
     else:
       - id: nested-b
-        command: speckit.plan
+        command: speckit.tasks
 """)
         errors = validate_workflow(definition)
         assert errors == []

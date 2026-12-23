@@ -10,6 +10,18 @@ See [archived Epic #36 / #43 five-scenario acceptance record](archive/epic-36-ac
 for the historical five-scenario cutover, `AC-01`..`AC-13`, and `E2E-01`..`E2E-07` status matrix
 (including truthfully `UNVERIFIED` Windows/macOS and live Harness items).
 
+## Issue #84 Role-Based SDD Acceptance & Live Harness Status
+
+Implementation baseline: `main @ 78be0c10cbef25f7f69d8856423901a6da741192` on branch
+`feat/84-unified-role-based-sdd` (`checkpoint_schema: 3`, 6 native Roles, 14 Command modules,
+5 on-demand `implement` guides, sole runtime project Skill `sdd-workflow`).
+
+| Category | Status | Evidence & Notes |
+| --- | --- | --- |
+| Automated Core / Contract / Workflow / Adapter / Wheel / Lint Verification | **VERIFIED (Local `.venv`)** | Full `pytest` suite, `SPECKIT_TEST_WHEEL=1` wheel packaging check, `ruff`, `check_file_helper_migration.py`, `tests/workflows/test_issue84_role_based_sdd.py` (Sections 9, 10 E2E-01..08 via WorkflowEngine driver, and Section 11 NFRs), and `adapt_roles.py` checks across all four Harness targets (`codex`, `agy`, `codebuddy`, `copilot`). |
+| Native Harness CLI Live Invocation (`codex`, `agy`, `codebuddy`, `copilot`) | **UNVERIFIED (Blocked in Linux Devbox VM)** | None of `codex`, `agy`, `codebuddy`, or `copilot` CLIs are installed in this execution VM (`which` returned exit 1 for all four). Config generation and `adapt_roles.py` checks do **not** count as live Harness invocation evidence; real CLI discovery, named Role invocation, governance-instruction inheritance, and `request_id` correlation remain required on an environment with those CLIs installed and authenticated. |
+| Section 11.2 Token Cost & Caching Comparison (E2E-01 / E2E-03 vs Baseline) | **UNMEASURED (Blocked by Missing Live Harness CLIs)** | Per NFR-06 and Section 11.2, no simulated or zeroed token figures are fabricated. Actual deduplicated input/output/cached token counts, session creation vs. reuse counts, and percentage deltas (`<=20%` E2E-03 / `<=30%` E2E-01 targets) must be collected during live native Harness acceptance. |
+
 ## Directory layout
 
 - **Active open-issue evidence** (retained for open issues `#17`, `#20`, `#21`, `#24`, `#25`):

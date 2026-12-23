@@ -85,6 +85,7 @@ class WorkflowDefinition:
         self.version: str = workflow.get("version", "0.0.0")
         self.author: str = workflow.get("author", "")
         self.description: str = workflow.get("description", "")
+        self.max_steps: Any = workflow.get("max_steps")
         self.schema_version: str = data.get("schema_version", "1.0")
 
         # Advisory Spec Kit version requirement.
@@ -230,6 +231,14 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
         )
 
     errors.extend(_removed_workflow_fields(definition))
+    if definition.max_steps is not None and (
+        isinstance(definition.max_steps, bool)
+        or not isinstance(definition.max_steps, int)
+        or definition.max_steps < 1
+    ):
+        errors.append(
+            f"'workflow.max_steps' must be a positive integer, got {definition.max_steps!r}."
+        )
 
     # -- Inputs -----------------------------------------------------------
     if not isinstance(definition.inputs, dict):
@@ -537,7 +546,7 @@ def _validate_steps(
 
 # -- Run State Persistence ------------------------------------------------
 
-CHECKPOINT_SCHEMA = 2
+CHECKPOINT_SCHEMA = 3
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
 
 
@@ -756,6 +765,7 @@ class RunState:
         self.step_results: dict[str, dict[str, Any]] = {}
         self.execution: dict[str, Any] | None = None
         self.recovery: dict[str, Any] | None = None
+        self.budget: dict[str, Any] = {"steps_executed": 0, "max_steps": None}
         self._checkpoint_failed = False
         # The exception this process just recorded as the run's failure (never
         # persisted), so the CLI can tell it apart from an older failure.
@@ -867,6 +877,7 @@ class RunState:
                 state_data["execution"] = self.execution
             if self.recovery is not None:
                 state_data["recovery"] = self.recovery
+            state_data["budget"] = dict(self.budget)
             try:
                 self._atomic_write_json(runs_dir / "state.json", state_data)
                 self._atomic_write_json(runs_dir / "inputs.json", {"inputs": self.inputs})
@@ -1034,6 +1045,19 @@ class RunState:
             from ._recovery import validate_recovery_state
 
             state.recovery = validate_recovery_state(state_data["recovery"])
+        if "budget" in state_data:
+            raw_budget = state_data["budget"]
+            if not isinstance(raw_budget, dict):
+                raise ValueError("Invalid run state: 'budget' must be a JSON object")
+            steps_exec = raw_budget.get("steps_executed", 0)
+            max_steps = raw_budget.get("max_steps")
+            if isinstance(steps_exec, bool) or not isinstance(steps_exec, int) or steps_exec < 0:
+                raise ValueError("Invalid run state: 'budget.steps_executed' must be a non-negative integer")
+            if max_steps is not None and (
+                isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1
+            ):
+                raise ValueError("Invalid run state: 'budget.max_steps' must be a positive integer or null")
+            state.budget = {"steps_executed": steps_exec, "max_steps": max_steps}
 
         inputs_path = runs_dir / "inputs.json"
         if "inputs" not in state_data and inputs_path.exists():
@@ -1259,6 +1283,8 @@ class WorkflowEngine:
                 self._execution_state.set(state)
                 state.inputs = resolved_inputs
                 state.workflow_dir = workflow_dir
+                if isinstance(definition.max_steps, int) and not isinstance(definition.max_steps, bool) and definition.max_steps >= 1:
+                    state.budget = {"steps_executed": 0, "max_steps": definition.max_steps}
                 state.status = RunStatus.RUNNING
                 state.save()
 

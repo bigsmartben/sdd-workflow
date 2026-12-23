@@ -179,6 +179,8 @@
             "next_skill": false,
             "next_command": false,
             "next_step": false,
+            "next_role": false,
+            "target_role": false,
             "dispatch": false,
             "invoke": false,
             "target_skill": false
@@ -186,6 +188,21 @@
           "additionalProperties": true
         }
       ]
+    },
+    "invoked_role": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Native Role actually invoked by the Harness (`--role`), validated against `request.role`."
+    },
+    "invoked_mode": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Controlled operation mode executed (`--mode`), validated against `request.mode`."
+    },
+    "role_evidence": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Harness-produced Role invocation provenance reference (`--role-evidence`), never self-claimed model prose."
     }
   },
   "additionalProperties": false

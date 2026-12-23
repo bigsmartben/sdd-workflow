@@ -350,8 +350,10 @@ def resolve_template_content(template_name: str, repo_root: Path) -> str | None:
 
 
 def format_speckit_command(command_name: str, repo_root: Path | None = None) -> str:
-    """Return the neutral Skill name (``sdd-<name>``) for a Spec Kit command."""
+    """Return the canonical Spec Kit operation ID (``speckit.<name>``) for a command."""
     name = command_name.lstrip("/")
     if name.startswith(("speckit.", "speckit-")):
         name = name[len("speckit.") :]
-    return f"sdd-{name.replace('.', '-')}"
+    elif name.startswith("sdd-"):
+        name = name[len("sdd-") :]
+    return f"speckit.{name.replace('-', '.')}"

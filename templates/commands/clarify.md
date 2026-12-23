@@ -13,9 +13,9 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-Goal: Detect and reduce ambiguity or missing decision points in the active feature specification and record the clarifications directly in the spec file.
+Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points across active editable draft specifications (all Requirement Types) and record confirmed clarifications directly in the editable draft without mutating any `APPROVED` revision or touching `.sdd/memory/domain.md`. When a clarification requires regenerating `prototype.html` or `uat.md`, return the clarification summary so `__SPECKIT_COMMAND_SPECIFY__` synchronizes those artifacts.
 
-Note: This clarification workflow is expected to run (and be completed) BEFORE invoking `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
+Note: This clarification runs BEFORE `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
 
 Execution steps:
 

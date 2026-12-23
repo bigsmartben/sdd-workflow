@@ -192,4 +192,5 @@ run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
 - Three dimensions remain separate (`NOT_REPRODUCED` != nature class;
   `SPEC_CONFORMING` != `FIX`).
 - Only verified human `DEC-### FIX_AUTHORIZATION` authorizes repairs, and all
-  authorized repairs enter `sdd-tasks` → `sdd-implement` (no `DIRECT_FIX`).
+  authorized repairs enter `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`) →
+  `__SPECKIT_COMMAND_IMPLEMENT__` (`sdd-implement`) with zero `DIRECT_FIX` bypass.

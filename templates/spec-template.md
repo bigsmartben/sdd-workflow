@@ -13,6 +13,22 @@
 
 **Input**: User description: "$ARGUMENTS"
 
+**Requirement Type(s)**: [ARCHITECTURE/GOVERNANCE | FEATURE | BUGFIX | REFACTOR | RESEARCH | PROTOTYPE | DEMO]
+
+## Requirement Summary & Delivery Obligations *(mandatory)*
+
+- **Background**: [Business or system context prompting this requirement]
+- **Goal**: [Primary desired outcome in user or system terms]
+- **Current Problem**: [Observed gap, pain point, or baseline limitation]
+- **Scope / Out of Scope**: [Explicitly included scope and concrete exclusions]
+- **Constraints**: [Applicable Constitution principles, delivery phase, upper-tier architecture constraints, or external limits]
+- **Expected Outcome**: [Observable, verifiable end state]
+- **Open Items**: [Unresolved questions or `None`]
+
+| Obligation ID | Kind | Conditionality | Source & Revision | Deliverable | Completion & Verification Criteria | Authorization & Exclusions |
+|---------------|------|----------------|-------------------|-------------|------------------------------------|----------------------------|
+| [OBL-001] | [SPEC / FEATURE / BUGFIX / RESEARCH / DEMO / REFACTOR / GOVERNANCE] | [UNCONDITIONAL / CONDITIONAL / UNAUTHORIZED] | [ID / v1] | [Expected output or capability] | [Observable pass criteria and verification layers] | [Authorized scope or exclusions] |
+
 ## Prototype Contract *(mandatory)*
 
 <!-- Keep the heading and field labels exactly as written. Choose one value.

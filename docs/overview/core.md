@@ -1,17 +1,26 @@
 # Core assets
 
-Core includes thirteen atomic Skills and the unified generated workflow entry
-Skill (`sdd-workflow`, backed by `.sdd/workflows/sdd/workflow.yml` with entry
-input `goal`) under `.sdd/skills/`, on-demand implementation guides under
-`.sdd/skills/sdd-implement/guides/`, templates under `.sdd/templates/`, JSON
-contract schemas under `.sdd/contracts/`, Python project scripts under
-`.sdd/scripts/python/`, and the bundled `sdd` workflow definition under
-`.sdd/workflows/`. Projects can provide template overrides under
-`.sdd/templates/overrides/`. No other template layers are used.
+Core installs the following Harness-neutral assets under `.sdd/`:
 
-The installer tracks managed files by hash; use `core status --json` to
-inspect modified or missing files. Install and uninstall preserve modified
-files by default. The project owns its root `AGENTS.md` (initialized or
-merged by `sdd-init` from `agents-template.md`), and the Harness owns its
-own copies or links, bridge configuration, and permissions; Core does not
-manage them.
+- **Sole project runtime Skill** (`.sdd/skills/sdd-workflow/SKILL.md`): rendered
+  from `workflows/entry.md`, `workflows/sdd/workflow.yml`, and the
+  Command-to-Role mapping in `contracts/roles.json` (`workflow.id: sdd`,
+  `entry_input: goal`). Legacy vertical Skills (including `sdd-tasks`) are
+  retired and no longer distributed.
+- **Six native Role definitions** (`.sdd/roles/`): `sdd-analyst`,
+  `sdd-architect`, `sdd-planner`, `sdd-implement`, `sdd-qa`, and `sdd-cleanup`.
+- **Fourteen on-demand Command modules & five Guides** (`.sdd/commands/` and
+  `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`):
+  loaded on demand by their owning Role rather than registered as separate
+  Skills.
+- **Contracts, templates, Python scripts, and workflow definition**:
+  `.sdd/contracts/` (including `roles.json` and `asset-ownership.json` v2.0),
+  `.sdd/templates/` (with project overrides under `.sdd/templates/overrides/`),
+  `.sdd/scripts/python/`, and `.sdd/workflows/sdd/workflow.yml`.
+
+The installer tracks managed files by SHA-256 hash; use `core status --json` to
+inspect modified, missing, or pre-v3 `legacy_runs`. Install and uninstall
+preserve user-modified files by default. The project owns its root `AGENTS.md`
+(mechanically initialized or merged by `sdd-init` from `agents-template.md`;
+governed ongoing by `sdd-architect`), and `sdd-init` generates native Harness
+Role configurations outside Core.

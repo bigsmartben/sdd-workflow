@@ -15,11 +15,12 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PREFIX = "specify_cli/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
-SKILLS = {
-    f"sdd-{name}" for name in (
-        "align", "analyze", "bug", "checklist", "clarify", "cleanup", "constitution", "converge",
-        "implement", "refactor", "research", "specify", "tasks",
-    )
+COMMANDS = {
+    "align", "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
+    "constitution", "converge", "implement", "refactor", "research", "specify", "tasks",
+}
+ROLES = {
+    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implement", "sdd-planner", "sdd-qa",
 }
 
 pytestmark = pytest.mark.skipif(
@@ -72,6 +73,7 @@ def test_wheel_contains_only_core(wheel):
         "contracts/evidence-record.schema.json",
         "contracts/human-decision.schema.json",
         "contracts/requirement-contract.schema.json",
+        "contracts/roles.json",
         "contracts/scenario-state.schema.json",
         "contracts/step-outcome.schema.json",
         "contracts/step-request.schema.json",
@@ -87,13 +89,16 @@ def test_wheel_contains_only_core(wheel):
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
-        f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
+        f"commands/{name}.md" for name in COMMANDS
     } | {
         f"commands/implement/guides/{guide}.md"
         for guide in ("bugfix", "demo", "feature", "refactor", "research")
     }
     assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
-        "skills/sdd-init/SKILL.md", "skills/sdd-init/guard.py", "skills/sdd-init/verify.py",
+        "skills/sdd-init/SKILL.md",
+        "skills/sdd-init/adapt_roles.py",
+        "skills/sdd-init/guard.py",
+        "skills/sdd-init/verify.py",
     }
     assert "templates/agents-template.md" in assets
     assert "templates/acceptance-template.md" in assets
@@ -134,6 +139,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert list(project.iterdir()) == []
     init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
     assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
+    assert (global_skills / "sdd-init/adapt_roles.py").is_file()
     assert (global_skills / "sdd-init/verify.py").is_file()
     assert (global_skills / "sdd-init/guard.py").is_file()
 
@@ -151,12 +157,13 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         project / ".sdd" / "templates" / "agents-template.md"
     ).read_text(encoding="utf-8")
     assert "__SPECKIT_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
-    assert "sdd-constitution" in agents_result["TEMPLATE_CONTENT"]
-    align = (project / ".sdd" / "skills" / "sdd-align" / "SKILL.md").read_text(encoding="utf-8")
+    assert "sdd-architect" in agents_result["TEMPLATE_CONTENT"]
+    assert "sdd-tasks" not in agents_result["TEMPLATE_CONTENT"]
+    align = (project / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+align-template --json)`", align)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
     assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "align-template.md").read_text(encoding="utf-8")
-    research = (project / ".sdd" / "skills" / "sdd-research" / "SKILL.md").read_text(encoding="utf-8")
+    research = (project / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
     research_cmd, = re.findall(r"`([^`\n]+research-system-template --json)`", research)
     for template_name in ("research-system-template", "research-module-template", "research-tech-template"):
         cmd = research_cmd.replace("research-system-template", template_name)
@@ -164,35 +171,47 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         assert resolved["TEMPLATE_CONTENT"] == (
             project / ".sdd" / "templates" / f"{template_name}.md"
         ).read_text(encoding="utf-8")
+    assert (project / ".sdd" / "contracts" / "roles.json").is_file()
     assert (project / ".sdd" / "contracts" / "asset-ownership.json").is_file()
     assert "validate-contract" in run(
         "uv", "run", "--no-project", "--python", ">=3.11", "python", "-X", "utf8",
         ".sdd/scripts/python/contract_check.py", "--help", cwd=project, env=env,
     )
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
-    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
-        "sdd-workflow",
-    }
+    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == {"sdd-workflow"}
+    assert {p.stem for p in (project / ".sdd" / "roles").glob("*.md")} == ROLES
+    assert {p.stem for p in (project / ".sdd" / "commands").glob("*.md")} == COMMANDS
     for guide in ("bugfix", "demo", "feature", "refactor", "research"):
-        assert (project / ".sdd" / "skills" / "sdd-implement" / "guides" / f"{guide}.md").is_file()
+        assert (project / ".sdd" / "commands" / "implement" / "guides" / f"{guide}.md").is_file()
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
+
     start = engine("workflow", "run", "sdd", "--input", "goal=Verify a local delivery")
     run_id = start["run_id"]
 
     def next_action():
         return engine("workflow", "next", run_id)
 
-    def complete_req(expected_skill_or_step, *args, status="completed", expected=0):
+    def complete_req(expected_step, *args, status="completed", expected=0):
         action = next_action()
-        assert action["type"] == "request"
+        assert action["type"] == "request", action
         request = action["request"]
-        if expected_skill_or_step.startswith("sdd-"):
-            assert request["skill"] == expected_skill_or_step
-        else:
-            assert re.sub(r":\d+$", "", request["step_id"]).split(":")[-1] == expected_skill_or_step
-        return engine("workflow", "complete", run_id, "--request", request["request_id"],
-                      "--status", status, *args, expected=expected)
+        assert re.sub(r":\d+$", "", request["step_id"]).split(":")[-1] == expected_step
+        role_flags = []
+        if request["kind"] == "command":
+            role_flags = [
+                "--role", request["role"],
+                "--mode", request["mode"],
+                "--role-evidence", f"native:{request['role']}:{request['request_id']}",
+            ]
+        return engine(
+            "workflow", "complete", run_id,
+            "--request", request["request_id"],
+            "--status", status,
+            *role_flags,
+            *args,
+            expected=expected,
+        )
 
     upgraded_pin = PIN.rsplit("@", 1)[0] + "@" + "a" * 40
     assert engine("core", "install", "--source", upgraded_pin)["source"] == upgraded_pin
@@ -201,64 +220,69 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert next_action()["request"] == start["request"]
     evd_file = project / "wheel-evidence.txt"
     evd_file.write_text("Verified prereq.", encoding="utf-8")
-    complete_req("classify-goal", "--evidence", evd_file.name, "--result", '{"outcome":"DELIVER","context_kind":"feature"}')
-    first_gate = complete_req("verify-authorization", "--evidence", evd_file.name,
-                              "--result", '{"outcome":"NEEDS_AUTHORIZATION"}')
+
+    # Classify -> deterministic verify-authorization pauses at authorize-delivery gate
+    first_gate = complete_req(
+        "classify-goal", "--evidence", evd_file.name, "--result", '{"outcome":"DELIVER","context_kind":"feature"}',
+    )
     assert first_gate["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
     assert next_action()["type"] == "gate"
+
     from tests.workflows._exit_fixtures import stage_deliver_exit
 
     exit_fx = stage_deliver_exit(project)
     engine("workflow", "resume", run_id, "--gate-response", f"{first_gate['gate']['gate_id']}=approve")
     complete_req("record-authorization", "--evidence", evd_file.name, "--result", json.dumps(exit_fx["auth"]))
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
-    assert next_action()["request"]["skill"] == "sdd-tasks"
+
+    # Next step is Planner (speckit.tasks -> sdd-planner)
+    task_request = next_action()["request"]
+    assert task_request["role"] == "sdd-planner" and task_request["operation"] == "speckit.tasks"
     state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
+    # Stale request_id rejected without mutating checkpoint
     run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
         "--request", start["request"]["request_id"], "--status", "completed", "--json",
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
-    task_request = next_action()["request"]
-    failure = complete_req("sdd-tasks", "--error", "Harness interrupted",
-                           status="failed", expected=1)
+
+    # Failed step retry increments attempt and generates new request_id
+    failure = complete_req("tasks", "--error", "Harness interrupted", status="failed", expected=1)
     assert failure["status"] == "failed"
     assert next_action()["type"] == "resume"
     resumed = engine("workflow", "resume", run_id)["request"]
     assert resumed["request_id"] != task_request["request_id"]
     assert resumed["attempt"] == task_request["attempt"] + 1
+
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
-    complete_req("sdd-tasks", "--output-file", str(evidence), "--evidence", evidence.name,
-                 "--result", '{"outcome":"TASKS_READY"}')
-    assign_res = {
-        "outcome": "TASKS_ASSIGNED",
-        "tasks_path": tasks_rel,
-        "assigned_tasks": ["T001"],
-        "excluded_tasks": [],
-        "work_kind": "DELIVER",
-    }
-    complete_req("assign-tasks", "--evidence", evidence.name, "--result", json.dumps(assign_res))
+    tasks_file.write_text(
+        "# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
+        encoding="utf-8",
+    )
+    complete_req(
+        "tasks", "--output-file", str(evidence), "--evidence", evidence.name,
+        "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}),
+    )
+    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implement!
+    complete_req("qa-task-review", "--evidence", evidence.name, "--result", '{"outcome":"PASS"}')
+
     initial_implement = next_action()["request"]
+    assert initial_implement["role"] == "sdd-implement" and initial_implement["operation"] == "speckit.implement"
     checkpoint = state.read_bytes()
+    # Missing --role/--mode/--role-evidence/--evidence rejected without mutating checkpoint
     run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
         "--request", initial_implement["request_id"], "--status", "completed", "--json",
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
-    paused = complete_req("sdd-implement", "--evidence", evidence.name, "--result", json.dumps({
-        "outcome": "NEEDS_DECISION",
-        "question": "Proceed despite unchecked checklist items?",
-        "options": ["approve", "reject"],
-    }))
-    gate_id = paused["gate"]["gate_id"]
-    approved = engine("workflow", "resume", run_id, "--gate-response", f"{gate_id}=approve")
-    assert next_action()["request"] == approved["request"]
-    assert 'Recorded decision: "approve"' in approved["request"]["args"]
-    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+
+    tasks_file.write_text(
+        "# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
+        encoding="utf-8",
+    )
     evd_json_rel = "specs/001-wrong-char-retry/v1/EVD-999.json"
     (project / evd_json_rel).write_text(json.dumps({
         "schema_version": "1.0",
@@ -274,31 +298,32 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
         "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
     }), encoding="utf-8")
-    complete_req("sdd-implement", "--evidence", evd_json_rel, "--result", json.dumps({
+    complete_req("implement", "--evidence", evd_json_rel, "--result", json.dumps({
         "outcome": "COMPLETE",
         "completed_tasks": ["T001"],
         "product_version": "1.0.0",
         "evidence_records": [evd_json_rel],
     }))
     complete_req("verify-deliverable", "--evidence", evidence.name, "--result", json.dumps(exit_fx["deliverable"]))
-    complete_req("sdd-converge", "--evidence", evidence.name, "--result", json.dumps(exit_fx["converge"]))
-    complete_req("handoff-acceptance", "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]))
-    assert complete_req(
-        "evaluate-cycle", "--evidence", evidence.name,
-        "--result", '{"outcome":"READY_FOR_ACCEPTANCE","round":1,"progress":{"step":"done"}}',
-    )["status"] == "completed"
+    complete_req("converge", "--evidence", evidence.name, "--result", json.dumps(exit_fx["converge"]))
+    done = complete_req("handoff-acceptance", "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]))
+    assert done["status"] == "completed"
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "sdd"
 
+    # Declined authorization aborts cleanly
     declined = engine("workflow", "run", "sdd", "--input", "goal=Decline this feature")
     run_id = declined["run_id"]
-    engine("workflow", "complete", run_id, "--request", declined["request"]["request_id"],
-           "--status", "completed", "--evidence", evd_file.name,
-           "--result", '{"outcome":"DELIVER","context_kind":"feature"}')
+    declined_req = declined["request"]
     declined_gate = engine(
-        "workflow", "complete", run_id, "--request", next_action()["request"]["request_id"],
-        "--status", "completed", "--evidence", evd_file.name,
-        "--result", '{"outcome":"NEEDS_AUTHORIZATION"}',
+        "workflow", "complete", run_id,
+        "--request", declined_req["request_id"],
+        "--status", "completed",
+        "--role", declined_req["role"],
+        "--mode", declined_req["mode"],
+        "--role-evidence", f"native:{declined_req['role']}:{declined_req['request_id']}",
+        "--evidence", evd_file.name,
+        "--result", '{"outcome":"DELIVER","context_kind":"feature"}',
     )
     rejected = engine("workflow", "resume", run_id, "--gate-response",
                       f"{declined_gate['gate']['gate_id']}=reject", expected=1)

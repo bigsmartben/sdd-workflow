@@ -1,150 +1,96 @@
 # Unified SDD workflow in an existing Harness
 
-After [installation](../installation.md), invoke the single unified entry Skill
-using your client's native syntax. In Codex CLI type `$sdd-workflow` followed
-by your goal. In Claude Code use `/sdd-workflow`. Start from the project root.
+After [installation](../installation.md), invoke the **sole runtime project Skill**
+`sdd-workflow` using your Harness's native syntax (e.g., `$sdd-workflow` in Codex CLI
+or `/sdd-workflow` in compatible Harnesses) from the project root. You never need to
+choose Roles, memorize Commands, or invoke retired vertical Skills.
 
-| Goal | Example request | What to review |
+| Goal / Branch | Example request | Stages & what to review |
 | --- | --- | --- |
-| Explore / Research | Compare offline speech synthesis vs local wrong-character dictionary storage with a minimal runnable demo. | Read-only research or isolated experiments under `tests/explore/<EXP-###>-<slug>/`, zero edits to product code, formal specs, or `.sdd/feature.json`. |
-| Specify | Define the contract for CSV export of filtered orders across pages. | Spec (`spec.md`), applicable `prototype.html`, and expectation-only `uat.md` at `review-spec` without auto-generating tasks or code. Approval freezes `vN` (`CONTRACT_APPROVED`). |
-| Deliver | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `错题重练`. | Human `DELIVERY_AUTHORIZATION`, unified `sdd-tasks`/`sdd-implement` loop with explicit task assignment and automated tests, deliverable check, read-only `sdd-converge`, and `READY_FOR_ACCEPTANCE` handoff (`human_decision_state=PENDING`; `uat.md` stays byte-identical). |
-| Accept | Run human UAT for approved contract `wrong-char-retry@v1` on build `1.0.1` against its live `READY_FOR_ACCEPTANCE` engineering exit. | Live engineering exit gate (`validate-accept-entry`), journey-grouped `UAT-###` scenarios, deviations triaged by `sdd-bug` into `bugs/<id>/bug-package.json`, fixes through the unified `sdd-tasks`/`sdd-implement` loop, re-acceptance of affected scenarios, and exact three-way human signoff binding (raw choice == `DEC-###` == closeout state). |
-| Bug | Triage and fix crash findings `F-001..F-003` without inventing a Feature. | `bugs/<BUG-or-batch-id>/bug-package.json` preserving `F-###` bindings, per-item `FIX_AUTHORIZATION`, regression test proof (fail-before/pass-after), and unified `sdd-tasks`/`sdd-implement` execution. |
-| Refactor | Refactor retry scoring responsibility or migrate SQLite store to PostgreSQL across modules. | `refactors/<REF-###>/<vN>/work-package.json` via `refactor-template.md`, explicit scope and refactor type, dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), `REFACTOR_AUTHORIZATION`, and staged verification. |
-| Converge | Audit current build evidence read-only against approved contracts and Constitution boundaries. | Strictly read-only `CONVERGED` or `REMEDIATION_SPEC_READY` specification (never writes `tasks.md` or code). |
+| Specify (with optional delivery) | Define and deliver CSV export for filtered orders across pages (or specify only without engineering). | Stages 01–04: Analyst drafts unified `spec.md`, applicable `prototype.html`, and expectation-only `uat.md`; independent QA (`sdd-qa`) runs `checklist` + `analyze(SPEC_REVIEW)` (no `tasks.md`); human confirms freeze (`REVIEW_APPROVAL`) and optionally authorizes delivery in the same reply. Spec-only goals exit after Stage 04 with zero Planner/Implementer calls. |
+| Architecture / Governance | Propose and ratify cross-system boundary or delivery-phase governance updates. | Stages 02–05: Architect (`sdd-architect`) produces read-only candidate designs (`PROPOSE`), QA reviews, human confirms `GOVERNANCE_DECISION`, Architect applies (`APPLY`) and Engine re-baselines governance. Governance-only goals exit without fabricating a Feature or tasks. |
+| Research / Demo / Combined | Research local full-text search, build an isolated runnable Demo, and integrate if feasible. | Analyst investigates (`speckit.research`), tracks Research, Demo, and conditional Feature obligations separately; falsified research blocks only dependent integration while independent Demo runs under `tests/explore/<EXP-###>-<slug>/` without touching `.sdd/feature.json`. |
+| Deliver (from approved spec) | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `FR-001`. | Engine `verify_authorization` checks contract/review/governance/auth deterministically; if valid, jumps straight to Stages 05–07 (QA pre-task audit → Planner `tasks` → QA `TASK_REVIEW` → Engine `compute_task_assignment` → Implementer `implement` → QA `VERIFY` + `AUDIT` → `READY_FOR_ACCEPTANCE`). Zero human decision gates inside Stages 05–07. |
+| Bug | Reproduce and fix login lockout defect `F-001` against an approved rule. | Analyst triages `bugs/<id>/bug-package.json` with `F-###` reproduction; human approves minimal `FIX_AUTHORIZATION`; unified Stages 05–07 Planner → Implementer (BUGFIX guide) → QA loop proves fail-before/pass-after regressions. |
+| Refactor | Refactor retry scoring responsibility or migrate storage across modules. | Analyst authors `refactors/<REF-###>/<vN>/work-package.json` with dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), QA reviews, human approves `REFACTOR_AUTHORIZATION`, Stages 05–07 execute and verify dual baselines. |
+| Independent Audit (`AUDIT`) | Only audit whether the current implementation matches the approved spec — do not modify. | `sdd-qa` runs strictly read-only `speckit.converge(AUDIT)` and returns a scoped report immediately with zero writes, zero tasks, and zero fix-authorization prompts. If the user explicitly requests fixes and gaps exist, Engine verifies authorization before entering Stage 05. |
+| Independent Acceptance (`ACCEPT`) | Run formal human UAT on a fresh `READY_FOR_ACCEPTANCE` build. | Stage 08: Engine `accept_entry_readiness` verifies current-version exit, Main Agent presents read-only `uat.md` scenarios, deviations route through Analyst `bug` + `FIX_AUTHORIZATION` + Stages 05–07 (requiring fresh-version `READY_FOR_ACCEPTANCE` before re-acceptance), and exact three-way `ACCEPTANCE_SIGNOFF` binds human choice, `DEC-###`, and closeout state. |
+| Explicit Align (`ALIGN`) | Explicitly align domain terminology in `.sdd/memory/domain.md`. | Explicit-only `sdd-analyst` · `speckit.align(ALIGN)`; `.sdd/memory/domain.md` is strictly isolated from all other operations and Roles. |
+| Explicit Cleanup (`CLEANUP`) | Explicitly delete wholly retired tracked assets from a clean Git tree. | Explicit-only `sdd-cleanup` · `speckit.cleanup(PLAN)` → human plan confirmation → deterministic `cleanup_plan_check` (`base_commit` & clean tree) → `speckit.cleanup(APPLY)`; any drift invalidates confirmation and returns to `PLAN`. |
 
-The thirteen atomic Skills (`sdd-constitution`, `sdd-align`, `sdd-research`,
-`sdd-specify`, `sdd-clarify`, `sdd-checklist`, `sdd-refactor`, `sdd-bug`,
-`sdd-tasks`, `sdd-analyze`, `sdd-implement`, `sdd-converge`, `sdd-cleanup`)
-remain independently callable. Engineering tasks use five typed kinds
-(`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`; retired `BUILD` is
-rejected), and `sdd-implement` loads its internal guides under
-`.sdd/skills/sdd-implement/guides/` on demand without adding extra Skills or
-workflows.
-For example, invoke `sdd-constitution` to ratify principles or delivery phase,
-`sdd-research` for source investigation, or `sdd-tasks` against a reviewed
-contract. These invocations produce domain results against current artifacts
-without binding a workflow or authorizing another step.
+Six native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implement`,
+`sdd-qa`, `sdd-cleanup`) own the fourteen on-demand Command modules under `.sdd/commands/`
+and five `implement` guides under `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`,
+`RESEARCH`, `DEMO`, `REFACTOR`; retired `BUILD` is rejected). Legacy vertical Skills
+(including `sdd-tasks`) are retired and never dispatched.
 
 ## Connect the client
 
-Run `sdd-init` in each client. The local Agent inspects the installed
-version, trust policy, session identity, native Skill discovery and available
-stop mechanisms. It chooses and tests a project-local connection. Preserve
-existing handlers, record any additions and their removal procedure, and
-keep `.sdd/connection/` private. Never grant trust on behalf of the user.
-The following locations are examples. Native equivalents can work as well.
+Run `sdd-init` in each supported Harness (Codex, AGY, CodeBuddy, GitHub Copilot CLI).
+`sdd-init` runs `adapt_roles.py` to generate native project Role files from
+`.sdd/contracts/roles.json`, retires unmodified legacy vertical Skill copies, initializes
+or updates the managed `AGENTS.md` entrypoint block, and checks optional local stop hooks
+(kept private under `.sdd/connection/`). Never grant trust on behalf of the user.
 
-| Client | Project configuration | Verification |
+| Client | Project Role / Hook configuration | Verification |
 | --- | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/hooks/) | `.codex/hooks.json` in a trusted project | Review the exact commands in `/hooks` and trust them only after inspection. Recheck after changes. |
-| [Claude Code](https://code.claude.com/docs/en/hooks#stop-decision-control) | `.claude/settings.local.json` | Review project trust, reload the session and inspect `/hooks`. Check policy and enabled events. |
+| [Codex CLI](https://developers.openai.com/codex/subagents) | `.codex/agents/*.toml` (and optional `.codex/hooks.json`) | Review generated Role files and inspect `/hooks` after trust approval. |
+| [AGY](https://antigravity.google/docs/subagents/?tab=cli) | `.agents/agents/*.md` | Verify native Role discovery (zero fabricated reasoning-effort fields). |
+| [CodeBuddy](https://www.codebuddy.cn/docs/cli/sub-agents) | `.codebuddy/agents/*.md` | Verify native Role discovery and permission boundaries. |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agents-reference) | `.github/agents/*.md` (`infer: true`) | Verify native Role discovery and repository instruction inheritance. |
 
-A passing configuration check does not prove event delivery. When policy,
-trust, runtime permissions or unsupported versions prevent hooks, use the
-manual loop below. Keep permission prompts intact. Allow the project pin
-to populate the uv cache during setup. In a restricted environment choose
-writable `UV_CACHE_DIR` and `UV_TOOL_DIR` locations and prepare that cache
-before offline use.
+A passing configuration check does not prove live Role invocation or event delivery. When
+policy, trust, runtime permissions, or unsupported versions prevent hooks, use the manual
+driver loop below.
 
 ## Capability evidence
 
-The global Skill includes a client-neutral verifier and reminder policy.
-The Agent supplies the client name and actual version, OS and shell, paths
-of the reviewed project configuration and a separate scratch project at the
-same pin. From the target root run the following, substituting real values.
+The global `sdd-init` Skill includes a client-neutral verifier (`verify.py`) and
+Role adapter checker (`adapt_roles.py check`). From the target root run:
 
 ```text
 uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skills>/sdd-init/verify.py" --client "<name>" --version "<version>" --environment "<OS and shell>" --config "<project-relative file>" --lab "<scratch root>"
 ```
 
-Repeat `--config` for every local connection file. The first invocation
-supplies a fingerprint. Collect observations using the
-[HC-001 through HC-010 contract](../../skills/sdd-init/SKILL.md#acceptance-protocol).
-The verifier compares normalized, redacted traces with engine checkpoints,
-request IDs and actual artifacts. It cannot authenticate who spoke in a
-conversation. Keep the original human decision and client logs available
-privately for review. A filesystem snapshot alone never proves live execution.
-
-Each report identifies the client, version, environment and per-case
-expectation, result, evidence and fallback. Missing or simulated observations
-remain unverified. Contradictory live evidence fails. Unsupported mechanisms
-are recorded separately. Only passed capabilities are enabled. A changed
-version, project pin, configuration or loss of evidence requires revalidation.
-Use the manual loop when automatic continuation is unavailable. HC-005 and
-HC-006 are separate experiments and never authorize launching a child client.
+The verifier compares normalized, redacted traces against Engine checkpoints, `request_id`,
+expected `operation`/`role`/`mode`, real `role_evidence`, and actual artifacts. Missing or
+simulated observations remain unverified; contradictory live evidence fails.
 
 ## What happens on Stop
 
-The Agent maps native events locally. The shared guard takes a client and
-native session ID and returns a project-specific opaque key. Bind it only
-for an explicit start, recovery or gate response. Release it on fresh user
-input, interruption, permissions, clarification or cancellation. Exclude
-other roots, subagents and independent Skills. The guard's only engine call
-is read-only `workflow next`. It can advise one reminder per request ID.
-A repeated stop without progress releases the binding. Never automatically
-choose a verdict or submit results from a stop handler.
-
-Use the [connection protocol](../../skills/sdd-init/SKILL.md#session-mapping)
-for the helper commands. Probe mode is for disposable labs only. In ordinary
-projects the guard recomputes verification before binding or checking.
-Remove only the unchanged local additions in the recorded undo procedure.
+The shared `guard.py` maps a client and native session ID to a project-specific opaque key.
+Bind it only for an explicit start, recovery, or gate response, and release it on fresh
+user input, interruption, permissions, clarification, or cancellation. Its only Engine call
+is read-only `workflow next`, advising at most one reminder per `request_id`.
 
 ## Recovery without hooks
 
 Use `uvx --from "<pin>" sdd` for ENGINE. Find a lost ID with
-`ENGINE workflow status --json` and verify the project and saved definition.
-Run these commands one at a time as called for by the
-[driver protocol](cli.md#driver-protocol).
+`ENGINE workflow status --json` and verify the project and saved definition (`checkpoint_schema: 3`;
+pre-v3 runs are rejected read-only and must not be resumed). Run these commands one at a time
+per the [driver protocol](cli.md#driver-protocol):
 
 ```text
 ENGINE workflow next <run_id> --json
 ENGINE workflow definition <run_id> --json
-ENGINE workflow complete <run_id> --request <id> --status completed --evidence <verified-path> --result '<json>' --json
+ENGINE workflow complete <run_id> --request <id> --status completed --role <invoked_role> --mode <invoked_mode> --role-evidence <harness-ref> --evidence <verified-path> --result '<json>' --json
 ENGINE workflow complete <run_id> --request <id> --status failed --error "<reason>" --json
 ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" --json
 ```
 
-Choose exactly one outcome for an outstanding request. If a reply was lost,
-inspect the original work first. A different ID means the earlier report
-no longer belongs to the pending step. For a known failure fix the cause
-before an explicit `resume`. Every built-in gate in `sdd` records structured
-decisions and requires `--gate-response "<gate_id>=<human-choice>"` (or user
-text when `allow_text` is enabled). Never preload verdicts or approve on the
-user's behalf.
+Compare `request_id`, `operation`, `role`, `mode`, and `attempt` with existing work before
+acting. A failed step retry issues a new `request_id` with incremented `attempt` (bounded by
+`max_attempts`). Stale IDs, wrong roles/modes, or missing `role_evidence` are rejected
+without mutating run state. Whole-run step budgets (`workflow.max_steps`) persist across
+resumes and never reset.
 
 ## Reproduce the acceptance checks
 
-See the [acceptance record](evidence/README.md) and the
-[archived Epic #36 / #43 evidence matrix](evidence/archive/epic-36-acceptance.md) for tested
-versions, automated coverage, redacted reports, and remaining live checks.
-
-1. In each client, record the version, OS, shell and pin. Use separate scratch
-   projects. Check discovery of strictly the `sdd-workflow` entry and 13 atomic
-   Skills, unchanged reinstall, edited files, same-pin repair, in-place upgrade
-   removing legacy entries (and read-only rejection of `legacy_runs`), and unavailable hooks.
-2. Start `sdd-workflow` with a tiny specify goal. Force an early
-   final response before reporting Specify. Confirm the same request ID returns
-   and the checkpoint bytes do not change. Inspect `spec.md`, `prototype.html`,
-   and expectation-only `uat.md`; verify no tasks exist at review and after
-   `CONTRACT_APPROVED`.
-3. Start `sdd-workflow` with a delivery goal from that approved contract, authorize delivery, and
-   approve. Verify unified Tasks/Implement with explicit task selection and automated tests,
-   the deliverable check (leaving `uat.md` byte-identical), read-only Converge
-   (`CONVERGED` / `REMEDIATION_SPEC_READY`), and `READY_FOR_ACCEPTANCE` handoff.
-   In a separate run decline at a gate and verify clean abort without code
-   changes.
-4. Stop twice without progress. Check the second release, try an unrelated turn,
-   another session, a permission block and a standalone Skill. Restart explicitly
-   with the original ID and verify prior work is not repeated.
-5. Exercise research/experiment, bug (`sdd-bug`), accept (requiring a live
-   current-version `READY_FOR_ACCEPTANCE` engineering exit, pause/resume,
-   re-acceptance of affected scenarios, and exact three-way human signoff;
-   `uat.md` stays byte-identical), and refactor (`sdd-refactor` + dual baselines).
+See the [acceptance record](evidence/README.md) for automated test coverage, native Harness
+status, and unmeasured token/live boundaries.
 
 Automated checks live in `tests/skills/`, `tests/workflows/test_unified_sdd_workflow.py`,
-`tests/workflows/test_epic36_e2e.py`, `tests/test_scenario_contracts.py`, and
-`tests/contract/test_core_wheel.py`. Run the
-[full suite](../../CONTRIBUTING.md#automated-checks) with `SPECKIT_TEST_WHEEL=1`
-and record live client / cross-platform evidence separately.
+`tests/workflows/test_issue84_role_based_sdd.py`, `tests/workflows/test_epic36_e2e.py`,
+`tests/test_scenario_contracts.py`, and `tests/contract/test_core_wheel.py`. Run targeted
+tests and wheel verification (`SPECKIT_TEST_WHEEL=1`) in this checkout's `.venv`, and
+record live Harness CLI evidence separately.

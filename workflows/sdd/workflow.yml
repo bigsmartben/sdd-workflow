@@ -2,40 +2,38 @@ schema_version: "1.0"
 workflow:
   id: sdd
   name: Unified SDD workflow
-  version: "1.0.0"
-  description: "Single unified SDD orchestration: five upstream spec producers (Specify, Research, Refactor, Bug, read-only Converge), one unified Tasks/Implement engineering loop, structured human Accept, and zero shell steps."
+  version: "2.0.0"
+  description: "Single unified SDD orchestration: six native Roles, fourteen Command modules, eight logical stages, deterministic authorization/assignment/cycle evaluation, autonomous Stages 05-07 engineering loop, and zero shell steps."
   entry_input: goal
   entry_skill: sdd-workflow
+  max_steps: 200
 
 inputs:
   goal: {type: string, required: true}
 
 steps:
+  # ==========================================================================
+  # Stage 01: Intent Recognition & Context Resolution (read-only)
+  # ==========================================================================
   - id: check-governance-start
     type: validate
     check: engineering_governance
 
   - id: classify-goal
-    type: prompt
+    command: speckit.specify
+    mode: CLASSIFY
+    max_attempts: 3
     require_evidence: true
-    outcomes: [SPECIFY, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, CONVERGE, NEEDS_CLARIFICATION, VERSION_MISMATCH, BLOCKED]
-    prompt: >-
-      Classify the user goal {{ inputs.goal }} into exactly one primary SDD entry outcome
-      without modifying product code, tasks.md, .sdd/feature.json, or approved contracts.
-      Inspect existing contracts, refactors/, bugs/, tests/explore/, acceptance.md, and
-      .sdd/memory/constitution.md read-only. Return one of:
-      SPECIFY (create, revise, or baseline a product contract),
-      RESEARCH (technical feasibility, isolated experiment, or runnable Demo),
-      REFACTOR (scoped architectural/data/algorithm/infra refactor),
-      DELIVER (deliver an already-approved contract; never call sdd-specify),
-      ACCEPT (structured human acceptance against a delivered build),
-      BUG (standalone bug triage and authorized repair package with F-### findings),
-      CONVERGE (read-only audit of code/tests/evidence emitting CONVERGED or REMEDIATION_SPEC_READY),
-      NEEDS_CLARIFICATION (ambiguous goal requiring human clarification),
-      VERSION_MISMATCH (build version does not match referenced contract), or BLOCKED.
-      Include `context_kind` (feature, experiment, bug, refactor, or none), `work_kind`,
-      and `summary` in the domain result. Do not invent a Feature or touch .sdd/feature.json
-      for experiment, bug, or refactor goals.
+    outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, ALIGN, CLEANUP, NEEDS_CLARIFICATION, VERSION_MISMATCH, BLOCKED]
+    input:
+      args: >-
+        Classify the user goal {{ inputs.goal }} read-only without creating a Feature or
+        modifying any repository file. Identify primary outcome, requirement_types,
+        delivery_obligations (UNCONDITIONAL/CONDITIONAL/UNAUTHORIZED), context_kind,
+        work_kind, requires_engineering, audit_fix_requested, requires_architect_proposal,
+        requires_constitution_amendment, contract_path, review_approval_path,
+        authorization_path, requested_scope, and build/version status.
+        Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
 
   - id: handle-goal-classification
     type: switch
@@ -43,34 +41,39 @@ steps:
     on_unmatched: fail
     cases:
       SPECIFY: []
+      ARCHITECTURE: []
       RESEARCH: []
       REFACTOR: []
       DELIVER: []
       ACCEPT: []
       BUG: []
-      CONVERGE: []
+      AUDIT: []
+      ALIGN: []
+      CLEANUP: []
       NEEDS_CLARIFICATION:
         - id: clarify-goal-gate
           type: gate
           record_decisions: true
           allow_text: true
           message: |-
-            Clarify your SDD goal before selecting an upstream workflow:
+            Clarify your SDD goal before selecting a stage or branch:
             {{ steps.classify-goal.output.result | get('question') | default('Specify the target outcome, scope, and constraints.') }}
             {{ steps.classify-goal.output.result | get('summary') | default('') }}
           options: [confirm, defer, reject]
           on_reject: abort
 
         - id: reclassify-goal
-          type: prompt
+          command: speckit.specify
+          mode: CLASSIFY
+          max_attempts: 3
           require_evidence: true
-          outcomes: [SPECIFY, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, CONVERGE, DEFERRED, BLOCKED]
-          prompt: >-
-            Re-classify the user goal {{ inputs.goal }} incorporating human clarification
-            choice={{ steps.clarify-goal-gate.output.choice | to_json }} and
-            decisions={{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
-            If choice is defer, return DEFERRED without modifying any files.
-            Otherwise return the exact single upstream outcome with `context_kind` and `summary`.
+          outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, ALIGN, CLEANUP, DEFERRED, BLOCKED]
+          input:
+            args: >-
+              Re-classify the user goal {{ inputs.goal }} read-only incorporating human
+              clarification choice={{ steps.clarify-goal-gate.output.choice | to_json }} and
+              decisions={{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
+              If choice is defer, return DEFERRED without modifying any files.
 
         - id: check-reclassify-goal
           type: switch
@@ -78,12 +81,15 @@ steps:
           on_unmatched: fail
           cases:
             SPECIFY: []
+            ARCHITECTURE: []
             RESEARCH: []
             REFACTOR: []
             DELIVER: []
             ACCEPT: []
             BUG: []
-            CONVERGE: []
+            AUDIT: []
+            ALIGN: []
+            CLEANUP: []
             DEFERRED: []
       VERSION_MISMATCH:
         - id: resolve-version-mismatch
@@ -99,16 +105,19 @@ steps:
           on_reject: abort
 
         - id: reclassify-version-mismatch
-          type: prompt
+          command: speckit.specify
+          mode: CLASSIFY
+          max_attempts: 3
           require_evidence: true
           outcomes: [ACCEPT, BUG, PAUSED, BLOCKED]
-          prompt: >-
-            Re-classify {{ inputs.goal }} after version decision
-            choice={{ steps.resolve-version-mismatch.output.choice | to_json }} and
-            decisions={{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}.
-            For provide-matching-baseline verify matching build and contract and return ACCEPT.
-            For direct-feedback return BUG (no Feature contract assumed).
-            For pause-affected record paused context and return PAUSED. Never judge against the wrong baseline.
+          input:
+            args: >-
+              Re-classify {{ inputs.goal }} read-only after version decision
+              choice={{ steps.resolve-version-mismatch.output.choice | to_json }} and
+              decisions={{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}.
+              For provide-matching-baseline verify matching build and contract and return ACCEPT.
+              For direct-feedback return BUG (never assume a Feature contract).
+              For pause-affected record paused context and return PAUSED. Never auto-switch drafts.
 
         - id: check-reclassify-version
           type: switch
@@ -119,55 +128,267 @@ steps:
             BUG: []
             PAUSED: []
 
-  - id: specify-branch
+  # ==========================================================================
+  # Explicit Standalone Branch: ALIGN (never triggered implicitly)
+  # ==========================================================================
+  - id: align-branch
     type: if
-    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'SPECIFY' }}"
+    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ALIGN' }}"
     then:
-      - id: specify
-        command: speckit.specify
+      - id: align
+        command: speckit.align
+        mode: ALIGN
+        max_attempts: 3
         require_evidence: true
-        outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
+        outcomes: [ALIGNED, NEEDS_CLARIFICATION, BLOCKED]
         input:
           args: >-
-            {{ inputs.goal }}
-            Classification context: {{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | to_json }}.
-            Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
-            Preserve any already-APPROVED vN immutable; never edit tasks.md or product code.
+            Explicit domain alignment request: {{ inputs.goal }}.
+            Maintain only confirmed reusable DSL in .sdd/memory/domain.md; report confirmed
+            and open terms; never touch specs, tasks.md, or product code.
 
-      - id: check-initial-draft
+      - id: check-align
         type: switch
-        expression: "{{ steps.specify.output.result.outcome }}"
+        expression: "{{ steps.align.output.result.outcome }}"
         on_unmatched: fail
         cases:
-          DRAFT_READY: []
+          ALIGNED: []
           NEEDS_CLARIFICATION: []
+
+  # ==========================================================================
+  # Explicit Standalone Branch: CLEANUP (never triggered automatically)
+  # ==========================================================================
+  - id: cleanup-branch
+    type: if
+    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'CLEANUP' }}"
+    then:
+      - id: cleanup-loop
+        type: do-while
+        condition: "{{ (steps.check-cleanup-plan-drift.output.data | get('outcome')) == 'PLAN_DRIFTED' }}"
+        max_iterations: 4
+        on_exhausted: fail
+        progress_key: >-
+          {{ [steps.cleanup-plan.output.result | get('outcome') | default(''),
+              steps.cleanup-plan.output.result | get('base_commit') | default(''),
+              steps.cleanup-plan.output.result | get('planned_paths') | default([]),
+              steps.confirm-cleanup-plan.output.choice | default(''),
+              steps.check-cleanup-plan-drift.output.data | get('outcome') | default(''),
+              steps.check-cleanup-plan-drift.output.data | get('current_base_commit') | default('')] }}
+        steps:
+          - id: cleanup-plan
+            command: speckit.cleanup
+            mode: PLAN
+            max_attempts: 3
+            require_evidence: true
+            outcomes: [PLAN_READY, NOTHING_TO_CLEAN, BLOCKED]
+            input:
+              args: >-
+                Strictly read-only Cleanup PLAN for {{ inputs.goal }}.
+                Verify clean Git working tree, committed HEAD (`base_commit`), delivery phase,
+                wholly retired scope, and protected paths. Return `base_commit` and concrete
+                `planned_paths` without deleting or modifying any file.
+
+          - id: check-cleanup-plan
+            type: switch
+            expression: "{{ steps.cleanup-plan.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              PLAN_READY: []
+              NOTHING_TO_CLEAN: []
+
+          - id: cleanup-confirm-and-apply
+            type: if
+            condition: "{{ steps.cleanup-plan.output.result.outcome == 'PLAN_READY' }}"
+            then:
+              - id: confirm-cleanup-plan
+                type: gate
+                record_decisions: true
+                allow_text: true
+                message: |-
+                  Confirm the explicit Cleanup deletion plan bound to commit {{ steps.cleanup-plan.output.result | get('base_commit') | default('unknown') }}:
+                  {{ steps.cleanup-plan.output.result | get('summary') | default('') }}
+                  Any change to HEAD or working tree before execution invalidates this confirmation.
+                options: [confirm-plan, defer, reject]
+                on_reject: abort
+
+              - id: cleanup-verify-and-apply
+                type: if
+                condition: "{{ steps.confirm-cleanup-plan.output.choice == 'confirm-plan' }}"
+                then:
+                  - id: check-cleanup-plan-drift
+                    type: validate
+                    check: cleanup_plan_check
+                    inputs:
+                      expected_base_commit: "{{ steps.cleanup-plan.output.result.base_commit | default('') }}"
+
+                  - id: cleanup-apply-if-valid
+                    type: if
+                    condition: "{{ steps.check-cleanup-plan-drift.output.data.outcome == 'PLAN_VALID' }}"
+                    then:
+                      - id: cleanup-apply
+                        command: speckit.cleanup
+                        mode: APPLY
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [CLEAN, BLOCKED]
+                        input:
+                          args: >-
+                            Execute confirmed Cleanup plan {{ steps.cleanup-plan.output.result | to_json }}
+                            bound to human confirmation {{ steps.confirm-cleanup-plan.output.decisions | default([]) | to_json }}
+                            and verified base_commit {{ steps.check-cleanup-plan-drift.output.data.current_base_commit }}.
+                            Delete ONLY approved wholly retired items, respect protected paths,
+                            verify residue/references/regressions, and return CLEAN or BLOCKED.
+
+                      - id: check-cleanup-apply
+                        type: switch
+                        expression: "{{ steps.cleanup-apply.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          CLEAN: []
+
+  # ==========================================================================
+  # Independent QA Read-Only Audit Branch (AUDIT)
+  # ==========================================================================
+  - id: audit-branch
+    type: if
+    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'AUDIT' }}"
+    then:
+      - id: audit-readonly
+        command: speckit.converge
+        mode: AUDIT
+        max_attempts: 3
+        require_evidence: true
+        outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, BLOCKED]
+        input:
+          args: >-
+            Strictly read-only independent QA convergence audit for {{ inputs.goal }}.
+            Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
+            Do NOT run mutating actions, write tasks.md, edit code, or request authorization.
+            Emit CONVERGED, REMEDIATION_SPEC_READY, or CONTRACT_CONFLICT with scope & evidence.
+
+      - id: check-audit-readonly
+        type: switch
+        expression: "{{ steps.audit-readonly.output.result.outcome }}"
+        on_unmatched: fail
+        cases:
+          CONVERGED: []
+          REMEDIATION_SPEC_READY: []
+          CONTRACT_CONFLICT: []
+
+  # ==========================================================================
+  # Stages 02-04: Unified Spec & Architecture Authoring, Independent QA Review,
+  # and Human Confirmation / Freeze / Optional Combined Authorization
+  # ==========================================================================
+  - id: specify-branch
+    type: if
+    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['SPECIFY', 'ARCHITECTURE'] }}"
+    then:
+      - id: specify-author-phase
+        type: if
+        condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'SPECIFY' }}"
+        then:
+          - id: specify
+            command: speckit.specify
+            mode: AUTHOR
+            max_attempts: 3
+            require_evidence: true
+            outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
+            input:
+              args: >-
+                {{ inputs.goal }}
+                Classification context: {{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | to_json }}.
+                Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
+                Author unified specification draft, applicable prototype.html, expectation-only
+                uat.md, and author self-check. Preserve any prior APPROVED vN immutable; never
+                edit tasks.md or product code. Report `requires_architect_proposal`,
+                `contract_path`, `uat_path`, and `previous_contract_path` when applicable.
+
+          - id: check-initial-draft
+            type: switch
+            expression: "{{ steps.specify.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              DRAFT_READY: []
+              NEEDS_CLARIFICATION: []
+
+      - id: architect-propose-phase
+        type: if
+        condition: >-
+          {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ARCHITECTURE') or ((steps.specify.output.result | get('requires_architect_proposal') | default(false)) == true) or (((steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('requires_architect_proposal') | default(false)) == true) }}
+        then:
+          - id: propose-architecture
+            command: speckit.architect
+            mode: PROPOSE
+            max_attempts: 3
+            require_evidence: true
+            outcomes: [PROPOSAL_READY, NEEDS_CLARIFICATION, BLOCKED]
+            input:
+              args: >-
+                Read-only pre-freeze candidate product/system architecture design and impact
+                analysis for {{ inputs.goal }}.
+                Draft context: {{ (steps.specify.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
+                Candidate proposals have zero governance authority; do NOT mutate AGENTS.md,
+                constitution.md, user-case.md, blueprint.md, or .sdd/feature.json.
+
+          - id: check-propose-architecture
+            type: switch
+            expression: "{{ steps.propose-architecture.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              PROPOSAL_READY: []
+              NEEDS_CLARIFICATION: []
+
+          - id: propose-constitution-phase
+            type: if
+            condition: >-
+              {{ ((steps.propose-architecture.output.result | get('requires_constitution_amendment') | default(false)) == true) or (((steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('requires_constitution_amendment') | default(false)) == true) }}
+            then:
+              - id: propose-constitution
+                command: speckit.constitution
+                mode: PROPOSE
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [PROPOSAL_READY, UNCHANGED, NEEDS_CLARIFICATION, BLOCKED]
+                input:
+                  args: >-
+                    Read-only candidate governance/constitution amendment proposal for {{ inputs.goal }}.
+                    Architecture context: {{ steps.propose-architecture.output.result | to_json }}.
+                    Do NOT write .sdd/memory/constitution.md prior to human GOVERNANCE_DECISION.
+
+              - id: check-propose-constitution
+                type: switch
+                expression: "{{ steps.propose-constitution.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  PROPOSAL_READY: []
+                  UNCHANGED: []
+                  NEEDS_CLARIFICATION: []
 
       - id: review-cycle
         type: while
         condition: >-
-          {{ (steps.finalize-review.output.result | default(steps.specify.output.result) | get('outcome')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION', 'REVISION_REQUESTED', 'NEEDS_DECISION'] }}
+          {{ (steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('outcome')) in ['DRAFT_READY', 'PROPOSAL_READY', 'NEEDS_CLARIFICATION', 'REVISION_REQUESTED', 'NEEDS_DECISION'] }}
         max_iterations: 6
         on_exhausted: fail
         progress_key: >-
-          {{ [steps.finalize-review.output.result | default(steps.specify.output.result) | get('outcome'),
-              steps.finalize-review.output.result | default(steps.specify.output.result) | get('progress'),
-              steps.finalize-review.output.result | default(steps.specify.output.result) | get('evidence_refs') | default([]),
-              steps.finalize-review.output.result | default(steps.specify.output.result) | get('question') | default(''),
-              steps.finalize-review.output.result | default(steps.specify.output.result) | get('summary') | default(''),
+          {{ [steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('outcome'),
+              steps.qa-spec-review.output.result | get('outcome') | default(''),
+              steps.qa-spec-review.output.result | get('gap_fingerprint') | default(''),
+              steps.validate-draft-contract.output.data | get('outcome') | default(''),
               steps.clarify-gate.output.decisions | default([]),
               steps.review-spec.output.decisions | default([])] }}
         steps:
           - id: clarify-branch
             type: if
-            condition: "{{ (steps.finalize-review.output.result | default(steps.specify.output.result) | get('outcome')) == 'NEEDS_CLARIFICATION' }}"
+            condition: "{{ (steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('outcome')) == 'NEEDS_CLARIFICATION' }}"
             then:
               - id: clarify-gate
                 type: gate
                 record_decisions: true
                 allow_text: true
                 message: |-
-                  {{ steps.finalize-review.output.result | default(steps.specify.output.result) | get('question') | default('Resolve critical business ambiguities in the specification draft.') }}
-                  {{ steps.finalize-review.output.result | default(steps.specify.output.result) | get('summary') | default('') }}
+                  {{ steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('question') | default('Resolve critical business ambiguities in the specification draft.') }}
+                  {{ steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('summary') | default('') }}
                 options: [defer, reject]
                 on_reject: abort
 
@@ -177,13 +398,15 @@ steps:
                 then:
                   - id: clarify
                     command: speckit.clarify
+                    mode: CLARIFY
+                    max_attempts: 3
                     require_evidence: true
                     outcomes: [CLARIFIED, NEEDS_CLARIFICATION, BLOCKED]
                     input:
                       args: >-
                         Integrate human clarification choice {{ steps.clarify-gate.output.choice | to_json }}
                         (decisions: {{ steps.clarify-gate.output.decisions | default([]) | to_json }})
-                        into the active draft spec.md, applicable prototype.html, and uat.md.
+                        into the active editable draft without mutating frozen revisions.
 
                   - id: check-clarified
                     type: switch
@@ -193,97 +416,225 @@ steps:
                       CLARIFIED: []
                       NEEDS_CLARIFICATION: []
 
-          - id: consistency-and-review
+          - id: stage03-review
             type: if
             condition: >-
-              {{ (steps.finalize-review.output.result | default(steps.specify.output.result) | get('outcome')) != 'NEEDS_CLARIFICATION' or ((steps.clarify-gate.output.choice | default('')) != 'defer' and (steps.clarify.output.result | get('outcome')) == 'CLARIFIED') }}
+              {{ (steps.finalize-review.output.result | default(steps.specify.output.result) | default(steps.propose-architecture.output.result) | get('outcome')) != 'NEEDS_CLARIFICATION' or ((steps.clarify-gate.output.choice | default('')) != 'defer' and (steps.clarify.output.result | get('outcome')) == 'CLARIFIED') }}
             then:
-              - id: check-consistency
-                type: prompt
-                require_evidence: true
-                outcomes: [READY_FOR_REVIEW, GAPS_FOUND, NEEDS_CLARIFICATION, BLOCKED]
-                prompt: >-
-                  Validate the active draft contract for {{ inputs.goal }} deterministically and
-                  semantically without generating tasks.md or editing product code.
-                  Run contract_check.py validate-contract checking unique IDs, cross-refs,
-                  non-visual data-spec-ref anchors, zero execution fields in uat.md, valid
-                  NOT_APPLICABLE justification, no recycled retired_ids, and live SHA-256 digests.
+              - id: validate-draft-contract
+                type: validate
+                check: validate_contract
+                inputs:
+                  contract_path: "{{ steps.specify.output.result.contract_path | default('') }}"
+                  uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
+                  previous_contract_path: "{{ steps.specify.output.result.previous_contract_path | default('') }}"
+                  strict: false
 
-              - id: handle-consistency
+              - id: qa-checklist-design
+                command: speckit.checklist
+                mode: DESIGN
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [CHECKLIST_READY, BLOCKED]
+                input:
+                  args: >-
+                    Generate unchecked QA requirements-quality checklist items, verification
+                    scenarios, and evidence criteria for {{ inputs.goal }} separating objective
+                    assertions from human judgment.
+                    Draft context: {{ (steps.specify.output.result | default(steps.propose-architecture.output.result)) | to_json }}.
+                    Author self-check does not substitute for QA review.
+
+              - id: check-qa-checklist-design
                 type: switch
-                expression: "{{ steps.check-consistency.output.result.outcome }}"
+                expression: "{{ steps.qa-checklist-design.output.result.outcome }}"
                 on_unmatched: fail
                 cases:
-                  READY_FOR_REVIEW:
-                    - id: review-spec
-                      type: gate
-                      record_decisions: true
-                      allow_text: true
-                      message: |-
-                        Review the product behavior contract (spec.md, applicable prototype.html or NOT_APPLICABLE reason, and expectation-only uat.md).
-                        Approving freezes this contract revision WITHOUT creating tasks or starting implementation.
-                        {{ steps.check-consistency.output.result | get('summary') | default('') }}
-                      options: [approve, request-changes, defer, abandon, reject]
-                      on_reject: abort
+                  CHECKLIST_READY: []
 
-                    - id: revise-on-feedback
-                      type: if
-                      condition: "{{ steps.review-spec.output.choice not in ['approve', 'defer', 'abandon'] }}"
-                      then:
-                        - id: revise-draft
-                          command: speckit.specify
-                          require_evidence: true
-                          outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
-                          input:
-                            args: >-
-                              Revise the SAME active draft contract for {{ inputs.goal }} based on
-                              human review feedback: {{ steps.review-spec.output.choice | to_json }}
-                              (history: {{ steps.review-spec.output.decisions | default([]) | to_json }}).
-                              Do not mutate any prior APPROVED vN or touch tasks.md.
+              - id: qa-spec-review
+                command: speckit.analyze
+                mode: SPEC_REVIEW
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
+                input:
+                  args: >-
+                    Strictly read-only pre-freeze independent QA specification & verification
+                    review for {{ inputs.goal }} (zero tasks.md required).
+                    Deterministic validation: {{ steps.validate-draft-contract.output.data | to_json }}.
+                    QA checklist: {{ steps.qa-checklist-design.output.evidence | join(', ') }}.
+                    Architect proposal: {{ (steps.propose-architecture.output.result | default('')) | to_json }}.
+                    Return PASS, ISSUES_FOUND (non-blocking only), CRITICAL_ISSUES, or
+                    NEEDS_CLARIFICATION. Never write any file.
 
-                        - id: check-revised
-                          type: switch
-                          expression: "{{ steps.revise-draft.output.result.outcome }}"
-                          on_unmatched: fail
-                          cases:
-                            DRAFT_READY: []
-                            NEEDS_CLARIFICATION: []
-
-                  GAPS_FOUND:
-                    - id: repair-draft
-                      command: speckit.specify
-                      require_evidence: true
-                      outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
-                      input:
-                        args: >-
-                          Repair consistency gaps in the SAME active draft contract for {{ inputs.goal }}:
-                          {{ steps.check-consistency.output.result | to_json }}.
-
-                    - id: check-repaired
-                      type: switch
-                      expression: "{{ steps.repair-draft.output.result.outcome }}"
-                      on_unmatched: fail
-                      cases:
-                        DRAFT_READY: []
-                        NEEDS_CLARIFICATION: []
-
+              - id: check-qa-spec-review
+                type: switch
+                expression: "{{ steps.qa-spec-review.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  PASS: []
+                  ISSUES_FOUND: []
+                  CRITICAL_ISSUES: []
                   NEEDS_CLARIFICATION: []
+
+              - id: qa-checklist-record
+                command: speckit.checklist
+                mode: RECORD_REVIEW
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [REVIEW_RECORDED, BLOCKED]
+                input:
+                  args: >-
+                    Record version-bound, evidence-backed QA review conclusion in the QA
+                    checklist based on analyze(SPEC_REVIEW) result:
+                    {{ steps.qa-spec-review.output.result | to_json }}.
+
+              - id: check-qa-checklist-record
+                type: switch
+                expression: "{{ steps.qa-checklist-record.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  REVIEW_RECORDED: []
+
+              - id: handle-stage03-gaps
+                type: if
+                condition: "{{ (steps.validate-draft-contract.output.data.outcome == 'GAPS_FOUND') or (steps.qa-spec-review.output.result.outcome == 'CRITICAL_ISSUES') }}"
+                then:
+                  - id: repair-draft-dispatch
+                    type: if
+                    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'SPECIFY' }}"
+                    then:
+                      - id: repair-draft
+                        command: speckit.specify
+                        mode: AUTHOR
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
+                        input:
+                          args: >-
+                            Repair Stage 03 contract/QA gaps in the SAME active draft for
+                            {{ inputs.goal }}:
+                            deterministic={{ steps.validate-draft-contract.output.data | to_json }};
+                            qa_review={{ steps.qa-spec-review.output.result | to_json }}.
+
+                      - id: check-repaired
+                        type: switch
+                        expression: "{{ steps.repair-draft.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          DRAFT_READY: []
+                          NEEDS_CLARIFICATION: []
+                    else:
+                      - id: repair-architecture-proposal
+                        command: speckit.architect
+                        mode: PROPOSE
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [PROPOSAL_READY, NEEDS_CLARIFICATION, BLOCKED]
+                        input:
+                          args: >-
+                            Revise read-only candidate architecture proposal for {{ inputs.goal }}
+                            addressing QA SPEC_REVIEW critical findings:
+                            {{ steps.qa-spec-review.output.result | to_json }}.
+
+                      - id: check-repaired-architecture
+                        type: switch
+                        expression: "{{ steps.repair-architecture-proposal.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          PROPOSAL_READY: []
+                          NEEDS_CLARIFICATION: []
+                else:
+                  - id: stage04-human-review
+                    type: if
+                    condition: "{{ steps.qa-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
+                    then:
+                      - id: review-spec
+                        type: gate
+                        record_decisions: true
+                        allow_text: true
+                        message: |-
+                          Review the specification / candidate architecture proposal, applicable prototype.html or NOT_APPLICABLE reason, expectation-only uat.md, scope, exclusions, and independent QA review conclusion.
+                          QA conclusion: {{ steps.qa-spec-review.output.result | get('summary') | default(steps.qa-spec-review.output.result.outcome) }}
+                          - `approve`: freezes the specification or governance proposal only (no engineering tasks/code unless separately authorized).
+                          - `approve-and-authorize`: freezes the specification AND records explicit human authorization (DELIVERY_AUTHORIZATION and/or GOVERNANCE_DECISION) for the displayed scope in one reply.
+                        options: [approve, approve-and-authorize, request-changes, defer, abandon, reject]
+                        on_reject: abort
+
+                      - id: revise-on-feedback
+                        type: if
+                        condition: "{{ steps.review-spec.output.choice not in ['approve', 'approve-and-authorize', 'defer', 'abandon'] }}"
+                        then:
+                          - id: revise-dispatch
+                            type: if
+                            condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'SPECIFY' }}"
+                            then:
+                              - id: revise-draft
+                                command: speckit.specify
+                                mode: AUTHOR
+                                max_attempts: 3
+                                require_evidence: true
+                                outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
+                                input:
+                                  args: >-
+                                    Revise the SAME active draft contract for {{ inputs.goal }}
+                                    based on human review feedback:
+                                    {{ steps.review-spec.output.choice | to_json }}
+                                    (history: {{ steps.review-spec.output.decisions | default([]) | to_json }}).
+                                    Do not mutate any prior APPROVED vN or touch tasks.md.
+
+                              - id: check-revised
+                                type: switch
+                                expression: "{{ steps.revise-draft.output.result.outcome }}"
+                                on_unmatched: fail
+                                cases:
+                                  DRAFT_READY: []
+                                  NEEDS_CLARIFICATION: []
+                            else:
+                              - id: revise-architecture-proposal
+                                command: speckit.architect
+                                mode: PROPOSE
+                                max_attempts: 3
+                                require_evidence: true
+                                outcomes: [PROPOSAL_READY, NEEDS_CLARIFICATION, BLOCKED]
+                                input:
+                                  args: >-
+                                    Revise read-only candidate architecture proposal for
+                                    {{ inputs.goal }} based on human feedback:
+                                    {{ steps.review-spec.output.choice | to_json }}
+                                    (history: {{ steps.review-spec.output.decisions | default([]) | to_json }}).
+
+                              - id: check-revised-architecture
+                                type: switch
+                                expression: "{{ steps.revise-architecture-proposal.output.result.outcome }}"
+                                on_unmatched: fail
+                                cases:
+                                  PROPOSAL_READY: []
+                                  NEEDS_CLARIFICATION: []
 
           - id: finalize-review
             type: prompt
+            max_attempts: 3
             require_evidence: true
             outcomes: [CONTRACT_APPROVED, DRAFT_SAVED, REVISION_REQUESTED, ABANDONED, NEEDS_CLARIFICATION, BLOCKED]
             prompt: >-
-              Settle the current review iteration for {{ inputs.goal }} without generating tasks.md,
-              editing product code, or starting delivery.
+              Main Agent verbatim decision recording for {{ inputs.goal }} without creating
+              tasks.md or editing product code.
               Clarify choice={{ steps.clarify-gate.output.choice | default('') | to_json }};
-              Consistency={{ steps.check-consistency.output.result | default('') | to_json }};
+              QA SPEC_REVIEW={{ steps.qa-spec-review.output.result | default('') | to_json }};
               Review choice={{ steps.review-spec.output.choice | default('') | to_json }};
               Review decisions={{ steps.review-spec.output.decisions | default([]) | to_json }}.
-              On defer return DRAFT_SAVED. On abandon mark only active draft ABANDONED.
-              On approve with READY_FOR_REVIEW verify live SHA-256 digests, record DEC-###
-              REVIEW_APPROVAL, validate via contract_check.py validate-contract and
-              verify-authorization --required-kind REVIEW_APPROVAL, and return CONTRACT_APPROVED.
+              Rules:
+              - On defer -> return DRAFT_SAVED.
+              - On abandon -> mark only active draft ABANDONED and return ABANDONED.
+              - On request-changes or QA CRITICAL_ISSUES -> return REVISION_REQUESTED.
+              - On QA NEEDS_CLARIFICATION -> return NEEDS_CLARIFICATION.
+              - On approve / approve-and-authorize with PASS or non-blocking ISSUES_FOUND:
+                verify live SHA-256 digests, record DEC-### REVIEW_APPROVAL (and if explicitly
+                authorized in the same human reply, separately record GOVERNANCE_DECISION and/or
+                DELIVERY_AUTHORIZATION validated via contract_check.py verify-authorization),
+                and return CONTRACT_APPROVED with `delivery_authorized`, `governance_approved`,
+                `apply_constitution`, `apply_architecture`, `requires_engineering`, and `scope`.
 
       - id: verify-specify-outcome
         type: switch
@@ -294,35 +645,147 @@ steps:
           DRAFT_SAVED: []
           ABANDONED: []
 
+  # ==========================================================================
+  # Deterministic Stage 01->05/04/03/02 Authorization Check
+  # (for DELIVER, or AUDIT with explicit audit_fix_requested + deviations)
+  # ==========================================================================
+  - id: authorization-check-phase
+    type: if
+    condition: >-
+      {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'DELIVER') or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'AUDIT') and (((steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('audit_fix_requested') | default(false)) == true) and ((steps.audit-readonly.output.result | get('outcome')) == 'REMEDIATION_SPEC_READY')) }}
+    then:
+      - id: verify-authorization
+        type: validate
+        check: verify_authorization
+        inputs:
+          required_kind: DELIVERY_AUTHORIZATION
+          contract_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_path') | default('') }}"
+          review_approval_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('review_approval_path') | default('') }}"
+          authorization_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('authorization_path') | default('') }}"
+          requested_scope: "{{ ((steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('requested_scope') | default([])) | to_json }}"
+          expected_governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
+
+      - id: check-authorization
+        type: switch
+        expression: "{{ steps.verify-authorization.output.data.outcome }}"
+        on_unmatched: fail
+        cases:
+          AUTHORIZED: []
+          NEEDS_AUTHORIZATION:
+            - id: authorize-delivery
+              type: gate
+              record_decisions: true
+              message: |-
+                Authorize delivery scope against the approved specification contract for {{ inputs.goal }}.
+                {{ steps.verify-authorization.output.data | get('summary') | default('') }}
+              options: [approve, reject]
+              on_reject: abort
+
+            - id: record-authorization
+              type: prompt
+              max_attempts: 3
+              require_evidence: true
+              outcomes: [AUTHORIZED, BLOCKED]
+              prompt: >-
+                Main Agent verbatim recording of human DELIVERY_AUTHORIZATION DEC-### for
+                {{ inputs.goal }} bound to choice {{ steps.authorize-delivery.output.choice | to_json }}
+                (decisions: {{ steps.authorize-delivery.output.decisions | default([]) | to_json }})
+                validated via contract_check.py verify-authorization
+                --required-kind DELIVERY_AUTHORIZATION with prerequisite REVIEW_APPROVAL.
+                Return AUTHORIZED with `{object_id, contract_revision, included, excluded}` in `scope`.
+
+            - id: confirm-authorized
+              type: switch
+              expression: "{{ steps.record-authorization.output.result.outcome }}"
+              on_unmatched: fail
+              cases:
+                AUTHORIZED: []
+          NEEDS_SPEC_REVIEW:
+            - id: qa-reverify-spec
+              command: speckit.analyze
+              mode: SPEC_REVIEW
+              max_attempts: 3
+              require_evidence: true
+              outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
+              input:
+                args: >-
+                  Strictly read-only QA SPEC_REVIEW re-verification for {{ inputs.goal }}
+                  after stale/missing REVIEW_APPROVAL:
+                  {{ steps.verify-authorization.output.data | to_json }}.
+                  Never mutate frozen specifications.
+
+            - id: check-qa-reverify-spec
+              type: switch
+              expression: "{{ steps.qa-reverify-spec.output.result.outcome }}"
+              on_unmatched: fail
+              cases:
+                PASS: []
+                ISSUES_FOUND: []
+
+            - id: authorize-after-reverify
+              type: gate
+              record_decisions: true
+              message: |-
+                QA SPEC_REVIEW completed ({{ steps.qa-reverify-spec.output.result.outcome }}).
+                Confirm fresh REVIEW_APPROVAL and DELIVERY_AUTHORIZATION for {{ inputs.goal }}:
+                {{ steps.qa-reverify-spec.output.result | get('summary') | default('') }}
+              options: [approve, reject]
+              on_reject: abort
+
+            - id: record-auth-after-reverify
+              type: prompt
+              max_attempts: 3
+              require_evidence: true
+              outcomes: [AUTHORIZED, BLOCKED]
+              prompt: >-
+                Main Agent verbatim recording of refreshed REVIEW_APPROVAL and
+                DELIVERY_AUTHORIZATION DEC-### bound to
+                {{ steps.authorize-after-reverify.output.decisions | default([]) | to_json }}.
+                Return AUTHORIZED with `scope`.
+
+            - id: confirm-auth-after-reverify
+              type: switch
+              expression: "{{ steps.record-auth-after-reverify.output.result.outcome }}"
+              on_unmatched: fail
+              cases:
+                AUTHORIZED: []
+          NEEDS_SPEC: []
+          GOVERNANCE_DRIFT: []
+
+  # ==========================================================================
+  # Unified SDD Delivery, Remediation & Acceptance Cycle
+  # (Stages 05-07 inside `engineering-loop` contain ZERO human gates!)
+  # ==========================================================================
   - id: sdd-cycle
     type: while
     condition: >-
-      {{ ((steps.evaluate-cycle.output.result | get('outcome')) in ['NEEDS_REACCEPTANCE', 'REMEDIATION_REQUIRED']) or (((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['RESEARCH', 'REFACTOR', 'DELIVER', 'ACCEPT', 'BUG', 'CONVERGE'])) }}
+      {{ ((steps.evaluate-cycle.output.data | get('outcome')) in ['NEEDS_REACCEPTANCE', 'REMEDIATION_REQUIRED', 'MORE_TASKS_REMAINING']) or (((steps.evaluate-cycle.output.data | default('')) == '') and (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['RESEARCH', 'REFACTOR', 'ACCEPT', 'BUG']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'AUDIT']) and ((steps.authorization-check-phase.output.condition_result | default(false)) == true) and ((steps.verify-authorization.output.data | get('outcome')) == 'AUTHORIZED' or (steps.record-authorization.output.result | get('outcome')) == 'AUTHORIZED' or (steps.record-auth-after-reverify.output.result | get('outcome')) == 'AUTHORIZED')) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['SPECIFY', 'ARCHITECTURE']) and ((steps.finalize-review.output.result | get('outcome')) == 'CONTRACT_APPROVED') and (((steps.finalize-review.output.result | get('delivery_authorized') | default(false)) == true) or ((steps.finalize-review.output.result | get('governance_approved') | default(false)) == true))))) }}
     max_iterations: 8
     on_exhausted: fail
     progress_key: >-
-      {{ [steps.evaluate-cycle.output.result | get('outcome') | default(''),
-          steps.evaluate-cycle.output.result | get('round') | default(''),
-          steps.evaluate-cycle.output.result | get('product_version') | default(''),
-          steps.evaluate-cycle.output.result | get('progress'),
-          steps.evaluate-cycle.output.result | get('gap_fingerprint') | default(''),
+      {{ [steps.evaluate-cycle.output.data | get('progress_fingerprint') | default(''),
           steps.collect-uat-feedback.output.decisions | default([]),
-          steps.record-fix-authorization.output.request.request_id | default('')] }}
+          steps.review-bug-triage.output.decisions | default([])] }}
     steps:
+      # ----------------------------------------------------------------------
+      # Stage 02/04: RESEARCH entry (Analyst INVESTIGATE + optional scope/auth)
+      # ----------------------------------------------------------------------
       - id: research-phase
         type: if
         condition: >-
-          {{ ((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'RESEARCH') }}
+          {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'RESEARCH') }}
         then:
           - id: research
             command: speckit.research
+            mode: INVESTIGATE
+            max_attempts: 3
             require_evidence: true
             evidence_optional_for: [BLOCKED]
             outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
             input:
               args: >-
                 {{ inputs.goal }}
-                Read-only technical feasibility and experiment specification.
+                Read-only technical feasibility investigation and experiment/demo specification.
                 Write experiment notes ONLY inside tests/explore/<EXP-###>-<slug>/.
                 Never touch .sdd/feature.json, product code, or tasks.md.
 
@@ -342,7 +805,7 @@ steps:
                   record_decisions: true
                   allow_text: true
                   message: |-
-                    Confirm exploration scope, target environment, and budget before running isolated experiments:
+                    Confirm exploration scope, target environment, and budget before running isolated experiments or demos:
                     {{ steps.research.output.result | get('question') | default('') }}
                     {{ steps.research.output.result | get('summary') | default('') }}
                   options: [proceed, defer, reject]
@@ -354,6 +817,8 @@ steps:
                   then:
                     - id: research-after-scope
                       command: speckit.research
+                      mode: INVESTIGATE
+                      max_attempts: 3
                       require_evidence: true
                       evidence_optional_for: [BLOCKED]
                       outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, BLOCKED]
@@ -375,20 +840,26 @@ steps:
                         INCONCLUSIVE: []
                         NEEDS_EVIDENCE: []
 
+      # ----------------------------------------------------------------------
+      # Stage 02/03/04: REFACTOR entry (Analyst SPECIFY -> QA -> Human Auth)
+      # ----------------------------------------------------------------------
       - id: refactor-phase
         type: if
         condition: >-
-          {{ ((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'REFACTOR') }}
+          {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'REFACTOR') }}
         then:
           - id: refactor
             command: speckit.refactor
+            mode: SPECIFY
+            max_attempts: 3
             require_evidence: true
             outcomes: [WORK_PACKAGE_READY, ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
             input:
               args: >-
                 {{ inputs.goal }}
                 Author or resolve refactors/<REF-###>/<vN>/work-package.json and dual baselines
-                using templates/refactor-template.md. Never touch .sdd/feature.json, tasks.md, or product code.
+                using templates/refactor-template.md. Never touch .sdd/feature.json, tasks.md,
+                or product code.
 
           - id: check-refactor-upstream
             type: switch
@@ -411,6 +882,8 @@ steps:
 
                 - id: refactor-rediagnose
                   command: speckit.refactor
+                  mode: SPECIFY
+                  max_attempts: 3
                   require_evidence: true
                   outcomes: [WORK_PACKAGE_READY, ALREADY_SATISFIED, BASELINE_INSUFFICIENT, BLOCKED]
                   input:
@@ -432,27 +905,48 @@ steps:
             type: if
             condition: "{{ (steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'WORK_PACKAGE_READY' }}"
             then:
+              - id: qa-refactor-review
+                command: speckit.analyze
+                mode: SPEC_REVIEW
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, BLOCKED]
+                input:
+                  args: >-
+                    Strictly read-only QA SPEC_REVIEW of refactor work package and dual
+                    baselines for {{ inputs.goal }}:
+                    {{ (steps.refactor-rediagnose.output.result | default(steps.refactor.output.result)) | to_json }}.
+
+              - id: check-qa-refactor-review
+                type: switch
+                expression: "{{ steps.qa-refactor-review.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  PASS: []
+                  ISSUES_FOUND: []
+
               - id: review-refactor-plan
                 type: gate
                 record_decisions: true
                 message: |-
-                  Review refactor work package, scope boundaries, targets, and dual baselines:
+                  Review refactor work package, scope boundaries, targets, dual baselines, and QA review ({{ steps.qa-refactor-review.output.result.outcome }}):
                   {{ (steps.refactor-rediagnose.output.result | default(steps.refactor.output.result)) | to_json }}
-                  Approving authorizes unified Tasks/Implement strictly inside the approved package scope.
+                  Approving authorizes unified Planner/Implementer strictly inside the approved package scope.
                 options: [approve, reject]
                 on_reject: abort
 
               - id: record-refactor-auth
                 type: prompt
+                max_attempts: 3
                 require_evidence: true
                 outcomes: [AUTHORIZED, BLOCKED]
                 prompt: >-
-                  Persist human REFACTOR_AUTHORIZATION DEC-### bound to choice
-                  {{ steps.review-refactor-plan.output.choice | to_json }}
+                  Main Agent verbatim recording of human REFACTOR_AUTHORIZATION DEC-### bound
+                  to choice {{ steps.review-refactor-plan.output.choice | to_json }}
                   (decisions: {{ steps.review-refactor-plan.output.decisions | default([]) | to_json }})
                   for package {{ (steps.refactor-rediagnose.output.result | default(steps.refactor.output.result)) | to_json }}.
                   Verify with contract_check.py verify-authorization --required-kind REFACTOR_AUTHORIZATION.
-                  Return AUTHORIZED with `work_package`, `refactor_id`, and `authorization_ref`.
+                  Return AUTHORIZED with `work_package`, `refactor_id`, `authorization_ref`, and `scope`.
 
               - id: check-refactor-auth
                 type: switch
@@ -461,91 +955,24 @@ steps:
                 cases:
                   AUTHORIZED: []
 
-      - id: deliver-phase
-        type: if
-        condition: >-
-          {{ ((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'DELIVER') }}
-        then:
-          - id: verify-authorization
-            type: prompt
-            require_evidence: true
-            outcomes: [AUTHORIZED, NEEDS_AUTHORIZATION, BLOCKED]
-            prompt: >-
-              Verify the approved requirement contract, constitution, target environment,
-              and human DELIVERY_AUTHORIZATION for {{ inputs.goal }} without modifying code
-              or calling sdd-specify. Validate via contract_check.py validate-contract and
-              verify-authorization --required-kind REVIEW_APPROVAL. Return AUTHORIZED with
-              approved scope object (`{object_id, contract_revision, included, excluded}`),
-              or NEEDS_AUTHORIZATION when DELIVERY_AUTHORIZATION is absent or narrower.
-
-          - id: check-authorization
-            type: switch
-            expression: "{{ steps.verify-authorization.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              AUTHORIZED: []
-              NEEDS_AUTHORIZATION:
-                - id: authorize-delivery
-                  type: gate
-                  record_decisions: true
-                  message: |-
-                    Authorize delivery scope against the approved product contract for {{ inputs.goal }}.
-                    {{ steps.verify-authorization.output.result | get('summary') | default('') }}
-                  options: [approve, reject]
-                  on_reject: abort
-
-                - id: record-authorization
-                  type: prompt
-                  require_evidence: true
-                  outcomes: [AUTHORIZED, BLOCKED]
-                  prompt: >-
-                    Persist verified human DELIVERY_AUTHORIZATION DEC-### for {{ inputs.goal }}
-                    bound to choice {{ steps.authorize-delivery.output.choice | to_json }}
-                    (decisions: {{ steps.authorize-delivery.output.decisions | default([]) | to_json }})
-                    and validated via contract_check.py verify-authorization
-                    --required-kind DELIVERY_AUTHORIZATION with prerequisite REVIEW_APPROVAL.
-                    Return AUTHORIZED with `{object_id, contract_revision, included, excluded}`.
-
-                - id: confirm-authorized
-                  type: switch
-                  expression: "{{ steps.record-authorization.output.result.outcome }}"
-                  on_unmatched: fail
-                  cases:
-                    AUTHORIZED: []
-
-          - id: inventory-gaps
-            type: prompt
-            require_evidence: true
-            outcomes: [GAPS_INVENTORIED, ALREADY_SATISFIED, CONTRACT_CONFLICT, BLOCKED]
-            prompt: >-
-              Inventory satisfied, missing, conflicting, and preserved behaviors for {{ inputs.goal }}
-              against the approved contract, existing automated tests, and current-build results.
-              Never drop a required condition and never hand an objective condition to human acceptance.
-              Return GAPS_INVENTORIED when engineering work is needed, or ALREADY_SATISFIED when
-              existing code and test assets cover every objective condition.
-
-          - id: check-inventory
-            type: switch
-            expression: "{{ steps.inventory-gaps.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              GAPS_INVENTORIED: []
-              ALREADY_SATISFIED: []
-
+      # ----------------------------------------------------------------------
+      # Stage 08: Independent Human Acceptance (ACCEPT & re-acceptance)
+      # ----------------------------------------------------------------------
       - id: accept-phase
         type: if
         condition: >-
-          {{ ((steps.evaluate-cycle.output.result | get('outcome')) == 'NEEDS_REACCEPTANCE') or (((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT')) }}
+          {{ ((steps.evaluate-cycle.output.data | get('outcome')) == 'NEEDS_REACCEPTANCE') or (((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT')) }}
         then:
           - id: prepare-acceptance
             type: prompt
+            max_attempts: 3
             require_evidence: true
             outcomes: [CONTRACT_UAT, DIRECT_FEEDBACK, VERSION_MISMATCH, NEEDS_CLARIFICATION, BLOCKED]
             prompt: >-
-              Prepare human acceptance for {{ inputs.goal }}. Report actual `product_version`,
-              `contract_id`, `contract_revision`, `engineering_exit_state`, and
-              `engineering_exit_path`. Resume append-only from acceptance.md when present.
-              Keep uat.md byte-for-byte unchanged.
+              Main Agent read-only acceptance entry preparation for {{ inputs.goal }}.
+              Report actual `product_version`, `contract_id`, `contract_revision`,
+              `engineering_exit_state`, and `engineering_exit_path`. Resume append-only from
+              acceptance.md when present. Keep uat.md byte-for-byte unchanged.
 
           - id: check-prepare-acceptance
             type: switch
@@ -570,15 +997,16 @@ steps:
 
               - id: present-uat-scenarios
                 type: prompt
+                max_attempts: 3
                 require_evidence: true
                 outcomes: [SCENARIOS_READY, ALL_COMPLETED, BLOCKED]
                 prompt: >-
-                  Present unfinished human UAT scenarios from read-only uat.md by journey with
-                  stable UAT-### IDs, steps, expected results, human judgment prompts, and
-                  engineering verification status. On re-acceptance after repair, show only the
-                  affected scenarios, after_product_version, and regression refs without copying
-                  prior signoffs. Previous cycle summary:
-                  {{ steps.evaluate-cycle.output.result | default('') | to_json }}.
+                  Main Agent UAT presentation from read-only uat.md by journey with stable
+                  UAT-### IDs, steps, expected results, human judgment prompts, and QA
+                  verification status. On re-acceptance after repair, show ONLY affected
+                  scenarios, fresh product_version, and regression refs without copying prior
+                  signoffs. Previous cycle summary:
+                  {{ steps.evaluate-cycle.output.data | default('') | to_json }}.
 
               - id: check-present-uat
                 type: switch
@@ -606,16 +1034,19 @@ steps:
 
                   - id: record-uat-feedback
                     type: prompt
+                    max_attempts: 3
                     require_evidence: true
                     outcomes: [DEVIATIONS_FOUND, NO_DEVIATIONS, SIGNED_OFF, PAUSED, BLOCKED]
                     prompt: >-
-                      Record human feedback {{ steps.collect-uat-feedback.output.choice | to_json }}
+                      Main Agent verbatim recording of human feedback
+                      {{ steps.collect-uat-feedback.output.choice | to_json }}
                       (decisions: {{ steps.collect-uat-feedback.output.decisions | default([]) | to_json }})
-                      in append-only acceptance.md by product_version, contract_revision, round, and
-                      UAT-###. Allocate F-### only for deviations. For single-pass confirm-and-signoff,
-                      persist DEC-### ACCEPTANCE_SIGNOFF bound to the exact choice, granularity, and
-                      item/batch/release scope, verify with contract_check.py verify-authorization and
-                      check-state, and return SIGNED_OFF. Keep uat.md byte-for-byte unchanged.
+                      in append-only acceptance.md by product_version, contract_revision, round,
+                      and UAT-###. Allocate F-### only for deviations. For single-pass
+                      confirm-and-signoff, persist DEC-### ACCEPTANCE_SIGNOFF bound to exact
+                      choice, granularity, and scope, verify with contract_check.py
+                      verify-authorization and check-state, and return SIGNED_OFF. Keep uat.md
+                      byte-for-byte unchanged.
 
                   - id: check-record-uat-feedback
                     type: switch
@@ -627,26 +1058,31 @@ steps:
                       SIGNED_OFF: []
                       PAUSED: []
 
+      # ----------------------------------------------------------------------
+      # Stage 02/04: BUG Triage & Per-Item Fix Authorization (outside 05-07)
+      # ----------------------------------------------------------------------
       - id: bug-phase
         type: if
         condition: >-
-          {{ (((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'BUG')) or (((steps.accept-phase.output.condition_result | default(false)) == true) and (((steps.prepare-acceptance.output.result | get('outcome')) == 'DIRECT_FEEDBACK') or (((steps.present-uat-scenarios.output.result | get('outcome')) == 'SCENARIOS_READY') and ((steps.record-uat-feedback.output.result | get('outcome')) == 'DEVIATIONS_FOUND')))) }}
+          {{ (((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'BUG')) or (((steps.accept-phase.output.condition_result | default(false)) == true) and (((steps.prepare-acceptance.output.result | get('outcome')) == 'DIRECT_FEEDBACK') or (((steps.present-uat-scenarios.output.result | get('outcome')) == 'SCENARIOS_READY') and ((steps.record-uat-feedback.output.result | get('outcome')) == 'DEVIATIONS_FOUND')))) }}
         then:
           - id: bug-triage-loop
             type: do-while
             condition: >-
-              {{ (steps.review-bug-triage.output.choice == 'retriage') or ((steps.record-fix-authorization.output.result | get('outcome')) == 'RETRIAGE_REQUESTED') }}
+              {{ ((steps.bug.output.result | get('outcome')) != 'NO_FIX_REQUIRED') and ((steps.review-bug-triage.output.choice == 'retriage') or ((steps.record-fix-authorization.output.result | get('outcome')) == 'RETRIAGE_REQUESTED')) }}
             max_iterations: 4
             on_exhausted: fail
             progress_key: >-
-              {{ [steps.review-bug-triage.output.choice | default(''),
+              {{ [steps.bug.output.result | get('outcome') | default(''),
+                  steps.bug.output.result | get('findings') | default([]),
+                  steps.review-bug-triage.output.choice | default(''),
                   steps.review-bug-triage.output.decisions | default([]),
-                  steps.record-fix-authorization.output.result | get('outcome') | default(''),
-                  steps.bug.output.result | get('outcome') | default(''),
-                  steps.bug.output.result | get('progress')] }}
+                  steps.record-fix-authorization.output.result | get('outcome') | default('')] }}
             steps:
               - id: bug
                 command: speckit.bug
+                mode: TRIAGE
+                max_attempts: 3
                 require_evidence: true
                 outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                 input:
@@ -667,765 +1103,921 @@ steps:
                   NO_FIX_REQUIRED: []
                   NEEDS_CLARIFICATION: []
 
-              - id: review-bug-triage
-                type: gate
-                record_decisions: true
-                allow_text: true
-                message: |-
-                  Review bug triage findings, root causes, and bug-package scope in {{ steps.bug.output.evidence | join(', ') }}.
-                  Approve all, approve partial per-item F-### scope, defer, request retriage, or reject.
-                  {{ steps.bug.output.result | get('summary') | default('') }}
-                options: [approve-all, approve-partial, defer, retriage, reject]
-                on_reject: abort
-
-              - id: handle-bug-decision
+              - id: bug-authorize-if-fixable
                 type: if
-                condition: "{{ steps.review-bug-triage.output.choice != 'retriage' }}"
+                condition: "{{ steps.bug.output.result.outcome != 'NO_FIX_REQUIRED' }}"
                 then:
-                  - id: record-fix-authorization
-                    type: prompt
-                    require_evidence: true
-                    outcomes: [FIX_AUTHORIZED, NO_FIX_AUTHORIZED, RETRIAGE_REQUESTED, BLOCKED]
-                    prompt: >-
-                      Persist human per-item DEC-### FIX_AUTHORIZATION bound to choice
-                      {{ steps.review-bug-triage.output.choice | to_json }}
-                      (decisions: {{ steps.review-bug-triage.output.decisions | default([]) | to_json }})
-                      against {{ steps.bug.output.evidence | join(', ') }} and verify with
-                      contract_check.py verify-authorization --required-kind FIX_AUTHORIZATION.
-                      Explicitly list included vs excluded F-### IDs and `bug_package`.
-                      Every authorized fix goes through the single unified Tasks/Implement
-                      engineering loop (no direct fix bypass).
+                  - id: review-bug-triage
+                    type: gate
+                    record_decisions: true
+                    allow_text: true
+                    message: |-
+                      Review bug triage findings, root causes, and bug-package scope in {{ steps.bug.output.evidence | join(', ') }}.
+                      Approve all, approve partial per-item F-### scope, defer, request retriage, or reject.
+                      {{ steps.bug.output.result | get('summary') | default('') }}
+                    options: [approve-all, approve-partial, defer, retriage, reject]
+                    on_reject: abort
 
-                  - id: check-fix-authorization
-                    type: switch
-                    expression: "{{ steps.record-fix-authorization.output.result.outcome }}"
-                    on_unmatched: fail
-                    cases:
-                      FIX_AUTHORIZED: []
-                      NO_FIX_AUTHORIZED: []
-                      RETRIAGE_REQUESTED: []
+                  - id: handle-bug-decision
+                    type: if
+                    condition: "{{ steps.review-bug-triage.output.choice != 'retriage' }}"
+                    then:
+                      - id: record-fix-authorization
+                        type: prompt
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [FIX_AUTHORIZED, NO_FIX_AUTHORIZED, RETRIAGE_REQUESTED, BLOCKED]
+                        prompt: >-
+                          Main Agent verbatim recording of human per-item DEC-###
+                          FIX_AUTHORIZATION bound to choice
+                          {{ steps.review-bug-triage.output.choice | to_json }}
+                          (decisions: {{ steps.review-bug-triage.output.decisions | default([]) | to_json }})
+                          against {{ steps.bug.output.evidence | join(', ') }} validated via
+                          contract_check.py verify-authorization --required-kind FIX_AUTHORIZATION.
+                          Explicitly list included vs excluded F-### IDs in `scope` and `bug_package`.
 
-      - id: converge-standalone-phase
-        type: if
-        condition: >-
-          {{ ((steps.evaluate-cycle.output.result | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'CONVERGE') }}
-        then:
-          - id: converge-standalone
-            command: speckit.converge
-            require_evidence: true
-            outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, BLOCKED]
-            input:
-              args: >-
-                Strictly read-only convergence audit for {{ inputs.goal }}.
-                Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
-                Never edit tasks.md, code, or contracts; emit CONVERGED or REMEDIATION_SPEC_READY.
+                      - id: check-fix-authorization
+                        type: switch
+                        expression: "{{ steps.record-fix-authorization.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          FIX_AUTHORIZED: []
+                          NO_FIX_AUTHORIZED: []
+                          RETRIAGE_REQUESTED: []
 
-          - id: check-converge-standalone
-            type: switch
-            expression: "{{ steps.converge-standalone.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              CONVERGED: []
-              REMEDIATION_SPEC_READY: []
-
+      # ======================================================================
+      # Stages 05-07: Autonomous Engineering Loop (ZERO human gates inside!)
+      # ======================================================================
       - id: engineering-loop
         type: if
         condition: >-
-          {{ ((steps.evaluate-cycle.output.result | get('outcome')) == 'REMEDIATION_REQUIRED') or (((steps.research-phase.output.condition_result | default(false)) == true) and ((steps.research-after-scope.output.result | default(steps.research.output.result) | get('outcome')) == 'NEEDS_EVIDENCE')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.record-refactor-auth.output.result | get('outcome')) == 'AUTHORIZED')) or (((steps.deliver-phase.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'GAPS_INVENTORIED')) or (((steps.bug-phase.output.condition_result | default(false)) == true) and ((steps.record-fix-authorization.output.result | get('outcome')) == 'FIX_AUTHORIZED')) or (((steps.converge-standalone-phase.output.condition_result | default(false)) == true) and ((steps.converge-standalone.output.result | get('outcome')) == 'REMEDIATION_SPEC_READY')) }}
+          {{ ((steps.evaluate-cycle.output.data | get('outcome')) in ['REMEDIATION_REQUIRED', 'MORE_TASKS_REMAINING']) or (((steps.research-phase.output.condition_result | default(false)) == true) and ((steps.research-after-scope.output.result | default(steps.research.output.result) | get('outcome')) == 'NEEDS_EVIDENCE')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.record-refactor-auth.output.result | get('outcome')) == 'AUTHORIZED')) or (((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'AUDIT']) and ((steps.authorization-check-phase.output.condition_result | default(false)) == true) and ((steps.verify-authorization.output.data | get('outcome')) == 'AUTHORIZED' or (steps.record-authorization.output.result | get('outcome')) == 'AUTHORIZED' or (steps.record-auth-after-reverify.output.result | get('outcome')) == 'AUTHORIZED')) or (((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['SPECIFY', 'ARCHITECTURE']) and ((steps.finalize-review.output.result | get('outcome')) == 'CONTRACT_APPROVED') and (((steps.finalize-review.output.result | get('delivery_authorized') | default(false)) == true) or ((steps.finalize-review.output.result | get('governance_approved') | default(false)) == true))) or (((steps.bug-phase.output.condition_result | default(false)) == true) and ((steps.record-fix-authorization.output.result | get('outcome')) == 'FIX_AUTHORIZED')) }}
         then:
-          - id: tasks
-            command: speckit.tasks
-            require_evidence: true
-            outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
-            input:
-              args: >-
-                {{ inputs.goal }}
-                Context and authorization:
-                research={{ (steps.research-after-scope.output.result | default(steps.research.output.result) | default('')) | to_json }};
-                refactor={{ (steps.record-refactor-auth.output.result | default('')) | to_json }};
-                deliver_gaps={{ (steps.inventory-gaps.output.result | default('')) | to_json }};
-                bug_auth={{ (steps.record-fix-authorization.output.result | default('')) | to_json }};
-                converge_remediation={{ (steps.converge-standalone.output.result | default(steps.evaluate-cycle.output.result) | default('')) | to_json }}.
-                Governance: {{ steps.check-governance-start.output.data | to_json }}.
-                Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR; never retired BUILD
-                or new UAT). Use --explore-dir for experiments, --bug-package for bugs,
-                --refactor-package for refactors (never modifying .sdd/feature.json or inventing a
-                Feature). Deduplicate remediation items against existing tasks.md.
-
-          - id: check-tasks
-            type: switch
-            expression: "{{ steps.tasks.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              TASKS_READY: []
-              EVIDENCE_REUSED: []
-              EXISTING_TASKS_PENDING: []
-              NEEDS_CLARIFICATION:
-                - id: clarify-tasks-gate
-                  type: gate
-                  record_decisions: true
-                  allow_text: true
-                  message: |-
-                    Clarify ambiguous task type or expected outcome before generating tasks.md:
-                    {{ steps.tasks.output.result | get('question') | default('') }}
-                    {{ steps.tasks.output.result | get('summary') | default('') }}
-                  options: [confirm, reject]
-                  on_reject: abort
-
-                - id: tasks-after-clarify
-                  command: speckit.tasks
-                  require_evidence: true
-                  outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, BLOCKED]
-                  input:
-                    args: >-
-                      {{ inputs.goal }}
-                      Clarification choice={{ steps.clarify-tasks-gate.output.choice | to_json }}
-                      decisions={{ steps.clarify-tasks-gate.output.decisions | default([]) | to_json }}.
-                      Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR; never BUILD).
-
-                - id: check-tasks-after-clarify
-                  type: switch
-                  expression: "{{ steps.tasks-after-clarify.output.result.outcome }}"
-                  on_unmatched: fail
-                  cases:
-                    TASKS_READY: []
-                    EVIDENCE_REUSED: []
-                    EXISTING_TASKS_PENDING: []
-
-          - id: assign-tasks
-            type: prompt
-            require_evidence: true
-            outcomes: [TASKS_ASSIGNED, BLOCKED]
-            prompt: >-
-              Produce the explicit non-empty task assignment for {{ inputs.goal }} from the
-              generated or updated tasks.md (default-select-all is forbidden). Return
-              `tasks_path`, non-empty `assigned_tasks`, `excluded_tasks`, `work_kind`
-              (EXPERIMENT, REFACTOR, DELIVER, BUG_FIX, or REMEDIATION), and optional
-              `explore_dir`, `research_conclusions`, `authorized_refs`, and `excluded_refs`
-              so validate-task-assignment verifies types, permissions, and prerequisites
-              deterministically.
-
-          - id: check-assign-tasks
-            type: switch
-            expression: "{{ steps.assign-tasks.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              TASKS_ASSIGNED: []
-
-          - id: validate-task-assignment
-            type: validate
-            check: task_assignment
-            inputs:
-              tasks_path: "{{ steps.assign-tasks.output.result.tasks_path }}"
-              assigned_tasks: "{{ (steps.assign-tasks.output.result.assigned_tasks | default([])) | to_json }}"
-              excluded_tasks: "{{ (steps.assign-tasks.output.result.excluded_tasks | default([])) | to_json }}"
-              work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
-              explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
-              research_conclusions: "{{ (steps.assign-tasks.output.result.research_conclusions | default('')) | to_json }}"
-              authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
-              excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
-
-          - id: recheck-governance
-            type: validate
-            check: engineering_governance
-            inputs:
-              compare: true
-              expected_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
-
-          - id: implement
-            command: speckit.implement
-            require_evidence: true
-            outcomes: [COMPLETE, PHASE_COMPLETED, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, PARTIAL, BLOCKED]
-            input:
-              args: >-
-                Execute ONLY the explicitly assigned tasks from {{ steps.assign-tasks.output.result | to_json }}
-                (never default-select all tasks). Load only the internal guides/<type>.md files
-                matching the assigned task types (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR).
-                Governance: {{ steps.check-governance-start.output.data | to_json }}.
-                Authorization context:
-                refactor={{ (steps.record-refactor-auth.output.result | default('')) | to_json }};
-                deliver={{ (steps.record-authorization.output.result | default(steps.verify-authorization.output.result) | default('')) | to_json }};
-                bug={{ (steps.record-fix-authorization.output.result | default('')) | to_json }}.
-                Return `completed_tasks`, `product_version`, `evidence_records`, `test_reports`,
-                `written_paths`, and `research_conclusions` in the domain result.
-
-          - id: gap-loop
-            type: while
+          # ------------------------------------------------------------------
+          # Stage 05: Approved Architect APPLY, Governance Baseline,
+          # Pre-Task QA Audit, Planner Decomposition, QA Task Review & Engine Assignment
+          # ------------------------------------------------------------------
+          - id: stage05-architect-apply
+            type: if
             condition: >-
-              {{ ((steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default(''))) and ((steps.resume-implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION', 'SCOPE_EXCEEDED'])) or ((steps.implement.output.request.request_id not in (steps.resume-implement.output.request.args | default(''))) and ((steps.implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION', 'SCOPE_EXCEEDED'])) }}
-            max_iterations: 6
-            on_exhausted: fail
-            progress_key: >-
-              {{ [steps.implement.output.request.request_id,
-                  steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')),
-                  steps.implement.output.result | get('outcome') | default(''),
-                  steps.implement.output.result | get('gap_fingerprint') | default(''),
-                  steps.implement.output.result | get('completed_tasks') | default([]),
-                  steps.resume-implement.output.result | get('outcome') | default(''),
-                  steps.resume-implement.output.result | get('gap_fingerprint') | default(''),
-                  steps.resume-implement.output.result | get('completed_tasks') | default([]),
-                  steps.review-implementation.output.decisions | default([]),
-                  steps.review-scope-expansion.output.decisions | default([])] }}
-            steps:
-              - id: gap-dispatch
+              {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.finalize-review.output.result | get('governance_approved') | default(false)) == true) }}
+            then:
+              - id: apply-constitution-if-approved
+                type: if
+                condition: "{{ (steps.finalize-review.output.result | get('apply_constitution') | default(false)) == true }}"
+                then:
+                  - id: apply-constitution
+                    command: speckit.constitution
+                    mode: APPLY
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [RATIFIED, UNCHANGED, BLOCKED]
+                    input:
+                      args: >-
+                        Apply ratified governance amendment to .sdd/memory/constitution.md
+                        strictly within human GOVERNANCE_DECISION:
+                        {{ steps.finalize-review.output.result | to_json }}.
+
+                  - id: check-apply-constitution
+                    type: switch
+                    expression: "{{ steps.apply-constitution.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      RATIFIED: []
+                      UNCHANGED: []
+
+              - id: apply-architecture-if-approved
+                type: if
+                condition: "{{ (steps.finalize-review.output.result | get('apply_architecture') | default(false)) == true }}"
+                then:
+                  - id: apply-architecture
+                    command: speckit.architect
+                    mode: APPLY
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [ARCHITECTURE_SYNCED, UNCHANGED, BLOCKED]
+                    input:
+                      args: >-
+                        Synchronize authoritative AGENTS.md governance sections, user-case.md,
+                        blueprint.md, and linked models strictly within approved scope:
+                        {{ steps.finalize-review.output.result | to_json }}.
+
+                  - id: check-apply-architecture
+                    type: switch
+                    expression: "{{ steps.apply-architecture.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      ARCHITECTURE_SYNCED: []
+                      UNCHANGED: []
+
+              - id: rebaseline-governance
+                type: validate
+                check: engineering_governance
+            else:
+              - id: verify-governance-stage05
+                type: validate
+                check: engineering_governance
+                inputs:
+                  compare: true
+                  expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+          - id: stage05-engineering-work
+            type: if
+            condition: "{{ (steps.finalize-review.output.result | get('requires_engineering') | default(true)) != false }}"
+            then:
+              - id: stage05-pre-task-inventory
+                type: if
+                condition: >-
+                  {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY']) }}
+                then:
+                  - id: inventory-gaps
+                    command: speckit.converge
+                    mode: AUDIT
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [GAPS_INVENTORIED, ALREADY_SATISFIED, CONTRACT_CONFLICT, BLOCKED]
+                    input:
+                      args: >-
+                        Strictly read-only pre-task gap inventory for {{ inputs.goal }}
+                        against the approved specification contract, existing code, automated
+                        tests, and valid current-build evidence (supports zero tasks.md).
+                        Return GAPS_INVENTORIED when engineering work is needed, ALREADY_SATISFIED
+                        when every objective condition is already covered, or CONTRACT_CONFLICT.
+
+                  - id: check-inventory
+                    type: switch
+                    expression: "{{ steps.inventory-gaps.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      GAPS_INVENTORIED: []
+                      ALREADY_SATISFIED: []
+                      CONTRACT_CONFLICT: []
+
+              - id: stage05-plan-and-assign
+                type: if
+                condition: >-
+                  {{ ((steps.stage05-pre-task-inventory.output.condition_result | default(false)) != true) or ((steps.inventory-gaps.output.result | get('outcome')) not in ['ALREADY_SATISFIED', 'CONTRACT_CONFLICT']) }}
+                then:
+                  - id: plan-audit-loop
+                    type: do-while
+                    condition: "{{ (steps.qa-task-review.output.result | get('outcome')) in ['PLANNING_GAPS', 'CRITICAL_ISSUES'] }}"
+                    max_iterations: 4
+                    on_exhausted: fail
+                    progress_key: >-
+                      {{ [steps.qa-task-review.output.result | get('outcome') | default(''),
+                          steps.qa-task-review.output.result | get('gap_fingerprint') | default(''),
+                          steps.tasks-remediate.output.result | default(steps.tasks.output.result) | get('outcome') | default(''),
+                          steps.tasks-remediate.output.result | default(steps.tasks.output.result) | get('tasks_path') | default('')] }}
+                    steps:
+                      - id: plan-dispatch
+                        type: if
+                        condition: "{{ (steps.evaluate-cycle.output.data | get('outcome')) == 'REMEDIATION_REQUIRED' }}"
+                        then:
+                          - id: tasks-remediate
+                            command: speckit.tasks
+                            mode: REMEDIATE
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                            input:
+                              args: >-
+                                Deduplicated incremental remediation task planning for
+                                {{ inputs.goal }} strictly within frozen authorized scope.
+                                QA remediation spec:
+                                {{ (steps.converge.output.result | default(steps.converge-refactor.output.result) | default(steps.audit-readonly.output.result) | default('')) | to_json }};
+                                Prior QA TASK_REVIEW feedback:
+                                {{ (steps.qa-task-review.output.result | default('')) | to_json }}.
+                                Return `tasks_path`, `work_kind`, and optional `explore_dir`.
+
+                          - id: check-tasks-remediate
+                            type: switch
+                            expression: "{{ steps.tasks-remediate.output.result.outcome }}"
+                            on_unmatched: fail
+                            cases:
+                              TASKS_READY: []
+                              EVIDENCE_REUSED: []
+                              EXISTING_TASKS_PENDING: []
+                              NEEDS_CLARIFICATION: []
+                        else:
+                          - id: tasks
+                            command: speckit.tasks
+                            mode: PLAN
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                            input:
+                              args: >-
+                                {{ inputs.goal }}
+                                Context and authorization:
+                                research={{ (steps.research-after-scope.output.result | default(steps.research.output.result) | default('')) | to_json }};
+                                refactor={{ (steps.record-refactor-auth.output.result | default('')) | to_json }};
+                                deliver_gaps={{ (steps.inventory-gaps.output.result | default('')) | to_json }};
+                                bug_auth={{ (steps.record-fix-authorization.output.result | default('')) | to_json }};
+                                audit_remediation={{ (steps.audit-readonly.output.result | default('')) | to_json }};
+                                spec_auth={{ (steps.finalize-review.output.result | default('')) | to_json }};
+                                Prior QA TASK_REVIEW feedback:
+                                {{ (steps.qa-task-review.output.result | default('')) | to_json }}.
+                                Governance: {{ (steps.rebaseline-governance.output.data | default(steps.check-governance-start.output.data)) | to_json }}.
+                                Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR;
+                                never retired BUILD or new UAT). Never toggle checkboxes.
+                                Return `tasks_path`, `work_kind`, and optional `explore_dir`.
+
+                          - id: check-tasks
+                            type: switch
+                            expression: "{{ steps.tasks.output.result.outcome }}"
+                            on_unmatched: fail
+                            cases:
+                              TASKS_READY: []
+                              EVIDENCE_REUSED: []
+                              EXISTING_TASKS_PENDING: []
+                              NEEDS_CLARIFICATION: []
+
+                      - id: qa-task-review-if-ready
+                        type: if
+                        condition: >-
+                          {{ (((steps.plan-dispatch.output.condition_result | default(false)) == true) and ((steps.tasks-remediate.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) or (((steps.plan-dispatch.output.condition_result | default(false)) == false) and ((steps.tasks.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) }}
+                        then:
+                          - id: qa-task-review
+                            command: speckit.analyze
+                            mode: TASK_REVIEW
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [PASS, ISSUES_FOUND, PLANNING_GAPS, CRITICAL_ISSUES, SPEC_ISSUES, BLOCKED]
+                            input:
+                              args: >-
+                                Strictly read-only post-planning QA audit of obligation
+                                traceability, Refs, Depends, coverage gaps, and verification
+                                layers for {{ inputs.goal }}.
+                                Planner result:
+                                {{ (steps.tasks-remediate.output.result | default(steps.tasks.output.result)) | to_json }}.
+                                Return PASS, ISSUES_FOUND (non-blocking), PLANNING_GAPS /
+                                CRITICAL_ISSUES (loops back to Planner), or SPEC_ISSUES
+                                (exits engineering loop). Never edit any file.
+
+                          - id: check-qa-task-review
+                            type: switch
+                            expression: "{{ steps.qa-task-review.output.result.outcome }}"
+                            on_unmatched: fail
+                            cases:
+                              PASS: []
+                              ISSUES_FOUND: []
+                              PLANNING_GAPS: []
+                              CRITICAL_ISSUES: []
+                              SPEC_ISSUES: []
+
+                  - id: assign-tasks-if-reviewed
+                    type: if
+                    condition: "{{ (steps.qa-task-review-if-ready.output.condition_result | default(false)) == true and ((steps.qa-task-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) }}"
+                    then:
+                      - id: assign-tasks
+                        type: validate
+                        check: compute_task_assignment
+                        inputs:
+                          tasks_path: "{{ (steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path) | default('')) }}"
+                          work_kind: "{{ (steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind) | default((steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('work_kind')) | default('DELIVER')) }}"
+                          explore_dir: "{{ (steps.tasks-remediate.output.result.explore_dir | default(steps.tasks.output.result.explore_dir) | default(steps.research-after-scope.output.result.explore_dir) | default(steps.research.output.result.explore_dir) | default('')) }}"
+                          authorized_refs: "{{ (steps.record-fix-authorization.output.result.scope.included | default(steps.record-fix-authorization.output.result.included) | default(steps.record-refactor-auth.output.result.scope.included) | default(steps.record-refactor-auth.output.result.included) | default(steps.record-authorization.output.result.scope.included) | default(steps.record-authorization.output.result.included) | default(steps.record-auth-after-reverify.output.result.scope.included) | default(steps.verify-authorization.output.data.included) | default(steps.finalize-review.output.result.scope.included) | default([])) | to_json }}"
+                          excluded_refs: "{{ (steps.record-fix-authorization.output.result.scope.excluded | default(steps.record-fix-authorization.output.result.excluded) | default(steps.record-refactor-auth.output.result.scope.excluded) | default(steps.record-refactor-auth.output.result.excluded) | default(steps.record-authorization.output.result.scope.excluded) | default(steps.record-authorization.output.result.excluded) | default(steps.record-auth-after-reverify.output.result.scope.excluded) | default(steps.verify-authorization.output.data.excluded) | default(steps.finalize-review.output.result.scope.excluded) | default([])) | to_json }}"
+                          excluded_tasks: "{{ (steps.tasks-remediate.output.result.excluded_tasks | default(steps.tasks.output.result.excluded_tasks) | default([])) | to_json }}"
+                          research_conclusions: "{{ (steps.evaluate-experiment.output.result.research_conclusions | default(steps.research-after-scope.output.result.research_conclusions) | default(steps.research.output.result.research_conclusions) | default('')) | to_json }}"
+
+                      - id: check-assign-tasks
+                        type: switch
+                        expression: "{{ steps.assign-tasks.output.data.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          TASKS_ASSIGNED: []
+                          ALREADY_SATISFIED: []
+                          NO_ASSIGNABLE_TASKS: []
+
+          # ------------------------------------------------------------------
+          # Stage 06: Engineering Execution (Implementer ONLY on non-empty
+          # Engine task assignment; ZERO human gates inside 05-07!)
+          # ------------------------------------------------------------------
+          - id: stage06-execute
+            type: if
+            condition: "{{ ((steps.stage05-engineering-work.output.condition_result | default(false)) == true) and ((steps.stage05-plan-and-assign.output.condition_result | default(false)) == true) and ((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'TASKS_ASSIGNED') }}"
+            then:
+              - id: recheck-governance
+                type: validate
+                check: engineering_governance
+                inputs:
+                  compare: true
+                  expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+              - id: implement
+                command: speckit.implement
+                mode: EXECUTE
+                max_attempts: 3
+                require_evidence: true
+                outcomes: [COMPLETE, PHASE_COMPLETED, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, CONTRACT_CONFLICT, PARTIAL, BLOCKED]
+                input:
+                  args: >-
+                    Execute ONLY the explicitly assigned non-empty tasks from
+                    {{ steps.assign-tasks.output.data | to_json }} (never self-select or
+                    default-select all tasks). Load ONLY the on-demand guides matching
+                    assigned_task_types: {{ steps.assign-tasks.output.data.required_guides | to_json }}.
+                    Governance: {{ (steps.rebaseline-governance.output.data | default(steps.check-governance-start.output.data)) | to_json }}.
+                    Authorization context:
+                    refactor={{ (steps.record-refactor-auth.output.result | default('')) | to_json }};
+                    deliver={{ (steps.record-authorization.output.result | default(steps.record-auth-after-reverify.output.result) | default(steps.verify-authorization.output.data) | default(steps.finalize-review.output.result) | default('')) | to_json }};
+                    bug={{ (steps.record-fix-authorization.output.result | default('')) | to_json }}.
+                    Never ask humans for in-loop business decisions; return NEEDS_DECISION,
+                    SCOPE_EXCEEDED, or CONTRACT_CONFLICT to exit the engineering loop cleanly.
+                    Return `completed_tasks`, `product_version`, `evidence_records`,
+                    `test_reports`, `written_paths`, and `research_conclusions`.
+
+              - id: gap-loop
+                type: while
+                condition: >-
+                  {{ ((steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default(''))) and ((steps.resume-implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE'])) or ((steps.implement.output.request.request_id not in (steps.resume-implement.output.request.args | default(''))) and ((steps.implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE'])) }}
+                max_iterations: 5
+                on_exhausted: fail
+                progress_key: >-
+                  {{ [steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')),
+                      steps.implement.output.result | get('outcome') | default(''),
+                      steps.implement.output.result | get('gap_fingerprint') | default(''),
+                      steps.implement.output.result | get('completed_tasks') | default([]),
+                      steps.resume-implement.output.result | get('outcome') | default(''),
+                      steps.resume-implement.output.result | get('gap_fingerprint') | default(''),
+                      steps.resume-implement.output.result | get('completed_tasks') | default([])] }}
+                steps:
+                  - id: gap-dispatch
+                    type: if
+                    condition: "{{ steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')) }}"
+                    then:
+                      - id: resumed-gap-switch
+                        type: switch
+                        expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
+                        on_unmatched: fail
+                        cases:
+                          NEEDS_PREREQUISITES:
+                            - id: resumed-derive-prerequisites
+                              command: speckit.tasks
+                              mode: PREREQUISITES
+                              max_attempts: 3
+                              require_evidence: true
+                              outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+                              input:
+                                args: >-
+                                  Incremental prerequisite task derivation for {{ inputs.goal }}.
+                                  Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                            - id: resumed-check-derived-prerequisites
+                              type: switch
+                              expression: "{{ steps.resumed-derive-prerequisites.output.result.outcome }}"
+                              on_unmatched: fail
+                              cases:
+                                TASKS_READY:
+                                  - id: resumed-derived-research-if-needed
+                                    type: if
+                                    condition: "{{ ((steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                                    then:
+                                      - id: resumed-investigate-derived
+                                        command: speckit.research
+                                        mode: INVESTIGATE
+                                        max_attempts: 3
+                                        require_evidence: true
+                                        evidence_optional_for: [BLOCKED]
+                                        outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                                        input:
+                                          args: >-
+                                            Task prerequisite investigation:
+                                            {{ (steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
+                                EVIDENCE_REUSED: []
+                          NEEDS_EVIDENCE:
+                            - id: resumed-investigate-existing
+                              command: speckit.research
+                              mode: INVESTIGATE
+                              max_attempts: 3
+                              require_evidence: true
+                              evidence_optional_for: [BLOCKED]
+                              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                              input:
+                                args: >-
+                                  Task evidence investigation:
+                                  {{ (steps.resume-implement.output.result | get('research_tasks') | default([])) | to_json }}.
+                    else:
+                      - id: initial-gap-switch
+                        type: switch
+                        expression: "{{ steps.implement.output.result | get('outcome') }}"
+                        on_unmatched: fail
+                        cases:
+                          NEEDS_PREREQUISITES:
+                            - id: derive-prerequisites
+                              command: speckit.tasks
+                              mode: PREREQUISITES
+                              max_attempts: 3
+                              require_evidence: true
+                              outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+                              input:
+                                args: >-
+                                  Incremental prerequisite task derivation for {{ inputs.goal }}.
+                                  Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                            - id: check-derived-prerequisites
+                              type: switch
+                              expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
+                              on_unmatched: fail
+                              cases:
+                                TASKS_READY:
+                                  - id: derived-research-if-needed
+                                    type: if
+                                    condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                                    then:
+                                      - id: investigate-derived
+                                        command: speckit.research
+                                        mode: INVESTIGATE
+                                        max_attempts: 3
+                                        require_evidence: true
+                                        evidence_optional_for: [BLOCKED]
+                                        outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                                        input:
+                                          args: >-
+                                            Task prerequisite investigation:
+                                            {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
+                                EVIDENCE_REUSED: []
+                          NEEDS_EVIDENCE:
+                            - id: investigate-existing
+                              command: speckit.research
+                              mode: INVESTIGATE
+                              max_attempts: 3
+                              require_evidence: true
+                              evidence_optional_for: [BLOCKED]
+                              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                              input:
+                                args: >-
+                                  Task evidence investigation:
+                                  {{ (steps.implement.output.result | get('research_tasks') | default([])) | to_json }}.
+
+                  - id: resume-implement
+                    command: speckit.implement
+                    mode: EXECUTE
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [COMPLETE, PHASE_COMPLETED, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, CONTRACT_CONFLICT, PARTIAL, BLOCKED]
+                    input:
+                      args: |-
+                        {{ steps.implement.output.request.args }}
+
+                        Implement request: {{ steps.implement.output.request.request_id }}
+                        Assignment: {{ steps.assign-tasks.output.data | to_json }}
+                        Derived research: {{ (steps.resumed-investigate-derived.output.result | default(steps.investigate-derived.output.result) | default('')) | to_json }}
+                        Existing research: {{ (steps.resumed-investigate-existing.output.result | default(steps.investigate-existing.output.result) | default('')) | to_json }}
+                        Preserve excluded tasks and prior completed [X] work without re-executing it;
+                        return actual `completed_tasks`, `product_version`, `evidence_records`,
+                        `test_reports`, `written_paths`, and `research_conclusions`.
+
+              - id: check-final-implement
                 type: if
                 condition: "{{ steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')) }}"
                 then:
-                  - id: resumed-gap-switch
+                  - id: check-resumed-implement
                     type: switch
                     expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
                     on_unmatched: fail
                     cases:
-                      NEEDS_DECISION:
-                        - id: resumed-review-implementation
-                          type: gate
-                          record_decisions: true
-                          allow_text: true
-                          message: |-
-                            Implement request: {{ steps.implement.output.request.request_id }}
-                            {{ steps.resume-implement.output.result | get('question') | default('Human decision required.') }}
-                            {{ steps.resume-implement.output.result | get('summary') | default('') }}
-                          options: [approve, reject]
-                          on_reject: abort
-                      SCOPE_EXCEEDED:
-                        - id: resumed-review-scope-expansion
-                          type: gate
-                          record_decisions: true
-                          message: |-
-                            Implement request: {{ steps.implement.output.request.request_id }}
-                            Work exceeds authorized scope:
-                            {{ steps.resume-implement.output.result | get('summary') | default('') }}
-                          options: [authorize-expanded-scope, pause-affected, reject]
-                          on_reject: abort
-                        - id: resumed-persist-scope-expansion
-                          type: if
-                          condition: "{{ steps.resumed-review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
-                          then:
-                            - id: resumed-record-expanded-authorization
-                              type: prompt
-                              require_evidence: true
-                              outcomes: [AUTHORIZED, FIX_AUTHORIZED, BLOCKED]
-                              prompt: >-
-                                Persist and verify updated authorization DEC-### bound to
-                                base_authorization_request={{ steps.record-fix-authorization.output.request.request_id | default('') }}
-                                and decisions={{ steps.resumed-review-scope-expansion.output.decisions | to_json }}.
-                                Preserve all exclusions outside the displayed expansion.
-                            - id: resumed-check-expanded-authorization
-                              type: switch
-                              expression: "{{ steps.resumed-record-expanded-authorization.output.result.outcome }}"
-                              on_unmatched: fail
-                              cases:
-                                AUTHORIZED: []
-                                FIX_AUTHORIZED: []
-                      NEEDS_PREREQUISITES:
-                        - id: resumed-derive-prerequisites
-                          command: speckit.tasks
-                          require_evidence: true
-                          outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
-                          input:
-                            args: >-
-                              Incremental prerequisite update for {{ inputs.goal }}.
-                              Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
-                        - id: resumed-check-derived-prerequisites
-                          type: switch
-                          expression: "{{ steps.resumed-derive-prerequisites.output.result.outcome }}"
-                          on_unmatched: fail
-                          cases:
-                            TASKS_READY:
-                              - id: resumed-derived-research-if-needed
-                                type: if
-                                condition: "{{ ((steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
-                                then:
-                                  - id: resumed-investigate-derived
-                                    command: speckit.research
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Task prerequisite investigation:
-                                        {{ (steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
-                            EVIDENCE_REUSED: []
-                      NEEDS_EVIDENCE:
-                        - id: resumed-investigate-existing
-                          command: speckit.research
-                          require_evidence: true
-                          evidence_optional_for: [BLOCKED]
-                          outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
-                          input:
-                            args: >-
-                              Task evidence investigation:
-                              {{ (steps.resume-implement.output.result | get('research_tasks') | default([])) | to_json }}.
+                      COMPLETE: []
+                      PHASE_COMPLETED: []
+                      PARTIAL: []
+                      NEEDS_DECISION: []
+                      SCOPE_EXCEEDED: []
+                      CONTRACT_CONFLICT: []
+                  - id: validate-task-completion-resumed-if-done
+                    type: if
+                    condition: "{{ (steps.resume-implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED', 'PARTIAL'] }}"
+                    then:
+                      - id: validate-task-completion-resumed
+                        type: validate
+                        check: task_completion
+                        inputs:
+                          tasks_path: "{{ steps.assign-tasks.output.data.tasks_path }}"
+                          assigned_tasks: "{{ (steps.assign-tasks.output.data.assigned_tasks | default([])) | to_json }}"
+                          excluded_tasks: "{{ (steps.assign-tasks.output.data.excluded_tasks | default([])) | to_json }}"
+                          completed_tasks: "{{ (steps.resume-implement.output.result.completed_tasks | default([])) | to_json }}"
+                          work_kind: "{{ steps.assign-tasks.output.data.work_kind | default('') }}"
+                          explore_dir: "{{ steps.assign-tasks.output.data.explore_dir | default('') }}"
+                          product_version: "{{ steps.resume-implement.output.result.product_version | default('') }}"
+                          contract_id: "{{ steps.resume-implement.output.result.contract_id | default('') }}"
+                          contract_revision: "{{ steps.resume-implement.output.result.contract_revision | default('') }}"
+                          evidence_records: "{{ (steps.resume-implement.output.result.evidence_records | default([])) | to_json }}"
+                          test_reports: "{{ (steps.resume-implement.output.result.test_reports | default([])) | to_json }}"
+                          written_paths: "{{ (steps.resume-implement.output.result.written_paths | default([])) | to_json }}"
+                          research_conclusions: "{{ (steps.resume-implement.output.result.research_conclusions | default('')) | to_json }}"
+                          authorized_refs: "{{ (steps.assign-tasks.output.data.authorized_refs | default([])) | to_json }}"
+                          excluded_refs: "{{ (steps.assign-tasks.output.data.excluded_refs | default([])) | to_json }}"
                 else:
-                  - id: initial-gap-switch
+                  - id: check-initial-implement
                     type: switch
                     expression: "{{ steps.implement.output.result | get('outcome') }}"
                     on_unmatched: fail
                     cases:
-                      NEEDS_DECISION:
-                        - id: review-implementation
-                          type: gate
-                          record_decisions: true
-                          allow_text: true
-                          message: |-
-                            Implement request: {{ steps.implement.output.request.request_id }}
-                            {{ steps.implement.output.result | get('question') | default('Human decision required.') }}
-                            {{ steps.implement.output.result | get('summary') | default('') }}
-                          options: [approve, reject]
-                          on_reject: abort
-                      SCOPE_EXCEEDED:
-                        - id: review-scope-expansion
-                          type: gate
-                          record_decisions: true
-                          message: |-
-                            Implement request: {{ steps.implement.output.request.request_id }}
-                            Work exceeds authorized scope:
-                            {{ steps.implement.output.result | get('summary') | default('') }}
-                          options: [authorize-expanded-scope, pause-affected, reject]
-                          on_reject: abort
-                        - id: persist-scope-expansion
-                          type: if
-                          condition: "{{ steps.review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
-                          then:
-                            - id: record-expanded-authorization
-                              type: prompt
-                              require_evidence: true
-                              outcomes: [AUTHORIZED, FIX_AUTHORIZED, BLOCKED]
-                              prompt: >-
-                                Persist and verify updated authorization DEC-### bound to
-                                base_authorization_request={{ steps.record-fix-authorization.output.request.request_id | default('') }}
-                                and decisions={{ steps.review-scope-expansion.output.decisions | to_json }}.
-                                Preserve all exclusions outside the displayed expansion.
-                            - id: check-expanded-authorization
-                              type: switch
-                              expression: "{{ steps.record-expanded-authorization.output.result.outcome }}"
-                              on_unmatched: fail
-                              cases:
-                                AUTHORIZED: []
-                                FIX_AUTHORIZED: []
-                      NEEDS_PREREQUISITES:
-                        - id: derive-prerequisites
-                          command: speckit.tasks
-                          require_evidence: true
-                          outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
-                          input:
-                            args: >-
-                              Incremental prerequisite update for {{ inputs.goal }}.
-                              Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
-                        - id: check-derived-prerequisites
-                          type: switch
-                          expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
-                          on_unmatched: fail
-                          cases:
-                            TASKS_READY:
-                              - id: derived-research-if-needed
-                                type: if
-                                condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
-                                then:
-                                  - id: investigate-derived
-                                    command: speckit.research
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Task prerequisite investigation:
-                                        {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
-                            EVIDENCE_REUSED: []
-                      NEEDS_EVIDENCE:
-                        - id: investigate-existing
-                          command: speckit.research
-                          require_evidence: true
-                          evidence_optional_for: [BLOCKED]
-                          outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
-                          input:
-                            args: >-
-                              Task evidence investigation:
-                              {{ (steps.implement.output.result | get('research_tasks') | default([])) | to_json }}.
+                      COMPLETE: []
+                      PHASE_COMPLETED: []
+                      PARTIAL: []
+                      NEEDS_DECISION: []
+                      SCOPE_EXCEEDED: []
+                      CONTRACT_CONFLICT: []
+                  - id: validate-task-completion-initial-if-done
+                    type: if
+                    condition: "{{ (steps.implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED', 'PARTIAL'] }}"
+                    then:
+                      - id: validate-task-completion-initial
+                        type: validate
+                        check: task_completion
+                        inputs:
+                          tasks_path: "{{ steps.assign-tasks.output.data.tasks_path }}"
+                          assigned_tasks: "{{ (steps.assign-tasks.output.data.assigned_tasks | default([])) | to_json }}"
+                          excluded_tasks: "{{ (steps.assign-tasks.output.data.excluded_tasks | default([])) | to_json }}"
+                          completed_tasks: "{{ (steps.implement.output.result.completed_tasks | default([])) | to_json }}"
+                          work_kind: "{{ steps.assign-tasks.output.data.work_kind | default('') }}"
+                          explore_dir: "{{ steps.assign-tasks.output.data.explore_dir | default('') }}"
+                          product_version: "{{ steps.implement.output.result.product_version | default('') }}"
+                          contract_id: "{{ steps.implement.output.result.contract_id | default('') }}"
+                          contract_revision: "{{ steps.implement.output.result.contract_revision | default('') }}"
+                          evidence_records: "{{ (steps.implement.output.result.evidence_records | default([])) | to_json }}"
+                          test_reports: "{{ (steps.implement.output.result.test_reports | default([])) | to_json }}"
+                          written_paths: "{{ (steps.implement.output.result.written_paths | default([])) | to_json }}"
+                          research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default('')) | to_json }}"
+                          authorized_refs: "{{ (steps.assign-tasks.output.data.authorized_refs | default([])) | to_json }}"
+                          excluded_refs: "{{ (steps.assign-tasks.output.data.excluded_refs | default([])) | to_json }}"
 
-              - id: resume-implement
-                command: speckit.implement
-                require_evidence: true
-                outcomes: [COMPLETE, PHASE_COMPLETED, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, PARTIAL, BLOCKED]
-                input:
-                  args: |-
-                    {{ steps.implement.output.request.args }}
-
-                    Implement request: {{ steps.implement.output.request.request_id }}
-                    Assignment: {{ steps.assign-tasks.output.result | to_json }}
-                    Recorded decision: {{ (steps.resumed-review-implementation.output.choice | default(steps.review-implementation.output.choice) | default('')) | to_json }}
-                    Scope decision: {{ (steps.resumed-review-scope-expansion.output.choice | default(steps.review-scope-expansion.output.choice) | default('')) | to_json }}
-                    Expanded authorization: {{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}
-                    Derived research: {{ (steps.resumed-investigate-derived.output.result | default(steps.investigate-derived.output.result) | default('')) | to_json }}
-                    Existing research: {{ (steps.resumed-investigate-existing.output.result | default(steps.investigate-existing.output.result) | default('')) | to_json }}
-                    Preserve excluded tasks and prior completed [X] work without re-executing it;
-                    return actual `completed_tasks`, `product_version`, `evidence_records`,
-                    `test_reports`, `written_paths`, and `research_conclusions`.
-
-          - id: check-final-implement
-            type: if
-            condition: "{{ steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')) }}"
-            then:
-              - id: check-resumed-implement
-                type: switch
-                expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
-                on_unmatched: fail
-                cases:
-                  COMPLETE: []
-                  PHASE_COMPLETED: []
-                  PARTIAL: []
-              - id: validate-task-completion-resumed
-                type: validate
-                check: task_completion
-                inputs:
-                  tasks_path: "{{ steps.assign-tasks.output.result.tasks_path }}"
-                  assigned_tasks: "{{ (steps.assign-tasks.output.result.assigned_tasks | default([])) | to_json }}"
-                  excluded_tasks: "{{ (steps.assign-tasks.output.result.excluded_tasks | default([])) | to_json }}"
-                  completed_tasks: "{{ (steps.resume-implement.output.result.completed_tasks | default([])) | to_json }}"
-                  work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
-                  explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
-                  product_version: "{{ steps.resume-implement.output.result.product_version | default('') }}"
-                  contract_id: "{{ steps.resume-implement.output.result.contract_id | default('') }}"
-                  contract_revision: "{{ steps.resume-implement.output.result.contract_revision | default('') }}"
-                  evidence_records: "{{ (steps.resume-implement.output.result.evidence_records | default([])) | to_json }}"
-                  test_reports: "{{ (steps.resume-implement.output.result.test_reports | default([])) | to_json }}"
-                  written_paths: "{{ (steps.resume-implement.output.result.written_paths | default([])) | to_json }}"
-                  research_conclusions: "{{ (steps.resume-implement.output.result.research_conclusions | default('')) | to_json }}"
-                  authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
-                  excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
-            else:
-              - id: check-initial-implement
-                type: switch
-                expression: "{{ steps.implement.output.result | get('outcome') }}"
-                on_unmatched: fail
-                cases:
-                  COMPLETE: []
-                  PHASE_COMPLETED: []
-                  PARTIAL: []
-              - id: validate-task-completion-initial
-                type: validate
-                check: task_completion
-                inputs:
-                  tasks_path: "{{ steps.assign-tasks.output.result.tasks_path }}"
-                  assigned_tasks: "{{ (steps.assign-tasks.output.result.assigned_tasks | default([])) | to_json }}"
-                  excluded_tasks: "{{ (steps.assign-tasks.output.result.excluded_tasks | default([])) | to_json }}"
-                  completed_tasks: "{{ (steps.implement.output.result.completed_tasks | default([])) | to_json }}"
-                  work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
-                  explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
-                  product_version: "{{ steps.implement.output.result.product_version | default('') }}"
-                  contract_id: "{{ steps.implement.output.result.contract_id | default('') }}"
-                  contract_revision: "{{ steps.implement.output.result.contract_revision | default('') }}"
-                  evidence_records: "{{ (steps.implement.output.result.evidence_records | default([])) | to_json }}"
-                  test_reports: "{{ (steps.implement.output.result.test_reports | default([])) | to_json }}"
-                  written_paths: "{{ (steps.implement.output.result.written_paths | default([])) | to_json }}"
-                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default('')) | to_json }}"
-                  authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
-                  excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
-
-      - id: experiment-postcheck
-        type: if
-        condition: >-
-          {{ ((steps.engineering-loop.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.result | get('work_kind')) == 'EXPERIMENT') }}
-        then:
-          - id: evaluate-experiment
-            command: speckit.research
-            require_evidence: true
-            evidence_optional_for: [BLOCKED]
-            outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
-            input:
-              args: >-
-                Evaluate isolated experiment evidence inside
-                {{ steps.assign-tasks.output.result.explore_dir | default('tests/explore/') }}
-                for {{ inputs.goal }}. Never edit product code, tasks.md, or .sdd/feature.json.
-
-          - id: check-evaluate-experiment
-            type: switch
-            expression: "{{ steps.evaluate-experiment.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              FEASIBLE: []
-              CONDITIONALLY_FEASIBLE: []
-              INFEASIBLE: []
-              INCONCLUSIVE: []
-              NEEDS_EVIDENCE: []
-              NEEDS_DECISION:
-                - id: review-experience
-                  type: gate
-                  record_decisions: true
-                  allow_text: true
-                  message: |-
-                    {{ steps.evaluate-experiment.output.result | get('question') | default('Review the experiment or runnable demo and choose how to proceed.') }}
-                    {{ steps.evaluate-experiment.output.result | get('summary') | default('') }}
-                  options: [accept-conclusion, adjust-experiment, add-control, defer, reject]
-                  on_reject: abort
-
-                - id: re-evaluate-experiment
-                  command: speckit.research
-                  require_evidence: true
-                  evidence_optional_for: [BLOCKED]
-                  outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, BLOCKED]
-                  input:
-                    args: >-
-                      Re-evaluate isolated experiment evidence inside
-                      {{ steps.assign-tasks.output.result.explore_dir | default('tests/explore/') }}
-                      for {{ inputs.goal }} with human choice
-                      {{ steps.review-experience.output.choice | to_json }}
-                      (decisions: {{ steps.review-experience.output.decisions | default([]) | to_json }}).
-                      Never edit product code, tasks.md, or .sdd/feature.json.
-
-                - id: check-re-evaluate-experiment
-                  type: switch
-                  expression: "{{ steps.re-evaluate-experiment.output.result.outcome }}"
-                  on_unmatched: fail
-                  cases:
-                    FEASIBLE: []
-                    CONDITIONALLY_FEASIBLE: []
-                    INFEASIBLE: []
-                    INCONCLUSIVE: []
-                    NEEDS_EVIDENCE: []
-
-          - id: archive-experiment-if-settled
+          # ------------------------------------------------------------------
+          # Stage 07: Independent QA Verification & Deterministic Exit Guards
+          # ------------------------------------------------------------------
+          - id: stage07-verify-and-exit
             type: if
             condition: >-
-              {{ (steps.re-evaluate-experiment.output.result | default(steps.evaluate-experiment.output.result) | get('outcome')) in ['FEASIBLE', 'CONDITIONALLY_FEASIBLE', 'INFEASIBLE', 'INCONCLUSIVE'] }}
+              {{ ((steps.stage06-execute.output.condition_result | default(false)) == true and (((steps.check-final-implement.output.condition_result | default(false)) == true and (steps.resume-implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']) or ((steps.check-final-implement.output.condition_result | default(false)) == false and (steps.implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']))) or (((steps.stage05-pre-task-inventory.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED')) }}
             then:
-              - id: validate-experiment-exit
-                type: validate
-                check: experiment_exit
-                inputs:
-                  explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
-                  tasks_path: "{{ steps.assign-tasks.output.result.tasks_path | default('') }}"
-                  written_paths: "{{ ((steps.re-evaluate-experiment.output.result | default(steps.evaluate-experiment.output.result)) | get('written_paths') | default([])) | to_json }}"
-                  evidence_paths: "{{ (steps.re-evaluate-experiment.output.evidence | default(steps.evaluate-experiment.output.evidence) | default([])) | to_json }}"
-
-              - id: archive-experiment
-                type: prompt
-                require_evidence: true
-                outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, BLOCKED]
-                prompt: >-
-                  Finalize the isolated test-asset archive under
-                  {{ steps.assign-tasks.output.result.explore_dir | default('tests/explore/') }}README.md
-                  for {{ inputs.goal }} based on
-                  {{ (steps.re-evaluate-experiment.output.result | default(steps.evaluate-experiment.output.result)) | to_json }}.
-                  Record demo_runnable, user_experienced, and user_endorsed separately.
-
-      - id: refactor-postcheck
-        type: if
-        condition: >-
-          {{ ((steps.engineering-loop.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.result | get('work_kind')) == 'REFACTOR') }}
-        then:
-          - id: verify-refactor-baselines
-            type: prompt
-            require_evidence: true
-            outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, REGRESSION_DETECTED, TARGET_NOT_MET, BLOCKED]
-            prompt: >-
-              Verify BOTH BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK EVD-### records for
-              {{ inputs.goal }} against the authorized refactor package. Report
-              REGRESSION_DETECTED on semantic drift or TARGET_NOT_MET if targets fail.
-
-          - id: check-refactor-verify
-            type: switch
-            expression: "{{ steps.verify-refactor-baselines.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              REFACTOR_VERIFIED: []
-              PHASE_COMPLETED: []
-
-          - id: converge-refactor
-            command: speckit.converge
-            require_evidence: true
-            outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, BLOCKED]
-            input:
-              args: >-
-                Strictly read-only convergence audit for refactor {{ inputs.goal }} against
-                {{ steps.verify-refactor-baselines.output.evidence | join(', ') }}.
-                Never edit tasks.md or code.
-
-          - id: check-converge-refactor
-            type: switch
-            expression: "{{ steps.converge-refactor.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              CONVERGED: []
-              REMEDIATION_SPEC_READY: []
-
-          - id: closeout-refactor-if-converged
-            type: if
-            condition: "{{ steps.converge-refactor.output.result.outcome == 'CONVERGED' }}"
-            then:
-              - id: closeout-refactor
-                type: prompt
-                require_evidence: true
-                outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, BLOCKED]
-                prompt: >-
-                  Write the validated refactor closeout state JSON citing both
-                  BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK EVD-### records, pass it
-                  in --evidence, and return its `state_path` with outcome
-                  {{ steps.verify-refactor-baselines.output.result.outcome }}.
-
-              - id: validate-refactor-exit
-                type: validate
-                check: refactor_exit
-                inputs:
-                  closeout: "{{ steps.closeout-refactor.output.result | to_json }}"
-                  closeout_evidence: "{{ (steps.closeout-refactor.output.evidence | default([])) | to_json }}"
-
-      - id: delivery-postcheck
-        type: if
-        condition: >-
-          {{ (((steps.engineering-loop.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.result | get('work_kind')) in ['DELIVER', 'BUG_FIX', 'REMEDIATION'])) or (((steps.deliver-phase.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'ALREADY_SATISFIED')) }}
-        then:
-          - id: verify-deliverable
-            type: prompt
-            require_evidence: true
-            outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
-            prompt: >-
-              Verify the actual deliverable for {{ inputs.goal }} in the declared acceptance
-              environment without re-running UAT scenarios. Reuse valid current-build
-              integration results per Constitution `## Verification Obligations`. Keep uat.md
-              byte-for-byte unchanged and return the verified `product_version` in DELIVERABLE_READY.
-
-          - id: check-deliverable
-            type: switch
-            expression: "{{ steps.verify-deliverable.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              DELIVERABLE_READY: []
-              DEVIATIONS_FOUND: []
-
-          - id: converge
-            command: speckit.converge
-            require_evidence: true
-            outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, BLOCKED]
-            input:
-              args: >-
-                Strictly read-only convergence audit for {{ inputs.goal }} using deliverable
-                evidence {{ steps.verify-deliverable.output.evidence | join(', ') }} against
-                applicable contracts, refactor/bug/experiment packages, and Constitution
-                `## Verification Obligations`. Never edit tasks.md or code. Return CONVERGED
-                (with `required_conditions`) or REMEDIATION_SPEC_READY.
-
-          - id: check-converge
-            type: switch
-            expression: "{{ steps.converge.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              CONVERGED: []
-              REMEDIATION_SPEC_READY: []
-
-          - id: handoff-if-converged
-            type: if
-            condition: "{{ steps.converge.output.result.outcome == 'CONVERGED' }}"
-            then:
-              - id: validate-final-governance
-                type: validate
-                check: engineering_governance
-                inputs:
-                  compare: true
-                  expected_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
-
-              - id: handoff-acceptance
-                type: prompt
-                require_evidence: true
-                outcomes: [READY_FOR_ACCEPTANCE, VERIFIED, BLOCKED]
-                prompt: >-
-                  Assemble READY_FOR_ACCEPTANCE (or VERIFIED for Accept repairs) state JSON
-                  for {{ inputs.goal }} and verify with contract_check.py check-state.
-                  Keep uat.md unchanged and human_decision_state=PENDING.
-                  Pass the state JSON in --evidence and return its `state_path`.
-
-              - id: check-handoff
-                type: switch
-                expression: "{{ steps.handoff-acceptance.output.result.outcome }}"
-                on_unmatched: fail
-                cases:
-                  READY_FOR_ACCEPTANCE: []
-                  VERIFIED: []
-
-              - id: deliver-exit-guard
+              - id: experiment-postcheck
                 type: if
-                condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'DELIVER' }}"
+                condition: "{{ (steps.assign-tasks.output.data | get('work_kind')) == 'EXPERIMENT' }}"
                 then:
-                  - id: validate-deliver-exit
-                    type: validate
-                    check: deliver_exit
-                    inputs:
-                      authorization: "{{ (steps.record-authorization.output.result | default(steps.verify-authorization.output.result)) | to_json }}"
-                      deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
-                      converge: "{{ steps.converge.output.result | to_json }}"
-                      handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                      handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+                  - id: verify-experiment
+                    command: speckit.converge
+                    mode: VERIFY
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
+                    input:
+                      args: >-
+                        Independent QA verification of isolated experiment and runnable Demo
+                        evidence inside {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}
+                        for {{ inputs.goal }}. Verify isolation, raw observations, and actual
+                        Demo execution without editing code or tests.
 
-              - id: accept-repair-exit-guard
+                  - id: check-verify-experiment
+                    type: switch
+                    expression: "{{ steps.verify-experiment.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      DELIVERABLE_READY: []
+                      DEVIATIONS_FOUND: []
+                      CONTRACT_CONFLICT: []
+
+                  - id: evaluate-experiment-if-verified
+                    type: if
+                    condition: "{{ steps.verify-experiment.output.result.outcome == 'DELIVERABLE_READY' }}"
+                    then:
+                      - id: evaluate-experiment
+                        command: speckit.research
+                        mode: EVALUATE
+                        max_attempts: 3
+                        require_evidence: true
+                        evidence_optional_for: [BLOCKED]
+                        outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED]
+                        input:
+                          args: >-
+                            Evaluate QA-verified isolated experiment evidence inside
+                            {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}
+                            (QA verification: {{ steps.verify-experiment.output.evidence | join(', ') }})
+                            for {{ inputs.goal }}. Return `research_conclusions` mapping task IDs
+                            to FEASIBLE/CONDITIONALLY_FEASIBLE/INFEASIBLE/INCONCLUSIVE and
+                            `remaining_obligations`. Never edit product code, tasks.md, or .sdd/feature.json.
+
+                      - id: check-evaluate-experiment
+                        type: switch
+                        expression: "{{ steps.evaluate-experiment.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          FEASIBLE: []
+                          CONDITIONALLY_FEASIBLE: []
+                          INFEASIBLE: []
+                          INCONCLUSIVE: []
+                          NEEDS_EVIDENCE: []
+                          NEEDS_DECISION: []
+
+                      - id: archive-experiment-if-settled
+                        type: if
+                        condition: "{{ steps.evaluate-experiment.output.result.outcome in ['FEASIBLE', 'CONDITIONALLY_FEASIBLE', 'INFEASIBLE', 'INCONCLUSIVE'] }}"
+                        then:
+                          - id: validate-experiment-exit
+                            type: validate
+                            check: experiment_exit
+                            inputs:
+                              explore_dir: "{{ steps.assign-tasks.output.data.explore_dir | default('') }}"
+                              tasks_path: "{{ steps.assign-tasks.output.data.tasks_path | default('') }}"
+                              written_paths: "{{ (steps.evaluate-experiment.output.result | get('written_paths') | default([])) | to_json }}"
+                              evidence_paths: "{{ (steps.evaluate-experiment.output.evidence | default([])) | to_json }}"
+
+                          - id: archive-experiment
+                            command: speckit.research
+                            mode: ARCHIVE
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, BLOCKED]
+                            input:
+                              args: >-
+                                Archive QA-verified isolated research conclusions under
+                                {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}README.md
+                                for {{ inputs.goal }} based on
+                                {{ steps.evaluate-experiment.output.result | to_json }}.
+                                Record `demo_runnable`, `user_experienced`, and `user_endorsed`
+                                separately (the latter two strictly from human feedback).
+
+              - id: refactor-postcheck
                 type: if
-                condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.record-fix-authorization.output.result | get('outcome')) == 'FIX_AUTHORIZED') }}"
+                condition: "{{ (steps.assign-tasks.output.data | get('work_kind')) == 'REFACTOR' }}"
                 then:
-                  - id: validate-accept-repair-exit
-                    type: validate
-                    check: accept_repair_exit
-                    inputs:
-                      prepare: "{{ steps.prepare-acceptance.output.result | to_json }}"
-                      fix_auth: "{{ steps.record-fix-authorization.output.result | to_json }}"
-                      fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
-                      expanded_auth: "{{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}"
-                      verify: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                      verify_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
-                      verify_request_id: "{{ steps.handoff-acceptance.output.request.request_id }}"
+                  - id: verify-refactor-baselines
+                    command: speckit.converge
+                    mode: VERIFY
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, BLOCKED]
+                    input:
+                      args: >-
+                        Independent QA verification of BOTH BEHAVIOR_BASELINE and
+                        REFACTOR_TARGET_CHECK EVD-### records for {{ inputs.goal }} against the
+                        authorized refactor package. Report REGRESSION_DETECTED on semantic
+                        drift or TARGET_NOT_MET if targets fail. Never edit code or tests.
 
-              - id: remediation-exit-guard
+                  - id: check-refactor-verify
+                    type: switch
+                    expression: "{{ steps.verify-refactor-baselines.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      REFACTOR_VERIFIED: []
+                      PHASE_COMPLETED: []
+                      REGRESSION_DETECTED: []
+                      TARGET_NOT_MET: []
+                      CONTRACT_CONFLICT: []
+
+                  - id: converge-refactor-if-verified
+                    type: if
+                    condition: "{{ steps.verify-refactor-baselines.output.result.outcome in ['REFACTOR_VERIFIED', 'PHASE_COMPLETED'] }}"
+                    then:
+                      - id: converge-refactor
+                        command: speckit.converge
+                        mode: AUDIT
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, BLOCKED]
+                        input:
+                          args: >-
+                            Strictly read-only QA convergence audit for refactor {{ inputs.goal }}
+                            against {{ steps.verify-refactor-baselines.output.evidence | join(', ') }}.
+                            Never edit tasks.md, code, or tests.
+
+                      - id: check-converge-refactor
+                        type: switch
+                        expression: "{{ steps.converge-refactor.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          CONVERGED: []
+                          REMEDIATION_SPEC_READY: []
+                          CONTRACT_CONFLICT: []
+
+                      - id: closeout-refactor-if-converged
+                        type: if
+                        condition: "{{ steps.converge-refactor.output.result.outcome == 'CONVERGED' }}"
+                        then:
+                          - id: validate-refactor-governance
+                            type: validate
+                            check: engineering_governance
+                            inputs:
+                              compare: true
+                              expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+                          - id: closeout-refactor
+                            type: prompt
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, BLOCKED]
+                            prompt: >-
+                              Main Agent fixed-format refactor closeout state JSON citing both
+                              BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK EVD-### records from
+                              QA verification, pass it in --evidence, and return its `state_path`
+                              with outcome {{ steps.verify-refactor-baselines.output.result.outcome }}.
+
+                          - id: validate-refactor-exit
+                            type: validate
+                            check: refactor_exit
+                            inputs:
+                              closeout: "{{ steps.closeout-refactor.output.result | to_json }}"
+                              closeout_evidence: "{{ (steps.closeout-refactor.output.evidence | default([])) | to_json }}"
+
+              - id: delivery-postcheck
                 type: if
                 condition: >-
-                  {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['DELIVER', 'ACCEPT']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.record-fix-authorization.output.result | get('outcome')) != 'FIX_AUTHORIZED')) }}
+                  {{ ((steps.assign-tasks.output.data | get('work_kind')) in ['DELIVER', 'BUG_FIX', 'REMEDIATION']) or (((steps.stage05-pre-task-inventory.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.assign-tasks.output.data | get('work_kind')) not in ['EXPERIMENT', 'REFACTOR'])) }}
                 then:
-                  - id: validate-remediation-exit
-                    type: validate
-                    check: remediation_exit
-                    inputs:
-                      primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
-                      fix_auth: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
-                      fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
-                      expanded_auth: "{{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}"
-                      deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
-                      converge: "{{ steps.converge.output.result | to_json }}"
-                      handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                      handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+                  - id: verify-deliverable
+                    command: speckit.converge
+                    mode: VERIFY
+                    max_attempts: 3
+                    require_evidence: true
+                    outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
+                    input:
+                      args: >-
+                        Independent QA deliverable verification for {{ inputs.goal }} in the
+                        declared acceptance environment without running human UAT. Run standard
+                        tests or re-verify valid same-version/same-env/same-scope results per
+                        Constitution `## Verification Obligations`. Keep uat.md unchanged, never
+                        edit code or tests, and return verified `product_version` in DELIVERABLE_READY.
 
-              - id: validate-delivered-governance
-                type: validate
-                check: engineering_governance
-                inputs:
-                  compare: true
-                  expected_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
+                  - id: check-deliverable
+                    type: switch
+                    expression: "{{ steps.verify-deliverable.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      DELIVERABLE_READY: []
+                      DEVIATIONS_FOUND: []
+                      CONTRACT_CONFLICT: []
 
+                  - id: converge-delivery-if-not-conflict
+                    type: if
+                    condition: "{{ steps.verify-deliverable.output.result.outcome in ['DELIVERABLE_READY', 'DEVIATIONS_FOUND'] }}"
+                    then:
+                      - id: converge
+                        command: speckit.converge
+                        mode: AUDIT
+                        max_attempts: 3
+                        require_evidence: true
+                        outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
+                        input:
+                          args: >-
+                            Strictly read-only QA convergence audit for {{ inputs.goal }} using
+                            deliverable evidence {{ steps.verify-deliverable.output.evidence | join(', ') }}
+                            against applicable contracts, refactor/bug/experiment packages, and
+                            Constitution `## Verification Obligations`. Never edit tasks.md or
+                            code. Return CONVERGED (with `required_conditions` and
+                            `remaining_obligations`) or REMEDIATION_SPEC_READY (with canonical
+                            `gap_fingerprint`).
+
+                      - id: check-converge
+                        type: switch
+                        expression: "{{ steps.converge.output.result.outcome }}"
+                        on_unmatched: fail
+                        cases:
+                          CONVERGED: []
+                          REMEDIATION_SPEC_READY: []
+                          CONTRACT_CONFLICT: []
+                          SCOPE_EXPANSION_REQUIRED: []
+
+                      - id: handoff-if-converged
+                        type: if
+                        condition: "{{ steps.converge.output.result.outcome == 'CONVERGED' }}"
+                        then:
+                          - id: validate-final-governance
+                            type: validate
+                            check: engineering_governance
+                            inputs:
+                              compare: true
+                              expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+                          - id: handoff-acceptance
+                            type: prompt
+                            max_attempts: 3
+                            require_evidence: true
+                            outcomes: [READY_FOR_ACCEPTANCE, VERIFIED, BLOCKED]
+                            prompt: >-
+                              Main Agent fixed-format engineering exit state JSON assembly for
+                              {{ inputs.goal }} verified with contract_check.py check-state.
+                              Keep uat.md unchanged and human_decision_state=PENDING.
+                              For Accept repairs that ALSO satisfy fresh-version READY_FOR_ACCEPTANCE,
+                              include `engineering_exit_path` pointing to that validated state JSON.
+                              Pass the state JSON in --evidence and return `state_path` and `product_version`.
+
+                          - id: check-handoff
+                            type: switch
+                            expression: "{{ steps.handoff-acceptance.output.result.outcome }}"
+                            on_unmatched: fail
+                            cases:
+                              READY_FOR_ACCEPTANCE: []
+                              VERIFIED: []
+
+                          - id: deliver-exit-guard
+                            type: if
+                            condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY'] }}"
+                            then:
+                              - id: validate-deliver-exit
+                                type: validate
+                                check: deliver_exit
+                                inputs:
+                                  authorization: "{{ (steps.record-authorization.output.result | default(steps.record-auth-after-reverify.output.result) | default(steps.verify-authorization.output.data) | default(steps.finalize-review.output.result)) | to_json }}"
+                                  deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
+                                  converge: "{{ steps.converge.output.result | to_json }}"
+                                  handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                  handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+
+                          - id: accept-repair-exit-guard
+                            type: if
+                            condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.record-fix-authorization.output.result | get('outcome')) == 'FIX_AUTHORIZED') }}"
+                            then:
+                              - id: validate-accept-repair-exit
+                                type: validate
+                                check: accept_repair_exit
+                                inputs:
+                                  prepare: "{{ steps.prepare-acceptance.output.result | to_json }}"
+                                  fix_auth: "{{ steps.record-fix-authorization.output.result | to_json }}"
+                                  fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+                                  expanded_auth: "{{ (steps.record-expanded-authorization.output.result | default('')) | to_json }}"
+                                  verify: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                  verify_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+                                  verify_request_id: "{{ steps.handoff-acceptance.output.request.request_id }}"
+
+                          - id: remediation-exit-guard
+                            type: if
+                            condition: >-
+                              {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['DELIVER', 'SPECIFY', 'ACCEPT']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.record-fix-authorization.output.result | get('outcome')) != 'FIX_AUTHORIZED')) }}
+                            then:
+                              - id: validate-remediation-exit
+                                type: validate
+                                check: remediation_exit
+                                inputs:
+                                  primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
+                                  fix_auth: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
+                                  fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+                                  expanded_auth: "{{ (steps.record-expanded-authorization.output.result | default('')) | to_json }}"
+                                  deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
+                                  converge: "{{ steps.converge.output.result | to_json }}"
+                                  handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                  handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+
+                          - id: validate-delivered-governance
+                            type: validate
+                            check: engineering_governance
+                            inputs:
+                              compare: true
+                              expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+      # ----------------------------------------------------------------------
+      # Deterministic Cycle Evaluation (replaces baseline model prompt!)
+      # ----------------------------------------------------------------------
       - id: evaluate-cycle
-        type: prompt
-        require_evidence: true
-        outcomes: [NEEDS_REACCEPTANCE, REMEDIATION_REQUIRED, READY_FOR_SIGNOFF, SIGNED_OFF, READY_FOR_REACCEPTANCE, PAUSED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, PARTIAL, FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, REFACTOR_VERIFIED, PHASE_COMPLETED, ALREADY_SATISFIED, CONVERGED, READY_FOR_ACCEPTANCE, BLOCKED]
-        prompt: >-
-          Evaluate the current SDD cycle for {{ inputs.goal }} and return `round`,
-          `product_version`, and `progress` that changes every round.
-          Rules:
-          - If converge or converge-refactor returned REMEDIATION_SPEC_READY, return
-            REMEDIATION_REQUIRED (looping back to unified Tasks -> Implement with deduplication).
-          - If inside ACCEPT and a fresh-version repair reached READY_FOR_ACCEPTANCE, return
-            NEEDS_REACCEPTANCE listing ONLY affected UAT scenarios (never copy old signoffs).
-          - If inside ACCEPT with no open deviations and all scenarios answered, return
-            READY_FOR_SIGNOFF.
-          - If single-pass confirm-and-signoff already persisted a verified DEC-###
-            ACCEPTANCE_SIGNOFF, return SIGNED_OFF.
-          - Otherwise return the exact settled domain outcome from the active phase.
+        type: validate
+        check: evaluate_cycle
+        inputs:
+          primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
+          work_kind: "{{ steps.assign-tasks.output.data.work_kind | default('') }}"
+          engineering_ran: "{{ steps.engineering-loop.output.condition_result | default(false) }}"
+          stage06_ran: "{{ steps.stage06-execute.output.condition_result | default(false) }}"
+          stage07_ran: "{{ steps.stage07-verify-and-exit.output.condition_result | default(false) }}"
+          accept_ran: "{{ steps.accept-phase.output.condition_result | default(false) }}"
+          bug_ran: "{{ steps.bug-phase.output.condition_result | default(false) }}"
+          planning_outcome: "{{ steps.qa-task-review.output.result.outcome | default(steps.tasks-remediate.output.result.outcome) | default(steps.tasks.output.result.outcome) | default(steps.inventory-gaps.output.result.outcome) | default('') }}"
+          assignment_outcome: "{{ steps.assign-tasks.output.data.outcome | default('') }}"
+          implement_outcome: "{{ steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome) | default('') }}"
+          verify_outcome: "{{ steps.verify-deliverable.output.result.outcome | default(steps.verify-refactor-baselines.output.result.outcome) | default(steps.verify-experiment.output.result.outcome) | default('') }}"
+          converge_outcome: "{{ steps.converge.output.result.outcome | default(steps.converge-refactor.output.result.outcome) | default('') }}"
+          handoff_outcome: "{{ steps.handoff-acceptance.output.result.outcome | default(steps.closeout-refactor.output.result.outcome) | default('') }}"
+          converge_gap_fingerprint: "{{ steps.converge.output.result.gap_fingerprint | default(steps.converge-refactor.output.result.gap_fingerprint) | default('') }}"
+          research_outcome: "{{ steps.archive-experiment.output.result.outcome | default(steps.evaluate-experiment.output.result.outcome) | default(steps.research-after-scope.output.result.outcome) | default(steps.research.output.result.outcome) | default('') }}"
+          refactor_outcome: "{{ steps.refactor-rediagnose.output.result.outcome | default(steps.refactor.output.result.outcome) | default('') }}"
+          bug_outcome: "{{ steps.bug.output.result.outcome | default('') }}"
+          bug_auth_outcome: "{{ steps.record-fix-authorization.output.result.outcome | default('') }}"
+          accept_prepare_outcome: "{{ steps.prepare-acceptance.output.result.outcome | default('') }}"
+          accept_present_outcome: "{{ steps.present-uat-scenarios.output.result.outcome | default('') }}"
+          accept_feedback_outcome: "{{ steps.record-uat-feedback.output.result.outcome | default('') }}"
+          accept_signoff_outcome: "{{ steps.record-signoff.output.result.outcome | default('') }}"
+          confirm_explore_choice: "{{ steps.confirm-explore-scope.output.choice | default('') }}"
+          completed_tasks: "{{ (steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks) | default(steps.assign-tasks.output.data.completed_tasks) | default([])) | to_json }}"
+          remaining_obligations: "{{ (steps.converge.output.result.remaining_obligations | default(steps.evaluate-experiment.output.result.remaining_obligations) | default([])) | to_json }}"
+          product_version: "{{ steps.handoff-acceptance.output.result.product_version | default(steps.verify-deliverable.output.result.product_version) | default(steps.resume-implement.output.result.product_version) | default(steps.implement.output.result.product_version) | default(steps.prepare-acceptance.output.result.product_version) | default('') }}"
+          previous_product_version: "{{ steps.prepare-acceptance.output.result.product_version | default('') }}"
+          new_version_exit_path: "{{ steps.handoff-acceptance.output.result.engineering_exit_path | default('') }}"
+          has_new_version_exit: "{{ (steps.handoff-acceptance.output.result.outcome | default('')) == 'READY_FOR_ACCEPTANCE' }}"
+          governance_valid: true
+          governance_applied: "{{ steps.stage05-architect-apply.output.condition_result | default(false) }}"
+          requires_engineering: "{{ steps.finalize-review.output.result.requires_engineering | default(true) }}"
 
       - id: check-evaluate-cycle
         type: switch
-        expression: "{{ steps.evaluate-cycle.output.result.outcome }}"
+        expression: "{{ steps.evaluate-cycle.output.data.outcome }}"
         on_unmatched: fail
         cases:
           NEEDS_REACCEPTANCE: []
           REMEDIATION_REQUIRED: []
+          MORE_TASKS_REMAINING: []
+          EXIT_TO_UPSTREAM: []
+          GOVERNANCE_DRIFT: []
+          GOVERNANCE_APPLIED: []
+          REPAIR_VERIFIED_NEEDS_EXIT: []
           READY_FOR_SIGNOFF: []
           SIGNED_OFF: []
           READY_FOR_REACCEPTANCE: []
           PAUSED: []
+          DEFERRED: []
           NO_FIX_REQUIRED: []
           NEEDS_CLARIFICATION: []
           PARTIAL: []
@@ -1439,13 +2031,57 @@ steps:
           CONVERGED: []
           READY_FOR_ACCEPTANCE: []
 
+  # ==========================================================================
+  # Post-Loop Upstream Re-Entry Handler (strictly OUTSIDE Stages 05-07)
+  # ==========================================================================
+  - id: upstream-exit-branch
+    type: if
+    condition: "{{ (steps.evaluate-cycle.output.data | get('outcome')) in ['EXIT_TO_UPSTREAM', 'GOVERNANCE_DRIFT', 'REPAIR_VERIFIED_NEEDS_EXIT'] }}"
+    then:
+      - id: upstream-reentry-gate
+        type: gate
+        record_decisions: true
+        allow_text: true
+        message: |-
+          Engineering loop exited cleanly ({{ steps.evaluate-cycle.output.data.outcome }}) with completed work and evidence preserved.
+          Review the reported scope expansion, decision conflict, governance drift, or missing fresh-version exit outside Stages 05-07 before authorizing any change.
+          Choose authorize-expanded-scope (for pure scope expansion), return-to-upstream, pause-affected, or reject.
+        options: [authorize-expanded-scope, return-to-upstream, pause-affected, reject]
+        on_reject: abort
+
+      - id: persist-expanded-auth-outside-loop
+        type: if
+        condition: "{{ steps.upstream-reentry-gate.output.choice == 'authorize-expanded-scope' }}"
+        then:
+          - id: record-expanded-authorization
+            type: prompt
+            max_attempts: 3
+            require_evidence: true
+            outcomes: [AUTHORIZED, FIX_AUTHORIZED, BLOCKED]
+            prompt: >-
+              Main Agent verbatim recording of updated human authorization DEC-### outside
+              Stages 05-07 bound to choice {{ steps.upstream-reentry-gate.output.choice | to_json }}
+              and decisions={{ steps.upstream-reentry-gate.output.decisions | default([]) | to_json }}.
+              Preserve all exclusions outside the displayed expansion.
+
+          - id: check-expanded-authorization
+            type: switch
+            expression: "{{ steps.record-expanded-authorization.output.result.outcome }}"
+            on_unmatched: fail
+            cases:
+              AUTHORIZED: []
+              FIX_AUTHORIZED: []
+
+  # ==========================================================================
+  # Stage 08 Closeout: Human Acceptance Signoff & Validated Exit
+  # ==========================================================================
   - id: accept-closeout-branch
     type: if
-    condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.evaluate-cycle.output.result | get('outcome')) in ['READY_FOR_SIGNOFF', 'SIGNED_OFF', 'READY_FOR_REACCEPTANCE', 'PAUSED', 'NO_FIX_REQUIRED', 'NEEDS_CLARIFICATION', 'PARTIAL']) }}"
+    condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.evaluate-cycle.output.data | get('outcome')) in ['READY_FOR_SIGNOFF', 'SIGNED_OFF', 'READY_FOR_REACCEPTANCE', 'PAUSED', 'NO_FIX_REQUIRED', 'NEEDS_CLARIFICATION', 'PARTIAL']) }}"
     then:
       - id: signoff-confirmation
         type: if
-        condition: "{{ (steps.evaluate-cycle.output.result | get('outcome')) == 'READY_FOR_SIGNOFF' }}"
+        condition: "{{ (steps.evaluate-cycle.output.data | get('outcome')) == 'READY_FOR_SIGNOFF' }}"
         then:
           - id: confirm-signoff
             type: gate
@@ -1453,17 +2089,19 @@ steps:
             allow_text: true
             message: |-
               Confirm the human acceptance conclusion for the exact build and contract revision recorded in acceptance.md:
-              {{ steps.evaluate-cycle.output.result | to_json }}
+              {{ steps.evaluate-cycle.output.data | to_json }}
               Reply signoff-release, signoff-batch, signoff-item, pause, or reject.
             options: [signoff-release, signoff-batch, signoff-item, pause, reject]
             on_reject: abort
 
           - id: record-signoff
             type: prompt
+            max_attempts: 3
             require_evidence: true
             outcomes: [ACCEPTED, PAUSED, BLOCKED]
             prompt: >-
-              Record human decision {{ steps.confirm-signoff.output.choice | to_json }}
+              Main Agent verbatim recording of human decision
+              {{ steps.confirm-signoff.output.choice | to_json }}
               (decisions: {{ steps.confirm-signoff.output.decisions | default([]) | to_json }})
               as DEC-### ACCEPTANCE_SIGNOFF bound to exact product, contract, revision,
               product_version, included/excluded scope, and granularity (ITEM/BATCH/RELEASE).
@@ -1480,13 +2118,14 @@ steps:
 
       - id: closeout-accept
         type: prompt
+        max_attempts: 3
         require_evidence: true
         outcomes: [ACCEPTED, READY_FOR_REACCEPTANCE, PAUSED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, PARTIAL, BLOCKED]
         prompt: >-
-          Close out this acceptance run for {{ inputs.goal }}. Validate state with
-          contract_check.py check-state (plus verify-authorization for ACCEPTED).
-          Update append-only acceptance.md; write validated state JSON, pass it in --evidence,
-          and return its `state_path`.
+          Main Agent fixed-format acceptance closeout for {{ inputs.goal }}. Validate state
+          with contract_check.py check-state (plus verify-authorization for ACCEPTED). Update
+          append-only acceptance.md; write validated state JSON, pass it in --evidence, and
+          return its `state_path`.
 
       - id: validate-accept-exit
         type: validate
@@ -1497,20 +2136,28 @@ steps:
           signoff_choice: "{{ steps.confirm-signoff.output.choice | default('') }}"
           fix_auth: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
           fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
-          expanded_auth: "{{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}"
-          round: "{{ (steps.evaluate-cycle.output.result | default('')) | to_json }}"
+          expanded_auth: "{{ (steps.record-expanded-authorization.output.result | default('')) | to_json }}"
+          round: "{{ (steps.evaluate-cycle.output.data | default('')) | to_json }}"
           record_signoff: "{{ (steps.record-signoff.output.result | default('')) | to_json }}"
           closeout: "{{ steps.closeout-accept.output.result | to_json }}"
           closeout_evidence: "{{ (steps.closeout-accept.output.evidence | default([])) | to_json }}"
           engineering_exit_state: "{{ steps.prepare-acceptance.output.result.engineering_exit_state | default('') }}"
           engineering_exit_path: "{{ steps.prepare-acceptance.output.result.engineering_exit_path | default('') }}"
 
+  # ==========================================================================
+  # Final Settled Outcome Guard
+  # ==========================================================================
   - id: verify-sdd-outcome
     type: switch
     expression: >-
-      {{ steps.closeout-accept.output.result.outcome | default(steps.evaluate-cycle.output.result.outcome) | default(steps.finalize-review.output.result.outcome) | default(steps.reclassify-version-mismatch.output.result.outcome) | default(steps.reclassify-goal.output.result.outcome) }}
+      {{ steps.closeout-accept.output.result.outcome | default(steps.record-expanded-authorization.output.result.outcome) | default(steps.evaluate-cycle.output.data.outcome) | default(steps.cleanup-apply.output.result.outcome) | default(steps.confirm-cleanup-plan.output.choice) | default(steps.cleanup-plan.output.result.outcome) | default(steps.align.output.result.outcome) | default(steps.audit-readonly.output.result.outcome) | default(steps.verify-authorization.output.data.outcome) | default(steps.finalize-review.output.result.outcome) | default(steps.reclassify-version-mismatch.output.result.outcome) | default(steps.reclassify-goal.output.result.outcome) }}
     on_unmatched: fail
     cases:
+      ALIGNED: []
+      CLEAN: []
+      NOTHING_TO_CLEAN: []
+      defer: []
+      GOVERNANCE_APPLIED: []
       CONTRACT_APPROVED: []
       DRAFT_SAVED: []
       ABANDONED: []
@@ -1524,9 +2171,17 @@ steps:
       PHASE_COMPLETED: []
       ALREADY_SATISFIED: []
       CONVERGED: []
+      REMEDIATION_SPEC_READY: []
+      CONTRACT_CONFLICT: []
       READY_FOR_ACCEPTANCE: []
       ACCEPTED: []
       READY_FOR_REACCEPTANCE: []
       NO_FIX_REQUIRED: []
       NEEDS_CLARIFICATION: []
       PARTIAL: []
+      AUTHORIZED: []
+      FIX_AUTHORIZED: []
+      EXIT_TO_UPSTREAM: []
+      GOVERNANCE_DRIFT: []
+      REPAIR_VERIFIED_NEEDS_EXIT: []
+      NEEDS_SPEC: []

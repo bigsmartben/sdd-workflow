@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/github/spec-kit/contracts/step-request.schema.json",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/step-request.schema.json",
   "title": "Spec Kit step request",
-  "description": "Work a paused workflow run hands to the Harness. Reported as `request` by `workflow run|resume|complete|next --json`.",
+  "description": "Work a paused workflow run hands to the Harness. Reported as `request` by `workflow run|resume|complete|next --json`. Uses fixed Command -> native Role dispatch with controlled modes (no legacy vertical Skill dispatch).",
   "type": "object",
   "required": ["request_id", "run_id", "step_id", "kind", "attempt"],
   "properties": {
@@ -20,11 +20,18 @@
     "kind": {"enum": ["command", "prompt"]},
     "operation": {
       "type": "string",
-      "description": "Spec Kit command, such as `speckit.tasks`."
+      "minLength": 1,
+      "description": "Spec Kit command operation ID, such as `speckit.tasks`."
     },
-    "skill": {
+    "role": {
       "type": "string",
-      "description": "Skill that performs the operation, such as `sdd-tasks`."
+      "minLength": 1,
+      "description": "Authoritative native Role that owns this operation, such as `sdd-planner`."
+    },
+    "mode": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional controlled operation mode validated against contracts/roles.json (e.g., CLASSIFY, PROPOSE, APPLY, SPEC_REVIEW, TASK_REVIEW, VERIFY, AUDIT, PLAN)."
     },
     "args": {"type": "string", "description": "Resolved command arguments."},
     "prompt": {"type": "string", "description": "Resolved prompt text."},
@@ -32,12 +39,17 @@
       "type": "integer",
       "minimum": 1,
       "description": "Increments each time a failed step is retried."
+    },
+    "max_attempts": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional finite retry ceiling for this step."
     }
   },
   "allOf": [
     {
       "if": {"properties": {"kind": {"const": "command"}}},
-      "then": {"required": ["operation", "skill", "args"]}
+      "then": {"required": ["operation", "role", "args"]}
     },
     {
       "if": {"properties": {"kind": {"const": "prompt"}}},

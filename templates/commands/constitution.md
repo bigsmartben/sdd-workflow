@@ -11,15 +11,20 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
 
-This command maintains `.sdd/memory/constitution.md`. The constitution contains governance
+Owned exclusively by Role `sdd-architect`. Executes in one explicit mode (`PROPOSE` or `APPLY`; defaults to `APPLY` when ratified authorization is provided):
+
+- **`PROPOSE` (strictly read-only — zero writes)**: analyzes governance impact, delivery-phase constraints, and candidate principle/boundary amendments before spec freeze without writing `.sdd/memory/constitution.md`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `BLOCKED`.
+- **`APPLY` (ratified governance update)**: updates `.sdd/memory/constitution.md` only after matching human `GOVERNANCE_DECISION` for delivery phase changes or major amendments, returning `RATIFIED`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `BLOCKED`.
+
+The constitution contains governance
 principles and, when the repository needs it, a high-level system/subsystem/component boundary
 map. It also declares the repository delivery phase (`OFFLINE_ITERATION` or
 `ONLINE_MAINTENANCE`) that downstream commands apply. It does not own product contracts,
 component interfaces, interaction sequences, feature-level compatibility rules, failure semantics,
 architectural invariants, or implementation design. Dependent templates, feature artifacts, and
-downstream commands are not modified here.
+downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`; never read or modify it.
 
 - Classify every part of the user input as:
   - governance principles or work constraints;

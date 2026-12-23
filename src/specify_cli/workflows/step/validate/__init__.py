@@ -110,6 +110,68 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "handoff_evidence",
         }
     ),
+    "compute_task_assignment": frozenset(
+        {
+            "tasks_path",
+            "work_kind",
+            "authorized_refs",
+            "excluded_refs",
+            "excluded_tasks",
+            "research_conclusions",
+            "explore_dir",
+            "max_batch",
+        }
+    ),
+    "verify_authorization": frozenset(
+        {
+            "required_kind",
+            "contract_path",
+            "review_approval_path",
+            "authorization_path",
+            "requested_scope",
+            "expected_governance_fingerprint",
+        }
+    ),
+    "evaluate_cycle": frozenset(
+        {
+            "primary_outcome",
+            "work_kind",
+            "planning_outcome",
+            "implement_outcome",
+            "verify_outcome",
+            "converge_outcome",
+            "handoff_outcome",
+            "converge_gap_fingerprint",
+            "assignment_outcome",
+            "research_outcome",
+            "refactor_outcome",
+            "accept_prepare_outcome",
+            "accept_present_outcome",
+            "accept_feedback_outcome",
+            "accept_signoff_outcome",
+            "confirm_explore_choice",
+            "bug_outcome",
+            "bug_auth_outcome",
+            "completed_tasks",
+            "remaining_obligations",
+            "product_version",
+            "previous_product_version",
+            "new_version_exit_path",
+            "has_new_version_exit",
+            "governance_valid",
+            "governance_applied",
+            "requires_engineering",
+            "engineering_ran",
+            "stage06_ran",
+            "stage07_ran",
+            "accept_ran",
+            "bug_ran",
+        }
+    ),
+    "validate_contract": frozenset(
+        {"contract_path", "uat_path", "previous_contract_path", "strict"}
+    ),
+    "cleanup_plan_check": frozenset({"expected_base_commit"}),
 }
 
 #: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
@@ -186,6 +248,18 @@ def _coerce_dict(value: Any, field: str) -> Any:
     return value
 
 
+def _coerce_bool(value: Any, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in {"true", "1", "yes"}:
+            return True
+        if low in {"false", "0", "no", ""}:
+            return False
+    return default
+
+
 def _dispatch_check(
     module: ModuleType,
     check_name: str,
@@ -243,6 +317,63 @@ def _dispatch_check(
                 resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
             ),
         )
+    if check_name == "compute_task_assignment":
+        def _opt_str(val: Any) -> str | None:
+            return val if isinstance(val, str) and val.strip() else None
+
+        raw_batch = resolved_inputs.get("max_batch")
+        max_batch: int | None = None
+        if raw_batch not in (None, ""):
+            if isinstance(raw_batch, bool):
+                raise ValueError("'max_batch' must be a positive integer.")
+            max_batch = int(raw_batch)
+        return module.compute_task_assignment(
+            project_root,
+            tasks_path=str(resolved_inputs.get("tasks_path") or ""),
+            work_kind=str(resolved_inputs.get("work_kind") or "DELIVER"),
+            authorized_refs=_coerce_list(resolved_inputs.get("authorized_refs"), "authorized_refs"),
+            excluded_refs=_coerce_list(resolved_inputs.get("excluded_refs"), "excluded_refs"),
+            excluded_tasks=_coerce_list(resolved_inputs.get("excluded_tasks"), "excluded_tasks"),
+            research_conclusions=_coerce_dict(
+                resolved_inputs.get("research_conclusions"), "research_conclusions"
+            ),
+            explore_dir=_opt_str(resolved_inputs.get("explore_dir")),
+            max_batch=max_batch,
+        )
+    if check_name == "verify_authorization":
+        auth_inputs = dict(resolved_inputs)
+        if "requested_scope" in auth_inputs:
+            auth_inputs["requested_scope"] = _coerce_list(
+                auth_inputs["requested_scope"], "requested_scope"
+            )
+        return module.verify_authorization_check(project_root, inputs=auth_inputs)
+    if check_name == "evaluate_cycle":
+        eval_inputs = dict(resolved_inputs)
+        for list_key in ("completed_tasks", "remaining_obligations"):
+            if list_key in eval_inputs:
+                eval_inputs[list_key] = _coerce_list(eval_inputs[list_key], list_key)
+        for bool_key in (
+            "governance_valid",
+            "requires_engineering",
+            "engineering_ran",
+            "stage06_ran",
+            "stage07_ran",
+            "accept_ran",
+            "bug_ran",
+        ):
+            if bool_key in eval_inputs:
+                eval_inputs[bool_key] = _coerce_bool(eval_inputs[bool_key], True)
+        for bool_key in ("governance_applied", "has_new_version_exit"):
+            if bool_key in eval_inputs:
+                eval_inputs[bool_key] = _coerce_bool(eval_inputs[bool_key], False)
+        return module.evaluate_cycle_state(project_root, inputs=eval_inputs)
+    if check_name == "validate_contract":
+        vc_inputs = dict(resolved_inputs)
+        if "strict" in vc_inputs:
+            vc_inputs["strict"] = _coerce_bool(vc_inputs["strict"], False)
+        return module.validate_contract_check(project_root, inputs=vc_inputs)
+    if check_name == "cleanup_plan_check":
+        return module.cleanup_plan_check(project_root, inputs=resolved_inputs)
     if check_name == "experiment_exit":
         exp_inputs = dict(resolved_inputs)
         for key in ("written_paths", "evidence_paths"):
