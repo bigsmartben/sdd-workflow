@@ -29,7 +29,7 @@ def lab(tmp_path):
 def fixture(files, case):
     """Build small deterministic records with the shape of public CLI evidence."""
     is_deliver = case in ("HC-003", "HC-005", "HC-006")
-    wf_id = "deliver" if is_deliver else "specify"
+    wf_id = "sdd"
     step_names = ("tasks", "implement", "converge") if is_deliver else ("specify",)
     steps = {}
     state = {"run_id": "r1", "workflow_id": wf_id, "status": "completed", "step_results": steps}

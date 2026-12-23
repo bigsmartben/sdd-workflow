@@ -1,0 +1,365 @@
+"""Restricted built-in validate step — allowlisted read-only contract checks.
+
+Runs deterministic contract validations directly from the packaged Core
+``contract_check.py`` without spawning a shell, resolving arbitrary script
+paths, or accepting dynamic check names.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import threading
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from specify_cli.file_helper import FileHelper, FileHelperError
+from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
+from specify_cli.workflows.expressions import evaluate_expression
+
+#: Static allowlist mapping check name -> allowed input keys.
+ALLOWED_CHECKS: dict[str, frozenset[str]] = {
+    "engineering_governance": frozenset({"compare", "expected_fingerprint"}),
+    "deliver_exit": frozenset(
+        {"authorization", "deliverable", "converge", "handoff", "handoff_evidence"}
+    ),
+    "accept_repair_exit": frozenset(
+        {
+            "prepare",
+            "fix_auth",
+            "fix_auth_request_id",
+            "expanded_auth",
+            "verify",
+            "verify_evidence",
+            "verify_request_id",
+            "reverify",
+            "reverify_evidence",
+            "reverify_prompt",
+        }
+    ),
+    "accept_entry_readiness": frozenset(
+        {"prepare", "engineering_exit_path", "engineering_exit_state"}
+    ),
+    "accept_exit": frozenset(
+        {
+            "prepare",
+            "feedback_choice",
+            "signoff_choice",
+            "fix_auth",
+            "fix_auth_request_id",
+            "expanded_auth",
+            "round",
+            "record_signoff",
+            "closeout",
+            "closeout_evidence",
+            "engineering_exit_state",
+            "engineering_exit_path",
+        }
+    ),
+    "task_assignment": frozenset(
+        {
+            "tasks_path",
+            "assigned_tasks",
+            "excluded_tasks",
+            "work_kind",
+            "explore_dir",
+            "allow_legacy_uat",
+            "allowed_legacy_uat_ids",
+        }
+    ),
+    "task_completion": frozenset(
+        {
+            "tasks_path",
+            "assigned_tasks",
+            "excluded_tasks",
+            "completed_tasks",
+            "work_kind",
+            "explore_dir",
+            "product_version",
+            "contract_id",
+            "contract_revision",
+            "evidence_records",
+            "test_reports",
+            "written_paths",
+            "allow_legacy_uat",
+            "allowed_legacy_uat_ids",
+        }
+    ),
+    "experiment_exit": frozenset(
+        {"explore_dir", "written_paths", "evidence_paths", "require_runnable_demo"}
+    ),
+    "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
+    "remediation_exit": frozenset(
+        {
+            "primary_outcome",
+            "fix_auth",
+            "fix_auth_request_id",
+            "expanded_auth",
+            "deliverable",
+            "converge",
+            "handoff",
+            "handoff_evidence",
+        }
+    ),
+}
+
+#: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
+FORBIDDEN_FIELDS: frozenset[str] = frozenset(
+    {"run", "command", "cmd", "script", "shell", "eval", "exec", "path", "code", "env"}
+)
+
+_LOADER_LOCK = threading.Lock()
+_LOADED_MODULE: tuple[Path, ModuleType] | None = None
+
+
+def _load_contract_check() -> ModuleType:
+    """Load the packaged Core ``contract_check.py`` once per Core asset location."""
+    global _LOADED_MODULE
+    from specify_cli.core.install import locate_core_assets
+
+    script_dir = locate_core_assets().scripts / "python"
+    script_path = script_dir / "contract_check.py"
+    with _LOADER_LOCK:
+        if _LOADED_MODULE is not None and _LOADED_MODULE[0] == script_path:
+            return _LOADED_MODULE[1]
+        spec = importlib.util.spec_from_file_location(
+            "_speckit_core_contract_check", script_path
+        )
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Cannot load packaged contract_check.py from {script_path}")
+        module = importlib.util.module_from_spec(spec)
+        added_path = str(script_dir)
+        inserted = added_path not in sys.path
+        if inserted:
+            sys.path.insert(0, added_path)
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            if inserted and added_path in sys.path:
+                sys.path.remove(added_path)
+        _LOADED_MODULE = (script_path, module)
+        return module
+
+
+def _coerce_list(value: Any, field: str) -> Any:
+    if value is None or isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"'{field}' must be a list or JSON-encoded list string: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise ValueError(f"'{field}' JSON value must be a list.")
+        return parsed
+    return value
+
+
+def _dispatch_check(
+    module: ModuleType,
+    check_name: str,
+    project_root: Path,
+    resolved_inputs: dict[str, Any],
+) -> dict[str, Any]:
+    if check_name == "engineering_governance":
+        compare = resolved_inputs.get("compare", False)
+        if not isinstance(compare, bool):
+            raise ValueError("'compare' must be a boolean.")
+        expected: str | None = None
+        if compare:
+            raw_expected = resolved_inputs.get("expected_fingerprint")
+            if not isinstance(raw_expected, str) or not module.DIGEST_RE.fullmatch(raw_expected):
+                raise ValueError(
+                    "Missing or invalid initial engineering governance fingerprint."
+                )
+            expected = raw_expected
+        return module.check_engineering_governance(project_root, expected=expected)
+    if check_name == "deliver_exit":
+        return module.check_deliver_exit(project_root, inputs=resolved_inputs)
+    if check_name == "accept_repair_exit":
+        return module.check_accept_repair_exit(project_root, inputs=resolved_inputs)
+    if check_name == "accept_entry_readiness":
+        return module.check_accept_entry_readiness(project_root, inputs=resolved_inputs)
+    if check_name == "accept_exit":
+        return module.check_accept_exit(project_root, inputs=resolved_inputs)
+    if check_name in {"task_assignment", "task_completion"}:
+        mode = "assignment" if check_name == "task_assignment" else "completion"
+        def _opt_str(val: Any) -> str | None:
+            return val if isinstance(val, str) and val.strip() else None
+
+        return module.check_tasks(
+            project_root,
+            resolved_inputs.get("tasks_path", ""),
+            mode=mode,
+            assigned_tasks=_coerce_list(resolved_inputs.get("assigned_tasks"), "assigned_tasks"),
+            excluded_tasks=_coerce_list(resolved_inputs.get("excluded_tasks"), "excluded_tasks"),
+            completed_tasks=_coerce_list(resolved_inputs.get("completed_tasks"), "completed_tasks"),
+            work_kind=_opt_str(resolved_inputs.get("work_kind")),
+            explore_dir=_opt_str(resolved_inputs.get("explore_dir")),
+            product_version=_opt_str(resolved_inputs.get("product_version")),
+            contract_id=_opt_str(resolved_inputs.get("contract_id")),
+            contract_revision=_opt_str(resolved_inputs.get("contract_revision")),
+            evidence_records=_coerce_list(resolved_inputs.get("evidence_records"), "evidence_records"),
+            test_reports=_coerce_list(resolved_inputs.get("test_reports"), "test_reports"),
+            written_paths=_coerce_list(resolved_inputs.get("written_paths"), "written_paths"),
+            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", True)),
+            allowed_legacy_uat_ids=_coerce_list(
+                resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
+            ),
+        )
+    if check_name == "experiment_exit":
+        exp_inputs = dict(resolved_inputs)
+        for key in ("written_paths", "evidence_paths"):
+            if key in exp_inputs:
+                exp_inputs[key] = _coerce_list(exp_inputs[key], key)
+        return module.check_experiment_exit(project_root, inputs=exp_inputs)
+    if check_name == "refactor_exit":
+        return module.check_refactor_exit(project_root, inputs=resolved_inputs)
+    if check_name == "remediation_exit":
+        return module.check_remediation_exit(project_root, inputs=resolved_inputs)
+    raise ValueError(f"Unknown validate check {check_name!r}.")
+
+
+class ValidateStep(StepBase):
+    """Execute one allowlisted read-only deterministic contract check."""
+
+    type_key = "validate"
+
+    def validate(self, config: dict[str, Any]) -> list[str]:
+        errors = super().validate(config)
+        step_id = config.get("id", "?")
+        prefix = f"Validate step {step_id!r}: "
+
+        forbidden = sorted(FORBIDDEN_FIELDS.intersection(config))
+        if forbidden:
+            errors.append(
+                prefix
+                + f"forbidden field(s) {forbidden}; 'validate' only runs allowlisted read-only checks."
+            )
+
+        check_name = config.get("check")
+        if not isinstance(check_name, str) or not check_name.strip():
+            errors.append(prefix + "missing required string field 'check'.")
+            return errors
+        if "{{" in check_name or "}}" in check_name:
+            errors.append(
+                prefix
+                + "'check' must be a static allowlisted check name; expressions are forbidden."
+            )
+            return errors
+        allowed_keys = ALLOWED_CHECKS.get(check_name)
+        if allowed_keys is None:
+            errors.append(
+                prefix
+                + f"unknown check {check_name!r}. Allowed: {', '.join(sorted(ALLOWED_CHECKS))}."
+            )
+            return errors
+
+        if "inputs" in config:
+            inputs = config["inputs"]
+            if not isinstance(inputs, dict):
+                errors.append(prefix + "'inputs' must be a mapping.")
+            else:
+                unknown_keys = sorted(
+                    k for k in inputs if not isinstance(k, str) or k not in allowed_keys
+                )
+                if unknown_keys:
+                    errors.append(
+                        prefix
+                        + f"unknown input key(s) {unknown_keys!r} for check {check_name!r}."
+                    )
+        return errors
+
+    def execute(self, config: dict[str, Any], context: StepContext) -> StepResult:
+        errors = self.validate(config)
+        check_name = config.get("check") if isinstance(config.get("check"), str) else ""
+        if errors:
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={
+                    "valid": False,
+                    "check": check_name,
+                    "data": None,
+                    "violations": [
+                        {"code": "INVALID_VALIDATE_CONFIG", "path": check_name, "message": msg}
+                        for msg in errors
+                    ],
+                },
+                error="; ".join(errors),
+            )
+
+        resolved_inputs: dict[str, Any] = {}
+        raw_inputs = config.get("inputs") or {}
+        for key, value in raw_inputs.items():
+            try:
+                resolved_inputs[key] = (
+                    evaluate_expression(value, context)
+                    if isinstance(value, str) and "{{" in value
+                    else value
+                )
+            except ValueError as exc:
+                msg = f"Validate step {config.get('id', '?')!r}: input {key!r}: {exc}"
+                return StepResult(
+                    status=StepStatus.FAILED,
+                    output={
+                        "valid": False,
+                        "check": check_name,
+                        "data": None,
+                        "violations": [
+                            {"code": "INVALID_VALIDATE_INPUT", "path": key, "message": msg}
+                        ],
+                    },
+                    error=msg,
+                )
+
+        try:
+            with FileHelper(Path(context.project_root or ".")) as files:
+                project_root = files.canonical_root
+            module = _load_contract_check()
+            payload = _dispatch_check(module, check_name, project_root, resolved_inputs)
+        except (FileHelperError, OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+            msg = f"Validate step {config.get('id', '?')!r} ({check_name}) failed: {exc}"
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={
+                    "valid": False,
+                    "check": check_name,
+                    "data": None,
+                    "violations": [
+                        {"code": "VALIDATION_ERROR", "path": check_name, "message": str(exc)}
+                    ],
+                },
+                error=msg,
+            )
+
+        violations = list(payload.get("violations") or [])
+        if payload.get("valid") is True:
+            return StepResult(
+                status=StepStatus.COMPLETED,
+                output={
+                    "valid": True,
+                    "check": check_name,
+                    "data": payload,
+                    "violations": [],
+                },
+            )
+        summary = (
+            f"{violations[0].get('code')}: {violations[0].get('message')}"
+            if violations
+            else "validation returned invalid"
+        )
+        return StepResult(
+            status=StepStatus.FAILED,
+            output={
+                "valid": False,
+                "check": check_name,
+                "data": payload,
+                "violations": violations,
+            },
+            error=f"Validate step {config.get('id', '?')!r} ({check_name}) failed: {summary}",
+        )

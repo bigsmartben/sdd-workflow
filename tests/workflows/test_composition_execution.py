@@ -2992,14 +2992,14 @@ def test_loop_transition_validation_does_not_rewalk_prior_iterations(
 ):
     import specify_cli.workflows._execution as execution
 
-    original = execution.yaml.safe_load
+    original = execution.check_sequence_shape
     counts = []
 
-    def parse(source):
+    def check_shape(*args, **kwargs):
         counts[-1] += 1
-        return original(source)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(execution.yaml, "safe_load", parse)
+    monkeypatch.setattr(execution, "check_sequence_shape", check_shape)
     for iterations in (20, 40):
         counts.append(0)
         state = WorkflowEngine(tmp_path / str(iterations)).execute(
@@ -3010,6 +3010,7 @@ def test_loop_transition_validation_does_not_rewalk_prior_iterations(
             }])
         )
         assert state.status == RunStatus.COMPLETED
+    assert counts[0] > 0
     assert counts[1] < counts[0] * 2.5
 
 

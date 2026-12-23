@@ -9,7 +9,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 REPO = Path(__file__).resolve().parents[3]
-SPECIFY = REPO / "workflows" / "specify" / "workflow.yml"
+SDD_WORKFLOW = REPO / "workflows" / "sdd" / "workflow.yml"
 
 
 def _invoke(project_dir: Path, args: list[str]):
@@ -27,15 +27,17 @@ def _next(project_dir: Path, run_id: str) -> dict:
 
 def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
     step_id = request["step_id"]
-    outcome = {
-        "discover-and-scope": "SCOPED",
-        "specify": "DRAFT_READY",
-        "finalize-review": "CONTRACT_APPROVED",
-    }.get(step_id.rsplit(":", 1)[-1].split(":", 1)[-1], "READY_FOR_REVIEW")
-    if step_id.endswith("check-consistency") or ":check-consistency:" in step_id:
+    base = step_id.split(":")[-1]
+    if base.startswith("classify-goal"):
+        outcome = "SPECIFY"
+    elif base.startswith("specify"):
+        outcome = "DRAFT_READY"
+    elif base.startswith("check-consistency"):
         outcome = "READY_FOR_REVIEW"
-    elif step_id.endswith("finalize-review") or ":finalize-review:" in step_id:
+    elif base.startswith("finalize-review"):
         outcome = "CONTRACT_APPROVED"
+    else:
+        outcome = "READY_FOR_REVIEW"
     (project_dir / "evd.txt").write_text("fixture evidence", encoding="utf-8")
     result = _invoke(
         project_dir,
@@ -50,10 +52,13 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
 
 def test_interrupted_harness_continues_from_next(project_dir):
     """After every pause a fresh Harness session recovers the action from ``next``."""
+    from specify_cli.core.install import core_install
+
+    core_install(project_dir, source="test-pin")
     run = json.loads(
         _invoke(
             project_dir,
-            ["workflow", "run", str(SPECIFY), "--input", "spec=x", "--json"],
+            ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=x", "--json"],
         ).stdout
     )
     run_id = run["run_id"]
@@ -82,10 +87,13 @@ def test_interrupted_harness_continues_from_next(project_dir):
 
 
 def test_failed_run_reports_resume(project_dir):
+    from specify_cli.core.install import core_install
+
+    core_install(project_dir, source="test-pin")
     run = json.loads(
         _invoke(
             project_dir,
-            ["workflow", "run", str(SPECIFY), "--input", "spec=x", "--json"],
+            ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=x", "--json"],
         ).stdout
     )
     _invoke(
@@ -101,10 +109,13 @@ def test_failed_run_reports_resume(project_dir):
 
 
 def test_human_output_shows_request(project_dir):
+    from specify_cli.core.install import core_install
+
+    core_install(project_dir, source="test-pin")
     run = json.loads(
         _invoke(
             project_dir,
-            ["workflow", "run", str(SPECIFY), "--input", "spec=x", "--json"],
+            ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=x", "--json"],
         ).stdout
     )
     result = _invoke(project_dir, ["workflow", "next", run["run_id"]])

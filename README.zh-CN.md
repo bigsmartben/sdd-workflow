@@ -8,13 +8,9 @@
 
 | 入口 | 适用场景 |
 | --- | --- |
-| `sdd-wf-explore` | 比较方案、用独立 Demo 验证技术可行性并记录结论，不改业务代码或正式规格 |
-| `sdd-wf-specify` | 创建或修订 `spec.md`、适用 `prototype.html` 与只含预期的 `uat.md` 并冻结契约，不启动开发 |
-| `sdd-wf-deliver` | 验证人工批准契约与交付授权后自主拆解任务、实现、真机实测与收敛，交出可验收版本 |
-| `sdd-wf-accept` | 按冻结契约组织人类 UAT（可分批验收、暂停恢复），仅对偏差按三维模型分诊（无须依赖 `tasks.md`），逐项授权修复，复用原生测试结果验证后提交修复版本复验，由人类明确签署 |
-| `sdd-wf-refactor` | 按指定范围、四大类型与可验证目标建立双基线后分阶段重构，双基线均通过才完成 |
+| `sdd-workflow` | 统一入口（输入 `goal`）：自动分流至五个上游规格产出 Skill（`sdd-specify`、`sdd-research`、`sdd-refactor`、`sdd-bug`、只读 `sdd-converge`）、统一的 `sdd-tasks` / `sdd-implement` 工程闭环与结构化人工验收 |
 
-在 Codex CLI 输入 `$sdd-wf-deliver`，在 Claude Code 输入 `/sdd-wf-deliver`，后面写上需求。
+在 Codex CLI 输入 `$sdd-workflow`，在 Claude Code 输入 `/sdd-workflow`，后面写上目标（`goal`）。
 审核时通过门禁选项作答（如 `approve` / `reject` 或逐项选择）。中断后把原运行 ID 交给同一入口恢复。
 Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`，先核对已有证据。
 参见[客户端配置、人工审核和恢复](docs/workflows/scenarios.md)。
@@ -23,7 +19,7 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 
 ## 从需求到交付
 
-先使用 `sdd-wf-specify` 明确并评审需求契约，直接发送这段话：
+先使用 `sdd-workflow` 明确并评审需求契约，直接发送这段话：
 
 ```text
 请启动 specify 工作流。客服要把订单列表中符合当前筛选条件的所有订单导出为 CSV，
@@ -31,7 +27,7 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 请给我看 spec.md、可操作的 prototype.html 和只含预期的 uat.md，仅做评审不进入开发。
 ```
 
-工作流会保存进度。审核通过冻结契约（`CONTRACT_APPROVED`）后，再由人工启动 `sdd-wf-deliver` 授权并执行 `sdd-tasks`、`sdd-implement`、真机 UAT 预演和 `sdd-converge`。
+工作流会保存进度。审核通过冻结契约（`CONTRACT_APPROVED`）后，再由人工启动 `sdd-workflow` 提交交付目标，授权并执行 `sdd-tasks`、`sdd-implement`、交付物实测与只读 `sdd-converge`。
 
 ## 按场景单独使用技能
 

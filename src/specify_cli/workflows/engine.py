@@ -24,6 +24,7 @@ from typing import Any
 
 import yaml
 
+from ._yaml import fast_safe_dump, fast_safe_load
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
 from .step.gate import GateResponse, resolve_choice
@@ -33,13 +34,13 @@ from .step.gate import GateResponse, resolve_choice
 
 
 def _safe_yaml_load(source: Any, label: str) -> Any:
-    """``yaml.safe_load`` that reports every parse failure as ``ValueError``.
+    """``fast_safe_load`` that reports every parse failure as ``ValueError``.
 
     Pathologically nested documents raise ``RecursionError``, which callers
     relying on the documented ``ValueError`` contract would not expect.
     """
     try:
-        return yaml.safe_load(source)
+        return fast_safe_load(source)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {label}: {exc}") from exc
     except RecursionError:
@@ -530,6 +531,40 @@ def _validate_steps(
 
 # -- Run State Persistence ------------------------------------------------
 
+CHECKPOINT_SCHEMA = 2
+RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
+
+
+def is_resumable_checkpoint(state: RunState) -> bool:
+    """Return True only for current-schema checkpoints not tied to retired bundled workflows."""
+    if getattr(state, "checkpoint_schema", 1) != CHECKPOINT_SCHEMA:
+        return False
+    if state.installed_workflow_id in RETIRED_BUNDLED_WORKFLOW_IDS:
+        return False
+    return True
+
+
+def legacy_checkpoint_error(state: RunState) -> str:
+    """Human-readable read-only refusal message for pre-upgrade checkpoints."""
+    reasons: list[str] = []
+    schema = getattr(state, "checkpoint_schema", 1)
+    if schema != CHECKPOINT_SCHEMA:
+        reasons.append(f"checkpoint_schema={schema} (requires {CHECKPOINT_SCHEMA})")
+    if state.installed_workflow_id in RETIRED_BUNDLED_WORKFLOW_IDS:
+        reasons.append(f"retired bundled workflow {state.installed_workflow_id!r}")
+    detail = "; ".join(reasons) if reasons else "unsupported legacy checkpoint"
+    return (
+        f"Run {state.run_id!r} cannot be resumed ({detail}). "
+        "Pre-upgrade runs are read-only and preserved untouched; start a fresh run with "
+        "sdd-workflow ('sdd workflow run sdd --input goal=...')."
+    )
+
+
+def assert_resumable_checkpoint(state: RunState) -> None:
+    """Reject pre-upgrade checkpoints before acquiring locks or mutating disk."""
+    if not is_resumable_checkpoint(state):
+        raise ValueError(legacy_checkpoint_error(state))
+
 
 class RunState:
     """Manages workflow run state for persistence and resume."""
@@ -632,6 +667,7 @@ class RunState:
         self.installed_workflow_id = installed_workflow_id
         self.installed_registry_root = installed_registry_root
         self.installed_origin_tracked = installed_origin_tracked
+        self.checkpoint_schema: int = CHECKPOINT_SCHEMA
         self.status = RunStatus.CREATED
         self.current_step_index = 0
         self.current_step_id: str | None = None
@@ -732,6 +768,7 @@ class RunState:
             state_data = {
                 "run_id": self.run_id,
                 "workflow_id": self.workflow_id,
+                "checkpoint_schema": self.checkpoint_schema,
                 "installed_workflow_id": self.installed_workflow_id,
                 "installed_registry_root": self.installed_registry_root,
                 "status": self.status.value,
@@ -799,6 +836,16 @@ class RunState:
         *after* the file lookup — too late to prevent the disclosure.
         Mirrors the precedent in ``agents._ensure_within_directory``.
         """
+        return cls._load(run_id, project_root, validate_execution=True)
+
+    @classmethod
+    def _load(
+        cls,
+        run_id: str,
+        project_root: Path,
+        *,
+        validate_execution: bool = True,
+    ) -> RunState:
         cls._validate_run_id(run_id)
         runs_dir = project_root / ".sdd" / "workflows" / "runs" / run_id
         state_path = runs_dir / "state.json"
@@ -867,6 +914,12 @@ class RunState:
             installed_registry_root=installed_registry_root,
             installed_origin_tracked=has_installed_workflow_id,
         )
+        raw_schema = state_data.get("checkpoint_schema")
+        state.checkpoint_schema = (
+            raw_schema
+            if isinstance(raw_schema, int) and not isinstance(raw_schema, bool)
+            else 1
+        )
         state.status = RunStatus(state_data["status"])
 
         # Validate the index shape before restoring it. The upper bound cannot
@@ -891,10 +944,10 @@ class RunState:
         state.updated_at = state_data.get("updated_at", "")
         state.error = state_data.get("error")
         state.execution = state_data.get("execution")
-        if "execution" in state_data:
-            from ._execution import validate_execution
+        if "execution" in state_data and validate_execution:
+            from ._execution import validate_execution as _validate_execution_tree
 
-            validate_execution(state.execution)
+            _validate_execution_tree(state.execution)
         if "recovery" in state_data:
             from ._recovery import validate_recovery_state
 
@@ -1060,7 +1113,7 @@ class WorkflowEngine:
 
         # Validate inputs before creating or claiming any run artifacts.
         resolved_inputs = self._resolve_inputs(definition, inputs or {})
-        definition_yaml = yaml.safe_dump(
+        definition_yaml = fast_safe_dump(
             definition.data, sort_keys=False, allow_unicode=True
         )
         workflow_dir = workflow_dir_for(definition)
@@ -1185,6 +1238,11 @@ class WorkflowEngine:
 
         self._execution_state.set(None)
         RunState._validate_run_id(run_id)
+        # Reject pre-upgrade runs strictly read-only BEFORE creating any lock
+        # file or touching checkpoint artifacts on disk.
+        assert_resumable_checkpoint(
+            RunState._load(run_id, self.project_root, validate_execution=False)
+        )
         # Keep locks outside checkpoint directories. A rejected resume must
         # leave every run artifact untouched, including on older installs.
         storage = Path(".sdd", "workflows")
@@ -1197,7 +1255,9 @@ class WorkflowEngine:
                         files.exclusive_lock(lock_path, blocking=False)
                     )
                 except BlockingIOError:
-                    current = RunState.load(run_id, self.project_root)
+                    current = RunState._load(
+                        run_id, self.project_root, validate_execution=False
+                    )
                     if outcome is not None and current.status == RunStatus.PAUSED:
                         run_lock.enter_context(
                             files.exclusive_lock(lock_path, blocking=True)
@@ -1313,12 +1373,12 @@ class WorkflowEngine:
             raise ValueError(msg)
 
         if state.execution is not None:
-            from ._execution import validate_execution
+            from ._execution import validate_execution_root
 
-            validate_execution(
+            validate_execution_root(
                 state.execution,
-                workflow_steps=definition.steps,
-                current_step_index=state.current_step_index,
+                definition.steps,
+                state.current_step_index,
             )
 
         unsupported_fields = _removed_workflow_fields(definition)

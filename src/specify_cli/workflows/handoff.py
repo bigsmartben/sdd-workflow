@@ -427,16 +427,7 @@ def handoff_step(
 
 
 def _same_work(previous: dict[str, Any], request: dict[str, Any]) -> bool:
-    operation = request.get("operation")
-    legacy_skill = (
-        isinstance(operation, str)
-        and operation.startswith("speckit.")
-        and previous.get("skill") == operation.replace(".", "-")
-    )
-    return all(
-        (key == "skill" and legacy_skill) or previous.get(key) == value
-        for key, value in request.items()
-    )
+    return all(previous.get(key) == value for key, value in request.items())
 
 
 def handoff_state(
@@ -467,10 +458,10 @@ def handoff_state(
     return state, consumed
 
 
-def pending_request(
+def _pending_request_node(
     state: Any, *, allow_orphaned_running: bool = False
-) -> dict[str, Any] | None:
-    """The run's single pending step request, if it is paused on one."""
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Return ``(node, request)`` for the run's single pending step request."""
     recovery = getattr(state, "recovery", None)
     if isinstance(recovery, dict) and recovery.get("status") == "verification_required":
         return None
@@ -492,8 +483,18 @@ def pending_request(
     output = result.get("output")
     request = output.get("request") if isinstance(output, dict) else None
     if isinstance(request, dict) and isinstance(request.get("request_id"), str):
-        return request
+        return node, request
     return None
+
+
+def pending_request(
+    state: Any, *, allow_orphaned_running: bool = False
+) -> dict[str, Any] | None:
+    """The run's single pending step request, if it is paused on one."""
+    pending = _pending_request_node(
+        state, allow_orphaned_running=allow_orphaned_running
+    )
+    return pending[1] if pending is not None else None
 
 
 def build_outcome(
@@ -565,18 +566,18 @@ def check_outcome(
         raise HandoffError(
             f"Run {state.run_id!r} is {status}; it has no pending step request."
         )
-    request = pending_request(state, allow_orphaned_running=allow_orphaned_running)
-    if request is None:
+    pending = _pending_request_node(
+        state, allow_orphaned_running=allow_orphaned_running
+    )
+    if pending is None:
         raise HandoffError(f"Run {state.run_id!r} has no pending step request.")
+    node, request = pending
     if request["request_id"] != outcome["request_id"]:
         raise HandoffError(
             f"Request {outcome['request_id']!r} is not the pending request of run "
             f"{state.run_id!r}; the pending request is {request['request_id']!r}."
         )
     if outcome["status"] == "completed":
-        from ._execution import active_step
-
-        _, node, _ = active_step(state.execution)
         step_output = node["result"]["output"]
         allowed = step_output.get("allowed_outcomes")
         code = None

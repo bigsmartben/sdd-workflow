@@ -17,6 +17,11 @@ from contract_check import (
 )
 
 _PACKAGE_PATH = re.compile(r"refactors/(REF-[0-9]{3,})/(v[1-9][0-9]*)/work-package\.json")
+_EXPLORE_DIR_PATH = re.compile(r"tests/explore/(EXP-[0-9]{3,})-[a-z0-9-]+")
+_BUG_PACKAGE_PATH = re.compile(
+    r"(?:bugs/([A-Za-z0-9][A-Za-z0-9_-]*)|specs/[a-z0-9][a-z0-9-]*(?:/v[1-9][0-9]*)?)/bug-package\.json"
+)
+_FINDING_ID_RE = re.compile(r"^F-[0-9]{3,}$")
 _BASELINE_KINDS = {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"}
 
 
@@ -191,5 +196,143 @@ def refactor_context(
         "BASELINES": [str(root / path) for path in baselines],
         "CONTRACTS": [str(root / path) for path in contracts],
         "TASKS": str(tasks),
+        "AVAILABLE_DOCS": available_docs,
+    }
+
+
+def _check_safe_directory(root: Path, rel_dir: str) -> Path:
+    from contract_check import _is_symlink_or_reparse, validate_rel_path
+
+    validate_rel_path(rel_dir)
+    current = root
+    if _is_symlink_or_reparse(current):
+        raise ValueError(f"Project root is a symlink: {current}")
+    for part in rel_dir.split("/"):
+        current = current / part
+        if not current.exists() and not current.is_symlink():
+            raise ValueError(f"Directory not found: {rel_dir}")
+        if _is_symlink_or_reparse(current):
+            raise ValueError(f"Linked directory is not allowed: {rel_dir}")
+        if not current.is_dir():
+            raise ValueError(f"Expected directory: {rel_dir}")
+    resolved_root = root.resolve()
+    try:
+        current.resolve().relative_to(resolved_root)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes project root: {rel_dir}") from exc
+    return current
+
+
+def explore_context(
+    root: Path,
+    explore_dir: str,
+    *,
+    require_tasks: bool = False,
+) -> dict[str, object]:
+    """Resolve an isolated experiment directory without reading or writing .sdd/feature.json."""
+    normalized = explore_dir.rstrip("/")
+    match = _EXPLORE_DIR_PATH.fullmatch(normalized)
+    if not match:
+        raise ValueError("Expected tests/explore/<EXP-###>-<slug>")
+    experiment_id = match.group(1)
+    directory = _check_safe_directory(root, normalized)
+    tasks_ref = f"{normalized}/tasks.md"
+    tasks_path = root / tasks_ref
+    try:
+        tasks_path = checked_regular_file(root, tasks_ref)
+        available_docs = ["tasks.md"]
+    except FileNotFoundError:
+        if require_tasks:
+            raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
+        available_docs = []
+    return {
+        "CONTEXT_KIND": "explore",
+        "EXPERIMENT_ID": experiment_id,
+        "EXPLORE_DIR": str(directory),
+        "TASKS": str(tasks_path),
+        "AVAILABLE_DOCS": available_docs,
+    }
+
+
+def bug_context(
+    root: Path,
+    reference: str,
+    *,
+    require_tasks: bool = False,
+) -> dict[str, object]:
+    """Resolve a bug repair package without touching .sdd/feature.json or inventing a Feature."""
+    match = _BUG_PACKAGE_PATH.fullmatch(reference)
+    if not match:
+        raise ValueError("Expected bugs/<BUG-or-batch-id>/bug-package.json or specs/<feature>/[vN/]bug-package.json")
+    package = _checked_document(root, reference)
+    bug_id = package.get("bug_id") or package.get("batch_id")
+    if not isinstance(bug_id, str) or not bug_id.strip():
+        raise ValueError("bug-package.json requires a non-empty bug_id or batch_id")
+    dir_bug_id = match.group(1)
+    if dir_bug_id is not None and bug_id != dir_bug_id:
+        raise ValueError("bug-package.json identity must match its bugs/<id> directory")
+    findings = package.get("findings")
+    if (
+        not isinstance(findings, list)
+        or not findings
+        or not all(isinstance(f, str) and _FINDING_ID_RE.fullmatch(f) for f in findings)
+        or len(set(findings)) != len(findings)
+    ):
+        raise ValueError("bug-package.json requires a non-empty distinct list of F-### findings")
+    product_version = package.get("product_version")
+    if not isinstance(product_version, str) or not product_version.strip():
+        raise ValueError("bug-package.json requires a non-empty product_version")
+    included = _references(package.get("included"), "included")
+    excluded = _references(package.get("excluded"), "excluded")
+    if set(included) & set(excluded):
+        raise ValueError("CONFLICTING_AUTHORIZATION_SCOPE: included and excluded overlap")
+
+    auth_ref = package.get("authorization")
+    if not isinstance(auth_ref, str) or not auth_ref.strip():
+        raise ValueError("bug-package.json requires an authorization JSON path (FIX_AUTHORIZATION)")
+    authorization = _checked_document(root, auth_ref)
+    _require_valid(
+        verify_authorization(
+            root,
+            authorization,
+            required_kind="FIX_AUTHORIZATION",
+            requested_scope=tuple(findings),
+        )
+    )
+    auth_scope = authorization["scope"]
+    if any(item in auth_scope["excluded"] for item in findings):
+        raise ValueError("OUT_OF_AUTHORIZED_SCOPE: finding is excluded by FIX_AUTHORIZATION")
+
+    contracts_out: list[str] = []
+    raw_contract = package.get("contract")
+    if raw_contract is not None:
+        if not isinstance(raw_contract, str) or not raw_contract.strip():
+            raise ValueError("bug-package.json 'contract' must be a project-relative JSON path or null")
+        doc = _checked_document(root, raw_contract)
+        _require_valid(validate_contract(root, doc))
+        if doc.get("lifecycle_state") != "APPROVED":
+            raise ValueError(f"{raw_contract} must describe an approved requirement contract")
+        contracts_out.append(str(root / raw_contract))
+
+    directory = PurePosixPath(reference).parent
+    tasks_ref = (directory / "tasks.md").as_posix()
+    tasks_path = root / tasks_ref
+    try:
+        tasks_path = checked_regular_file(root, tasks_ref)
+        available_docs = ["tasks.md"]
+    except FileNotFoundError:
+        if require_tasks:
+            raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
+        available_docs = []
+
+    return {
+        "CONTEXT_KIND": "bug",
+        "BUG_ID": bug_id,
+        "FINDINGS": list(findings),
+        "PRODUCT_VERSION": product_version,
+        "BUG_PACKAGE": str(root / reference),
+        "AUTHORIZATION": str(root / auth_ref),
+        "CONTRACTS": contracts_out,
+        "TASKS": str(tasks_path),
         "AVAILABLE_DOCS": available_docs,
     }

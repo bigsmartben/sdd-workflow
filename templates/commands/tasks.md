@@ -11,22 +11,45 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Approved Refactor Work Package
+## Non-Feature Work Package Profiles
 
-When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Use the returned `TASKS` path,
-`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` as the bounded planning inputs.
-Use this profile in place of Feature setup and Feature-specific coverage
-requirements. Zero applicable contracts is valid when the behavior baseline
-covers the affected scope. A failed check, insufficient baseline, or scope
-conflict yields `BLOCKED` before writing tasks.
+Pass the matching context flag to `{SCRIPT}` as a separate quoted argument.
+These profiles NEVER read or modify `.sdd/feature.json` and NEVER fabricate a
+Feature contract:
 
-Plan stages and necessary research using the approved scope and targets. Give
-each stage observable behavior-equivalence and target checks, stop conditions,
-and recoverability criteria under the project Delivery Phase. Cite linked
-contracts where applicable. Apply the shared task ordering, stable IDs and
-incremental prerequisite rules below. Write only the returned `TASKS` file.
-Leave product code, Feature artifacts, the Feature pointer and approvals alone.
+- **`--refactor-package <refactors/REF-###/vN/work-package.json>`**: Use the
+  returned `TASKS` path, `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` (0/1/N
+  approved contracts). A failed check, insufficient baseline, or scope conflict
+  yields `BLOCKED` before writing tasks. Plan stages and necessary research
+  with observable behavior-equivalence and target checks, stop conditions, and
+  recoverability criteria under the project Delivery Phase.
+- **`--explore-dir <tests/explore/EXP-###-slug>`**: Plan isolated `[RESEARCH]`
+  or experiment `[BUILD]` tasks written exclusively to
+  `tests/explore/<EXP-###>-<slug>/tasks.md`. No Feature contract is required.
+  Tasks must keep experiment code, samples, and evidence inside `explore_dir`
+  with `ci_discovery: excluded` and zero product/CI edits.
+- **`--bug-package <bugs/<id>/bug-package.json>`** (or Feature-scoped
+  `bug-package.json`): Validate the human `FIX_AUTHORIZATION`, target
+  `product_version`, `F-###` finding IDs, and optional 0/1 approved contract.
+  Plan minimal `[BUILD]` fix and regression-verification tasks in the returned
+  `TASKS` path retaining stable `F-###` references in `Refs:` (never in
+  `Depends:`).
+
+Apply the shared task ordering, stable IDs, deduplication, and incremental
+prerequisite rules below. Write only the returned `TASKS` file. Leave product
+code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
+
+### Remediation Specifications (from read-only `sdd-converge`)
+
+When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload (findings with
+`finding_id`, `source_refs`, `gap_type`, `severity`, `correction_target`,
+`reverification_conditions`, and `gap_fingerprint`), **match against every
+existing task in `tasks.md` first**:
+- Reuse an existing unchecked task whose refs and observable `Done when` already
+  cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
+- Only add a new `[BUILD]` task (next ID = max existing ID + 1) when no active
+  task covers the remediation; preserve all prior completed history and IDs.
+- Never add `[UAT]` tasks or put `UAT-###` / `F-###` / finding IDs inside `Depends:`.
 
 ## Outline
 
@@ -207,6 +230,11 @@ include routing directives such as `next_skill`):
   `research_tasks` (`[{id, mode, question, refs, done_when}]`).
 - `EVIDENCE_REUSED`: existing verified snapshots resolved the incremental gap
   and were cited in `tasks.md` without adding new `[RESEARCH]` tasks.
+- `EXISTING_TASKS_PENDING`: an existing unchecked task already covers the
+  remediation or prerequisite gap; `tasks.md` was left unchanged without
+  creating a duplicate task (`existing_tasks`).
+- `ALREADY_SATISFIED`: every requested condition already has verified,
+  non-stale completion evidence; no new tasks required.
 - `BLOCKED`: missing, contradictory, or unresolvable contract/graph state
   prevented writing `tasks.md`; include exact `blockers` and source locations.
 

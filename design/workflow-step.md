@@ -19,8 +19,16 @@ can register step types or expression functions.
   and the handoff layer rejects routing instructions disguised as domain
   results. With `require_evidence` enabled, `evidence_optional_for` can allow
   selected declared outcomes to settle without an artifact. `gate` prompts only in interactive mode or reads a declared verdict
-  input; `shell` runs explicitly authored shell commands. Core must not add
-  Harness-specific command building, dispatch, or SDD business rules.
+  input; `validate` executes a fixed allowlist of read-only deterministic checks
+  reusing the packaged `contract_check.py` (never arbitrary commands, script
+  paths, or dynamic check expressions). It has no external side effects, is
+  safe across concurrent workers and retries, and fails explicitly with
+  structured `violations` when a gate precondition or exit contract fails.
+  The unified built-in `workflows/sdd/workflow.yml` uses `validate` for all
+  deterministic gates and contains zero `shell` steps. `shell` runs explicitly
+  authored shell commands and remains registered temporarily for user-authored
+  custom YAML until #78 retires it. Core must not add Harness-specific command
+  building, dispatch, or SDD business rules.
 - `if`, `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`
   use the execution tree for branching, iteration, scoped calls, and replay.
   `switch` supports `on_unmatched: fail` so unexpected outcomes cannot fall

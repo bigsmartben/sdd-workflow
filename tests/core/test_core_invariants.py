@@ -17,36 +17,38 @@ from specify_cli.core.render import render_skills
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
-SCENARIO_WORKFLOWS = ("accept", "deliver", "explore", "refactor", "specify")
+BUNDLED_WORKFLOWS = ("sdd",)
 
 CORE_COMMANDS = (
     "align",
     "analyze",
+    "bug",
     "checklist",
     "clarify",
     "cleanup",
     "constitution",
     "converge",
     "implement",
+    "refactor",
     "research",
     "specify",
     "tasks",
-    "triage",
 )
 
 EXPECTED_SCRIPTS = {
     "align": "resolve-template align-template --json",
     "analyze": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "bug": "resolve-template acceptance-template --json",
     "checklist": "check-prerequisites --json --template checklist-template",
     "clarify": "check-prerequisites --json --require-contract",
     "cleanup": "cleanup-check --json",
     "constitution": "resolve-template constitution-template --json",
     "converge": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
+    "refactor": "resolve-template refactor-template --json",
     "research": "resolve-template research-system-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
-    "triage": "resolve-template acceptance-template --json",
 }
 
 ARTIFACT_TEMPLATES = (
@@ -56,6 +58,7 @@ ARTIFACT_TEMPLATES = (
     "checklist-template.md",
     "constitution-template.md",
     "prototype-template.md",
+    "refactor-template.md",
     "research-component-template.md",
     "research-module-template.md",
     "research-subsystem-template.md",
@@ -222,32 +225,42 @@ def test_vertical_skill_coupling_detector_allows_scripts_and_ownership_prose(
     assert find_vertical_skill_coupling_violations(good_sample) == []
 
 
-def test_scenario_workflows_are_strictly_five_and_valid() -> None:
+def test_bundled_workflow_is_strictly_unified_sdd_and_valid() -> None:
     from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
 
     discovered = sorted(p.name for p in WORKFLOWS_DIR.iterdir() if p.is_dir())
-    assert discovered == sorted(SCENARIO_WORKFLOWS)
-    assert not (WORKFLOWS_DIR / "speckit").exists()
-    assert not (WORKFLOWS_DIR / "govern").exists()
+    assert discovered == list(BUNDLED_WORKFLOWS)
+    for retired in ("accept", "deliver", "explore", "refactor", "specify", "speckit", "govern"):
+        assert not (WORKFLOWS_DIR / retired).exists(), retired
 
-    for name in SCENARIO_WORKFLOWS:
-        raw_text = (WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8")
-        data = yaml.safe_load(raw_text)
-        assert data["workflow"]["id"] == name
-        assert list(data["inputs"].keys()) == ["spec"], name
-        assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == [], name
-        assert "workflow: speckit" not in raw_text, name
-        if name != "specify":
-            assert "speckit.specify" not in raw_text, name
+    raw_text = (WORKFLOWS_DIR / "sdd" / "workflow.yml").read_text(encoding="utf-8")
+    data = yaml.safe_load(raw_text)
+    assert data["workflow"]["id"] == "sdd"
+    assert data["workflow"]["entry_input"] == "goal"
+    assert data["workflow"]["entry_skill"] == "sdd-workflow"
+    assert list(data["inputs"].keys()) == ["goal"]
+    assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == []
+    assert "workflow: speckit" not in raw_text
+    assert "DIRECT_FIX" not in raw_text
 
 
-def test_scenario_workflows_are_integration_neutral() -> None:
-    for name in SCENARIO_WORKFLOWS:
-        data = yaml.safe_load((WORKFLOWS_DIR / name / "workflow.yml").read_text(encoding="utf-8"))
-        assert "integrations" not in (data.get("requires") or {}), name
-        assert "integration" not in data["inputs"], name
-        for step in data["steps"]:
-            assert "integration" not in step, (name, step["id"])
+def test_bundled_workflow_is_integration_and_shell_neutral() -> None:
+    data = yaml.safe_load((WORKFLOWS_DIR / "sdd" / "workflow.yml").read_text(encoding="utf-8"))
+    assert "integrations" not in (data.get("requires") or {})
+    assert "integration" not in data["inputs"]
+
+    def _walk(steps):
+        for step in steps:
+            yield step
+            for key in ("steps", "then", "else"):
+                if isinstance(step.get(key), list):
+                    yield from _walk(step[key])
+            for branch in (step.get("cases") or {}).values():
+                yield from _walk(branch or [])
+
+    for step in _walk(data["steps"]):
+        assert "integration" not in step, step["id"]
+        assert step.get("type") != "shell", step["id"]
 
 
 def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:

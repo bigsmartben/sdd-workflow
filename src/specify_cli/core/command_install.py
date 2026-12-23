@@ -49,6 +49,7 @@ def install(
                 "skipped": result.skipped,
                 "removed": result.removed,
                 "stale_preserved": result.stale_preserved,
+                "legacy_runs": result.legacy_runs,
                 "constitution_created": result.constitution_created,
             }
         )
@@ -69,3 +70,12 @@ def install(
             console.print(f"[yellow]{label}:[/yellow]")
             for item in items:
                 console.print(f"  {item}", markup=False)
+    if result.legacy_runs:
+        console.print(
+            "[yellow]Pre-upgrade workflow runs detected (read-only; cannot be resumed — start fresh with sdd-workflow / 'sdd'):[/yellow]"
+        )
+        for run in result.legacy_runs:
+            console.print(
+                f"  {run['run_id']} ({run['workflow_id']}, {run['status']}): {run['reason']}",
+                markup=False,
+            )

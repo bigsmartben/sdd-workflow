@@ -72,7 +72,7 @@ class TestHandoffStep:
         assert core.output["request"]["skill"] == "sdd-tasks"
         assert other.output["request"]["skill"] == "custom-tasks"
 
-    def test_existing_pending_request_survives_skill_rename(self):
+    def test_legacy_skill_name_is_not_reused_as_pending_request(self):
         context = StepContext(run_id="r1")
         previous = {
             "request_id": "original",
@@ -84,20 +84,20 @@ class TestHandoffStep:
             "args": "a",
             "attempt": 1,
         }
-        again = handoff_step(
+        reissued = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
             context, kind="command", base_output={},
             operation="speckit.tasks", args="a",
         )
-        assert again.output["request"] == previous
+        assert reissued.output["request"]["request_id"] != previous["request_id"]
+        assert reissued.output["request"]["skill"] == "sdd-tasks"
 
-        changed = handoff_step(
-            {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
+        same = handoff_step(
+            {"id": "t", HANDOFF_KEY: {"request": reissued.output["request"], "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="changed",
+            operation="speckit.tasks", args="a",
         )
-        assert changed.output["request"]["request_id"] != previous["request_id"]
-        assert changed.output["request"]["skill"] == "sdd-tasks"
+        assert same.output["request"] == reissued.output["request"]
 
     def test_fan_out_cannot_hand_off(self):
         result = handoff_step(

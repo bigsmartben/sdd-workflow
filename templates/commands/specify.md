@@ -275,7 +275,8 @@ Report completion to the user with:
 - `SPEC_FILE` — the spec file path and authoring revision (`v1`, `v(N+1)`) / mode (`CREATE`, `REVISE`, `BASELINE`)
 - `PROTOTYPE_FILE` — the binding prototype path when REQUIRED. Otherwise report NOT_APPLICABLE and its reason
 - `UAT_FILE` — the expectation-only UAT baseline path
-- Contract review readiness (or remaining `[NEEDS CLARIFICATION]` questions before human review approval); human approval freezes the contract without initiating tasks or implementation
+- Contract review readiness (or remaining `[NEEDS CLARIFICATION]` questions before human review approval); human approval freezes the contract **without** creating tasks or starting implementation (development requires separate human `DELIVERY_AUTHORIZATION`)
+- Upstream-to-Tasks input summary when planning is requested later: stable contract/revision refs, objective and scope boundaries, baseline version, verifiable conditions, verification obligations, reusable evidence, and open items
 
 Keep the completion message concise and user-facing. Report validation failures in detail only when the generated contract does not pass validation. Do not reproduce requirement mappings, prototype-anchor inventories, UAT matrices, or checklist contents after a successful validation; keep them in the artifacts.
 
@@ -371,8 +372,8 @@ Success criteria must be:
 
 Produce identical domain results for identical inputs and repository artifacts
 regardless of caller; never invoke another Skill, start or advance a workflow
-run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
-`dispatch`, `invoke`, `target_skill`):
+run, write `tasks.md` or product code, or emit routing fields (`next_skill`,
+`next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
 
 - `DRAFT_READY`: draft `spec.md`, applicable `prototype.html` (or justified
   `NOT_APPLICABLE`), and expectation-only `uat.md` are internally consistent and

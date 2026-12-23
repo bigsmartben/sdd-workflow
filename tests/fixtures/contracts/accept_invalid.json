@@ -1,6 +1,6 @@
 {
   "triage_writing_product_code": {
-    "actor": "sdd-triage",
+    "actor": "sdd-bug",
     "path": "src/hanzi_practice/retry.py",
     "operation": "write",
     "asset_category": "product_implementation"

@@ -52,6 +52,14 @@ def resume_run(
         err.print(f"[red]Resume failed:[/red] {cli._escape_markup(str(exc))}")
         raise cli.typer.Exit(1)
 
+    from .engine import assert_resumable_checkpoint
+
+    try:
+        assert_resumable_checkpoint(pre_state)
+    except ValueError as exc:
+        err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
+        raise cli.typer.Exit(1)
+
     if outcome is not None:
         from ._recovery import assess_orphaned_run, is_run_active
         from .handoff import HandoffError, check_outcome

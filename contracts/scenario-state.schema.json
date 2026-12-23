@@ -7,7 +7,7 @@
   "required": ["execution_status", "domain_result"],
   "properties": {
     "scenario": {
-      "enum": ["explore", "specify", "deliver", "accept", "refactor"]
+      "enum": ["explore", "specify", "deliver", "accept", "refactor", "sdd"]
     },
     "execution_status": {
       "enum": ["completed", "failed"]
@@ -180,7 +180,7 @@
       "if": {
         "required": ["scenario", "domain_result"],
         "properties": {
-          "scenario": {"const": "accept"},
+          "scenario": {"enum": ["accept", "sdd"]},
           "domain_result": {
             "required": ["outcome"],
             "properties": {"outcome": {"enum": ["VERIFIED", "READY_FOR_REACCEPTANCE"]}}
@@ -210,7 +210,7 @@
       "if": {
         "required": ["scenario", "domain_result"],
         "properties": {
-          "scenario": {"const": "accept"},
+          "scenario": {"enum": ["accept", "sdd"]},
           "domain_result": {
             "required": ["outcome"],
             "properties": {"outcome": {"const": "ACCEPTED"}}
@@ -312,7 +312,16 @@
     "specify": ["CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"],
     "deliver": ["READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
     "accept": ["VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "PAUSED", "BLOCKED", "NEEDS_CLARIFICATION", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
-    "refactor": ["REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"]
+    "refactor": ["REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
+    "sdd": [
+      "FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE",
+      "CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED",
+      "READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "CONTRACT_CONFLICT",
+      "VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PAUSED",
+      "REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET",
+      "CONVERGED", "REMEDIATION_SPEC_READY", "REMEDIATION_REQUIRED", "NEEDS_REACCEPTANCE", "READY_FOR_SIGNOFF", "SIGNED_OFF",
+      "NEEDS_CLARIFICATION", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED", "DEFERRED"
+    ]
   },
   "additionalProperties": true
 }

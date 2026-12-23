@@ -78,16 +78,48 @@ instructions, including:
 
 ## Scenario entry points
 
-The frozen workflow remains available as `speckit`. Deliver calls it as
-a bound child. Explore explicitly requests Research. Refactor uses the same
-contract, Tasks and Implement responsibilities. Accept triages human
-acceptance findings with Triage, then reuses Converge and Implement under the
-[acceptance triage contract](#acceptance-triage-contract). Govern coordinates
-repository constitution ratification, `constitution-sync` source evidence, and
-human governance decisions through Constitution and Research. Each bundled
-definition declares its entry input. The shared launcher reads engine actions
-and never duplicates the YAML graph. The twelve atomic Skills remain
-independent.
+Core distributes **one built-in workflow definition** (`workflows/sdd/workflow.yml`,
+`workflow.id: sdd`, `entry_input: goal`) rendered as the single workflow Skill
+entry `sdd-workflow`. The five former independent bundled definitions
+(`explore`, `specify`, `deliver`, `accept`, `refactor`) and their `sdd-wf-*`
+entries are removed; all user goals (requirements definition, research/analysis,
+authorized delivery, refactoring, bug triage/repair, independent convergence
+review, and formal human acceptance) enter through `sdd-workflow` with
+`--input goal="..."` (no compatibility alias for the old `spec` input).
+
+Thirteen atomic Skills stay independent and caller-neutral:
+
+- **Five upstream spec producers**: `sdd-specify`, `sdd-research`,
+  `sdd-refactor`, `sdd-bug` (replacing `sdd-triage`), and `sdd-converge`
+  (strictly read-only review returning a verdict or remediation specification,
+  never writing `tasks.md`).
+- **One midstream planner**: `sdd-tasks` (sole owner of `tasks.md` task graph).
+- **One downstream executor**: `sdd-implement` (sole executor of engineering
+  tasks, isolated experiments, bug fixes, refactors, and checkbox completion).
+- **Six independent auxiliary Skills**: `sdd-constitution`, `sdd-align`,
+  `sdd-clarify`, `sdd-checklist`, `sdd-analyze`, and `sdd-cleanup`.
+
+The unified workflow distinguishes:
+
+- unified workflow ID (`sdd`),
+- business goal (`SPECIFY`, `RESEARCH`, `DELIVER`, `REFACTOR`, `BUG`, `ACCEPT`,
+  `CONVERGE`),
+- contract revision (`vN`),
+- product version (`product_version`), and
+- authorization kind (`REVIEW_APPROVAL`, `DELIVERY_AUTHORIZATION`,
+  `FIX_AUTHORIZATION`, `REFACTOR_AUTHORIZATION`, `ACCEPTANCE_SIGNOFF`,
+  `GOVERNANCE_DECISION`).
+
+Non-Feature work uses isolated task directories without reading or writing
+`.sdd/feature.json` or fabricating a Feature contract:
+
+- Experiments: `tests/explore/<EXP-###>-<slug>/tasks.md`
+- Bugs: `bugs/<BUG-or-batch-id>/tasks.md` (keeping stable links to `F-###`)
+- Refactors: `refactors/<REF-###>/<vN>/tasks.md`
+
+Pre-upgrade run checkpoints (including non-Shell runs) are rejected read-only
+without conversion or continuation. User-authored custom YAML workflows remain
+loadable independently.
 
 The global `sdd-init` Skill distributes optional client connection helpers.
 The target Agent owns native configuration and event mapping. The helpers
@@ -254,58 +286,57 @@ Rules:
   for that build. It rejects missing, failed, skipped, conflicting, stale, wrong
   version or unrelated results and a human decision other than `PENDING`.
   Condition-level scope entries require an exact matching verification, and
-  conflict checks match the same contract and revision. At exit, Deliver runs
-  read-only `check-deliver-exit` (`verify-deliver-exit`) against the approved
-  authorization scope, verified deliverable build version, and Converge's
-  audited `required_conditions` so no handoff can drop a layer or exit with a
-  bare outcome.
+  conflict checks match the same contract and revision. At exit, the unified
+  workflow runs the allowlisted built-in `validate` step (`deliver_exit`,
+  reusing `contract_check.py`) against the approved authorization scope,
+  verified deliverable build version, and Converge's audited
+  `required_conditions` so no handoff can drop a layer or exit with a bare
+  outcome.
 
 ## Acceptance triage contract
 
 Human acceptance can surface observations that do not match the reviewer's
-expectation. Accept handles a batch of them against the approved feature
-contract. It never changes `spec.md`, `prototype.html`, `quickstart.md` or a
-UAT baseline.
+expectation. Bug triage handles a batch of them against the applicable approved
+contract (or records direct observations without a contract). It never changes
+`spec.md`, `prototype.html`, `uat.md`, `tasks.md`, or product code.
 
-`sdd-triage` records every observation as an `F-###` finding in
-`<FEATURE_DIR>/acceptance.md`. It reproduces each finding, classifies it
-against the frozen contract and `tasks.md`, and analyzes the root cause of
-fixable findings. It reads business code but never changes it.
+`sdd-bug` (replacing `sdd-triage`) records every observation as an `F-###`
+finding in `<FEATURE_DIR>/acceptance.md` (Feature-backed acceptance) or
+`bugs/<BUG-or-batch-id>/bug.md` + `bug-package.json` (non-Feature bugs, without
+touching `.sdd/feature.json`). It reproduces each finding, classifies it across
+three independent dimensions (`finding_nature`, `reproduction_evidence`,
+`disposition`), and analyzes root cause and escape cause for fixable findings.
+It reads business code but never changes it.
 
 | Class | Meaning | Disposition |
 | --- | --- | --- |
 | `MISSING` | The contract requires behavior that is absent. | Fix |
 | `DEFECT` | Implemented behavior violates the contract. | Fix |
-| `SPEC_CONFORMING` | Behavior matches the contract; the expectation changed. | New requirement draft for Deliver |
-| `UNSPECIFIED` | The contract is silent or ambiguous. | Clarification questions for a new iteration |
-| `SUSPENDED` | The observation could not be reproduced. | Held with the information needed to resume |
+| `SPEC_CONFORMING` | Behavior matches the contract; the expectation changed. | Change request draft for Specify |
+| `UNSPECIFIED` | The contract is silent or ambiguous. | Clarification questions |
+| `CONTRACT_CONFLICT` | Approved artifacts contradict each other. | Clarification questions |
+| `ENVIRONMENT` | Environment, device, permission, or sample-data factor. | Environment action |
+| `PENDING` | Unconfirmed nature with `NOT_REPRODUCED` or `BLOCKED` evidence. | Clarify or Defer |
 
-The root cause names its origin: specification gap, task planning gap,
-implementation error or false UAT evidence. One human gate reviews the
-classification, root causes and proposed fixes together. After approval,
-Converge appends corrective `[BUILD]` work that cites each finding and reuses
-existing verification obligations (legacy `[UAT]` tasks stay valid). Implement executes it within the analyzed scope and
-stops when the root cause proves wrong. Verification exercises each original
-reproduction. It reports `verified` only when that reproduction now passes,
-and the existing regression checks still pass.
+One human gate reviews classifications, root causes, escape causes, and
+proposed fixes together. After explicit human `FIX_AUTHORIZATION`, the unified
+workflow routes ALL authorized fixes through `sdd-tasks` → explicit task
+assignment → `sdd-implement` → `sdd-converge` → fresh `READY_FOR_ACCEPTANCE`
+engineering exit. The `DIRECT_FIX` task-bypass path is removed. Verification
+exercises each original reproduction as an agent-independent automated
+regression test that failed before the fix and passes after it, plus affected
+boundaries, UI rendering, or deliverable usability.
 
-Accept differs from the removed upstream `bugfix` workflow. It depends on no
-`bug` extension, slug directory or hook, and it adds no fix or test
-instruction. Code still changes only through Converge and Implement, or through
-an authorized direct fix.
+### Structured human UAT (unified `sdd-workflow`)
 
-### Structured human UAT (`accept` 3.0.0)
-
-Accept starts from one of two entries. `CONTRACT_UAT` checks the actual build
-(`product_version`), the approved contract revision (`vN`), the read-only
-`uat.md` and the applicable `prototype.html`, and lists the environment, safe
-entrypoint, roles, preconditions and safe sample data. It needs no Deliver
-history, `tasks.md` or complete engineering verification: the record states
-`engineering_verification_status` as it is, and a human signoff never claims the
-Deliver exit. A build and contract that do not match pause the affected
-scenarios instead of judging against the wrong baseline. `DIRECT_FEEDBACK`
-enters Triage without a reliable contract and keeps unknown expectations as
-`CLARIFY` or `DEFER`. It never infers a defect or edits code.
+Formal `CONTRACT_UAT` and post-repair formal re-acceptance BOTH require a
+current-version, scope-matched `READY_FOR_ACCEPTANCE` engineering exit verified
+by the allowlisted built-in `validate` step (`accept_entry_readiness` and
+`accept_exit`). Stale or old-version engineering exits (e.g., `1.0.0` exit after
+a fix to `1.0.1`) are rejected. `DIRECT_FEEDBACK` remains allowed to record
+observations, clarify, and perform authorized repairs via `sdd-bug` → `sdd-tasks`
+→ `sdd-implement`, but cannot produce a formal `ACCEPTED` signoff without a
+matching `READY_FOR_ACCEPTANCE`.
 
 - Scenarios are presented by user journey with the stable `UAT-###`, steps,
   expected results, highlighted human judgment prompts and the reliable results
@@ -320,18 +351,18 @@ enters Triage without a reliable contract and keeps unknown expectations as
   scenarios need no finding, fix authorization or regression record, and an
   unknown escape cause is recorded as `unknown`. Only items named in a human
   `FIX_AUTHORIZATION` are repaired. A wider scope needs a new authorization.
-- `DIRECT_FIX` and `USE_TASKS` share one engineering standard: a deterministic
-  defect gets a regression test at the lowest applicable layer that fails before
-  the fix and passes after it from the standard test entry without an Agent.
-  Manual reproduction is diagnostic only. The affected real collaboration
-  boundary, UI rendering or deliverable usability is also checked, without
-  restarting Deliver.
+- All authorized repairs go through the single `sdd-tasks` → `sdd-implement`
+  chain (no `DIRECT_FIX` bypass). Each deterministic defect gets a regression
+  test at the lowest applicable layer that fails before the fix and passes after
+  it from the standard test entry without an Agent. Manual reproduction is
+  diagnostic only.
 - Verification runs by impact scope and is traced by finding. One standard-entry
   run on the fixed build can cover several findings, and valid native test or CI
   output (`test_reports`) is reused instead of re-running per finding. An
   unchanged resume reruns nothing valid. After a change only missing,
   invalidated or failed checks and their downstream checks rerun.
-- After a verified repair the affected scenarios return for human
+- After a verified repair achieves a fresh current-version
+  `READY_FOR_ACCEPTANCE`, only the affected scenarios return for human
   re-acceptance with the fixed version, the before and after regression
   references and the impact scope. Earlier versions stay in the history and a
   signoff is never copied to a new version. Several feedback and re-acceptance
@@ -349,12 +380,14 @@ checks inspect every target-build `AFTER_FIX` report even when
 `after_report_ids` selects passing reports. It accepts `ACCEPTED` only for a
 verified human `ACCEPTANCE_SIGNOFF` that matches the exact product, contract,
 `product_version`, `contract_revision`, scope (no exclusions for `RELEASE` in
-either the decision or the state), and `signoff_granularity`. The engine runs
-read-only `check-accept-repair-exit` (`verify-repair-exit`) and
-`check-accept-exit` (`verify-accept-exit`) bound to the real gate choice and
-state file in step evidence, so bare outcomes or mismatched signoffs cannot
-exit. Workflow `accept` 3.0.0 replaces the single-pass 2.0.0 definition. A run
-paused under 2.0.0 finishes on its original pin or restarts.
+either the decision or the state), `signoff_granularity`, and a live
+current-version, scope-matched `READY_FOR_ACCEPTANCE` engineering exit. The
+allowlisted built-in `validate` step (`accept_exit` and `accept_repair_exit`)
+verifies that the raw human gate choice (for both single-pass
+`confirm-and-signoff` and standalone `confirm-signoff`), the `DEC-###` record,
+and the closeout state agree on granularity, exact `UAT-###` set, version, and
+contract revision (for example, `signoff-item UAT-001` recorded as `UAT-002` is
+rejected). Pre-upgrade checkpoints are rejected read-only and never resumed.
 
 ## Vertical Skill independence and centralized orchestration
 
@@ -391,11 +424,12 @@ Collaboration across vertical Skills uses three contracts:
 
 - **Artifact contract**: durable domain facts with explicit authority,
   producer-agnostic validity checks, and field-level write ownership. In
-  `tasks.md`, the task graph (`sdd-tasks`, plus append-only remediation in
-  `sdd-converge`), task completion checkboxes (`sdd-implement` only), and
-  durable research citations (`sdd-tasks` and `sdd-implement`) are separated
-  from Engine run checkpoints (`.sdd/workflows/runs/`). `.sdd/memory/domain.md`
-  remains isolated to explicit `sdd-align` invocations.
+  `tasks.md`, the task graph (`sdd-tasks` exclusively — `sdd-converge` is
+  read-only and emits remediation specifications instead of editing `tasks.md`),
+  task completion checkboxes (`sdd-implement` only), and durable research
+  citations (`sdd-tasks` and `sdd-implement`) are separated from Engine run
+  checkpoints (`.sdd/workflows/runs/`). `.sdd/memory/domain.md` remains
+  isolated to explicit `sdd-align` invocations.
 - **Input contract**: scope/selection, target task IDs, constraints, and
   evidence references passed through the existing request `args` without
   mandatory intermediate request files.
@@ -466,18 +500,31 @@ normative schemas, ownership matrix, and CLI validation reference.
 
 ## Freeze Boundary
 
-Core also distributes `sdd-align`, `sdd-research`, `sdd-triage` and
-`sdd-cleanup` as separately invoked Skills. `sdd-align` maintains the
-project-owned repository DSL corpus `.sdd/memory/domain.md` after confirmed
-alignment and outputs structured
+Core distributes thirteen atomic Skills plus one unified workflow Skill entry
+(`sdd-workflow` rendered from `workflows/sdd/workflow.yml`):
+
+- **Five upstream spec producers**: `sdd-specify`, `sdd-research`,
+  `sdd-refactor`, `sdd-bug` (replacing `sdd-triage`), and `sdd-converge`
+  (read-only review and remediation specification).
+- **One midstream planner**: `sdd-tasks`.
+- **One downstream executor**: `sdd-implement`.
+- **Six auxiliary Skills**: `sdd-constitution`, `sdd-align`, `sdd-clarify`,
+  `sdd-checklist`, `sdd-analyze`, and `sdd-cleanup`.
+
+`sdd-align` maintains the project-owned repository DSL corpus
+`.sdd/memory/domain.md` after confirmed alignment and outputs structured
 Requirement/Solution DSL alignment contracts strictly on explicit invocation
 (not loaded or updated by other Skills); `sdd-research` produces
 Constitution-governed, non-authoritative research snapshots across four
 architectural granularities (`SYS/SUB/CMP/MOD`: Data Models, API Contracts,
 Interface Sequence Diagrams, and test/coverage blind spots) plus orthogonal
-technical option evaluation (`TECH`) for Greenfield, Brownfield, or Hybrid
-repositories; `sdd-triage` writes the acceptance findings record defined
-above. `sdd-cleanup` follows the
+technical option evaluation (`TECH`), experiment specifications for Tasks, and
+post-experiment feasibility conclusions; `sdd-refactor` produces dual-baseline
+refactor specifications and work packages without editing code or tasks;
+`sdd-bug` writes append-only `F-###` acceptance/bug findings and reproduction
+evidence without editing code or tasks; `sdd-converge` performs read-only
+convergence review and emits `CONVERGED` or structured remediation specs
+without editing `tasks.md` or code; `sdd-cleanup` follows the
 [delivery phase and cleanup contract](#delivery-phase-and-cleanup-contract).
 `sdd-align` and `sdd-cleanup` never appear as automatic workflow steps or
 hooks.
@@ -568,7 +615,10 @@ dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implement` passes
 until the selected scope reaches `COMPLETE` or halts on `BLOCKED`, `PARTIAL`,
 no progress, or a human gate.
 
-Retained built-in step types: `command`, `prompt`, `gate`, `shell`, `if`,
+Retained built-in step types: `command`, `prompt`, `gate`, `validate`
+(allowlisted read-only contract checks; zero arbitrary commands or paths),
+`shell` (retained temporarily for user-authored custom YAML until #78 retires
+it; unused by the unified built-in `workflows/sdd/workflow.yml`), `if`,
 `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`.
 
 Removed step types and mechanisms: `init` (runs integration scaffolding),
@@ -833,17 +883,23 @@ The retained package contains only the following logical components:
 spec-kit-core/
   workflow-engine/
   workflows/
-    speckit/
+    entry.md
+    sdd/
       workflow.yml
   skills/
-    constitution/
-    specify/
-    clarify/
-    checklist/
-    tasks/
+    align/
     analyze/
-    implement/
+    bug/
+    checklist/
+    clarify/
+    cleanup/
+    constitution/
     converge/
+    implement/
+    refactor/
+    research/
+    specify/
+    tasks/
   templates/
   scripts/
   contracts/
@@ -855,18 +911,20 @@ The `sdd-init` Skill is retained as the generic onboarding entry point:
 skills/
   sdd-init/
     SKILL.md
+    guard.py
+    verify.py
 ```
 
 They map to repository paths as follows:
 
 | Logical component | Repository path |
 | --- | --- |
-| `workflow-engine/` | `src/specify_cli/workflows/` (engine, expressions, retained steps, run commands) |
+| `workflow-engine/` | `src/specify_cli/workflows/` (engine, expressions, retained steps including `validate`, run commands) |
 | `sdd` entry point, Core operations | `src/specify_cli/` (`command_install.py`, `command_check.py`, `command_version.py`, `core/`) |
-| `workflows/speckit/` | `workflows/speckit/` |
+| `workflows/sdd/` | `workflows/sdd/` (single built-in workflow, rendered as `sdd-workflow`) |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
-| `skills/sdd-init/` | `skills/sdd-init/SKILL.md` |
-| `templates/` | `templates/*-template.md` |
+| `skills/sdd-init/` | `skills/sdd-init/SKILL.md`, `guard.py`, `verify.py` |
+| `templates/` | `templates/*-template.md` (including `refactor-template.md`) |
 | `scripts/` | `scripts/python/` |
 | `contracts/` | Step request/outcome schemas, six-category asset ownership matrix, requirement/UAT/decision/evidence/state schemas, Core manifest format |
 
@@ -973,12 +1031,12 @@ The restructuring is complete only when:
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
 | D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
-| D5 | Only the `speckit` workflow and the general built-in step types listed above are retained. | *confirmed* |
+| D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the explicit built-in step types listed above, including the allowlisted read-only `validate` step. `workflows/sdd/workflow.yml` uses zero `shell` steps (`ShellStep` stays temporarily for custom YAML until #78 retires it). | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |
-| D9 | Five-scenario workflows share normative `.sdd/contracts/` schemas, six-category field-level asset ownership, expectation-only `uat.md`, digest-bound verified human authorization records, 3D state separation, producer-agnostic evidence checks, and deterministic validation via `.sdd/scripts/python/contract_check.py`. | *confirmed* |
-| D10 | Cut over completely to strictly five scenario workflows (`explore`, `specify`, `deliver`, `accept`, `refactor`) and remove `workflows/speckit/` and `workflows/govern/` plus their generated entries (`sdd-wf-speckit`, `sdd-wf-govern`) and legacy verdict inputs (`speckit_review_spec_verdict`, `triage_verdict`, `contract_verdict`, `architecture_verdict`); separate human requirement review (`sdd-wf-specify`) from authorized execution (`sdd-wf-deliver`), enforce 3D acceptance triage without `tasks.md` lock-in, and enforce 4-type dual-baseline refactoring without embedding Specify. | *confirmed* |
+| D9 | The unified architecture shares normative `.sdd/contracts/` schemas, six-category field-level asset ownership (`sdd-tasks` solely writes `tasks.md` task graph; `sdd-converge` is strictly read-only; `sdd-bug` replaces `sdd-triage`; `sdd-refactor` owns refactor specs), expectation-only `uat.md`, digest-bound verified human authorization records, 3D state separation, producer-agnostic evidence checks, and deterministic validation via `.sdd/scripts/python/contract_check.py` (invoked directly by Skills or via the allowlisted `validate` step). | *confirmed* |
+| D10 | Cut over in-place to the unified SDD architecture (#81): five upstream spec-producer Skills (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, `sdd-converge`), one midstream planner (`sdd-tasks`), one downstream executor (`sdd-implement`, empty selection forbidden, `DIRECT_FIX` removed), six independent auxiliary Skills, and one built-in workflow (`workflows/sdd/workflow.yml`, entry `sdd-workflow`, `entry_input: goal`). Remove the five old bundled definitions (`explore`, `specify`, `deliver`, `accept`, `refactor`), their `sdd-wf-*` entries, and `sdd-triage`. Require current-version, scope-matched `READY_FOR_ACCEPTANCE` before formal UAT and post-repair formal re-acceptance, bind raw human gate choice / `DEC-###` / closeout state identically for single-pass and standalone signoff, support non-Feature task directories (`tests/explore/<EXP-###>-<slug>/tasks.md`, `bugs/<BUG-or-batch-id>/tasks.md`, `refactors/<REF-###>/<vN>/tasks.md`) without touching `.sdd/feature.json`, and reject pre-upgrade run checkpoints read-only without conversion or continuation. | *confirmed* |
 
 ## Relationship to Other Design Documents
 

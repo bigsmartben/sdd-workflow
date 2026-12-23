@@ -1,6 +1,6 @@
 # Built-in workflow step types
 
-Core has eleven step types. Each step has an `id`; omitting `type` selects
+Core has twelve step types. Each step has an `id`; omitting `type` selects
 `command`. For YAML layout and invocation, see
 [authoring workflows](../workflows/developing.md) and the
 [workflow CLI](../workflows/cli.md).
@@ -10,7 +10,8 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 | `command` | `command`, `input`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request a logical operation from the Harness |
 | `prompt` | `prompt`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request free-form work from the Harness |
 | `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
-| `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command |
+| `validate` | `check`, `inputs` | Run an allowlisted read-only deterministic contract check |
+| `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command (unused by built-in `sdd` workflow; retained until #78) |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
 | `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
 | `while` | `condition`, `steps`, `max_iterations`, `on_exhausted`, `progress_key` | Repeat while a condition holds |
@@ -83,6 +84,31 @@ answer with `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --jso
 A stale ID or invalid answer leaves the checkpoint untouched. The gate
 keeps accepted choices in `output.decisions` with their question and ID.
 These gates cannot use `verdict_input` or execute inside fan-out.
+
+## Validate step
+
+`validate` executes a fixed allowlist of read-only deterministic checks
+implemented in the packaged Core `contract_check.py`. It never spawns a shell,
+reads arbitrary script paths, accepts dynamic `{{ }}` expressions in `check`, or
+allows execution fields (`run`, `command`, `script`, `shell`, `eval`, `exec`,
+`path`, `code`, `env`).
+
+```yaml
+- id: governance-start
+  type: validate
+  check: engineering_governance
+- id: governance-check
+  type: validate
+  check: engineering_governance
+  inputs:
+    compare: true
+    expected_fingerprint: "{{ steps.governance-start.output.data.fingerprint }}"
+```
+
+On success, output records `valid: true`, `check`, `data`, and `violations: []`.
+On failure, the step fails cleanly with structured `violations` and leaves no
+side effects, so fixing the underlying artifact/state file and resuming the run
+re-executes only the `validate` step.
 
 ## Shell step
 

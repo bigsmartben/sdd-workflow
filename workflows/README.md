@@ -1,10 +1,13 @@
 # Workflows
 
-Core ships five scenario workflow definitions under `.sdd/workflows/`:
-`explore`, `specify`, `deliver`, `accept`, and `refactor`. The shared `entry.md`
-template renders the matching `sdd-wf-*` launcher Skills from each workflow's
+Core ships one unified built-in workflow definition under `.sdd/workflows/`:
+`sdd` (`workflows/sdd/workflow.yml`, entry input `goal`). The shared `entry.md`
+template renders the `sdd-workflow` launcher Skill from that workflow's
 metadata, while `.sdd/contracts/` and `.sdd/scripts/python/contract_check.py`
-enforce contract integrity, authorization, and evidence isolation. See
+enforce contract integrity, authorization, task assignment/completion, and
+evidence isolation. Five upstream spec producers (`sdd-specify`, `sdd-research`,
+`sdd-refactor`, `sdd-bug`, and read-only `sdd-converge`) feed one unified
+`sdd-tasks` / `sdd-implement` engineering loop. See
 [scenarios](../docs/workflows/scenarios.md),
 [local workflow authoring](../docs/workflows/developing.md), and the
 [Harness handoff protocol](../docs/workflows/cli.md).

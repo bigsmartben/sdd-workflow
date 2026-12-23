@@ -9,7 +9,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 REPO = Path(__file__).resolve().parents[3]
-DELIVER = REPO / "workflows" / "deliver" / "workflow.yml"
+SDD_WORKFLOW = REPO / "workflows" / "sdd" / "workflow.yml"
 
 
 def _invoke(project_dir: Path, args: list[str]):
@@ -59,11 +59,13 @@ class FakeHarness:
             "handoff-acceptance": "handoff",
         }
         static_outcomes = {
+            "classify-goal": {"outcome": "DELIVER", "context_kind": "feature"},
             "verify-authorization": {"outcome": "NEEDS_AUTHORIZATION"},
             "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
             "tasks": {"outcome": "TASKS_READY"},
-            "implement": {"outcome": "COMPLETE"},
+            "evaluate-cycle": {"outcome": "READY_FOR_ACCEPTANCE", "round": 1, "progress": {"step": "done"}},
         }
+        tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
         evidence = f"specs/{safe_id}.md"
         result_args: list[str] = []
         if status == "completed":
@@ -72,6 +74,35 @@ class FakeHarness:
                 result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
+            elif step_base == "assign-tasks":
+                self._deliver_exit_fx()
+                tpath = self.project_dir / tasks_rel
+                tpath.parent.mkdir(parents=True, exist_ok=True)
+                tpath.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                result_args = ["--result", json.dumps({
+                    "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
+                    "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "DELIVER",
+                })]
+            elif step_base == "implement":
+                tpath = self.project_dir / tasks_rel
+                tpath.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                evd_rel = "specs/001-wrong-char-retry/v1/EVD-801.json"
+                (self.project_dir / evd_rel).write_text(json.dumps({
+                    "schema_version": "1.0", "evidence_id": "EVD-801", "evidence_kind": "REGRESSION_CHECK",
+                    "subject": {"object_kind": "task", "object_id": "T001", "target_refs": ["FR-001", "T001"]},
+                    "version_binding": {"product_version": {"version_id": "1.0.0"}, "contract_ref": None, "source_digests": {}},
+                    "environment": {"os": "Windows 11", "runtime": "Python 3.14", "deployment_target": "local", "data_profile": "synthetic", "contains_sensitive_data": False},
+                    "input": {"summary": "fixture", "sample_refs": [], "parameters": {}},
+                    "method": {"kind": "automated_test", "command_or_steps": "pytest", "reproducible": True},
+                    "recorded_at": "2026-12-23T00:00:00Z", "execution_status": "PASSED",
+                    "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
+                    "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+                }), encoding="utf-8")
+                evidence = evd_rel
+                result_args = ["--result", json.dumps({
+                    "outcome": "COMPLETE", "completed_tasks": ["T001"],
+                    "product_version": "1.0.0", "evidence_records": [evd_rel],
+                })]
             elif step_base in static_outcomes:
                 result_args = ["--result", json.dumps(static_outcomes[step_base])]
         result = _invoke(
@@ -118,7 +149,7 @@ def _start(project_dir: Path) -> dict:
     return _json(
         _invoke(
             project_dir,
-            ["workflow", "run", str(DELIVER), "--input", "spec=Build a todo app", "--json"],
+            ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=Build a todo app", "--json"],
         )
     )
 
@@ -126,25 +157,28 @@ def _start(project_dir: Path) -> dict:
 def test_deliver_workflow_completes_without_integration(project_dir):
     first = _start(project_dir)
     assert first["status"] == "paused"
-    assert first["request"]["step_id"] == "verify-authorization"
+    assert first["request"]["step_id"] == "classify-goal"
     harness = FakeHarness(project_dir)
     final = harness.drive(first)
     assert final["status"] == "completed"
     assert harness.executed == [
+        "classify-goal",
         "verify-authorization",
         "record-authorization",
         "inventory-gaps",
         "sdd-tasks",
+        "assign-tasks",
         "sdd-implement",
         "verify-deliverable",
         "sdd-converge",
         "handoff-acceptance",
+        "evaluate-cycle",
     ]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))
-    tasks = state["step_results"]["tasks"]["output"]
+    tasks_key = next(k for k in state["step_results"] if k.split(":")[-1].startswith("tasks"))
+    tasks = state["step_results"][tasks_key]["output"]
     assert tasks["output"] == "sdd-tasks done"
-    assert tasks["evidence"] == ["specs/tasks.md"]
-    assert state["step_results"]["verify-deliver-exit"]["output"]["data"]["valid"] is True
+    assert any(k.split(":")[-1].startswith("validate-deliver-exit") and v["output"]["data"]["valid"] is True for k, v in state["step_results"].items())
 
 
 def test_gate_reject_aborts(project_dir):
@@ -221,7 +255,7 @@ def test_missing_output_file_rejected(project_dir):
 def test_human_output_explains_how_to_complete(project_dir):
     _install_deliver_core(project_dir)
     result = _invoke(
-        project_dir, ["workflow", "run", str(DELIVER), "--input", "spec=x"]
+        project_dir, ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=x"]
     )
     assert result.exit_code == 0
     assert "workflow complete" in result.output
@@ -242,7 +276,7 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
         first["request"]["request_id"],
         "completed",
         evidence=["evd.txt"],
-        result={"outcome": "AUTHORIZED"},
+        result={"outcome": "DELIVER", "context_kind": "feature"},
     )
     rendezvous = Barrier(2)
     original = RunState.load

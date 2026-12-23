@@ -98,10 +98,13 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "sdd-analyze",
         "sdd-implement",
         "sdd-converge",
-        "sdd-triage",
+        "sdd-bug",
+        "sdd-refactor",
         "sdd-cleanup",
     }
     assert expected_skills <= set(ownership["capabilities"])
+    assert "sdd-triage" not in ownership["capabilities"]
+    assert ownership["capabilities"]["sdd-converge"]["writes"] == []
     assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["sdd-align"]
     assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["sdd-align"]
     assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
@@ -1631,12 +1634,35 @@ def test_accepted_requires_and_accepts_a_matching_verified_signoff(
 def _accepted_state(decision: str, human_state: str, *, progress: bool = True) -> dict:
     dec = deepcopy(_load_fixture("accept_valid.json")[decision])
     scope = dec["scope"]
+    eng_exit = deepcopy(_load_fixture("deliver_valid.json")["state_ready_for_acceptance"])
+    eng_exit["product_version"] = "1.0.1"
+    eng_exit["test_reports"][0]["product_version"] = "1.0.1"
+    eng_exit["evidence_records"][0]["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    eng_exit["domain_result"]["scope"] = {
+        "object_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "included": list(scope["included"]),
+        "excluded": list(scope["excluded"]),
+    }
+    deliv_ref = next((r for r in scope["included"] if r.startswith("UAT-")), scope["included"][0])
+    eng_exit["domain_result"]["required_verifications"] = [
+        {
+            "condition_ref": ref,
+            "layer": "UNIT",
+            "tests": ["tests.unit.test_retry::test_retry_presents_only_wrong_items"],
+        }
+        for ref in scope["included"]
+        if ref.startswith(("FR-", "SC-", "UAT-"))
+    ] + [
+        {"condition_ref": deliv_ref, "layer": "DELIVERABLE", "evidence_refs": ["EVD-010"]}
+    ]
     state = {
         "scenario": "accept",
         "execution_status": "completed",
         "product_version": "1.0.1",
         "human_decision_state": human_state,
         "human_decision": dec,
+        "engineering_exit_state": eng_exit,
         "domain_result": {
             "outcome": "ACCEPTED",
             "scope": {
@@ -1817,18 +1843,19 @@ def test_verify_authorization_cli_binds_contract_and_revision(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("actor", "operation", "field", "valid", "code"),
     [
-        ("sdd-triage", "append", "scenario_progress", True, None),
+        ("sdd-bug", "append", "scenario_progress", True, None),
         ("human", "append", "scenario_progress", True, None),
-        ("sdd-triage", "append", "repair_verification_links", True, None),
+        ("sdd-bug", "append", "repair_verification_links", True, None),
         ("sdd-implement", "append", "repair_verification_links", True, None),
         ("sdd-implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "append", "scenario_progress", False, "UNKNOWN_ACTOR"),
     ],
 )
 def test_acceptance_record_is_append_only_with_field_level_owners(
@@ -1843,9 +1870,45 @@ def test_acceptance_record_is_append_only_with_field_level_owners(
     if code:
         assert code in _violation_codes(result)
     # The expectation baseline stays read-only for every actor.
-    for any_actor in ("sdd-triage", "sdd-implement", "human", "workflow-engine"):
+    for any_actor in ("sdd-bug", "sdd-refactor", "sdd-implement", "human", "workflow-engine"):
         assert not contract_check.check_ownership(
             matrix, actor=any_actor, path=_ACC_UAT, operation="append", contract_state="APPROVED")["valid"]
+
+
+def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
+    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    for actor in ("sdd-specify", "sdd-research", "sdd-refactor", "sdd-bug", "sdd-converge"):
+        for op in ("write", "append", "delete"):
+            res_tasks = contract_check.check_ownership(
+                matrix, actor=actor, path="specs/001/tasks.md", operation=op,
+                asset_category="delivery_acceptance_records", artifact_kind="tasks",
+            )
+            assert not res_tasks["valid"], (actor, op, res_tasks)
+        res_conv = contract_check.check_ownership(
+            matrix, actor=actor, path="specs/001/tasks.md", operation="append",
+            field="convergence_phase", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+        )
+        assert not res_conv["valid"], (actor, res_conv)
+        res_code = contract_check.check_ownership(
+            matrix, actor=actor, path="src/app.py", operation="write",
+            asset_category="product_implementation",
+        )
+        assert not res_code["valid"], (actor, res_code)
+    # Only sdd-tasks writes task_graph; only sdd-implement toggles checkboxes.
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-tasks", path="bugs/BUG-001/tasks.md", operation="write",
+        field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+    )["valid"]
+    assert not contract_check.check_ownership(
+        matrix, actor="sdd-converge", path="bugs/BUG-001/tasks.md", operation="append",
+        field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+    )["valid"]
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-bug", path="bugs/BUG-001/bug-package.json", operation="write",
+    )["valid"]
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-refactor", path="refactors/REF-001/v1/work-package.json", operation="write",
+    )["valid"]
 
 
 @pytest.mark.parametrize("flag", ["manual_observation", "unreproducible", "same_build", "incomparable"])
@@ -2014,7 +2077,11 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
     assert run_cli("check-accept-repair-exit", {**base_repair, "SDD_ACCEPT_VERIFY": json.dumps({"outcome": "VERIFIED"})}).returncode == 1
 
     # Accept exit positive for RELEASE, BATCH, ITEM, READY_FOR_REACCEPTANCE, PAUSED
-    for choice, fx in (("signoff-release", fx_rel), ("signoff-batch", fx_batch), ("signoff-item", fx_item)):
+    for choice, fx in (
+        ("signoff-release", fx_rel),
+        ("signoff-batch UAT-001, UAT-002", fx_batch),
+        ("signoff-item UAT-001 exclude UAT-002", fx_item),
+    ):
         env = {
             "SDD_ACCEPT_PREPARE": json.dumps(fx["prepare"]),
             "SDD_ACCEPT_SIGNOFF_CHOICE": choice,
@@ -2024,6 +2091,58 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
             "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx["accepted_path"]]),
         }
         assert run_cli("check-accept-exit", env).returncode == 0, choice
+
+    # Forged signoff-item UAT-001 recorded as UAT-002 is rejected
+    bad_item = json.loads((project / fx_item["accepted_path"]).read_text(encoding="utf-8"))
+    bad_item["domain_result"]["scope"]["included"] = ["UAT-002"]
+    bad_item["human_decision"]["scope"]["included"] = ["UAT-002"]
+    (project / "bad-item.json").write_text(json.dumps(bad_item), encoding="utf-8")
+    bad_item_res = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_item["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "ACCEPTED", "state_path": "bad-item.json"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["bad-item.json"]),
+    })
+    assert bad_item_res.returncode == 1
+    assert {"SIGNOFF_SCOPE_MISMATCH", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_item_res.stdout))
+
+    # Single-pass confirm-and-signoff [item] UAT-001 recorded as UAT-002 or RELEASE is rejected
+    bad_sp_target = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff [item] UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "ACCEPTED", "state_path": "bad-item.json"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["bad-item.json"]),
+    })
+    assert bad_sp_target.returncode == 1
+    assert {"SIGNOFF_SCOPE_MISMATCH", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_sp_target.stdout))
+
+    bad_sp_rel = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff [item] UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert bad_sp_rel.returncode == 1
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_sp_rel.stdout))
+
+    # Engineering exit readiness prerequisite rejects missing, stale, old-version, and out-of-scope exits
+    assert run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+    }).returncode == 0
+    missing_eng = run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps({"outcome": "CONTRACT_UAT", "product_version": "1.0.1", "contract_id": "wrong-char-retry", "contract_revision": "v1"}),
+    })
+    assert missing_eng.returncode == 1
+    assert "MISSING_ENGINEERING_EXIT" in _violation_codes(json.loads(missing_eng.stdout))
+    old_eng = run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps({**fx_rel["prepare"], "product_version": "2.0.0"}),
+    })
+    assert old_eng.returncode == 1
+    assert "VERSION_MISMATCH" in _violation_codes(json.loads(old_eng.stdout))
 
     # Forged RELEASE under signoff-item choice is rejected
     bad_gran = {

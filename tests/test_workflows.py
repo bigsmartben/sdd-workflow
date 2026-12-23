@@ -103,7 +103,7 @@ class TestStepRegistry:
         from specify_cli.workflows import STEP_REGISTRY
 
         expected = {
-            "command", "shell", "prompt", "gate", "if", "switch",
+            "command", "shell", "validate", "prompt", "gate", "if", "switch",
             "while", "do-while", "fan-out", "fan-in", "workflow",
         }
         assert set(STEP_REGISTRY) == expected

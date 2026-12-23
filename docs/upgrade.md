@@ -22,16 +22,31 @@ Harness discovers the updated Skills.
 The package exports only `sdd`. Run `uvx --from <new-source> sdd install`
 to refresh the global `sdd-init` Skill in place, then invoke it in the
 target project's Harness to update the existing Core installation.
-Workflow IDs and operation names are unchanged.
 
-## Upgrade a single-workflow project
+## In-place upgrade to the unified `sdd` workflow (`checkpoint_schema: 2`)
 
-Keep the previous pin and pending run IDs. On an approved upgrade check
-`core status --json`, then verify `workflow list` contains `speckit`,
-`explore`, `deliver`, `refactor` and `accept`. Refresh unchanged Harness copies of
-the twelve atomic Skills and five generated entries. Compare preserved local
-edits with the matching YAML before starting new runs. Existing runs
-continue from their saved definitions and pending IDs.
+This release upgrades Core in place to **one** built-in workflow (`sdd`,
+rendered as `sdd-workflow`, entry input `goal`), **five** upstream spec
+producers (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, and
+read-only `sdd-converge`), **one** `sdd-tasks`, and **one** `sdd-implement`.
+No legacy compatibility shim is shipped.
+
+On an approved upgrade:
+
+1. Run `core status --json` to inspect modified files and any pre-upgrade
+   `legacy_runs`.
+2. Run `core install --json` (or invoke `sdd-init`). Unmodified managed copies
+   of the retired bundled workflows (`explore`, `specify`, `deliver`, `accept`,
+   `refactor`), retired launcher Skills (`sdd-wf-*`), and `sdd-triage` are
+   removed automatically. User-modified files, `.sdd/memory/`, `specs/`,
+   `bugs/`, `refactors/`, and `tests/explore/` are preserved untouched.
+3. Verify `workflow list` contains `sdd` and `.sdd/skills/` exposes the
+   thirteen atomic Skills plus `sdd-workflow`.
+4. Pre-upgrade workflow runs (both Shell and non-Shell runs missing
+   `checkpoint_schema: 2` or referencing a retired bundled workflow ID) are
+   surfaced under `legacy_runs` and rejected read-only by `workflow next`,
+   `workflow resume`, and `workflow complete` without modifying a single byte
+   on disk. Start new work with `sdd workflow run sdd --input "goal=..."`.
 
 Repeat [connection setup](workflows/scenarios.md#connect-the-client) for
 each installed client after a pin or path change. Recheck hook trust.
