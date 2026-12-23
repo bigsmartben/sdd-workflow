@@ -361,6 +361,10 @@ start or advance a workflow run, or emit routing fields (`next_skill`,
   without appending duplicate Convergence tasks.
 - `CONVERGED` (`converged`): report zero remaining gaps against the frozen
   Specify contract, Constitution principles and boundaries, and `tasks.md`.
+  Include `required_conditions` listing each independently audited
+  `{condition_ref, layer}` obligation in scope (with `not_applicable: true` only
+  for justified `INTEGRATION` items) so the exit check verifies every required
+  layer without adding a duplicate evidence document.
 - `CONTRACT_CONFLICT`: approved `spec.md`, `prototype.html`, `uat.md`, or
   Constitution contain conflicting rules blocking correctness judgment; stop
   affected assessment without guessing corrective tasks.

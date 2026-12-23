@@ -60,9 +60,12 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(tmp_path)
     bind()
     check_stop(start["request"])
-    inv = complete(start["request"], "--result", '{"outcome":"AUTHORIZED"}')["request"]
+    inv = complete(start["request"], "--result", json.dumps(exit_fx["auth"]))["request"]
     complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     tasks = workflow("next", run)["request"]
     assert tasks["skill"] == "sdd-tasks"
@@ -76,11 +79,14 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     bind()
     verify = complete(implement, "--result", '{"outcome":"COMPLETE"}')["request"]
     assert verify["step_id"] == "verify-deliverable"
-    converge = complete(verify, "--result", '{"outcome":"DELIVERABLE_READY"}')["request"]
+    converge = complete(verify, "--result", json.dumps(exit_fx["deliverable"]))["request"]
     assert converge["skill"] == "sdd-converge"
-    handoff = complete(converge, "--result", '{"outcome":"CONVERGED"}')["request"]
+    handoff = complete(converge, "--result", json.dumps(exit_fx["converge"]))["request"]
     assert handoff["step_id"] == "handoff-acceptance"
-    assert complete(handoff, "--result", '{"outcome":"READY_FOR_ACCEPTANCE"}')["status"] == "completed"
+    assert workflow(
+        "complete", run, "--request", handoff["request_id"], "--status", "completed",
+        "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]),
+    )["status"] == "completed"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 

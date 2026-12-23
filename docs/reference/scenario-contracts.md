@@ -195,6 +195,18 @@ requires:
   `INTEGRATION` item may declare a `not_applicable_reason`. Every `FR-*`,
   `UAT-*` and `proto:` ref in scope needs a passing objective item, every `SC-*` a
   passing objective or human item, and at least one `DELIVERABLE` item must pass.
+  When a scope entry names a condition-level ref such as `UAT-001/PC2`, that
+  exact condition must pass rather than another item sharing the base ID.
+  Conflicting `FAILED` evidence is scoped to the same `product_version`,
+  `contract_id`, and `contract_revision`.
+- Pass `--baseline <path>` to `check-state` (or let Deliver run read-only
+  `check-deliver-exit` at `verify-deliver-exit`) to verify the state against the
+  approved authorization scope, verified deliverable `product_version`, and
+  Converge's independently audited `required_conditions` (`[{condition_ref,
+  layer}, ...]`). Every audited condition and layer must be present and passing
+  so a handoff cannot drop a required layer. `check-deliver-exit` reads
+  `state_path` from `handoff-acceptance` (which must also be listed in step
+  evidence) and blocks exit without re-running tests when validation fails.
 - Results from the project's standard test entry, cited by `tests` (JUnit id
   `<classname>::<name>`) in `test_reports`, or by `evidence_refs` that name
   reproducible `automated_test` (or, for `DELIVERABLE`, `live_product_run`)

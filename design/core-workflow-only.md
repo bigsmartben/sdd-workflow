@@ -253,6 +253,12 @@ Rules:
   `test_reports` (digest-checked, no DOCTYPE) or reproducible `EVD-###` records
   for that build. It rejects missing, failed, skipped, conflicting, stale, wrong
   version or unrelated results and a human decision other than `PENDING`.
+  Condition-level scope entries require an exact matching verification, and
+  conflict checks match the same contract and revision. At exit, Deliver runs
+  read-only `check-deliver-exit` (`verify-deliver-exit`) against the approved
+  authorization scope, verified deliverable build version, and Converge's
+  audited `required_conditions` so no handoff can drop a layer or exit with a
+  bare outcome.
 
 ## Acceptance triage contract
 

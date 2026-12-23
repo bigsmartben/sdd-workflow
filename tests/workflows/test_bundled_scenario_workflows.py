@@ -58,6 +58,11 @@ def test_deliver_verifies_layered_results_instead_of_rehearsing_uat() -> None:
     assert "Return READY_FOR_ACCEPTANCE only when check-state passes" in handoff
     assert "human_decision_state=PENDING" in handoff
     assert "never drop a required condition" in " ".join(prompts["inventory-gaps"].split()).lower()
+    raw = yaml.safe_load(text)["steps"]
+    exit_step = next(step for step in raw if step["id"] == "verify-deliver-exit")
+    assert exit_step["type"] == "shell" and exit_step["strict"] is True
+    assert exit_step["output_format"] == "json"
+    assert "contract_check.py check-deliver-exit --json" in exit_step["run"]
 
 
 def test_deliver_authorization_gate_preserves_scope_and_blocks_without_approval(

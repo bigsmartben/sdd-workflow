@@ -1252,3 +1252,111 @@ def test_ready_state_matches_the_scenario_state_schema() -> None:
     approved["human_decision_state"] = "APPROVED"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(approved, schema)
+
+
+def test_ready_for_acceptance_checks_condition_level_scope_and_contract_scoped_conflicts(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    state["test_reports"] = [_install_report(project)]
+    assert contract_check.check_state(project, state)["valid"]
+
+    # Condition-level scope entry without its own passing verification must fail.
+    detailed = deepcopy(state)
+    detailed["domain_result"]["scope"]["included"].append("UAT-001/PC2")
+    res_detail = contract_check.check_state(project, detailed)
+    assert not res_detail["valid"]
+    assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(res_detail)
+
+    # Failed evidence from another contract/revision on the same build must NOT conflict.
+    other_contract = deepcopy(state)
+    unrelated = deepcopy(other_contract["evidence_records"][0])
+    unrelated["evidence_id"] = "EVD-099"
+    unrelated["execution_status"] = "FAILED"
+    unrelated["subject"] = {"object_kind": "requirement", "object_id": "FR-001", "target_refs": ["FR-001"]}
+    unrelated["version_binding"]["contract_ref"] = {
+        "contract_id": "unrelated-feature",
+        "revision": "v2",
+        "content_digests": unrelated["version_binding"]["contract_ref"]["content_digests"],
+    }
+    other_contract["evidence_records"].append(unrelated)
+    assert contract_check.check_state(project, other_contract)["valid"]
+
+    # Failed evidence from the SAME contract/revision/build MUST still conflict.
+    same_contract = deepcopy(other_contract)
+    same_contract["evidence_records"][-1]["version_binding"]["contract_ref"] = deepcopy(
+        same_contract["evidence_records"][0]["version_binding"]["contract_ref"]
+    )
+    res_conflict = contract_check.check_state(project, same_contract)
+    assert not res_conflict["valid"]
+    assert "CONFLICTING_VERIFICATION_RESULTS" in _violation_codes(res_conflict)
+
+
+def test_ready_for_acceptance_enforces_independent_converge_baseline_layers(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    baseline = {
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "product_version": "1.0.0",
+        "included": list(state["domain_result"]["scope"]["included"]),
+        "excluded": [],
+        "required_conditions": [
+            {"condition_ref": item["condition_ref"], "layer": item["layer"]}
+            for item in state["domain_result"]["required_verifications"]
+        ],
+    }
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (project / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
+    assert _run_validator(project, "check-state", "--state", "state.json", "--baseline", "baseline.json").returncode == 0
+
+    dropped = deepcopy(state)
+    dropped["domain_result"]["required_verifications"] = [
+        item for item in dropped["domain_result"]["required_verifications"]
+        if not (item["layer"] == "INTEGRATION" and item["condition_ref"] in {"FR-001", "UAT-001/PC1"})
+    ]
+    (project / "dropped.json").write_text(json.dumps(dropped), encoding="utf-8")
+    rejected = _run_validator(project, "check-state", "--state", "dropped.json", "--baseline", "baseline.json")
+    assert rejected.returncode == 1, rejected.stdout
+    assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(json.loads(rejected.stdout))
+
+
+def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    (project / "deliver-state.json").write_text(json.dumps(state), encoding="utf-8")
+    validator = Path(__file__).resolve().parents[1] / "scripts" / "python" / "contract_check.py"
+
+    def run_exit(auth, deliverable, converge, handoff, evidence):
+        env = {
+            **os.environ,
+            "SDD_DELIVER_AUTHORIZATION": json.dumps(auth),
+            "SDD_DELIVER_DELIVERABLE": json.dumps(deliverable),
+            "SDD_DELIVER_CONVERGE": json.dumps(converge),
+            "SDD_DELIVER_HANDOFF": json.dumps(handoff),
+            "SDD_DELIVER_HANDOFF_EVIDENCE": json.dumps(evidence),
+        }
+        return subprocess.run(
+            [sys.executable, str(validator), "check-deliver-exit", "--project-root", str(project), "--json"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+
+    auth = {"outcome": "AUTHORIZED", "scope": state["domain_result"]["scope"]}
+    deliverable = {"outcome": "DELIVERABLE_READY", "product_version": "1.0.0"}
+    converge = {
+        "outcome": "CONVERGED",
+        "required_conditions": [
+            {"condition_ref": i["condition_ref"], "layer": i["layer"]}
+            for i in state["domain_result"]["required_verifications"]
+        ],
+    }
+    handoff = {"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING", "state_path": "deliver-state.json"}
+
+    assert run_exit(auth, deliverable, converge, handoff, ["deliver-state.json"]).returncode == 0
+    assert run_exit(auth, deliverable, converge, {"outcome": "READY_FOR_ACCEPTANCE"}, ["deliver-state.json"]).returncode == 1
+    assert run_exit(auth, deliverable, converge, handoff, ["other.txt"]).returncode == 1
+    assert run_exit(auth, {"outcome": "DELIVERABLE_READY", "product_version": "2.0.0"}, converge, handoff, ["deliver-state.json"]).returncode == 1
+    assert run_exit(auth, deliverable, {"outcome": "CONVERGED", "required_conditions": []}, handoff, ["deliver-state.json"]).returncode == 1

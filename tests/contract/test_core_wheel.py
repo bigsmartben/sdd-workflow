@@ -205,8 +205,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                               "--result", '{"outcome":"NEEDS_AUTHORIZATION"}')
     assert first_gate["gate"]["step_id"] == "authorize-delivery"
     assert next_action()["type"] == "gate"
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
     engine("workflow", "resume", run_id, "--gate-response", f"{first_gate['gate']['gate_id']}=approve")
-    complete_req("record-authorization", "--evidence", evd_file.name, "--result", '{"outcome":"AUTHORIZED"}')
+    complete_req("record-authorization", "--evidence", evd_file.name, "--result", json.dumps(exit_fx["auth"]))
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     assert next_action()["request"]["skill"] == "sdd-tasks"
     state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
@@ -263,11 +266,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert "Proceed despite unchecked checklist items?" in final_approval["request"]["args"]
     assert "Use the alternate boundary?" in final_approval["request"]["args"]
     complete_req("sdd-implement", "--evidence", evidence.name, "--result", '{"outcome":"COMPLETE"}')
-    complete_req("verify-deliverable", "--evidence", evidence.name, "--result", '{"outcome":"DELIVERABLE_READY"}')
-    complete_req("sdd-converge", "--evidence", evidence.name, "--result", '{"outcome":"CONVERGED"}')
+    complete_req("verify-deliverable", "--evidence", evidence.name, "--result", json.dumps(exit_fx["deliverable"]))
+    complete_req("sdd-converge", "--evidence", evidence.name, "--result", json.dumps(exit_fx["converge"]))
     assert complete_req(
-        "handoff-acceptance", "--evidence", evidence.name,
-        "--result", '{"outcome":"READY_FOR_ACCEPTANCE"}',
+        "handoff-acceptance", "--evidence", exit_fx["state_path"],
+        "--result", json.dumps(exit_fx["handoff"]),
     )["status"] == "completed"
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "deliver"
