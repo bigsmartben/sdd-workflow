@@ -127,7 +127,8 @@ Load only the minimal necessary context from each artifact:
 
 **From constitution (if not an unfilled template):**
 
-- Principle names and MUST/SHOULD normative statements
+- Principle names and MUST/SHOULD normative statements, including
+  `## Verification Obligations` (template defaults apply if absent)
 - Resolve the approved engineering decisions and owning artifact digests via
   `contract_check.py check-engineering-governance` (compare the Deliver run
   fingerprint if provided). Include each applicable decision as a separate
@@ -217,29 +218,24 @@ new corrective `[BUILD]` task rather than changing the old task.
 
 **Edge cases:**
 
-- Treat each of the following as remaining work even when the task checkbox is
-  checked or an earlier run passed:
+- Audit compliance with Constitution `## Verification Obligations` and `tasks.md`
+  `## Verification Coverage`. Treat each of the following as remaining work even
+  when the task checkbox is checked or an earlier run passed:
   - an objective condition with no test case at its required layer;
   - a missing assertion on a collaboration boundary, business result, related
-    state, persistence, or forbidden side effect (for example, no idempotency
-    assertion for a retry after a lost response, or a deleted edge case);
-  - a required test that depends on an Agent to operate, decide the next step, or
-    judge the result;
-  - a required test that the standard entry did not discover, or that was
-    filtered, skipped, or executed zero times;
+    state, persistence, or forbidden side effect;
+  - a required test that depends on an Agent to operate, decide, or judge;
+  - a required test not discovered by the standard entry, or filtered, skipped,
+    or executed zero times;
   - a required result that failed, conflicts with another run, is absent, or is
     bound to another build, contract revision, or changed source (stale);
   - a test double or direct driver that bypasses the boundary it claims to cover;
-  - a UI `[BUILD]` without real rendered verification against its prototype
-    anchors, or with an uncorrected deviation;
+  - a UI `[BUILD]` without real rendered verification against prototype anchors;
   - a deliverable check that failed or was never run.
-  Treat a result as evidence only when it is bound to the current contract
-  revision and product version and consistent with the frozen Expected Result and
-  Pass Criteria in `uat.md`. Never rewrite the UAT baseline in Converge.
-  Subjective judgments are reserved for human acceptance and are never Deliver
-  work.
-- Reuse results that are still valid. After remediation recheck only the
-  affected layers and their downstream results; never rerun unchanged suites.
+  Never rewrite the UAT baseline in Converge. Subjective judgments stay reserved
+  for human acceptance.
+- Reuse results that are still valid per Constitution's build-bound reuse rule;
+  after remediation recheck only affected layers and downstream results.
 - Never append a `[UAT]` task. A verification gap becomes a verification-enabling
   `[BUILD]` task whose `Done when` names the missing cases, boundaries, and
   standard-entry results. A legacy `[UAT]` task may be reused (`reuse_task`) but

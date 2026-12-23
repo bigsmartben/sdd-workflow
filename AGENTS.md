@@ -15,8 +15,10 @@ changing this boundary or the frozen Specify, Task, and Implement roles.
 - Deterministic behavior: follow [CONTRIBUTING.md](CONTRIBUTING.md#testing-deterministic-behavior)
   for positive, negative, and before/after regression evidence. Test in
   this checkout's own `.venv`, not another editable install.
-- Limit routine local and PR validation to Windows 11 and Ubuntu 24.04 on
-  WSL. The maintainer arranges cross-platform regression only for releases.
+- Routine PR validation runs in hosted CI. Do not repeat tests across both
+  local Windows and WSL environments; run only necessary targeted local tests
+  and native manual acceptance. Cross-platform compatibility validation (the
+  15-job hosted matrix) is reserved for releases.
 - Core ships Python project scripts only. Keep their CLI and JSON contracts
   stable across supported desktop systems.
 - Branches and releases: follow the

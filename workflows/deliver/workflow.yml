@@ -246,19 +246,15 @@ steps:
     outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
     prompt: >-
       Verify the actual deliverable for {{ inputs.spec }} without re-running UAT
-      scenarios. Start the target build in the declared acceptance environment by
-      following its handoff instructions, and confirm that required resources,
-      configuration, roles, and safe reproducible sample data are available and that
-      the agreed business entry is reachable. Reuse current-build automated
-      integration results that already exercise the same build, environment, and
-      entry; check only what they do not cover and never rerun a suite that is still
-      valid for this build. Never substitute prototypes or mock screenshots for the
-      real build, and keep uat.md byte-for-byte unchanged. Return DEVIATIONS_FOUND
-      with the cause when the deliverable is not usable as documented, BLOCKED when
-      the runtime environment or required sample data is unavailable (the deliverable
-      stays unverified), or CONTRACT_CONFLICT if the approved contract itself is
-      contradictory. Return the actual verified build `product_version` in the
-      DELIVERABLE_READY domain result.
+      scenarios. Start the target build in the declared acceptance environment per
+      its handoff instructions; confirm required resources, configuration, roles,
+      safe reproducible sample data, and the agreed business entry. Reuse valid
+      current-build integration results per Constitution `## Verification Obligations`,
+      never substitute prototypes or mock screenshots for the real build, and keep
+      `uat.md` byte-for-byte unchanged. Return DEVIATIONS_FOUND when unusable as
+      documented, BLOCKED when the environment or sample data is unavailable, or
+      CONTRACT_CONFLICT on a contradictory contract. Return the verified build
+      `product_version` in DELIVERABLE_READY.
 
   - id: check-deliverable
     type: switch
@@ -274,23 +270,17 @@ steps:
     outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
     input:
       args: >-
-        Backcheck the implemented codebase, its automated test assets, and their
-        current-build results from the project's standard test entry (native test
-        or CI output), together with the deliverable evidence
-        {{ steps.verify-deliverable.output.evidence | join(', ') }}, against the frozen
-        spec.md, applicable prototype.html, expectation-only uat.md, and Constitution
-        for {{ inputs.spec }}. For each objective condition audit the responsible
-        BUILD, verification layer, concrete cases, real collaboration boundaries,
-        business and side-effect assertions, standard-entry discovery, and actual
-        passing results on this build. Treat any required test that is agent-dependent,
-        missing, skipped, filtered, failing, stale, or not executed as remaining work.
-        Reuse results that are still valid and do not rerun unchanged suites.
-        Independently check all applicable locked choices against actual
-        implementation (even when the tests pass). When returning CONVERGED,
-        include the independently audited `required_conditions` list
-        (`[{condition_ref, layer}, ...]`, with `not_applicable: true` only for
-        justified INTEGRATION items) so the engine enforces every required layer
-        at exit.
+        Audit {{ inputs.spec }} implementation, automated test assets, current-build
+        standard-entry results, and deliverable evidence
+        {{ steps.verify-deliverable.output.evidence | join(', ') }} against the frozen
+        spec.md, applicable prototype.html, read-only uat.md, `tasks.md` Verification
+        Coverage, and Constitution `## Verification Obligations` (template defaults if
+        absent). Independently check all applicable locked choices against actual
+        implementation even when tests pass. Reuse valid results without rerunning
+        unchanged suites. When returning CONVERGED, include the independently audited
+        `required_conditions` list (`[{condition_ref, layer}, ...]`, with
+        `not_applicable: true` only for justified INTEGRATION items) so the engine
+        enforces every required layer at exit.
         Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
   - id: remediate-loop
@@ -341,14 +331,11 @@ steps:
               require_evidence: true
               outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
               prompt: >-
-                Re-verify only the deliverable aspects affected by remediation for
-                {{ inputs.spec }} (build, packaging, configuration, environment, entry,
-                sample data) and reuse the previous deliverable result when they are
-                unaffected. Rerun only missing, invalidated, or failed automated tests
-                and their downstream checks through the project's standard test entry,
-                keeping every result that is still valid for the current build.
-                Keep expectation-only uat.md unchanged. Return the actual
-                verified build `product_version` in DELIVERABLE_READY.
+                Re-verify only deliverable aspects affected by remediation for
+                {{ inputs.spec }} and rerun only missing, invalidated, or failed checks
+                per Constitution `## Verification Obligations`. Keep expectation-only
+                `uat.md` unchanged and return the verified build `product_version` in
+                DELIVERABLE_READY.
 
             - id: check-remediate-deliverable
               type: switch
@@ -443,22 +430,18 @@ steps:
     prompt: >-
       Assemble the READY_FOR_ACCEPTANCE state for {{ inputs.spec }} and verify it with
       .sdd/scripts/python/contract_check.py check-state (plus check-evidence for each
-      cited EVD-###). The state binds the target build product_version, the contract
-      revision, and the authorized scope. Every objective condition in scope lists its
-      required unit, integration, and deliverable verifications in
-      required_verifications, citing the native test_reports (JUnit XML from the
-      project's standard test entry) or EVD-### records that actually passed on this
-      build. Nothing may be missing, failed, skipped, stale, or agent-dependent. Each
-      applicable ratified engineering decision has its project verification, and all
-      authorized scope items have zero unresolved deviations. Reuse existing results
-      and do not rerun suites. Expectation-only uat.md is unchanged. Document the
-      runnable product version, entrypoint, environment, roles, safe sample data, the
-      frozen contract, and the subjective judgments left for human acceptance with
-      human_decision_state=PENDING. Return READY_FOR_ACCEPTANCE only when check-state
-      passes, without signing off, merging, releasing, or starting Accept; otherwise
-      return BLOCKED listing each gap. Write the validated state JSON to a
-      project-relative file, pass it in `--evidence`, and return its `state_path`
-      in the domain result so the engine enforces read-only `check-deliver-exit`.
+      cited EVD-###). Bind product_version, contract revision, authorized scope, and
+      required_verifications citing passing current-build test_reports (JUnit XML) or
+      EVD-### records per Constitution `## Verification Obligations` (do not rerun valid
+      suites; keep uat.md unchanged). Confirm ratified engineering decisions are
+      verified with zero unresolved in-scope deviations. Document runnable build,
+      entrypoint, environment, roles, safe sample data, frozen contract, and human
+      subjective judgments with human_decision_state=PENDING. Return
+      READY_FOR_ACCEPTANCE only when check-state passes, without signing off, merging,
+      releasing, or starting Accept; otherwise return BLOCKED listing each gap. Write
+      the validated state JSON to a project-relative file, pass it in `--evidence`,
+      and return its `state_path` in the domain result so the engine enforces
+      read-only `check-deliver-exit`.
 
   - id: verify-handoff
     type: switch

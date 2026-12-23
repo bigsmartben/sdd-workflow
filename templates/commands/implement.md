@@ -228,38 +228,26 @@ or `COMPLETE` for the completed selection once its checks pass.
    - **Diagnose defects**: Before changing production code, reproduce the
      failure when feasible and use observations to test the suspected cause.
      Distinguish confirmed causes from hypotheses in the reported evidence.
-   - **Tests before code (mandatory)**: Verification is required even when the
-     task does not ask for tests. For new or changed deterministic behavior,
-     write the test first and observe it fail because the target behavior is
-     missing, then implement, refactor, and keep it passing. For a defect, add
-     or reuse a regression test at the lowest layer that stably captures the root
-     cause, confirm it fails for the reported reason, then rerun it after the fix
-     and verify it passes. A pure refactor proves behavior is unchanged before and
-     after. If automation is infeasible, keep the work unchecked and report the
-     gap and available alternative; never hand an objective condition to the
-     human.
+   - **Tests before code (mandatory)**: Apply Constitution `## Verification Obligations`
+     (template defaults if absent) and the `## Verification Coverage` rows in
+     `tasks.md`. Verification is required even when the task does not ask for tests:
+     for new or changed deterministic behavior, write the test first and observe it
+     fail because the target behavior is missing, then implement and keep it passing;
+     for defects, add or reuse the lowest-layer regression test; for refactors, prove
+     behavior is unchanged. If automation is infeasible, keep the work unchecked and
+     report the gap and available alternative.
    - **Own the automated test assets**: Design, reuse, and maintain the tests and
-     the data preparation they need. Wire them into the project's standard test
-     discovery and entry, and into CI or delivery checks per project policy.
-     Tests prepare their own data, drive the product, assert results, related
-     state, persistence, and forbidden side effects, clean up, and report a
-     machine-readable pass or fail without an Agent session. You may launch runs,
-     analyze reports and diagnose failures. Repeat runs from the same initial
-     conditions must give the same verdict without polluting each other. Choose
-     the means; the standard entry's output is the record.
-   - **Cover real collaboration boundaries**: Cover the boundaries each BUILD
-     names in its `Done when`, including actual failure and recovery risks
-     (concurrency, retry after a lost response, duplicate submission, permission
-     denial, partial failure, restart). A test double or a driver that bypasses a
-     boundary proves only the parts that actually run.
+     data preparation they need, wired into the project's standard test discovery,
+     entry, and CI or delivery checks per project policy. Choose the means; the
+     standard entry's native output is the record (without an Agent session).
+   - **Cover real collaboration boundaries**: Cover every boundary and risk named
+     in each BUILD's `Done when` and `## Verification Coverage` row without a test
+     double or driver that bypasses the boundary it claims to cover.
    - **UI**: Verify a UI BUILD on the real rendered product against the prototype
      anchors (layout, styling, interaction states) and fix deviations before
      completion. Non-UI work needs no screenshots.
-   - **Reuse results**: Results are bound to the target build. Keep those still
-     valid. After a change rerun only missing, invalidated, or failed tests and
-     their downstream checks. Never pick one passing run to hide a failure. A
-     blocked environment leaves the verification unverified until it actually
-     passes.
+   - **Reuse results**: Follow Constitution's build-bound reuse rule; a blocked
+     environment leaves verification unverified until it actually passes.
    - **Preserve behavior during refactoring**: Establish a baseline for
      affected observable contracts before editing. Add characterization tests
      where needed. Run the same checks afterward and investigate differences

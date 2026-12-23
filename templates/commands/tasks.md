@@ -46,7 +46,8 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
      Check `AVAILABLE_DOCS` against the specification.
    - **Required**: `uat.md` for `UAT-*`, ordered user actions, expected
      results, pass criteria, requirement references, and prototype references
-   - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints, including the
+   - **IF EXISTS**: `.sdd/memory/constitution.md` for governing constraints, including
+     `## Verification Obligations` (template defaults apply if absent) and
      `## Delivery Phase` (absent or unfilled means `ONLINE_MAINTENANCE`). Under
      `OFFLINE_ITERATION`, schedule no legacy compatibility, migration, dual read/write,
      rollback, parallel deployment or mixed old/new client work. Under `ONLINE_MAINTENANCE`,
@@ -270,11 +271,9 @@ Every task MUST strictly follow this format:
 7. **Depends**: `none` or an explicit comma-separated list of minimal direct
    prerequisite task IDs.
 8. **Done when**: Observable acceptance condition derived from the frozen
-   contract. A `[BUILD]` that adds or changes deterministic behavior is complete
-   only when its covering automated tests pass on the current build from the
-   project's standard test entry without an Agent session. These completion
-   conditions are the verification Implement must deliver; they are not
-   technical instructions. Never modify `uat.md`.
+   contract. A `[BUILD]` with deterministic behavior carries the verification
+   obligations defined below and in Constitution `## Verification Obligations`;
+   these completion conditions are not technical instructions. Never modify `uat.md`.
 
 No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
@@ -332,15 +331,17 @@ exists. Follow the Research evidence format in the template.
 
 ### Verification obligations
 
-Verification is mandatory for every deliverable, with or without a test request.
-Tasks defines the obligation and Implement chooses cases, tools and files.
+Verification is mandatory for every deliverable, with or without a test request;
+follow Constitution `## Verification Obligations` (or its template defaults when
+absent) for test-first, repeatability, native evidence, and build-bound reuse.
+Tasks defines the layer obligation and Implement chooses cases, tools and files.
 
 - **Test-first and independent**: A `[BUILD]` that adds or changes deterministic
   behavior carries test-first obligations. Its `Done when` names the behaviors to
   cover (normal, error, boundary, state change, affected existing behavior) and the
-  collaboration boundaries it crosses, and states that the covering tests pass from
-  the project's standard test entry without an Agent session. A UI `[BUILD]` also
-  requires real rendered verification against its prototype anchors.
+  collaboration boundaries it crosses, and requires passing results from the
+  project's standard test entry without an Agent session. UI `[BUILD]` tasks also
+  require real rendered verification against prototype anchors.
 - **Rows**: Each `## Verification Coverage` row records the condition (the source
   ID, optionally suffixed `/<detail>` such as `UAT-001/PC1`), its source, kind
   (OBJECTIVE or HUMAN), layer (UNIT, INTEGRATION, DELIVERABLE or HUMAN), the

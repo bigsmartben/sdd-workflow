@@ -136,7 +136,8 @@
   automated integration test MUST run from the project's standard test entry
   without an Agent session, preparing its own data, driving the product, asserting
   results, related state, persistence and forbidden side effects, cleaning up, and
-  reporting a machine-readable pass or fail.
+  reporting a machine-readable pass or fail. Repeat runs from the same initial
+  conditions MUST produce the same verdict without polluting each other.
 - New and changed deterministic behavior MUST be developed test-first: write the
   case, observe it fail because the target behavior is missing, then implement,
   refactor and keep it passing. A defect MUST first be reproduced by a regression
@@ -145,9 +146,12 @@
 - Delivery MAY exit only when the current build passes every applicable unit and
   automated integration test, and UI work passes real rendered verification. The
   native output of the test program or CI is the evidence; no separate proof
-  document is required.
+  document is required. Results are bound to the target build and contract
+  revision; reuse valid results, rerun only missing, invalidated, or failed checks
+  and downstream dependents, and never select a passing run to mask a failure.
 - Human acceptance MUST NOT substitute for engineering verification, and passing
-  tests MUST NOT substitute for a human decision.
+  tests MUST NOT substitute for a human decision. Never hand an objective condition
+  to human acceptance.
 
 ## Governance
 <!--

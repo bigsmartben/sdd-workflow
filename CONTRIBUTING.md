@@ -176,8 +176,11 @@ require invented tests.
 
 ### Recommended validation flow
 
-Run affected tests locally on Windows 11 and Ubuntu 24.04 on WSL.
-The maintainer coordinates broader platform regression only for releases.
+Run only necessary targeted local tests in this checkout's `.venv` (and native
+manual acceptance when Skill or Harness behavior changes); do not repeat tests
+across both local Windows and WSL environments. Hosted CI covers routine PR
+validation, and the maintainer runs the 15-job hosted cross-platform
+compatibility matrix only for releases.
 
 For the smoothest review experience, validate changes in this order:
 
