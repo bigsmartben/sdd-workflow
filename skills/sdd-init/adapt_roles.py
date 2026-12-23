@@ -41,6 +41,8 @@ HARNESS_SKILL_DIRS: dict[str, tuple[str, ...]] = {
     "copilot": (".github/skills", ".agents/skills"),
 }
 
+AGY_MODEL_TIERS: tuple[str, ...] = ("inherit", "pro", "flash", "flash_lite")
+
 MANIFEST_PATH = ".sdd/harness-roles.manifest.json"
 LEGACY_MANIFEST_PATH = ".sdd/connection/harness-roles.manifest.json"
 CORE_ENTRY_SKILL_PATH = ".sdd/skills/sdd-workflow/SKILL.md"
@@ -158,8 +160,13 @@ def render_native_role(
         f"description: {_yaml_quote(role.summary)}",
     ]
     if harness == "agy":
-        # AGY supports model tier only; NEVER fabricate unsupported reasoning effort fields.
+        # AGY custom agent frontmatter accepts coarse model tiers only (raw model IDs
+        # cause AGY CLI to silently ignore the agent file) and NEVER fabricates effort fields.
         if model:
+            if model not in AGY_MODEL_TIERS:
+                raise ValueError(
+                    f"Unsupported AGY model tier {model!r}; expected one of: {', '.join(AGY_MODEL_TIERS)}"
+                )
             fm_lines.append(f"model: {_yaml_quote(model)}")
     elif harness == "codebuddy":
         if model:
@@ -170,7 +177,7 @@ def render_native_role(
         if model:
             fm_lines.append(f"model: {_yaml_quote(model)}")
         if effort:
-            fm_lines.append(f"reasoningEffort: {_yaml_quote(effort)}")
+            fm_lines.append(f"reasoning-effort: {_yaml_quote(effort)}")
         # Official GitHub Copilot CLI custom agent keys (`infer: true` is retired).
         fm_lines.append("include-custom-instructions: true")
         fm_lines.append("user-invocable: true")
@@ -691,16 +698,34 @@ def check_harness_roles(
                     errors.append(
                         f"Role config {rel_path} is missing operation index entry for {op} ({cmd.command_path})"
                     )
-            if harness == "agy" and ("reasoning_effort" in text or "reasoningEffort" in text):
-                errors.append(
-                    f"AGY Role config {rel_path} must not fabricate unsupported reasoning effort fields"
-                )
+            norm_text = text.replace("\r\n", "\n")
+            if harness == "agy":
+                if "reasoning_effort" in norm_text or "reasoningEffort" in norm_text or "reasoning-effort" in norm_text:
+                    errors.append(
+                        f"AGY Role config {rel_path} must not fabricate unsupported reasoning effort fields"
+                    )
+                if norm_text.startswith("---\n"):
+                    parts = norm_text.split("\n---\n", 1)
+                    if len(parts) == 2:
+                        try:
+                            fm = yaml.safe_load(parts[0][4:]) or {}
+                        except yaml.YAMLError:
+                            fm = {}
+                        fm_model = fm.get("model") if isinstance(fm, dict) else None
+                        if fm_model is not None and fm_model not in AGY_MODEL_TIERS:
+                            errors.append(
+                                f"AGY Role config {rel_path} uses unsupported model value {fm_model!r}; expected one of: {', '.join(AGY_MODEL_TIERS)}"
+                            )
             if harness == "copilot":
-                if "include-custom-instructions: true" not in text:
+                if "include-custom-instructions: true" not in norm_text:
                     errors.append(
                         f"Copilot Role config {rel_path} must set 'include-custom-instructions: true'"
                     )
-                if "\ninfer:" in text:
+                if "\nreasoningEffort:" in norm_text:
+                    errors.append(
+                        f"Copilot Role config {rel_path} must use 'reasoning-effort:', not unsupported 'reasoningEffort:'"
+                    )
+                if "\ninfer:" in norm_text:
                     errors.append(
                         f"Copilot Role config {rel_path} must not use retired 'infer:' key"
                     )

@@ -43,7 +43,10 @@ arguments, never evaluate a string as a shell command.
        active native Role session and permissions, input versions, and isolation
        boundaries still hold, reuse that Role's session across consecutive
        Commands or Guides while still verifying every request's ID, mode, and
-       permissions. Start a fresh Role session whenever permissions change,
+       permissions. Prefer direct persistent native Role session continuation
+       (e.g., direct Role selection with session resume) over spawning a cold
+       per-step subagent wrapper when the Harness supports direct Role
+       invocation. Start a fresh Role session whenever permissions change,
        input versions invalidate, context becomes stale, or an isolation
        boundary is crossed: `sdd-qa` MUST stay context-isolated from
        `sdd-analyst` and `sdd-implement` private conversations, and

@@ -43,7 +43,9 @@ automatically CRITICAL. Never dilute, reinterpret, or silently ignore a principl
 
 ### 1. Initialize Analysis Context (Branch by Mode)
 
-Run `{SCRIPT}` once from repo root (with matching non-Feature context flags when applicable; add `--require-tasks` **only** in `TASK_REVIEW`) and parse JSON paths:
+- **Minimal Context & Non-Crawling Guard**: Load ONLY the explicit target artifacts referenced in `$ARGUMENTS` (or returned by `{SCRIPT}`), affected code/tests when reviewing a bug/refactor package, and `.sdd/memory/constitution.md` (if non-template). **Never** inspect `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, or run recursive `find`/`grep` over `.sdd/`. If `{SCRIPT}` fails on an explicit non-Feature artifact path (such as a lightweight bug findings file without `bug-package.json`), audit the explicit artifact paths supplied in `$ARGUMENTS` directly rather than debugging script internals.
+
+Run `{SCRIPT}` once from repo root (with matching non-Feature context flags when applicable; add `--require-tasks` **only** in `TASK_REVIEW`; skip if explicit non-Feature target paths are already supplied in `$ARGUMENTS`) and parse JSON paths:
 
 - **`SPEC_REVIEW` mode**: inspect the target artifact(s) referenced in `$ARGUMENTS` — Feature draft (`spec.md`, applicable `prototype.html`, `uat.md`), candidate Architect/Constitution proposal, `refactors/<REF-###>/<vN>/work-package.json`, `bugs/<BUG-id>/bug-package.json`, or `tests/explore/<EXP-###>-<slug>/`. Do **not** abort when `tasks.md` (or a Feature `spec.md` for non-Feature/governance reviews) is absent.
 - **`TASK_REVIEW` mode**: require `TASKS` (`tasks.md`) alongside the governing spec/package. If `tasks.md` or the governing contract/package is missing, return `BLOCKED` listing the exact missing prerequisite paths.

@@ -535,9 +535,7 @@ def test_accept_repair_verified_without_fresh_version_exit_blocks_reacceptance(p
     driver.answer("report-deviations")
     driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    driver.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    driver.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     driver.answer("approve-all")
     driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
@@ -1185,16 +1183,28 @@ def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: P
     bug = UnifiedDriver(project, "Login fails to lock after 5 attempts; fix minimal scope")
     bug.reply("classify-goal", result={"outcome": "BUG"})
     bug.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001", "F-002"]})
-    bug.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    bug.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    bug.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    # QA catches a critical triage gap -> loops back to bug-revise, then PASS goes straight to gate (no checklist ceremony)
+    revise_req = bug.reply(
+        "qa-bug-spec-review",
+        result={"outcome": "CRITICAL_ISSUES", "gap_fingerprint": "missing-repro"},
+    )["request"]
+    assert revise_req["role"] == "sdd-analyst" and revise_req["step_id"].endswith("bug-revise")
+    bug.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "findings": ["F-001", "F-002"]})
+    gate = bug.reply("qa-bug-spec-review", result={"outcome": "PASS"})
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-bug-triage"
     bug.answer("approve-partial")
-    bug.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
-    bug.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    plan_req = bug.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})["request"]
+    # BUG skips redundant pre-task inventory-gaps and goes straight to Planner
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
     bug.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     impl_req = bug.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["assignment"] == ["T001"]
     assert impl_req["scope"] == ["F-001"]
+    # Confirm zero redundant qa-bug-checklist-* or inventory-gaps requests were dispatched
+    dispatched_steps = [re.sub(r":\d+$", "", r["step_id"]) for r in bug.dispatched_requests()]
+    assert "qa-bug-checklist-design" not in dispatched_steps
+    assert "qa-bug-checklist-record" not in dispatched_steps
+    assert "inventory-gaps" not in dispatched_steps
 
     # E2E-04: Read-only RESEARCH conclusion runs qa-readonly-research-review without entering engineering
     ro_res = UnifiedDriver(project, "Read-only feasibility check for local search")

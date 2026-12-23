@@ -1706,26 +1706,6 @@ steps:
                                   steps.qa-bug-spec-review.output.result | get('gap_fingerprint') | default(''),
                                   steps.bug-revise.output.result | get('outcome') | default('')] }}
                             steps:
-                              - id: qa-bug-checklist-design
-                                command: speckit.checklist
-                                mode: DESIGN
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [CHECKLIST_READY, BLOCKED]
-                                input:
-                                  args: >-
-                                    Generate unchecked QA checklist for bug triage package and
-                                    regression criteria in {{ steps.bug.output.evidence | join(', ') }}.
-
-                              - id: check-qa-bug-checklist-design
-                                type: switch
-                                expression: "{{ steps.qa-bug-checklist-design.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  CHECKLIST_READY: []
-                                  BLOCKED: []
-
                               - id: qa-bug-spec-review
                                 command: speckit.analyze
                                 mode: SPEC_REVIEW
@@ -1736,8 +1716,11 @@ steps:
                                 input:
                                   args: >-
                                     Strictly read-only QA SPEC_REVIEW of bug triage package,
-                                    reproduction evidence, and regression criteria:
+                                    reproduction evidence, fix boundary, and regression criteria
+                                    in {{ steps.bug.output.evidence | join(', ') }}:
                                     {{ (steps.bug-revise.output.result | default(steps.bug.output.result)) | to_json }}.
+                                    Inspect only the referenced bug package, governing spec, and affected
+                                    code/tests without re-creating a Feature spec or checklist.
 
                               - id: check-qa-bug-spec-review
                                 type: switch
@@ -1748,26 +1731,6 @@ steps:
                                   ISSUES_FOUND: []
                                   CRITICAL_ISSUES: []
                                   NEEDS_CLARIFICATION: []
-                                  BLOCKED: []
-
-                              - id: qa-bug-checklist-record
-                                command: speckit.checklist
-                                mode: RECORD_REVIEW
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [REVIEW_RECORDED, BLOCKED]
-                                input:
-                                  args: >-
-                                    Record QA SPEC_REVIEW conclusion for bug triage package:
-                                    {{ steps.qa-bug-spec-review.output.result | to_json }}.
-
-                              - id: check-qa-bug-checklist-record
-                                type: switch
-                                expression: "{{ steps.qa-bug-checklist-record.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  REVIEW_RECORDED: []
                                   BLOCKED: []
 
                               - id: bug-revise-if-critical
@@ -1960,7 +1923,7 @@ steps:
                       - id: stage05-pre-task-inventory
                         type: if
                         condition: >-
-                          {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY', 'BUG', 'REFACTOR']) }}
+                          {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY', 'REFACTOR']) }}
                         then:
                           - id: inventory-gaps
                             command: speckit.converge
@@ -2785,11 +2748,13 @@ steps:
                                   args: >-
                                     Strictly read-only QA convergence audit for {{ inputs.goal }} using
                                     deliverable evidence {{ steps.verify-deliverable.output.evidence | join(', ') }}
+                                    and verified summary {{ steps.verify-deliverable.output.result | to_json }}
                                     against applicable contracts, refactor/bug/experiment packages, and
-                                    Constitution `## Verification Obligations`. Never edit tasks.md or
-                                    code. Return CONVERGED (with `required_conditions` and
-                                    `remaining_obligations`) or REMEDIATION_SPEC_READY (with structured
-                                    `findings`).
+                                    Constitution `## Verification Obligations`. Reuse just-verified test
+                                    results and digests on the same live build without re-crawling `.sdd/`
+                                    internals or editing tasks.md/code. Return CONVERGED (with
+                                    `required_conditions` and `remaining_obligations`) or
+                                    REMEDIATION_SPEC_READY (with structured `findings`).
 
                               - id: check-converge
                                 type: switch

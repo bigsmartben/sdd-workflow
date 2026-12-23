@@ -96,9 +96,9 @@ runs before upgrading.
      across all applicable Harness skill directories (preserving user edits, extra files,
      and symlinks as conflicts):
      - **Codex**: `.codex/agents/sdd-*.toml` (model and optional supported `model_reasoning_effort`; checks `.codex/skills` and `.agents/skills`)
-     - **AGY**: `.agents/agents/sdd-*.md` (optional model tier only — NEVER fabricate unsupported reasoning effort fields; emits a warning if `--effort` is passed)
+     - **AGY**: `.agents/agents/sdd-*.md` (optional coarse model tier only: `inherit`, `pro`, `flash`, `flash_lite` — raw model IDs are rejected because AGY CLI silently drops invalid tiers; NEVER fabricate unsupported reasoning effort fields; emits a warning if `--effort` is passed)
      - **CodeBuddy**: `.codebuddy/agents/sdd-*.md` (optional model / effort)
-     - **GitHub Copilot CLI**: `.github/agents/sdd-*.md` (optional model / `reasoningEffort`, `include-custom-instructions: true`, and `user-invocable: true` — retired `infer:` is never emitted; checks `.github/skills` and `.agents/skills`)
+     - **GitHub Copilot CLI**: `.github/agents/sdd-*.md` (optional model / `reasoning-effort`, `include-custom-instructions: true`, and `user-invocable: true` — retired `infer:` and unsupported `reasoningEffort:` are never emitted; checks `.github/skills` and `.agents/skills`)
    - Pass per-role overrides with repeatable `--role-model <role>=<model>` and
      `--role-effort <role>=<effort>` when supported by this Harness; never silently
      downgrade critical capability.

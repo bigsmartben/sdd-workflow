@@ -559,17 +559,13 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
     bug_req = driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})["request"]
     assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "speckit.bug"
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001", "F-002"]})
-    driver.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    gate = driver.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    gate = driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate"
     driver.answer("approve-partial")
-    inv_req = driver.reply(
+    plan_req = driver.reply(
         "record-fix-authorization",
         result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec},
     )["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "speckit.converge"
-    plan_req = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
@@ -633,12 +629,9 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
     exit_driver = UnifiedDriver(project, "Fix crash F-001 hitting scope question")
     exit_driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
     exit_driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    exit_driver.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     exit_driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    exit_driver.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     exit_driver.answer("approve-all")
     exit_driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec2})
-    exit_driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     exit_driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel2, "work_kind": "BUG_FIX"})
     exit_driver.reply("qa-task-review", result={"outcome": "PASS"})
     outside_gate = exit_driver.reply(
@@ -681,12 +674,9 @@ def test_unified_sdd_audit_standalone_and_no_assignable_tasks_blocked(project: P
     empty = UnifiedDriver(project, "Fix F-001")
     empty.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
     empty.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    empty.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     empty.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    empty.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     empty.answer("approve-partial")
     empty.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
-    empty.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     empty.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     done_empty = empty.reply("qa-task-review", result={"outcome": "PASS"})
     assert done_empty["type"] == "done" and done_empty["status"] == "completed"
@@ -839,9 +829,7 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     bug_req = driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})["request"]
     assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "speckit.bug"
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    driver.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    driver.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     driver.answer("approve-all")
     plan_req = driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})["request"]
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
@@ -932,12 +920,9 @@ def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: P
     bad = UnifiedDriver(project, "Fix standalone F-001")
     bad.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
     bad.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    bad.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     bad.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    bad.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     bad.answer("approve-all")
     bad.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
-    bad.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     bad.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     bad.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
@@ -982,12 +967,9 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
     good = UnifiedDriver(project, "Fix standalone F-001 verified")
     good.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
     good.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    good.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     good.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    good.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     good.answer("approve-all")
     good.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
-    good.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     good.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     good.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])

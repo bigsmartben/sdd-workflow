@@ -65,7 +65,9 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
 
 ## Mode `VERIFY` Execution Steps (Isolated QA Evidence Only)
 
-1. Run `{SCRIPT}` from repo root (with any matching `--refactor-package`, `--bug-package`, or `--explore-dir` flag) and locate the governing authority, `tasks.md`, target `product_version`, and Constitution `## Verification Obligations`.
+- **Minimal Context & Non-Crawling Guard**: Inspect ONLY the explicit target artifacts supplied in `$ARGUMENTS` (or returned by `{SCRIPT}`), the affected source/test files, and `.sdd/memory/constitution.md` (if non-template). **Never** read `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, or run recursive `find`/`grep` over `.sdd/`. If `{SCRIPT}` fails on an explicit non-Feature path (such as a lightweight bug findings file without `bug-package.json`), proceed directly against the explicit artifact paths named in `$ARGUMENTS` without inspecting script internals.
+
+1. Run `{SCRIPT}` from repo root (with any matching `--refactor-package`, `--bug-package`, or `--explore-dir` flag) unless explicit target paths are already provided and verified in `$ARGUMENTS`, and locate the governing authority, `tasks.md`, target `product_version`, and Constitution `## Verification Obligations`.
 2. Evaluate existing `EVD-###` and `test_reports` records for reuse validity: reuse ONLY when `product_version`, runtime environment, contract/package revision, and covered `source_digests` all match the live target build with zero failures or skipped mandatory checks.
 3. For missing or stale verification layers (`UNIT`, `INTEGRATION`, `DELIVERABLE`, dual refactor baselines, or isolated experiment/demo runs), execute the project's standard verification entry in the authorized environment. Never edit product source code, formal tests, specs, prototypes, UAT expectations, `tasks.md`, or checkboxes to achieve a pass.
 4. Write isolated QA verification evidence records **strictly under `evidence/qa/`** (never overwrite `evidence/implement/` or `evidence/analyst/`). Include exact command, exit code, `product_version`, environment metadata, covered refs, and raw artifact digests.
@@ -75,7 +77,9 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
 
 ### 1. Initialize Review Context
 
-Run `{SCRIPT}` once from repo root (with the matching context flag if non-Feature)
+- **Minimal Context & Same-Build Reuse Guard**: Load ONLY the minimal artifacts referenced in `$ARGUMENTS` (or returned by `{SCRIPT}`), the affected source/test files, and `.sdd/memory/constitution.md` (if non-template). **Never** inspect `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, or run recursive `find`/`grep` over `.sdd/`. When `$ARGUMENTS` supplies verified `VERIFY` evidence paths and summary from the same live build, reuse those verified test outputs and digests directly instead of re-running commands or re-reading unchanged artifacts.
+
+Run `{SCRIPT}` once from repo root (with the matching context flag if non-Feature; skip if explicit verified paths are already supplied in `$ARGUMENTS` and no Feature `.sdd/feature.json` is needed)
 and parse the JSON paths. Load only the minimal required context:
 
 - Feature mode: `spec.md`, applicable `prototype.html` (`REQUIRED` or legacy),

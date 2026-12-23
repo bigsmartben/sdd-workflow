@@ -41,7 +41,8 @@ def test_apply_and_check_harness_roles_idempotent_across_all_four_harnesses(
     core_install(tmp_path, source="test-pin")
     registry = load_role_registry(tmp_path / ".sdd" / "contracts")
 
-    first = adapt.apply_harness_roles(tmp_path, harness, model="tier-standard", effort="high")
+    chosen_model = "flash" if harness == "agy" else "tier-standard"
+    first = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high")
     assert first["ok"] is True
     assert len(first["written"]) == 6
     assert first["unchanged"] == []
@@ -65,23 +66,25 @@ def test_apply_and_check_harness_roles_idempotent_across_all_four_harnesses(
             assert 'model = "tier-standard"' in text
             assert 'model_reasoning_effort = "high"' in text
         elif harness == "agy":
-            assert 'model: "tier-standard"' in text
+            assert 'model: "flash"' in text
             # AGY must NEVER fabricate unsupported reasoning effort fields
             assert "reasoning_effort" not in text
             assert "reasoningEffort" not in text
+            assert "reasoning-effort" not in text
             assert "effort:" not in text
         elif harness == "codebuddy":
             assert 'model: "tier-standard"' in text
             assert 'effort: "high"' in text
         elif harness == "copilot":
             assert 'model: "tier-standard"' in text
-            assert 'reasoningEffort: "high"' in text
+            assert 'reasoning-effort: "high"' in text
+            assert "reasoningEffort:" not in text
             assert "include-custom-instructions: true" in text
             assert "user-invocable: true" in text
             assert "\ninfer:" not in text
 
     # Second run is strictly idempotent with zero writes and zero duplicates
-    second = adapt.apply_harness_roles(tmp_path, harness, model="tier-standard", effort="high")
+    second = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high")
     assert second["ok"] is True
     assert second["written"] == []
     assert len(second["unchanged"]) == 6
@@ -325,3 +328,39 @@ def test_adapt_roles_cli_apply_and_check_json(tmp_path: Path) -> None:
     )
     assert check_proc.returncode == 0, check_proc.stderr
     assert json.loads(check_proc.stdout)["ok"] is True
+
+
+def test_agy_rejects_raw_model_slug_and_check_detects_invalid_tier(tmp_path: Path) -> None:
+    """Regression: AGY CLI 1.6.3 silently drops agent files with raw model slugs instead of coarse tiers."""
+    adapt = _load_adapt_module()
+    core_install(tmp_path, source="test-pin")
+
+    with pytest.raises(ValueError, match="Unsupported AGY model tier"):
+        adapt.apply_harness_roles(tmp_path, "agy", model="gemini-4-carbon-low")
+
+    # Valid tier succeeds, then mutating the file to a raw slug is flagged by check_harness_roles
+    assert adapt.apply_harness_roles(tmp_path, "agy", model="flash")["ok"] is True
+    analyst_md = tmp_path / ".agents" / "agents" / "sdd-analyst.md"
+    analyst_md.write_text(
+        analyst_md.read_text(encoding="utf-8").replace('model: "flash"', 'model: "gemini-4-carbon-low"'),
+        encoding="utf-8",
+    )
+    chk = adapt.check_harness_roles(tmp_path, "agy")
+    assert chk["ok"] is False
+    assert any("unsupported model value" in err for err in chk["errors"])
+
+
+def test_copilot_check_rejects_unsupported_camel_case_reasoning_effort(tmp_path: Path) -> None:
+    """Regression: Copilot CLI 1.0.124-3 warns and ignores 'reasoningEffort:'; requires 'reasoning-effort:'."""
+    adapt = _load_adapt_module()
+    core_install(tmp_path, source="test-pin")
+    assert adapt.apply_harness_roles(tmp_path, "copilot", effort="low")["ok"] is True
+
+    analyst_md = tmp_path / ".github" / "agents" / "sdd-analyst.md"
+    text = analyst_md.read_text(encoding="utf-8")
+    assert 'reasoning-effort: "low"' in text
+    analyst_md.write_text(text.replace("reasoning-effort:", "reasoningEffort:"), encoding="utf-8")
+
+    chk = adapt.check_harness_roles(tmp_path, "copilot")
+    assert chk["ok"] is False
+    assert any("reasoningEffort:" in err for err in chk["errors"])

@@ -294,9 +294,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     accept.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
     assert accept.next()["request"]["operation"] == "speckit.bug"
     accept.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
-    accept.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
     accept.reply("qa-bug-spec-review", result={"outcome": "PASS"})
-    accept.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     accept.gate("approve-all")
     accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
     accept.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": bug_tasks, "work_kind": "BUG_FIX"})
