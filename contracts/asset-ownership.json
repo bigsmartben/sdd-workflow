@@ -27,10 +27,19 @@
     "sdd-research": {
       "kind": "vertical_skill",
       "reads": ["governance.constitution", "test_assets.research_evidence", "product_implementation", "test_assets", "requirement_contract"],
-      "writes": ["test_assets.research_evidence", "test_assets.explore_experiments"],
+      "writes": ["test_assets.research_evidence", "test_assets.explore_notes"],
       "restrictions": [
-        "Non-authoritative snapshots only; never modifies product_implementation or requirement_contract.",
-        "Explore findings write only within declared test_assets experimental scope, not tests/research/."
+        "Non-authoritative snapshots and experiment specs/evaluations only; never modifies product_implementation, requirement_contract, tasks.md, or experiment source code.",
+        "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/."
+      ]
+    },
+    "sdd-refactor": {
+      "kind": "vertical_skill",
+      "reads": ["governance.constitution", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"],
+      "writes": ["delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"],
+      "restrictions": [
+        "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.md, or human_decision.",
+        "Supports 0/1/N approved contracts without fabricating a Feature contract."
       ]
     },
     "sdd-specify": {
@@ -79,29 +88,30 @@
     },
     "sdd-implement": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.human_decision", "product_implementation", "test_assets"],
-      "writes": ["product_implementation", "test_assets.formal_tests", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.acceptance_findings.repair_verification_links"],
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.human_decision", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "product_implementation", "test_assets"],
+      "writes": ["product_implementation", "test_assets.formal_tests", "test_assets.explore_experiments", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.acceptance_findings.repair_verification_links"],
       "restrictions": [
         "Never writes requirement_contract (spec.md, prototype.html, uat.md) or human_decision.",
-        "Requires valid human authorization matching target contract revision and scope."
+        "Requires explicit non-empty task assignment and valid human authorization matching target revision and scope.",
+        "Experiment tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
       ]
     },
     "sdd-converge": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "product_implementation", "test_assets"],
-      "writes": ["delivery_acceptance_records.tasks.convergence_phase"],
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
+      "writes": [],
       "restrictions": [
-        "May only append corrective tasks to the Convergence phase of tasks.md.",
-        "Never mutates requirement_contract, checkboxes, or human decisions."
+        "Strictly read-only upstream reviewer; emits CONVERGED or structured remediation specifications only.",
+        "Never writes, appends to, or renumbers tasks.md, requirement_contract, checkboxes, product_implementation, or human decisions."
       ]
     },
-    "sdd-triage": {
+    "sdd-bug": {
       "kind": "vertical_skill",
-      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
-      "writes": ["delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.evidence_records"],
+      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
+      "writes": ["delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records"],
       "restrictions": [
-        "Append-only finding registration, reproduction, contract comparison, root cause, and handoff drafts.",
-        "Appends UAT scenario progress and deviation records to acceptance.md without rewriting earlier rounds, builds or contract revisions.",
+        "Append-only F-### finding registration, reproduction, contract comparison, root/escape cause, fix boundary, and re-verification drafts.",
+        "Appends UAT scenario progress and deviation records to acceptance.md (or bugs/<id>/bug.md for standalone bugs without touching .sdd/feature.json) without rewriting earlier rounds, builds, or contract revisions.",
         "Never records workflow run cursors; those belong to the workflow engine.",
         "Never modifies product_implementation, requirement_contract, or tasks.md.",
         "Never records human authorization or acceptance signoff."
@@ -163,7 +173,7 @@
         "constitution": {
           "paths": [".sdd/memory/constitution.md"],
           "writers": ["sdd-constitution"],
-          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-specify", "sdd-clarify", "sdd-checklist", "sdd-tasks", "sdd-analyze", "sdd-implement", "sdd-converge", "sdd-triage", "sdd-cleanup", "explore-experiment"]
+          "readers": ["sdd-constitution", "sdd-align", "sdd-research", "sdd-specify", "sdd-clarify", "sdd-checklist", "sdd-tasks", "sdd-analyze", "sdd-implement", "sdd-converge", "sdd-bug", "sdd-refactor", "sdd-cleanup", "explore-experiment"]
         },
         "agents_entrypoint": {
           "paths": ["AGENTS.md"],
@@ -245,7 +255,13 @@
         },
         "explore_experiments": {
           "paths": ["tests/explore/"],
-          "writers": ["explore-experiment", "sdd-research"],
+          "writers": ["sdd-implement", "explore-experiment"],
+          "readers": ["all"],
+          "ci_discovery": "excluded"
+        },
+        "explore_notes": {
+          "paths": ["tests/explore/"],
+          "writers": ["sdd-research"],
           "readers": ["all"],
           "ci_discovery": "excluded"
         }
@@ -259,8 +275,18 @@
       "validity_and_invalidation": "Evidence invalidates on code, contract digest, environment, or scope mismatch; human decisions bind exact content digests and scope.",
       "artifacts": {
         "tasks": {
-          "paths": ["specs/<feature>/tasks.md", "refactors/<refactor>/<revision>/tasks.md"],
-          "writers": ["sdd-tasks", "sdd-converge", "sdd-implement"],
+          "paths": ["specs/<feature>/tasks.md", "refactors/<refactor>/<revision>/tasks.md", "bugs/<bug>/tasks.md", "tests/explore/<experiment>/tasks.md"],
+          "writers": ["sdd-tasks", "sdd-implement"],
+          "readers": ["all"]
+        },
+        "refactor_packages": {
+          "paths": ["refactors/"],
+          "writers": ["sdd-refactor"],
+          "readers": ["all"]
+        },
+        "bug_packages": {
+          "paths": ["bugs/"],
+          "writers": ["sdd-bug"],
           "readers": ["all"]
         },
         "human_decision": {
@@ -270,12 +296,12 @@
         },
         "evidence_records": {
           "paths": ["evidence/"],
-          "writers": ["sdd-implement", "sdd-triage", "explore-experiment", "external-producer"],
+          "writers": ["sdd-implement", "sdd-bug", "sdd-refactor", "explore-experiment", "external-producer"],
           "readers": ["all"]
         },
         "acceptance_findings": {
-          "paths": ["specs/<feature>/acceptance.md"],
-          "writers": ["sdd-triage", "sdd-implement", "human"],
+          "paths": ["specs/<feature>/acceptance.md", "bugs/<bug>/bug.md"],
+          "writers": ["sdd-bug", "sdd-implement", "human"],
           "readers": ["all"],
           "history_policy": "append_only_preserve_prior_versions_and_rounds"
         }
@@ -318,7 +344,8 @@
         "sdd-analyze",
         "sdd-implement",
         "sdd-converge",
-        "sdd-triage",
+        "sdd-bug",
+        "sdd-refactor",
         "sdd-cleanup",
         "explore-experiment"
       ]
@@ -372,7 +399,6 @@
       "fields": {
         "task_graph": {
           "write": ["sdd-tasks"],
-          "append_convergence_only": ["sdd-converge"],
           "read": ["all"]
         },
         "checkboxes": {
@@ -405,38 +431,38 @@
       "history_policy": "append_only_preserve_prior_versions_and_rounds",
       "fields": {
         "scenario_progress": {
-          "append": ["sdd-triage", "human"],
+          "append": ["sdd-bug", "human"],
           "read": ["all"]
         },
         "repair_verification_links": {
-          "append": ["sdd-implement", "sdd-triage"],
+          "append": ["sdd-implement", "sdd-bug"],
           "read": ["all"]
         },
         "runtime_continuation_pointers": {
           "write": []
         },
         "finding_registration": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "reproduction": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "contract_comparison": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "root_cause": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "proposed_fix": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "handoff_drafts": {
-          "append": ["sdd-triage"],
+          "append": ["sdd-bug"],
           "read": ["all"]
         },
         "fix_authorization": {

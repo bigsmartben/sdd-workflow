@@ -34,9 +34,12 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   **Downstream Evidence Obligations** without claiming them satisfied here.
 - **Allowed write**: for `constitution-sync`, maintain the matching project-owned
   inspection record described below alongside the repository snapshot under
-  `tests/research/`. For Explore (`tests/explore/`) evaluations, create or
-  refresh research notes ONLY inside the declared isolated test-asset path under
-  `tests/explore/<EXP-###>-<slug>/` (NEVER in `tests/research/`, `.sdd/` or `specs/`).
+  `tests/research/`. For Explore (`tests/explore/`) evaluations, write ONLY
+  research specifications, notes, and post-experiment evaluations inside the
+  declared isolated path `tests/explore/<EXP-###>-<slug>/` (NEVER write
+  experiment source code or benchmarks — engineering experiments execute
+  through `__SPECKIT_COMMAND_TASKS__` → `__SPECKIT_COMMAND_IMPLEMENT__` — and
+  NEVER write Explore findings into `tests/research/`, `.sdd/`, or `specs/`).
   Otherwise create or refresh only the target snapshot under `tests/research/`,
   for repository, feature or refactor scope alike. Identify scope and stable
   subject in metadata and the slug; never duplicate a snapshot solely for a consumer.
@@ -442,8 +445,15 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
     conclusive proof (`snapshot_path`, `mode`, `as_of`, `remaining_gaps`,
     `summary`).
   - `NEEDS_EVIDENCE`: empirical benchmark or isolated runnable Demo in
-    `tests/explore/` is required before deciding (`scope`, `remaining_items`,
-    `summary`).
+    `tests/explore/<EXP-###>-<slug>/` is required before deciding. Supply the
+    research specification (hypothesis, variables, controls, safe samples,
+    measurement method, evidence criteria, budget, stop conditions, and
+    `explore_dir`) so Tasks can plan the isolated experiment without touching
+    product code or routine CI.
+  - Post-experiment evaluation: a completed engineering experiment that produces
+    falsifying evidence still concludes `INFEASIBLE` (the experiment task can
+    be complete while the hypothesis is ruled out). An environment or execution
+    failure that prevents running reports `BLOCKED`, never `INFEASIBLE`.
   - `UNRESOLVED`: current repository or primary sources cannot decide the
     question (`snapshot_path` if written, `mode`, `blockers`, `remaining_gaps`,
     `summary`).

@@ -32,7 +32,7 @@
     },
     "mode": {
       "enum": ["CREATE", "REVISE", "BASELINE"],
-      "description": "Authoring mode under sdd-wf-specify."
+      "description": "Authoring mode under sdd-specify."
     },
     "supersedes": {
       "type": ["string", "null"],

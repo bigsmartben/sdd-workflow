@@ -1092,8 +1092,12 @@ def check_ownership(
             artifact_kind = "checklists"
         elif norm_path.endswith("/tasks.md") or norm_path == "tasks.md":
             artifact_kind = "tasks"
-        elif norm_path.endswith("/acceptance.md") or norm_path == "acceptance.md":
+        elif norm_path.endswith("/acceptance.md") or norm_path == "acceptance.md" or (norm_path.startswith("bugs/") and norm_path.endswith("/bug.md")):
             artifact_kind = "acceptance_findings"
+        elif norm_path.startswith("bugs/"):
+            artifact_kind = "bug_packages"
+        elif norm_path.startswith("refactors/"):
+            artifact_kind = "refactor_packages"
         elif norm_path == ".sdd/memory/constitution.md":
             artifact_kind = "constitution"
         elif norm_path.startswith("tests/explore/"):
@@ -1147,23 +1151,19 @@ def check_ownership(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-implement' may update task checkboxes, not {actor!r}.")
             )
         elif field == "task_graph":
-            if actor == "sdd-converge" and operation != "append":
+            if actor != "sdd-tasks":
                 violations.append(
-                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "sdd-converge may only append to the Convergence phase of tasks.md.")
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-tasks' may edit task_graph in tasks.md, not {actor!r}.")
                 )
-            elif actor not in {"sdd-tasks", "sdd-converge"}:
-                violations.append(
-                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify task_graph in tasks.md.")
-                )
-        elif field == "convergence_phase" and actor not in {"sdd-tasks", "sdd-converge"}:
+        elif field == "convergence_phase":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase in tasks.md.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; sdd-converge is strictly read-only and sdd-tasks owns the task graph.")
             )
         elif field == "research_evidence_table" and actor not in {"sdd-tasks", "sdd-implement"}:
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence_table in tasks.md.")
             )
-        elif field is None and actor not in {"sdd-tasks", "sdd-converge", "sdd-implement"}:
+        elif field is None and actor not in {"sdd-tasks", "sdd-implement"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.md.")
             )
@@ -1186,21 +1186,40 @@ def check_ownership(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Verification execution results belong in version-bound evidence records, not expectation contracts.")
             )
         elif field == "repair_verification_links" and (
-            actor not in {"sdd-implement", "sdd-triage"} or operation != "append"
+            actor not in {"sdd-implement", "sdd-bug"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-implement or sdd-triage may append repair_verification_links, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-implement or sdd-bug may append repair_verification_links, not {actor!r} via {operation!r}.")
             )
         elif field == "scenario_progress" and (
-            actor not in {"sdd-triage", "human"} or operation != "append"
+            actor not in {"sdd-bug", "human"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-triage or a human may append scenario_progress, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd-bug or a human may append scenario_progress, not {actor!r} via {operation!r}.")
             )
-        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"sdd-triage", "human"}:
+        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"sdd-bug", "human"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify acceptance.md.")
             )
+
+    if artifact_kind == "bug_packages" and operation != "read" and actor not in {"sdd-bug", "human"}:
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-bug' or a verified human may write bug packages, not {actor!r}.")
+        )
+
+    if artifact_kind == "refactor_packages" and operation != "read" and actor not in {"sdd-refactor", "human"}:
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd-refactor' or a verified human may write refactor packages, not {actor!r}.")
+        )
+
+    if (
+        operation != "read"
+        and actor in {"sdd-specify", "sdd-research", "sdd-refactor", "sdd-bug", "sdd-converge"}
+        and (asset_category == "product_implementation" or artifact_kind in {"source_and_config", "formal_tests"})
+    ):
+        violations.append(
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Upstream spec producer {actor!r} cannot modify product implementation or formal tests.")
+        )
 
     if artifact_kind == "constitution" and operation != "read" and actor != "sdd-constitution":
         violations.append(

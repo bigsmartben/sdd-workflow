@@ -98,10 +98,13 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "sdd-analyze",
         "sdd-implement",
         "sdd-converge",
-        "sdd-triage",
+        "sdd-bug",
+        "sdd-refactor",
         "sdd-cleanup",
     }
     assert expected_skills <= set(ownership["capabilities"])
+    assert "sdd-triage" not in ownership["capabilities"]
+    assert ownership["capabilities"]["sdd-converge"]["writes"] == []
     assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["sdd-align"]
     assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["sdd-align"]
     assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
@@ -1817,18 +1820,19 @@ def test_verify_authorization_cli_binds_contract_and_revision(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("actor", "operation", "field", "valid", "code"),
     [
-        ("sdd-triage", "append", "scenario_progress", True, None),
+        ("sdd-bug", "append", "scenario_progress", True, None),
         ("human", "append", "scenario_progress", True, None),
-        ("sdd-triage", "append", "repair_verification_links", True, None),
+        ("sdd-bug", "append", "repair_verification_links", True, None),
         ("sdd-implement", "append", "repair_verification_links", True, None),
         ("sdd-implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-bug", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd-implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "append", "scenario_progress", False, "UNKNOWN_ACTOR"),
     ],
 )
 def test_acceptance_record_is_append_only_with_field_level_owners(
@@ -1843,9 +1847,45 @@ def test_acceptance_record_is_append_only_with_field_level_owners(
     if code:
         assert code in _violation_codes(result)
     # The expectation baseline stays read-only for every actor.
-    for any_actor in ("sdd-triage", "sdd-implement", "human", "workflow-engine"):
+    for any_actor in ("sdd-bug", "sdd-refactor", "sdd-implement", "human", "workflow-engine"):
         assert not contract_check.check_ownership(
             matrix, actor=any_actor, path=_ACC_UAT, operation="append", contract_state="APPROVED")["valid"]
+
+
+def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
+    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    for actor in ("sdd-specify", "sdd-research", "sdd-refactor", "sdd-bug", "sdd-converge"):
+        for op in ("write", "append", "delete"):
+            res_tasks = contract_check.check_ownership(
+                matrix, actor=actor, path="specs/001/tasks.md", operation=op,
+                asset_category="delivery_acceptance_records", artifact_kind="tasks",
+            )
+            assert not res_tasks["valid"], (actor, op, res_tasks)
+        res_conv = contract_check.check_ownership(
+            matrix, actor=actor, path="specs/001/tasks.md", operation="append",
+            field="convergence_phase", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+        )
+        assert not res_conv["valid"], (actor, res_conv)
+        res_code = contract_check.check_ownership(
+            matrix, actor=actor, path="src/app.py", operation="write",
+            asset_category="product_implementation",
+        )
+        assert not res_code["valid"], (actor, res_code)
+    # Only sdd-tasks writes task_graph; only sdd-implement toggles checkboxes.
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-tasks", path="bugs/BUG-001/tasks.md", operation="write",
+        field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+    )["valid"]
+    assert not contract_check.check_ownership(
+        matrix, actor="sdd-converge", path="bugs/BUG-001/tasks.md", operation="append",
+        field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
+    )["valid"]
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-bug", path="bugs/BUG-001/bug-package.json", operation="write",
+    )["valid"]
+    assert contract_check.check_ownership(
+        matrix, actor="sdd-refactor", path="refactors/REF-001/v1/work-package.json", operation="write",
+    )["valid"]
 
 
 @pytest.mark.parametrize("flag", ["manual_observation", "unreproducible", "same_build", "incomparable"])
