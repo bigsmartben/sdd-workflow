@@ -125,12 +125,14 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
 
     # 4. Accept: 6-item mixed batch, partial F-001 & F-002 fix only, EVD-020 before/after regression
     accept = _E2ERunner(proj, "accept", "重练出现全部题目；全对仍有入口；手机按钮遮挡；想看七天错题；成绩规则不明；偶尔无声")
+    accept.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     accept.reply("triage", result={"outcome": "FIX_REQUIRED"})
     accept.gate("approve F-001, F-002; defer F-003")
     accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001", "F-002"], "repair_mode": "USE_TASKS"})
     accept.reply("converge", result={"outcome": "TASKS_APPENDED"})
     accept.reply("implement", result={"outcome": "COMPLETE"})
     accept.reply("verify", result={"outcome": "VERIFIED"})
+    accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE"})
     assert accept.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
 
     # 5. Refactor: decouple scoring responsibility + dual baseline verification
@@ -267,6 +269,7 @@ def test_e2e_02_independent_starts_and_five_scenario_cutover(tmp_path: Path) -> 
     assert spec.next()["request"]["step_id"] == "discover-and-scope"
 
     acc = _E2ERunner(proj, "accept", "Standalone direct regression fix")
+    acc.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     acc.reply("triage", result={"outcome": "FIX_REQUIRED"})
     acc.gate("approve-all")
     acc.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "DIRECT_FIX"})

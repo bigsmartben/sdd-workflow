@@ -35,10 +35,13 @@ JSON definitions in `.sdd/contracts/` and checked deterministically by
   completion checkboxes; `sdd-tasks` and `sdd-implement` share
   `research_evidence_table`; runtime continuation pointers are forbidden.
 - **`specs/<feature>/acceptance.md`**: `sdd-triage` appends new session
-  findings, reproductions, contract comparisons, root causes, proposed fixes,
-  and handoff drafts without rewriting prior sessions or renumbering `F-###`;
-  only a verified `human` records fix authorizations and signoffs; verification
-  results belong in version-bound `EVD-###` evidence records.
+  findings, UAT scenario progress by version, contract, round and `UAT-###`,
+  reproductions, contract comparisons, root causes, proposed fixes, and handoff
+  drafts without rewriting prior sessions or renumbering `F-###`; `sdd-implement`
+  appends repair verification links; only a verified `human` records fix
+  authorizations and signoffs; verification results belong in native test
+  reports or version-bound `EVD-###` evidence records. History is append-only and
+  holds no workflow run cursor.
 
 ## 2. Single UAT Expectation Contract and Test Promotion
 
@@ -216,6 +219,56 @@ verifies the recorded results.
 `remediate-rehearse` with `verify-deliverable` and `remediate-verify-deliverable`.
 A run paused under `2.0.0` finishes on its original pin or restarts. Existing
 `tasks.md` files with `[UAT]` tasks remain valid.
+
+### `VERIFIED`, `READY_FOR_REACCEPTANCE` and `ACCEPTED` validation (Accept)
+
+Accept outcomes also include `PAUSED` and `NEEDS_CLARIFICATION`. `check-state`
+requires, for `VERIFIED` and `READY_FOR_REACCEPTANCE`:
+
+- `product_version` of the fixed build, `domain_result.scope` (`object_id`,
+  `contract_revision`, non-empty `included`, optional `excluded` and
+  `contract_id`) and `human_decision_state: PENDING`.
+- `domain_result.required_verifications` items as for Deliver, plus optional
+  `finding_refs` (the `F-###` a test covers), `before_fix` (`report_id`,
+  `product_version` of the earlier build, `tests`, `comparable_conditions`),
+  `after_report_ids` and `regression`. `test_reports` entries may carry
+  `phase`: `BEFORE_FIX` (the failing run on the earlier build, which names its
+  own `product_version`) or `AFTER_FIX` (the default, bound to the fixed build).
+  A `BEFORE_FIX` report is refused in Deliver.
+- Every repaired `F-###` in `included` needs an automated, reproducible
+  regression that failed on the earlier build and passes on the fixed build.
+  One standard-entry run may cover several findings, and the native JUnit XML
+  alone is enough: no `EVD-###`, screenshot or per-finding report is required.
+  Manual-only, agent-dependent, missing, failed, skipped-without-pass,
+  conflicting, stale and wrong-version results are rejected.
+- `uat_progress` entries (`uat_id`, `status`, `product_version`) with status
+  `PENDING`, `FEEDBACK_PASSED`, `DEVIATION`, `DEFERRED`, `BLOCKED`,
+  `PENDING_REACCEPTANCE` or `ACCEPTED`. An `ACCEPTED` entry is bound to the build
+  it was confirmed on and never carries over to another build.
+
+`ACCEPTED` requires `human_decision_state` `APPROVED` or `PARTIAL_APPROVED` and
+a verified `ACCEPTANCE_SIGNOFF` whose target matches the exact product
+(`object_id`), `contract_id`, `product_version`, `contract_revision`, scope
+(`included` and `excluded`) and `scope.signoff_granularity` (`ITEM`, `BATCH` or
+`RELEASE`). It rejects an old version, a wrong contract, an excluded item, an
+`ITEM` or `BATCH` signoff presented as `RELEASE`, a `RELEASE` with unresolved
+deferred, blocked or remaining items, and `deliver_exit_satisfied: true`. A
+`RELEASE` signoff needs a `product_release` target, verdict `APPROVE` and no
+excluded item. `verify-authorization` accepts `--contract-id` and
+`--contract-revision` for this binding. A passing scenario needs no `F-###`,
+fix authorization or regression record.
+
+`acceptance.md` is append-only: Triage and a human append `scenario_progress`,
+Triage and Implement append `repair_verification_links`, only a human records
+`fix_authorization` and `acceptance_signoff`, deletion and
+`runtime_continuation_pointers` are forbidden (the engine owns the run cursor),
+and earlier versions and rounds stay in the history.
+
+**Compatibility**: Accept workflow `3.0.0` adds `prepare-acceptance`, the
+`acceptance-rounds` loop (present, collect, triage, repair, verify, re-accept),
+`evaluate-round`, `confirm-signoff` and `record-signoff`, and drops the single
+pass of `2.0.0`. A run paused under `2.0.0` finishes on its original pin or
+restarts.
 
 ## Refactor Work Package
 

@@ -39,7 +39,11 @@ arguments, never evaluate a string as a shell command.
      Read next even on nonzero exit or lost reply. Never replay a stale ID.
    - **gate** — Present the message, evidence and all options. Wait for a
      real human reply. When the gate reports `allow_text: true`, collect the text
-     requested in its message or the user's named rejection. If the gate
+     requested in its message or the user's named rejection. Pass that text as one
+     line without newlines or control characters. Never turn ordinary feedback,
+     silence or a passing automated result into an approval or signoff. When one
+     human message already states the decision and its exact scope, record that
+     decision in the same step instead of asking again. If the gate
      returns a `gate_id`, pass the answer for exactly that occurrence with
      `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`. Read the current gate again
      before asking or answering a later question. For a gate without `gate_id`,
@@ -51,7 +55,8 @@ arguments, never evaluate a string as a shell command.
    - **done** — Summarize results and evidence. **none** — Stop and report
      actual status, including rejection. Never retry a terminal run.
 
-4. Before yielding for permission, clarification, interruption, unknown results
-   or lack of progress, release the local binding if active. Respond
+4. Before yielding for permission, clarification, interruption, unknown results,
+   lack of progress or a human who needs time to test the product and report
+   later, release the local binding if active. Respond
    with `SDD_PAUSED`, reason, run ID and the exact next command. Never decide
    for the user, blindly repeat work or loop on a failed operation.

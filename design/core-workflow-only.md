@@ -285,7 +285,64 @@ and the existing regression checks still pass.
 
 Accept differs from the removed upstream `bugfix` workflow. It depends on no
 `bug` extension, slug directory or hook, and it adds no fix or test
-instruction. Code still changes only through Converge and Implement.
+instruction. Code still changes only through Converge and Implement, or through
+an authorized direct fix.
+
+### Structured human UAT (`accept` 3.0.0)
+
+Accept starts from one of two entries. `CONTRACT_UAT` checks the actual build
+(`product_version`), the approved contract revision (`vN`), the read-only
+`uat.md` and the applicable `prototype.html`, and lists the environment, safe
+entrypoint, roles, preconditions and safe sample data. It needs no Deliver
+history, `tasks.md` or complete engineering verification: the record states
+`engineering_verification_status` as it is, and a human signoff never claims the
+Deliver exit. A build and contract that do not match pause the affected
+scenarios instead of judging against the wrong baseline. `DIRECT_FEEDBACK`
+enters Triage without a reliable contract and keeps unknown expectations as
+`CLARIFY` or `DEFER`. It never infers a defect or edits code.
+
+- Scenarios are presented by user journey with the stable `UAT-###`, steps,
+  expected results, highlighted human judgment prompts and the reliable results
+  already available. The human can run one, a batch, all, or a self-selected
+  re-test.
+- Progress is appended to `acceptance.md` by product version, contract revision,
+  round and `UAT-###` (`PENDING`, `FEEDBACK_PASSED`, `DEVIATION`, `DEFERRED`,
+  `BLOCKED`, `PENDING_REACCEPTANCE`, `ACCEPTED`). A session can pause and resume
+  from the unfinished items. The engine owns the run cursor and `uat.md` stays
+  byte-identical.
+- Only a deviation is allocated an `F-###` linked to its `UAT-###`. Passing
+  scenarios need no finding, fix authorization or regression record, and an
+  unknown escape cause is recorded as `unknown`. Only items named in a human
+  `FIX_AUTHORIZATION` are repaired. A wider scope needs a new authorization.
+- `DIRECT_FIX` and `USE_TASKS` share one engineering standard: a deterministic
+  defect gets a regression test at the lowest applicable layer that fails before
+  the fix and passes after it from the standard test entry without an Agent.
+  Manual reproduction is diagnostic only. The affected real collaboration
+  boundary, UI rendering or deliverable usability is also checked, without
+  restarting Deliver.
+- Verification runs by impact scope and is traced by finding. One standard-entry
+  run on the fixed build can cover several findings, and valid native test or CI
+  output (`test_reports`) is reused instead of re-running per finding. An
+  unchanged resume reruns nothing valid. After a change only missing,
+  invalidated or failed checks and their downstream checks rerun.
+- After a verified repair the affected scenarios return for human
+  re-acceptance with the fixed version, the before and after regression
+  references and the impact scope. Earlier versions stay in the history and a
+  signoff is never copied to a new version. Several feedback and re-acceptance
+  rounds are allowed in one run.
+- With no deviation the run goes straight to the human conclusion. A single
+  message that explicitly states a signoff bound to a version and scope is
+  recorded once with its feedback. Ordinary feedback, silence, passing automation,
+  unresolved deferred items, or an `ITEM` or `BATCH` signoff never produce a
+  `RELEASE` `ACCEPTED`.
+
+`check-state` accepts `VERIFIED` and `READY_FOR_REACCEPTANCE` only when the
+target build passes the recorded standard-entry results (native `test_reports`
+alone or with `EVD-###`) and `human_decision_state` stays `PENDING`. It accepts
+`ACCEPTED` only for a verified human `ACCEPTANCE_SIGNOFF` that matches the exact
+product, contract, `product_version`, `contract_revision`, scope and
+`signoff_granularity`. Workflow `accept` 3.0.0 replaces the single-pass 2.0.0
+definition. A run paused under 2.0.0 finishes on its original pin or restarts.
 
 ## Vertical Skill independence and centralized orchestration
 

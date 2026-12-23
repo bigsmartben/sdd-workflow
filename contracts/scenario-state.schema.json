@@ -105,6 +105,11 @@
     },
     "human_decision": {
       "type": ["object", "null"]
+    },
+    "uat_progress": {
+      "type": "array",
+      "description": "Per-scenario Accept progress for the current build. A confirmation never carries over to another build.",
+      "items": {"$ref": "#/$defs/uatProgress"}
     }
   },
   "allOf": [
@@ -170,8 +175,95 @@
         }
       }
     }
+    ,
+    {
+      "if": {
+        "required": ["scenario", "domain_result"],
+        "properties": {
+          "scenario": {"const": "accept"},
+          "domain_result": {
+            "required": ["outcome"],
+            "properties": {"outcome": {"enum": ["VERIFIED", "READY_FOR_REACCEPTANCE"]}}
+          }
+        }
+      },
+      "then": {
+        "required": ["product_version", "human_decision_state"],
+        "properties": {
+          "product_version": {"type": "string", "pattern": "\\S"},
+          "human_decision_state": {"const": "PENDING"},
+          "domain_result": {
+            "required": ["scope", "required_verifications"],
+            "properties": {
+              "scope": {"$ref": "#/$defs/acceptScope"},
+              "required_verifications": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"$ref": "#/$defs/requiredVerification"}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["scenario", "domain_result"],
+        "properties": {
+          "scenario": {"const": "accept"},
+          "domain_result": {
+            "required": ["outcome"],
+            "properties": {"outcome": {"const": "ACCEPTED"}}
+          }
+        }
+      },
+      "then": {
+        "required": ["product_version", "human_decision_state", "human_decision"],
+        "properties": {
+          "product_version": {"type": "string", "pattern": "\\S"},
+          "human_decision_state": {"enum": ["APPROVED", "PARTIAL_APPROVED"]},
+          "human_decision": {"type": "object"},
+          "domain_result": {
+            "required": ["scope"],
+            "properties": {
+              "scope": {
+                "allOf": [{"$ref": "#/$defs/acceptScope"}],
+                "required": ["signoff_granularity"],
+                "properties": {"signoff_granularity": {"enum": ["ITEM", "BATCH", "RELEASE"]}}
+              },
+              "deliver_exit_satisfied": {"const": false}
+            }
+          }
+        }
+      }
+    }
   ],
   "$defs": {
+    "acceptScope": {
+      "type": "object",
+      "description": "Product, contract revision and items an Accept result or signoff covers.",
+      "required": ["object_id", "contract_revision", "included"],
+      "properties": {
+        "object_id": {"type": "string", "minLength": 1},
+        "contract_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+        "included": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "excluded": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "signoff_granularity": {"enum": ["ITEM", "BATCH", "RELEASE"]}
+      }
+    },
+    "uatProgress": {
+      "type": "object",
+      "required": ["uat_id", "status"],
+      "properties": {
+        "uat_id": {"type": "string", "pattern": "^UAT-[0-9]{3,}$"},
+        "status": {"enum": ["PENDING", "FEEDBACK_PASSED", "DEVIATION", "DEFERRED", "BLOCKED", "PENDING_REACCEPTANCE", "ACCEPTED"]},
+        "product_version": {"type": "string", "minLength": 1},
+        "finding_ids": {"type": "array", "items": {"type": "string", "pattern": "^F-[0-9]{3,}$"}},
+        "decision_id": {"type": "string", "pattern": "^DEC-[0-9]{3,}$"}
+      },
+      "additionalProperties": false
+    },
     "testReport": {
       "type": "object",
       "required": ["report_id", "path", "format", "digest", "product_version", "contract_revision", "entrypoint"],
@@ -182,7 +274,8 @@
         "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "product_version": {"type": "string", "minLength": 1},
         "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
-        "entrypoint": {"type": "string", "minLength": 1}
+        "entrypoint": {"type": "string", "minLength": 1},
+        "phase": {"enum": ["BEFORE_FIX", "AFTER_FIX"], "description": "Accept only: BEFORE_FIX records the failing run on the earlier build. Default AFTER_FIX."}
       },
       "additionalProperties": false
     },
@@ -195,7 +288,21 @@
         "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN_JUDGMENT"]},
         "tests": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "evidence_refs": {"type": "array", "items": {"type": "string", "pattern": "^EVD-[0-9]{3,}$"}},
-        "not_applicable_reason": {"type": "string", "minLength": 1}
+        "not_applicable_reason": {"type": "string", "minLength": 1},
+        "finding_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^F-[0-9]{3,}$"}},
+        "before_fix": {
+          "type": "object",
+          "required": ["report_id", "product_version", "comparable_conditions"],
+          "properties": {
+            "report_id": {"type": "string", "minLength": 1},
+            "product_version": {"type": "string", "minLength": 1},
+            "tests": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "comparable_conditions": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
+        "after_report_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "regression": {"type": "boolean"}
       },
       "additionalProperties": false
     }
@@ -204,7 +311,7 @@
     "explore": ["FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE", "BLOCKED", "NEEDS_DECISION", "NEEDS_EVIDENCE"],
     "specify": ["CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED", "NEEDS_DECISION", "BLOCKED"],
     "deliver": ["READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
-    "accept": ["VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "BLOCKED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
+    "accept": ["VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PARTIAL", "PAUSED", "BLOCKED", "NEEDS_CLARIFICATION", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION"],
     "refactor": ["REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"]
   },
   "additionalProperties": true

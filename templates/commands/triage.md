@@ -44,6 +44,14 @@ project acceptance directory) and isolated reproduction artifacts (scripts,
 logs, screenshots) under the matching `acceptance/` directory. Running the
 product, existing tests, or safe read-only checks with sample data is allowed.
 
+**`acceptance.md` is append-only**: add new sessions, rounds and UAT progress
+rows by product version, contract revision, round and `UAT-###`; never rewrite
+or delete earlier versions or rounds, never copy a human signoff from an older
+product version to a newer one, and never store a workflow run cursor in it.
+Allocate an `F-###` only for a real deviation and link it to the `UAT-###` it
+deviates from. A scenario that passed gets no `F-###`, fix authorization or
+regression record.
+
 **No prerequisite lock-in on Deliver runs or `tasks.md`**:
 
 - Acceptance triage MUST work even when `tasks.md` or historical Deliver runs do
@@ -147,8 +155,15 @@ For every reproducible `MISSING` or `DEFECT` candidate:
   confidence (`high`, `medium`, `low`) and **Escape Cause** ("why Deliver or
   prior verification missed it": e.g., untested edge state, missing UI check,
   incomplete regression fixture, task planning gap, false UAT evidence).
-- Describe minimal fix shape (no code edits here), touched files, risks, and a
-  regression check designed to fail before the fix and pass after.
+- Use `escape_cause: unknown` when Deliver history or verification evidence is
+  absent; never invent one.
+- Describe minimal fix shape (no code edits here), touched files, risks, and an
+  agent-independent automated regression test at the lowest applicable layer,
+  run from the project's standard test entry, that fails on the earlier build
+  and passes on the fixed build. Manual reproduction is diagnostic only and
+  never substitutes for required automation. Name the affected real
+  collaboration boundary, real UI rendering or deliverable usability check that
+  repair must also cover.
 
 ### 7. Prepare Decision & Next-Action Payloads
 
@@ -179,6 +194,8 @@ run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
 
 - Tested product version and applicable approved contract revision must match.
 - Missing `tasks.md` or Deliver history never blocks acceptance triage.
+- Without a reliable approved contract, keep expected behavior unknown
+  (`CLARIFY` or `DEFER`); never infer a defect or edit code.
 - Three dimensions remain separate (`NOT_REPRODUCED` != nature class;
   `SPEC_CONFORMING` != `FIX`).
 - Only verified human decisions authorize fixes (`DEC-###` `FIX_AUTHORIZATION`)
