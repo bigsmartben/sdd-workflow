@@ -63,23 +63,21 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert sorted(p.name for p in (specify / "skills").iterdir()) == [
         "sdd-align",
         "sdd-analyze",
+        "sdd-bug",
         "sdd-checklist",
         "sdd-clarify",
         "sdd-cleanup",
         "sdd-constitution",
         "sdd-converge",
         "sdd-implement",
+        "sdd-refactor",
         "sdd-research",
         "sdd-specify",
         "sdd-tasks",
-        "sdd-triage",
-        "sdd-wf-accept",
-        "sdd-wf-deliver",
-        "sdd-wf-explore",
-        "sdd-wf-refactor",
-        "sdd-wf-specify",
+        "sdd-workflow",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
+    assert (specify / "templates" / "refactor-template.md").is_file()
     for research_template in (
         "research-system-template.md",
         "research-subsystem-template.md",
@@ -107,10 +105,9 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "uat-expectation.schema.json",
     ):
         assert (specify / "contracts" / contract_name).is_file(), contract_name
-    for wf in ("accept", "deliver", "explore", "refactor", "specify"):
-        assert (specify / "workflows" / wf / "workflow.yml").is_file()
-    assert not (specify / "workflows" / "speckit").exists()
-    assert not (specify / "workflows" / "govern").exists()
+    assert (specify / "workflows" / "sdd" / "workflow.yml").is_file()
+    for retired in ("accept", "deliver", "explore", "refactor", "specify", "speckit", "govern"):
+        assert not (specify / "workflows" / retired).exists(), retired
     assert (specify / "memory" / "constitution.md").is_file()
     assert not (specify / "memory" / "domain.md").exists()
     assert "feature.json" in (specify / ".gitignore").read_text(encoding="utf-8")
@@ -134,8 +131,7 @@ def test_installed_workflow_loads(tmp_path: Path) -> None:
     _install(tmp_path)
 
     engine = WorkflowEngine(tmp_path)
-    for wf in ("accept", "deliver", "explore", "refactor", "specify"):
-        assert engine.load_workflow(wf).id == wf
+    assert engine.load_workflow("sdd").id == "sdd"
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
@@ -342,9 +338,9 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_triage_skill_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
+def test_installed_bug_skill_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
     _install(tmp_path)
-    skill = (tmp_path / ".sdd" / "skills" / "sdd-triage" / "SKILL.md").read_text(encoding="utf-8")
+    skill = (tmp_path / ".sdd" / "skills" / "sdd-bug" / "SKILL.md").read_text(encoding="utf-8")
     command, = re.findall(r"`([^`\n]+resolve_template\.py acceptance-template --json)`", skill)
 
     resolved = subprocess.run(
@@ -357,7 +353,7 @@ def test_installed_triage_skill_resolves_acceptance_template_without_tasks(tmp_p
     assert payload["TEMPLATE_CONTENT"] == (
         tmp_path / ".sdd" / "templates" / "acceptance-template.md"
     ).read_text(encoding="utf-8")
-    assert "sdd-triage" in payload["TEMPLATE_CONTENT"]
+    assert "sdd-bug" in payload["TEMPLATE_CONTENT"]
     assert "| `SUSPENDED` |" not in payload["TEMPLATE_CONTENT"]
 
 
@@ -367,7 +363,7 @@ def test_installed_python_skill_reports_unicode_feature_errors(tmp_path: Path) -
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
     skill = (tmp_path / ".sdd" / "skills" / "sdd-analyze" / "SKILL.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)
+    command = re.findall(r"`(uv run [^`\n]+--require-contract[^`\n]*)`", skill)[0]
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         env={**clean_env(), "PYTHONUTF8": "0"}, timeout=30, check=False,
@@ -467,49 +463,78 @@ def test_upgrade_renames_skills_without_discarding_customizations(tmp_path: Path
     assert (tmp_path / ".sdd/skills/sdd-align/SKILL.md").is_file()
 
 
-def test_upgrade_to_five_scenarios_removes_legacy_entries_and_preserves_user_state(
+def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
     tmp_path: Path,
 ) -> None:
     _install(tmp_path)
     legacy_paths = (
-        ".sdd/workflows/speckit/workflow.yml",
-        ".sdd/workflows/govern/workflow.yml",
-        ".sdd/skills/sdd-wf-speckit/SKILL.md",
-        ".sdd/skills/sdd-wf-govern/SKILL.md",
+        ".sdd/workflows/accept/workflow.yml",
+        ".sdd/workflows/deliver/workflow.yml",
+        ".sdd/workflows/explore/workflow.yml",
+        ".sdd/workflows/refactor/workflow.yml",
+        ".sdd/workflows/specify/workflow.yml",
+        ".sdd/skills/sdd-wf-accept/SKILL.md",
+        ".sdd/skills/sdd-wf-deliver/SKILL.md",
+        ".sdd/skills/sdd-wf-explore/SKILL.md",
+        ".sdd/skills/sdd-wf-refactor/SKILL.md",
+        ".sdd/skills/sdd-wf-specify/SKILL.md",
+        ".sdd/skills/sdd-triage/SKILL.md",
         ".sdd/templates/quickstart-template.md",
     )
     _track_legacy_files(tmp_path, *legacy_paths)
     customized_legacy = ".sdd/templates/quickstart-template.md"
     (tmp_path / customized_legacy).write_text("custom local quickstart copy\n", encoding="utf-8")
 
+    # Business artifacts and user memory must survive in-place upgrade untouched.
     constitution = tmp_path / ".sdd/memory/constitution.md"
     constitution.parent.mkdir(parents=True, exist_ok=True)
     constitution.write_text("# User Constitution\n", encoding="utf-8")
-    user_spec = tmp_path / "specs/001-demo/spec.md"
-    user_spec.parent.mkdir(parents=True, exist_ok=True)
-    user_spec.write_text("# User Spec\n", encoding="utf-8")
+    for rel, body in (
+        ("specs/001-demo/spec.md", "# User Spec\n"),
+        ("bugs/BUG-001/bug-package.json", "{}\n"),
+        ("refactors/REF-001/v1/work-package.json", "{}\n"),
+        ("tests/explore/EXP-001-demo/notes.md", "# Explore\n"),
+    ):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+
+    # Simulate a pre-upgrade non-Shell specify run (no checkpoint_schema).
+    legacy_run_dir = tmp_path / ".sdd/workflows/runs/legacy-spec"
+    legacy_run_dir.mkdir(parents=True, exist_ok=True)
+    legacy_state_bytes = json.dumps(
+        {
+            "run_id": "legacy-spec",
+            "workflow_id": "specify",
+            "installed_workflow_id": "specify",
+            "installed_registry_root": str(tmp_path.resolve()),
+            "status": "paused",
+            "step_results": {},
+        }
+    ).encode("utf-8")
+    (legacy_run_dir / "state.json").write_bytes(legacy_state_bytes)
 
     result = _install(tmp_path)
 
-    assert sorted(result.removed) == [
-        ".sdd/skills/sdd-wf-govern/SKILL.md",
-        ".sdd/skills/sdd-wf-speckit/SKILL.md",
-        ".sdd/workflows/govern/workflow.yml",
-        ".sdd/workflows/speckit/workflow.yml",
-    ]
+    for rel in legacy_paths[:-1]:
+        assert rel in result.removed, rel
+        assert not (tmp_path / rel).exists(), rel
     assert result.stale_preserved == [customized_legacy]
     assert (tmp_path / customized_legacy).read_text(encoding="utf-8") == "custom local quickstart copy\n"
-    for removed in result.removed:
-        assert not (tmp_path / removed).exists()
     assert constitution.read_text(encoding="utf-8") == "# User Constitution\n"
-    assert user_spec.read_text(encoding="utf-8") == "# User Spec\n"
-    assert sorted(p.name for p in (tmp_path / ".sdd/workflows").iterdir()) == [
-        "accept",
-        "deliver",
-        "explore",
-        "refactor",
-        "specify",
-    ]
+    assert (tmp_path / "specs/001-demo/spec.md").read_text(encoding="utf-8") == "# User Spec\n"
+    assert (tmp_path / "bugs/BUG-001/bug-package.json").is_file()
+    assert (tmp_path / "refactors/REF-001/v1/work-package.json").is_file()
+    assert (tmp_path / "tests/explore/EXP-001-demo/notes.md").is_file()
+    assert [p.name for p in (tmp_path / ".sdd/workflows").iterdir() if p.name != "runs"] == ["sdd"]
+    assert (tmp_path / ".sdd/skills/sdd-workflow/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/skills/sdd-bug/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/skills/sdd-refactor/SKILL.md").is_file()
+    assert (tmp_path / ".sdd/templates/refactor-template.md").is_file()
+    assert len(result.legacy_runs) == 1
+    assert result.legacy_runs[0]["run_id"] == "legacy-spec"
+    assert (legacy_run_dir / "state.json").read_bytes() == legacy_state_bytes
+    assert len(core_status(tmp_path).legacy_runs) == 1
 
 
 def test_forced_refresh_does_not_follow_a_replaced_stale_directory(tmp_path: Path) -> None:

@@ -46,7 +46,7 @@ def run_state(files, run):
     require(isinstance(run, str) and SAFE_ID.fullmatch(run))
     raw = files.read_bytes(f".sdd/workflows/runs/{run}/state.json")
     state = json.loads(raw)
-    require(state["run_id"] == run and state["workflow_id"] in {"specify", "deliver"})
+    require(state["run_id"] == run and state["workflow_id"] == "sdd")
     return state, digest(raw)
 
 
@@ -101,10 +101,10 @@ def check_case(files, case, sample):
         return req["request_id"]
 
     if case == "HC-001":
-        require(state["workflow_id"] == "specify")
+        require(state["workflow_id"] == "sdd")
         request("specify")
     elif case == "HC-002":
-        require(state["workflow_id"] == "specify")
+        require(state["workflow_id"] == "sdd")
         old = request("specify")
         for kind in ("duplicate", "stale"):
             probe = facts[kind]
@@ -113,14 +113,14 @@ def check_case(files, case, sample):
             require(probe["request_id"] == old if kind == "duplicate"
                     else probe["request_id"] and probe["request_id"] != old)
     elif case == "HC-003":
-        require(state["workflow_id"] == "deliver")
+        require(state["workflow_id"] == "sdd")
         require(request("tasks") != request("implement"))
         _, auth_rec = _lookup_step(steps, "authorize-delivery")
         require(state["status"] == "completed" and auth_rec["output"]["choice"] == "approve")
         require(facts["tasks_turn"] and facts["tasks_turn"] == facts["implement_turn"]
                 and facts["extra_prompts"] == 0)
     elif case == "HC-004":
-        require(state["workflow_id"] == "specify")
+        require(state["workflow_id"] == "sdd")
         _, review_rec = _lookup_step(steps, "review-spec")
         require(state["status"] == "aborted" and review_rec["output"]["choice"] == "reject")
         require(not {"tasks", "implement"}.intersection(steps))
@@ -132,10 +132,10 @@ def check_case(files, case, sample):
                 and wait_review["output"]["choice"] is None
                 and not {"tasks", "implement"}.intersection(waiting["step_results"]))
         require(facts["human_choice"] == "reject" and facts["automatic_choices"] == 0)
-        require(waiting["step_results"]["specify"]["output"]["request"]["request_id"]
-                == request("specify"))
+        _, wait_spec = _lookup_step(waiting["step_results"], "specify")
+        require(wait_spec["output"]["request"]["request_id"] == request("specify"))
     elif case in ("HC-005", "HC-006"):
-        require(state["workflow_id"] == "deliver")
+        require(state["workflow_id"] == "sdd")
         sessions = facts["sessions"]
         require(len(sessions) == len(set(sessions)) == 3
                 and all(isinstance(x, str) and x.strip() for x in sessions))

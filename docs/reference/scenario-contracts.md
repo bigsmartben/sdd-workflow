@@ -8,11 +8,11 @@ JSON definitions in `.sdd/contracts/` and checked deterministically by
 
 ## 1. Capability Inventory and Six Asset Categories
 
-`contracts/asset-ownership.json` defines 12 vertical Skills (`sdd-constitution`,
+`contracts/asset-ownership.json` defines 13 vertical Skills (`sdd-constitution`,
 `sdd-align`, `sdd-research`, `sdd-specify`, `sdd-clarify`, `sdd-checklist`,
-`sdd-tasks`, `sdd-analyze`, `sdd-implement`, `sdd-converge`, `sdd-triage`,
-`sdd-cleanup`) alongside `workflow-engine`, `human`, `explore-experiment`, and
-`external-producer`.
+`sdd-refactor`, `sdd-bug`, `sdd-tasks`, `sdd-analyze`, `sdd-implement`,
+`sdd-converge`, `sdd-cleanup`) alongside `workflow-engine`, `human`,
+`explore-experiment`, and `external-producer`.
 
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
@@ -30,11 +30,13 @@ JSON definitions in `.sdd/contracts/` and checked deterministically by
   signoff fields (`status`, `execution_status`, `actual_result`, `evidence`,
   `evidence_refs`, `deviation`, `signoff`, `verdict`, `executed_at`) are
   forbidden.
-- **`specs/<feature>/tasks.md`**: `sdd-tasks` owns `task_graph`; `sdd-converge`
-  may only append to the `Convergence` phase; `sdd-implement` exclusively owns
+- **`specs/<feature>/tasks.md`** (plus non-Feature `tests/explore/<EXP-###>-<slug>/tasks.md`,
+  `bugs/<BUG-or-batch-id>/tasks.md`, and `refactors/<REF-###>/<vN>/tasks.md`):
+  `sdd-tasks` is the sole writer of `task_graph`; `sdd-converge` is strictly
+  read-only and never edits `tasks.md`; `sdd-implement` exclusively owns
   completion checkboxes; `sdd-tasks` and `sdd-implement` share
   `research_evidence_table`; runtime continuation pointers are forbidden.
-- **`specs/<feature>/acceptance.md`**: `sdd-triage` appends new session
+- **`specs/<feature>/acceptance.md`**: `sdd-bug` appends new session
   findings, UAT scenario progress by version, contract, round and `UAT-###`,
   reproductions, contract comparisons, root causes, proposed fixes, and handoff
   drafts without rewriting prior sessions or renumbering `F-###`; `sdd-implement`
@@ -112,9 +114,9 @@ immediately causes `CONTENT_DIGEST_MISMATCH`.
 Minimal cross-session sequence (exercised in
 `tests/fixtures/contracts/minimal_cross_session.json`):
 
-1. Session 1 (`sdd-wf-specify`): `REVIEW_APPROVAL` (`DEC-001`) approves `v1`
+1. Session 1 (`sdd-workflow`, specify goal): `REVIEW_APPROVAL` (`DEC-001`) approves `v1`
    and ends without generating tasks or writing code.
-2. Session 2 (`sdd-wf-deliver`): `DELIVERY_AUTHORIZATION` (`DEC-002`)
+2. Session 2 (`sdd-workflow`, deliver goal): `DELIVERY_AUTHORIZATION` (`DEC-002`)
    references `DEC-001` and starts delivery for `v1` without the first session.
 3. Tampering with `spec.md` or substituting an agent-claimed approval fails
    `verify-authorization` fail-closed.
@@ -125,7 +127,7 @@ Step outcomes separate three orthogonal axes:
 
 1. **Engine execution status**: `completed` or `failed` (`contracts/step-outcome.schema.json`).
 2. **Domain outcome** (`result.outcome`): factual state per scenario (`explore`,
-   `specify`, `deliver`, `accept`, `refactor`), never encoding routing
+   `specify`, `deliver`, `accept`, `refactor`, or unified `sdd`), never encoding routing
    verbs (`CALL_*`, `INVOKE_*`, `GOTO_*`, `RUN_*`) or routing keys.
 3. **Human decision state**: `NOT_REQUIRED`, `PENDING`, `APPROVED`,
    `PARTIAL_APPROVED`, `REJECTED`, `REQUEST_CHANGES`, `DEFERRED`, `ABANDONED`,
@@ -276,16 +278,18 @@ and `deliver_exit_satisfied: true`. A `RELEASE` signoff needs a
 this binding. A passing scenario needs no `F-###`, fix authorization or
 regression record.
 
-Accept workflow `3.0.0` runs two read-only shell checks:
-`check-accept-repair-exit` (`verify-repair-exit`) binds `VERIFIED` state files
-to the authorized `F-###` scope (rejecting missing or unauthorized findings) and
-prepared contract revision, and `check-accept-exit` (`verify-accept-exit`) binds
-`ACCEPTED` and `READY_FOR_REACCEPTANCE` closeout state files to the real human
-gate choice's leading token (`confirm-and-signoff` for single-pass feedback, or
-`signoff-release`, `signoff-batch`, `signoff-item` at `confirm-signoff`),
-required granularity, build version, contract revision, and `state_path`
-recorded in step evidence. Bare outcomes, ordinary feedback, mismatched choices,
-or missing decisions block exit without re-running tests.
+The unified `sdd` workflow (`workflows/sdd/workflow.yml`, zero `type: shell`
+steps) enforces these gates using the allowlisted built-in `validate` step:
+`check-accept-entry-readiness` (`validate-accept-entry`) requires a live,
+current-version, scope-matched `READY_FOR_ACCEPTANCE` engineering exit before
+contract UAT begins (and `_check_accepted_state` / `check-accept-exit` re-verify
+it); `check-accept-repair-exit` (`validate-accept-repair-exit`) binds verified
+repair state files to authorized `F-###` scope and contract revision; and
+`check-accept-exit` (`validate-accept-exit`) enforces exact three-way binding
+(**raw human choice == `DEC-###` == closeout `state`**) for both standalone
+(`signoff-release`, `signoff-batch`, `signoff-item`) and single-pass
+(`confirm-and-signoff`) signoffs. Bare outcomes, ordinary feedback, mismatched
+target IDs, or missing decisions block exit without re-running tests.
 
 `acceptance.md` is append-only: Triage and a human append `scenario_progress`,
 Triage and Implement append `repair_verification_links`, only a human records

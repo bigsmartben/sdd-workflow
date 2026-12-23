@@ -197,7 +197,17 @@ def render_workflow_entry(
             or key not in definition.inputs or definition.inputs[key].get("type") != "string"
             or definition.inputs[key].get("required") is not True):
         raise ValueError(f"{workflow_id}: entry_input must name a required string input")
-    name = f"sdd-wf-{workflow_id}"
+    entry_skill = definition.data["workflow"].get("entry_skill")
+    if workflow_id == "sdd":
+        if key != "goal":
+            raise ValueError("sdd: entry_input must be 'goal'")
+        if entry_skill != "sdd-workflow":
+            raise ValueError("sdd: entry_skill must be 'sdd-workflow'")
+    if not isinstance(entry_skill, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", entry_skill):
+        raise ValueError(f"{workflow_id}: entry_skill must be a lowercase Skill identifier")
+    if entry_skill.startswith("sdd-wf-"):
+        raise ValueError(f"{workflow_id}: retired entry Skill prefix 'sdd-wf-' is not allowed")
+    name = entry_skill
     description = definition.description
     if len(name) > 64 or not isinstance(description, str) or not 1 <= len(description.strip()) <= 1024:
         raise ValueError(f"{workflow_id}: invalid Skill name or description")

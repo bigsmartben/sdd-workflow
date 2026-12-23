@@ -20,16 +20,17 @@ COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_SKILLS = {
     "sdd-align",
     "sdd-analyze",
+    "sdd-bug",
     "sdd-checklist",
     "sdd-clarify",
     "sdd-cleanup",
     "sdd-constitution",
     "sdd-converge",
     "sdd-implement",
+    "sdd-refactor",
     "sdd-research",
     "sdd-specify",
     "sdd-tasks",
-    "sdd-triage",
 }
 
 
@@ -144,7 +145,7 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
     assert "`TASKS_READY`" in tasks and "`EVIDENCE_REUSED`" in tasks
     implement = skill("implement")
     assert "sdd-tasks" in implement and "sdd-research" in implement
-    assert "never auto-select a BUILD or UAT" in implement
+    assert "explicit" in implement.lower() and "EMPTY_TASK_SELECTION" in implement
     assert "original selection" in implement and "resume" in implement
     assert "`NEEDS_PREREQUISITES`" in implement and "`NEEDS_EVIDENCE`" in implement
     research = skill("research")
@@ -160,10 +161,10 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
             assert forbidden.lower() not in rendered_text.lower()
 
 
-def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None:
-    rendered = render_skill(COMMANDS_DIR / "triage.md", version="1.0.0")
+def test_bug_skill_is_read_only_and_classifies_against_the_contract() -> None:
+    rendered = render_skill(COMMANDS_DIR / "bug.md", version="1.0.0")
     text = " ".join(rendered.content.split())
-    assert rendered.name == "sdd-triage"
+    assert rendered.name == "sdd-bug"
     assert "resolve_template.py acceptance-template --json" in text
     for label in (
         "`MISSING`",
@@ -183,40 +184,47 @@ def test_triage_skill_is_read_only_and_classifies_against_the_contract() -> None
     ):
         assert label in text
     assert "| `SUSPENDED` |" not in rendered.content
-    assert "READ-ONLY FOR BUSINESS CODE AND CONTRACT" in text
-    assert "Reproduce before assigning" in text or "Reproduce safely" in text
-    assert "false UAT evidence" in text
-    assert "Escape Cause" in rendered.content
-    assert "sdd-wf-specify" in text
+    assert "bug-package.json" in text
     assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
     assert "## Handoffs" not in rendered.content
     assert "__SPECKIT_COMMAND_" not in rendered.content
 
 
-@pytest.mark.parametrize("key", ["absent", "other_input", "../spec", None, []])
+@pytest.mark.parametrize("key", ["absent", "other_input", "../goal", None, []])
 def test_entry_rejects_invalid_input_and_mismatched_id(key):
     from specify_cli.core.render import render_workflow_entry
 
     root = _repo_root() / "workflows"
-    raw = yaml.safe_load((root / "deliver/workflow.yml").read_text("utf-8"))
+    raw = yaml.safe_load((root / "sdd/workflow.yml").read_text("utf-8"))
     raw["workflow"]["entry_input"] = key
     with pytest.raises(ValueError, match="entry_input"):
-        render_workflow_entry("deliver", yaml.safe_dump(raw), "", None)
+        render_workflow_entry("sdd", yaml.safe_dump(raw), "", None)
+    raw["workflow"]["entry_input"] = "goal"
     with pytest.raises(ValueError, match="mismatched"):
         render_workflow_entry("other", yaml.safe_dump(raw), "", None)
 
 
-def test_entry_uses_metadata_without_copying_steps():
+def test_entry_uses_metadata_and_rejects_retired_prefix():
     from specify_cli.core.render import render_workflow_entry
 
     root = _repo_root() / "workflows"
-    raw = yaml.safe_load((root / "deliver/workflow.yml").read_text("utf-8"))
+    raw = yaml.safe_load((root / "sdd/workflow.yml").read_text("utf-8"))
     template = (root / "entry.md").read_text("utf-8")
-    entry = render_workflow_entry("deliver", yaml.safe_dump(raw), template, "1")
+    entry = render_workflow_entry("sdd", yaml.safe_dump(raw), template, "1")
     metadata, body = split_frontmatter(entry.content)
-    assert metadata["name"] == "sdd-wf-deliver"
+    assert metadata["name"] == "sdd-workflow"
     assert metadata["description"] == raw["workflow"]["description"]
-    assert 'workflow run deliver --input "spec=<goal>"' in body
+    assert 'workflow run sdd --input "goal=<goal>"' in body
     assert "authorize-delivery" not in body and "speckit.tasks" not in body
     raw["steps"] = raw["steps"][:1]
-    assert render_workflow_entry("deliver", yaml.safe_dump(raw), template, "1") == entry
+    assert render_workflow_entry("sdd", yaml.safe_dump(raw), template, "1") == entry
+
+    raw_retired = yaml.safe_load((root / "sdd/workflow.yml").read_text("utf-8"))
+    raw_retired["workflow"]["entry_skill"] = "sdd-wf-deliver"
+    with pytest.raises(ValueError, match="sdd-workflow"):
+        render_workflow_entry("sdd", yaml.safe_dump(raw_retired), template, "1")
+    raw_other = yaml.safe_load((root / "sdd/workflow.yml").read_text("utf-8"))
+    raw_other["workflow"]["id"] = "custom"
+    raw_other["workflow"]["entry_skill"] = "sdd-wf-custom"
+    with pytest.raises(ValueError, match="sdd-wf-"):
+        render_workflow_entry("custom", yaml.safe_dump(raw_other), template, "1")

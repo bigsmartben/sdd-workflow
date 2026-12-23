@@ -10,10 +10,14 @@ from . import _commands as cli
 def next_action(state: Any) -> dict[str, Any]:
     """What a Harness must do next to advance *state*."""
     from ._recovery import assess_orphaned_run, is_run_active
+    from .engine import is_resumable_checkpoint, legacy_checkpoint_error
     from .handoff import pending_request
 
     status = state.status.value
     action: dict[str, Any] = {"run_id": state.run_id, "status": status}
+    if not is_resumable_checkpoint(state):
+        action.update(type="none", legacy=True, error=legacy_checkpoint_error(state))
+        return action
     request = pending_request(state)
     gate = cli._gate_outcome(state) if status == "paused" else None
     if request is not None:
@@ -64,6 +68,9 @@ def workflow_next(
     err = cli._error_console(json_output)
     try:
         state = cli._load_run_state(run_id, project_root)
+        from .engine import assert_resumable_checkpoint
+
+        assert_resumable_checkpoint(state)
     except ValueError as exc:
         err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
         raise cli.typer.Exit(1)

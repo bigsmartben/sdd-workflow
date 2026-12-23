@@ -65,7 +65,8 @@ def test_core_uses_sdd_without_accessing_old_project_directory(
 
     workflows = runner.invoke(app, ["workflow", "list"])
     assert workflows.exit_code == 0, workflows.output
-    assert "deliver" in workflows.output
+    assert "sdd" in workflows.output
+    assert "deliver" not in workflows.output
     assert "speckit" not in workflows.output
 
     removed = runner.invoke(app, ["core", "uninstall", "--json"])

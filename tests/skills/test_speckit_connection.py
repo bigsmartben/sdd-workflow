@@ -37,7 +37,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
                       "--probe", "--lab", str(tmp_path))
 
     token = guard("key", "test")["key"]
-    start = workflow("run", "deliver", "--input", "spec=smoke")
+    start = workflow("run", "sdd", "--input", "goal=smoke")
     run = start["run_id"]
     state = tmp_path / ".sdd/workflows/runs" / run / "state.json"
 
@@ -65,35 +65,61 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
     check_stop(start["request"])
-    inv = complete(start["request"], "--result", json.dumps(exit_fx["auth"]))["request"]
+    auth_req = complete(start["request"], "--result", '{"outcome":"DELIVER","context_kind":"feature"}')["request"]
+    inv = complete(auth_req, "--result", json.dumps(exit_fx["auth"]))["request"]
     complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     tasks = workflow("next", run)["request"]
     assert tasks["skill"] == "sdd-tasks"
     bind()
     check_stop(tasks)
-    implement = complete(tasks, "--result", '{"outcome":"TASKS_READY"}')["request"]
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
+    tasks_path = tmp_path / tasks_rel
+    tasks_path.parent.mkdir(parents=True, exist_ok=True)
+    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    assign_req = complete(tasks, "--result", '{"outcome":"TASKS_READY"}')["request"]
+    implement = complete(assign_req, "--result", json.dumps({
+        "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
+        "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "DELIVER",
+    }))["request"]
     assert implement["skill"] == "sdd-implement"
     check_stop(implement)
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    verify = complete(implement, "--result", '{"outcome":"COMPLETE"}')["request"]
-    assert verify["step_id"] == "verify-deliverable"
+    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    evd_rel = "specs/001-wrong-char-retry/v1/EVD-701.json"
+    (tmp_path / evd_rel).write_text(json.dumps({
+        "schema_version": "1.0", "evidence_id": "EVD-701", "evidence_kind": "REGRESSION_CHECK",
+        "subject": {"object_kind": "task", "object_id": "T001", "target_refs": ["FR-001", "T001"]},
+        "version_binding": {"product_version": {"version_id": "1.0.0"}, "contract_ref": None, "source_digests": {}},
+        "environment": {"os": "Windows 11", "runtime": "Python 3.14", "deployment_target": "local", "data_profile": "synthetic", "contains_sensitive_data": False},
+        "input": {"summary": "fixture", "sample_refs": [], "parameters": {}},
+        "method": {"kind": "automated_test", "command_or_steps": "pytest", "reproducible": True},
+        "recorded_at": "2026-12-23T00:00:00Z", "execution_status": "PASSED",
+        "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+    }), encoding="utf-8")
+    verify = complete(implement, "--result", json.dumps({
+        "outcome": "COMPLETE", "completed_tasks": ["T001"],
+        "product_version": "1.0.0", "evidence_records": [evd_rel],
+    }))["request"]
+    assert verify["step_id"].split(":")[-1] == "verify-deliverable"
     converge = complete(verify, "--result", json.dumps(exit_fx["deliverable"]))["request"]
     assert converge["skill"] == "sdd-converge"
     handoff = complete(converge, "--result", json.dumps(exit_fx["converge"]))["request"]
-    assert handoff["step_id"] == "handoff-acceptance"
-    assert workflow(
+    assert handoff["step_id"].split(":")[-1] == "handoff-acceptance"
+    eval_req = workflow(
         "complete", run, "--request", handoff["request_id"], "--status", "completed",
         "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]),
-    )["status"] == "completed"
+    )["request"]
+    assert complete(eval_req, "--result", '{"outcome":"READY_FOR_ACCEPTANCE","round":1,"progress":{"step":"done"}}')["status"] == "completed"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 
-    rejected = workflow("run", "specify", "--input", "spec=decline")
+    rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
-    scoped = complete(rejected["request"], "--result", '{"outcome":"SCOPED"}')["request"]
-    consistency = complete(scoped, "--result", '{"outcome":"DRAFT_READY"}')["request"]
+    spec_req = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["request"]
+    consistency = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
     gate = complete(consistency, "--result", '{"outcome":"READY_FOR_REVIEW"}')["gate"]
     bind()
     assert workflow("resume", run, "--gate-response", f"{gate['gate_id']}=reject",

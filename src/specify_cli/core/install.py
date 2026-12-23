@@ -45,6 +45,20 @@ connection/
 workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
+RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
+RETIRED_SKILL_NAMES = frozenset(
+    {
+        "sdd-triage",
+        "sdd-wf-accept",
+        "sdd-wf-deliver",
+        "sdd-wf-explore",
+        "sdd-wf-refactor",
+        "sdd-wf-specify",
+    }
+)
+REQUIRED_WORKFLOW_ID = "sdd"
+REQUIRED_ENTRY_SKILL = "sdd-workflow"
+_CURRENT_CHECKPOINT_SCHEMA = 2
 
 
 class CoreInstallError(Exception):
@@ -80,6 +94,7 @@ class CoreInstallResult:
     skipped: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     stale_preserved: list[str] = field(default_factory=list)
+    legacy_runs: list[dict[str, str]] = field(default_factory=list)
     constitution_created: bool = False
 
 
@@ -93,6 +108,7 @@ class CoreStatus:
     tracked: int = 0
     modified: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    legacy_runs: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -166,33 +182,33 @@ def plan_core_files(
 
         skills = render_skills(assets.commands, version=version)
         names = {skill.name for skill in skills}
+        retired_skills = sorted(RETIRED_SKILL_NAMES & names)
+        if retired_skills:
+            raise ValueError(f"Retired Skill(s) must not be shipped: {', '.join(retired_skills)}")
         with FileHelper(assets.workflows) as workflows:
             template = read_template_text(workflows, "entry.md")
             directories = workflows.iterdir(".", select=lambda name: not name.startswith("."))
+            found_workflows: set[str] = set()
             for directory in sorted(directories):
                 if not stat.S_ISDIR(workflows.stat(directory).st_mode):
                     continue
-                workflow = f"{directory.name}/workflow.yml"
+                wf_id = directory.name
+                if wf_id in RETIRED_BUNDLED_WORKFLOW_IDS:
+                    raise ValueError(f"Retired bundled workflow must not be shipped: {wf_id}")
+                if wf_id != REQUIRED_WORKFLOW_ID:
+                    raise ValueError(f"Unexpected bundled workflow directory: {wf_id}")
+                workflow = f"{wf_id}/workflow.yml"
                 data = workflows.read_bytes(workflow)
-                entry = render_workflow_entry(directory.name, data.decode("utf-8"), template, version)
+                entry = render_workflow_entry(wf_id, data.decode("utf-8"), template, version)
                 if entry.name in names:
                     raise ValueError(f"Duplicate Skill name: {entry.name}")
                 names.add(entry.name)
+                found_workflows.add(wf_id)
                 skills.append(entry)
                 planned.append(PlannedFile(f".sdd/workflows/{workflow}", data))
-            required_workflows = frozenset(
-                {
-                    "sdd-wf-accept",
-                    "sdd-wf-deliver",
-                    "sdd-wf-explore",
-                    "sdd-wf-refactor",
-                    "sdd-wf-specify",
-                }
-            )
-            missing_workflows = sorted(required_workflows - names)
-            if missing_workflows:
+            if found_workflows != {REQUIRED_WORKFLOW_ID} or REQUIRED_ENTRY_SKILL not in names:
                 raise ValueError(
-                    f"Missing bundled workflow entries: {', '.join(missing_workflows)}"
+                    f"Bundled workflows must ship strictly '{REQUIRED_WORKFLOW_ID}' -> '{REQUIRED_ENTRY_SKILL}'"
                 )
     except (OSError, ValueError) as exc:
         raise CoreInstallError(str(exc)) from exc
@@ -312,6 +328,46 @@ def core_install(
     return result
 
 
+def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
+    """Inspect .sdd/workflows/runs/*/state.json read-only for pre-upgrade runs."""
+    runs_rel = Path(".sdd/workflows/runs")
+    try:
+        if not stat.S_ISDIR(files.stat(runs_rel).st_mode):
+            return []
+        entries = sorted(files.iterdir(runs_rel, select=lambda name: not name.startswith(".")))
+    except (FileNotFoundError, FileHelperError, NotADirectoryError):
+        return []
+    legacy: list[dict[str, str]] = []
+    for entry in entries:
+        state_rel = entry / "state.json"
+        try:
+            if not stat.S_ISREG(files.stat(state_rel).st_mode):
+                continue
+            data = json.loads(files.read_bytes(state_rel).decode("utf-8"))
+        except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        raw_schema = data.get("checkpoint_schema")
+        schema = raw_schema if isinstance(raw_schema, int) and not isinstance(raw_schema, bool) else 1
+        installed_wf = data.get("installed_workflow_id")
+        reasons: list[str] = []
+        if schema != _CURRENT_CHECKPOINT_SCHEMA:
+            reasons.append(f"checkpoint_schema={schema} (requires {_CURRENT_CHECKPOINT_SCHEMA})")
+        if isinstance(installed_wf, str) and installed_wf in RETIRED_BUNDLED_WORKFLOW_IDS:
+            reasons.append(f"retired bundled workflow {installed_wf!r}")
+        if reasons:
+            legacy.append(
+                {
+                    "run_id": str(data.get("run_id") or entry.name),
+                    "workflow_id": str(data.get("workflow_id") or installed_wf or ""),
+                    "status": str(data.get("status") or "unknown"),
+                    "reason": "; ".join(reasons),
+                }
+            )
+    return legacy
+
+
 def _install_files(
     files: FileHelper, planned: list[PlannedFile], result: CoreInstallResult, *, force: bool,
 ) -> None:
@@ -384,6 +440,7 @@ def _install_files(
         manifest.remove(rel)
 
     manifest.save()
+    result.legacy_runs = _find_legacy_runs(files)
     result.constitution_created = _ensure_constitution(files)
     _write_core_state(
         files,
@@ -423,6 +480,7 @@ def core_status(project_root: Path) -> CoreStatus:
                     status.missing.append(rel)
                 except (OSError, FileHelperError):
                     status.modified.append(rel)
+        status.legacy_runs = _find_legacy_runs(files)
     return status
 
 

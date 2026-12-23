@@ -6,14 +6,13 @@ Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature
 
 ## Choose a scenario
 
-Use `sdd-wf-explore` to investigate options and build isolated demos,
-`sdd-wf-specify` to draft and review requirements (`spec.md`, applicable
-`prototype.html`, and expectation-only `uat.md`), `sdd-wf-deliver` to deliver
-an approved contract, `sdd-wf-accept` to run human UAT by journey, with pause and resume, triage
-only the deviations across 3 dimensions, authorize targeted fixes, and return
-the fixed version for re-acceptance, or `sdd-wf-refactor` to migrate with
-explicit types and dual baselines. All twelve atomic Skills remain available on
-their own (including `sdd-constitution` for principles and delivery phase). See
+Use the unified `sdd-workflow` entry (`workflow run sdd --input "goal=..."`) to
+route any goal through five upstream spec producers (`sdd-specify`,
+`sdd-research`, `sdd-refactor`, `sdd-bug`, and read-only `sdd-converge`), one
+unified `sdd-tasks` planner, one unified `sdd-implement` executor, and
+structured human acceptance with exact version/scope signoff binding. All
+thirteen atomic Skills remain available on their own (including
+`sdd-constitution` for principles and delivery phase). See
 [client setup, review and recovery](docs/workflows/scenarios.md).
 
 Every feature contract needs `spec.md` and expectation-only `uat.md`. Any UI or
@@ -25,7 +24,7 @@ separate `EVD-###` and `DEC-###` records rather than mutating `uat.md`.
 
 ## Run the workflow
 
-Send this prompt to your coding agent to define and freeze a contract with `sdd-wf-specify`:
+Send this prompt to your coding agent to define and freeze a contract with `sdd-workflow`:
 
 ```text
 Start the specify workflow. Support agents need a CSV of all orders matching
@@ -35,7 +34,7 @@ expectation-only uat.md for review without starting development yet.
 ```
 
 During review, approve (`CONTRACT_APPROVED`) or request changes. Once approved,
-invoke `sdd-wf-deliver` to authorize delivery and execute `sdd-tasks`,
+invoke `sdd-workflow` with a delivery goal to authorize delivery and execute `sdd-tasks`,
 `sdd-implement`, the deliverable check, and `sdd-converge`.
 
 ## Pick a Skill by situation
@@ -176,7 +175,7 @@ The installer does not add a command to `PATH`.
 
 ```text
 Initialize SDD Workflow in this repository. Check that my coding agent can
-discover twelve atomic Skills and five scenario workflow entries and report the verification results.
+discover thirteen atomic Skills and the unified `sdd-workflow` entry and report the verification results.
 ```
 
 ## About the project

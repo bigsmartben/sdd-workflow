@@ -427,16 +427,7 @@ def handoff_step(
 
 
 def _same_work(previous: dict[str, Any], request: dict[str, Any]) -> bool:
-    operation = request.get("operation")
-    legacy_skill = (
-        isinstance(operation, str)
-        and operation.startswith("speckit.")
-        and previous.get("skill") == operation.replace(".", "-")
-    )
-    return all(
-        (key == "skill" and legacy_skill) or previous.get(key) == value
-        for key, value in request.items()
-    )
+    return all(previous.get(key) == value for key, value in request.items())
 
 
 def handoff_state(

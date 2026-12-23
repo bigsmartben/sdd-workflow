@@ -11,7 +11,6 @@ import pytest
 import yaml
 
 from specify_cli.core.install import core_install
-from specify_cli.workflows.base import RunStatus
 from specify_cli.workflows.command_next import next_action
 from specify_cli.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
 from specify_cli.workflows.handoff import build_outcome

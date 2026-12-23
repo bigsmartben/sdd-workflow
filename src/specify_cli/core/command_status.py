@@ -35,6 +35,7 @@ def status(
                 "tracked": result.tracked,
                 "modified": result.modified,
                 "missing": result.missing,
+                "legacy_runs": result.legacy_runs,
             }
         )
     elif not result.installed:
@@ -48,5 +49,14 @@ def status(
                 console.print(f"[yellow]{label}:[/yellow]")
                 for item in items:
                     console.print(f"  {item}", markup=False)
+        if result.legacy_runs:
+            console.print(
+                "[yellow]Pre-upgrade workflow runs (read-only; cannot be resumed — start fresh with sdd-workflow / 'sdd'):[/yellow]"
+            )
+            for run in result.legacy_runs:
+                console.print(
+                    f"  {run['run_id']} ({run['workflow_id']}, {run['status']}): {run['reason']}",
+                    markup=False,
+                )
     if not result.installed:
         raise typer.Exit(1)

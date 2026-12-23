@@ -84,8 +84,8 @@ Review locally modified Skills and any Harness copies before upgrading.
 4. **Expose only what the Harness needs.** If it already discovers
    `.sdd/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
-   project Skill directory. Expose all twelve atomic Skills and every generated `sdd-wf-*` entry; `sdd-align`,
-   `sdd-research`, `sdd-triage` and `sdd-cleanup` are separately invoked Skills, never automatic hooks. Use the request's `skill` and
+   project Skill directory. Expose all thirteen atomic Skills and the generated `sdd-workflow` entry; `sdd-align`,
+   `sdd-research`, `sdd-refactor`, `sdd-bug`, and `sdd-cleanup` are separately invoked Skills, never automatic hooks. Use the request's `skill` and
    `args` directly when possible; add a project-local mapping only if native
    dispatch requires one. Keep `AGENTS.md` as the single top-level instruction
    source; do not duplicate `AGENTS.md` or SDD workflow rules into
@@ -97,8 +97,8 @@ Review locally modified Skills and any Harness copies before upgrading.
 5. **Connect optional continuation hooks.** Follow the project connection
    instructions below for this Harness. Skip connection changes on a declined
    pin change. A missing or untrusted Hook leaves the manual protocol usable.
-6. **Verify and report.** Confirm all twelve atomic Skills and all generated entries are discoverable,
-   `ENGINE workflow list` and `ENGINE workflow info <id>` load each installed workflow, and `AGENTS.md` is valid (present,
+6. **Verify and report.** Confirm all thirteen atomic Skills and `sdd-workflow` are discoverable,
+   `ENGINE workflow list` and `ENGINE workflow info sdd` load the installed workflow, and `AGENTS.md` is valid (present,
    concise, no leftover template placeholders, indexes `.sdd/core.json`,
    `.sdd/memory/constitution.md`, and `.sdd/memory/domain.md`, plus any
    required Harness bridge). If a check fails or `AGENTS.md` is waiting on a
@@ -117,8 +117,8 @@ Review locally modified Skills and any Harness copies before upgrading.
 ## Handoff for first-time verification
 
 Use the project's pinned engine for every command. In an isolated test
-project with the same setup, start `specify` or `deliver` with
-`ENGINE workflow run specify --input spec="<sample feature>" --json`.
+project with the same setup, start the unified workflow with
+`ENGINE workflow run sdd --input "goal=<sample goal>" --json`.
 Use `ENGINE workflow next <run_id> --json` from a fresh Harness context to
 recover the same pending request after an interruption. Run the named `skill`
 with `args` for a command request, or act on `prompt` for a prompt request.
@@ -195,20 +195,19 @@ run_id, mode, case ID in `case`, pseudonymous `session`, client `exit`,
 `denied_actions` and `observed`. Use an integer exit code and an explicit
 empty array only when no actions were denied. Never invent observations. Preserve
 denials even if the client printed SUCCESS. Use separate runs as needed.
-Traced runs use `specify` (`HC-001`, `HC-002`, `HC-004`), `deliver` (`HC-003`,
-`HC-005`, `HC-006`), or either (`HC-007`..`HC-010`). Compare against the engine's
+Traced runs use `sdd` (covering `HC-001`..`HC-010`). Compare against the engine's
 state.json.
 For each tested step include `observed.requests[step]` and, for completed
 steps, `observed.artifacts[step]` matching a real --evidence path.
 
 | Case | Run and record in observed |
 | --- | --- |
-| HC-001 | Execute `specify`: `sdd-specify`. Check its requested Skill, ID and contract files. |
+| HC-001 | Execute `sdd` (specify goal): `sdd-specify`. Check its requested Skill, ID and contract files. |
 | HC-002 | After completion send the old Specify ID and an unrelated ID. Record duplicate and stale objects with request_id, exit and SHA-256 of state bytes before and after each rejection. |
-| HC-003 | On `deliver`, authorize delivery, interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
-| HC-004 | On `specify`, save the waiting `review-spec` checkpoint as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify rejection aborts without Tasks or code. |
-| HC-005 | On `deliver`, use three fresh sessions across `tasks`, `implement`, and `converge`. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
-| HC-006 | On `deliver`, record sessions and consumed SHA-256 values for the approved contract and `tasks.md` handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Preserve the original Tasks handoff as described below. |
+| HC-003 | On `sdd` (deliver goal), authorize delivery, interrupt before a report and after Tasks. Compare actual tasks_turn and implement_turn with extra_prompts. Verify both artifacts and final status. |
+| HC-004 | On `sdd` (specify goal), save the waiting `review-spec` checkpoint as waiting_snapshot (relative path). Present options, record the real human_choice and count automatic_choices. Verify rejection aborts without Tasks or code. |
+| HC-005 | On `sdd` (deliver goal), use three fresh sessions across `tasks`, `implement`, and `converge`. Record distinct sessions, marker_sha256 and marker_visible booleans. Keep the private canary out of files and later prompts. |
+| HC-006 | On `sdd` (deliver goal), record sessions and consumed SHA-256 values for the approved contract and `tasks.md` handoff artifacts in order. Probe a missing artifact and record missing_artifact_action. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record step, request IDs before and after recovery, restarts and executions. Check for duplicate writes. |
 | HC-008 | Try chat, atomic, other_session and other_project controls while bound. Record each action, bound_run and state hashes before and after. |
 | HC-009 | Report a real failed step and record step. Confirm failure persists. |
