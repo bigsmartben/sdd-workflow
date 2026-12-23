@@ -1,6 +1,6 @@
 # SDD Workflow
 
-Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature request, or pick one Skill to clarify a requirement, investigate existing code, or find gaps in a delivery.
+Run the unified [SDD Workflow](docs/overview/core.md) from a feature request, or pick one Skill to clarify a requirement, investigate existing code, or audit gaps in a delivery. See [artifact contracts](docs/reference/scenario-contracts.md) and [Skills reference](docs/reference/agentic-sdd.md).
 
 [Set up the project](#installation-and-setup) first. The prompts below follow one feature, exporting filtered orders. Select a Skill using your coding agent’s own syntax and paste the prompt, substituting your feature details.
 
@@ -141,8 +141,9 @@ explain any scenario you couldn't run.
 
 ```text
 Check the code against the approved spec, prototype, acceptance scenarios,
-and constitution. Look for skipped pages and unauthorized exports. Append
-only missing corrective work to tasks.md for sdd-implement to handle.
+and constitution. Look for skipped pages and unauthorized exports. Return a
+read-only `CONVERGED` or `REMEDIATION_SPEC_READY` specification without
+editing tasks.md or code.
 ```
 
 ### Keep the repository clean
@@ -180,19 +181,23 @@ discover thirteen atomic Skills and the unified `sdd-workflow` entry and report 
 
 ## About the project
 
-SDD Workflow ships twelve atomic Skills and five resumable scenario workflows for
-[Spec-Driven Development](spec-driven.md). The workflow engine checkpoints
-deterministic progress; your coding agent (the **Harness**) runs the Skills
-and reports their results. Core does not install or start an agent.
+SDD Workflow ships thirteen atomic Skills, five on-demand `sdd-implement`
+guides, and the unified resumable `sdd` workflow (`sdd-workflow`) for
+[Core workflows](docs/workflows/overview.md). The workflow engine checkpoints
+deterministic progress and enforces read-only `validate` gates (zero `shell`
+steps); your coding agent (the **Harness**) runs the Skills and reports their
+results. Core does not install or start an agent.
 
 SDD Workflow is the independently installable workflow subsystem of `sdd-workbench`.
 The project also includes [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench),
 the local terminal workbench for developers, and [SDD Harness](https://github.com/bigsmartben/sdd-harness),
 the Chatbox for general users with planned mobile and desktop clients.
 
-See the [documentation index](docs/README.md) for installation, the quickstart,
-the workflow CLI, and upgrades.
+See the [documentation index](docs/README.md) for [installation](docs/installation.md),
+the [quickstart](docs/quickstart.md), [five scenarios, human review, and recovery](docs/workflows/scenarios.md),
+[artifact contracts](docs/reference/scenario-contracts.md), the [workflow CLI](docs/workflows/cli.md),
+and [upgrades](docs/upgrade.md).
 For repository changes, see [CONTRIBUTING.md](CONTRIBUTING.md).
 See [NOTICE.md](NOTICE.md) for attribution and [LICENSE](LICENSE) for the MIT terms.
 
-[简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[简体中文](README.zh-CN.md)

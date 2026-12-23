@@ -25,8 +25,9 @@ steps:
     message: "Review"
     options: [approve, reject]
   - id: after
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     _WF_FAIL = """
@@ -37,8 +38,11 @@ workflow:
   version: "1.0.0"
 steps:
   - id: boom
-    type: shell
-    run: "exit 3"
+    type: switch
+    expression: "fail"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     def _write_wf(self, project_dir, text, name):

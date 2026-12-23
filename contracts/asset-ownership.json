@@ -74,6 +74,7 @@
       "reads": ["governance.constitution", "requirement_contract", "test_assets.research_evidence", "test_assets.explore_experiments", "delivery_acceptance_records.tasks"],
       "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"],
       "restrictions": [
+        "Sole owner of the typed task DAG using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR (BUILD is retired; zero new UAT tasks).",
         "Never writes requirement_contract or product_implementation.",
         "Never toggles checkboxes in tasks.md or writes runtime continuation pointers."
       ]
@@ -92,8 +93,9 @@
       "writes": ["product_implementation", "test_assets.formal_tests", "test_assets.explore_experiments", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.acceptance_findings.repair_verification_links"],
       "restrictions": [
         "Never writes requirement_contract (spec.md, prototype.html, uat.md) or human_decision.",
+        "Loads internal type-specific guides (guides/feature.md, bugfix.md, research.md, demo.md, refactor.md) on demand; task types never expand permissions.",
         "Requires explicit non-empty task assignment and valid human authorization matching target revision and scope.",
-        "Experiment tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
+        "Exploratory RESEARCH and DEMO tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
       ]
     },
     "sdd-converge": {
@@ -101,7 +103,7 @@
       "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
       "writes": [],
       "restrictions": [
-        "Strictly read-only upstream reviewer; emits CONVERGED or structured remediation specifications only.",
+        "Strictly read-only upstream reviewer; emits CONVERGED or structured remediation specifications declaring recommended_task_type (FEATURE, BUGFIX, RESEARCH, DEMO, or REFACTOR).",
         "Never writes, appends to, or renumbers tasks.md, requirement_contract, checkboxes, product_implementation, or human decisions."
       ]
     },

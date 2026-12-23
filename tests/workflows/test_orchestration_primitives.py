@@ -48,7 +48,7 @@ class TestDomainResultContract:
             None,
             "reviewed",
             "fix",
-            "# Tasks\n- [ ] T001 [BUILD] Work\n",
+            "# Tasks\n- [ ] T001 [FEATURE] Work\n",
             '["not", "an", "object"]',
             '{"unrelated": 123}',
         ):

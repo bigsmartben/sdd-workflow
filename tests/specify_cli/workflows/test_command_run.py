@@ -35,9 +35,9 @@ class TestWorkflowStartupArtifacts:
             "workflow": {"id": "original", "name": "Original", "version": "1.0.0"},
             "inputs": {"verdict": {"type": "string"}},
             "steps": [
-                {"id": "prefix", "type": "shell", "run": "echo prefix>>prefix.txt"},
+                {"id": "prefix", "type": "if", "condition": "{{ true }}", "then": []},
                 {"id": "review", "type": "gate", "message": "Review", "verdict_input": "verdict"},
-                {"id": "suffix", "type": "shell", "run": "echo suffix>>suffix.txt"},
+                {"id": "suffix", "type": "if", "condition": "{{ true }}", "then": []},
             ],
         }), encoding="utf-8")
         return original
@@ -49,8 +49,8 @@ class TestWorkflowStartupArtifacts:
             "workflow": {"id": "replacement", "name": "Replacement", "version": "1.0.0"},
             "inputs": {"value": input_definition},
             "steps": [
-                {"id": "replacement", "type": "shell", "run": "echo ran>replacement.txt"},
-                {"id": "replacement-after", "type": "shell", "run": "echo after>replacement-after.txt"},
+                {"id": "replacement", "type": "if", "condition": "{{ true }}", "then": []},
+                {"id": "replacement-after", "type": "if", "condition": "{{ true }}", "then": []},
             ],
         }), encoding="utf-8")
         return path
@@ -120,8 +120,8 @@ class TestWorkflowStartupArtifacts:
         assert resumed["status"] == "completed"
         assert resumed["workflow_id"] == "original"
         assert resumed["run_id"] == paused["run_id"]
-        assert (project_dir / "prefix.txt").read_text().splitlines() == ["prefix"]
-        assert (project_dir / "suffix.txt").read_text().splitlines() == ["suffix"]
+        saved_state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        assert {"prefix", "review", "suffix"} <= set(saved_state["step_results"])
 
     @pytest.mark.parametrize("json_output", [True, False])
     @pytest.mark.parametrize("automatic_id", [True, False])
@@ -157,9 +157,9 @@ class TestWorkflowStartupArtifacts:
             "schema_version": "1.0",
             "workflow": {"id": "command-original", "name": "Command Original", "version": "1.0.0"},
             "steps": [
-                {"id": "prefix", "type": "shell", "run": "echo prefix>>prefix.txt"},
+                {"id": "prefix", "type": "if", "condition": "{{ true }}", "then": []},
                 {"id": "plan", "type": "command", "command": "speckit.tasks", "input": {"args": "plan"}},
-                {"id": "suffix", "type": "shell", "run": "echo suffix>>suffix.txt"},
+                {"id": "suffix", "type": "if", "condition": "{{ true }}", "then": []},
             ],
         }), encoding="utf-8")
         return path
@@ -170,7 +170,7 @@ class TestWorkflowStartupArtifacts:
             "schema_version": "1.0",
             "workflow": {"id": "failing-original", "name": "Failing Original", "version": "1.0.0"},
             "steps": [
-                {"id": "boom", "type": "shell", "run": "exit 1"},
+                {"id": "boom", "type": "switch", "expression": "fail", "on_unmatched": "fail", "cases": {"ok": []}},
             ],
         }), encoding="utf-8")
         return path
@@ -234,8 +234,8 @@ class TestWorkflowStartupArtifacts:
             resumed = json.loads(resume_stdout)
             assert resumed["status"] == "completed"
             assert resumed["workflow_id"] == "original"
-            assert (project_dir / "prefix.txt").read_text(encoding="utf-8").splitlines() == ["prefix"]
-            assert (project_dir / "suffix.txt").read_text(encoding="utf-8").splitlines() == ["suffix"]
+            saved_state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+            assert {"prefix", "review", "suffix"} <= set(saved_state["step_results"])
         elif initial_status == "paused_command":
             req_id = original["request"]["request_id"]
             complete_code, complete_stdout, complete_stderr = self._invoke(
@@ -247,8 +247,8 @@ class TestWorkflowStartupArtifacts:
             completed = json.loads(complete_stdout)
             assert completed["status"] == "completed"
             assert completed["workflow_id"] == "command-original"
-            assert (project_dir / "prefix.txt").read_text(encoding="utf-8").splitlines() == ["prefix"]
-            assert (project_dir / "suffix.txt").read_text(encoding="utf-8").splitlines() == ["suffix"]
+            saved_state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+            assert {"prefix", "plan", "suffix"} <= set(saved_state["step_results"])
 
     def test_concurrent_creators_same_run_id_threads(self, project_dir):
         from concurrent.futures import ThreadPoolExecutor
@@ -262,7 +262,7 @@ class TestWorkflowStartupArtifacts:
                 "schema_version": "1.0",
                 "workflow": {"id": f"race-{label}", "name": label, "version": "1.0.0"},
                 "steps": [
-                    {"id": f"step-{label}", "type": "shell", "run": f"echo {label}>{label}.txt"},
+                    {"id": f"step-{label}", "type": "if", "condition": "{{ true }}", "then": []},
                     {"id": f"hold-{label}", "type": "gate", "message": "Wait"},
                 ],
             })
@@ -285,8 +285,6 @@ class TestWorkflowStartupArtifacts:
         assert sorted(item[0] for item in results) == ["rejected", "succeeded"]
         winner = next(item[1] for item in results if item[0] == "succeeded")
         loser = next(item[1] for item in results if item[0] == "rejected")
-        assert (project_dir / f"{winner}.txt").read_text(encoding="utf-8").splitlines() == [winner]
-        assert not (project_dir / f"{loser}.txt").exists()
 
         run_dir = project_dir / ".sdd" / "workflows" / "runs" / "race-run"
         saved_def = yaml.safe_load((run_dir / "workflow.yml").read_text(encoding="utf-8"))
@@ -315,7 +313,7 @@ class TestWorkflowStartupArtifacts:
             "defn = WorkflowDefinition({\n"
             "    'schema_version': '1.0',\n"
             "    'workflow': {'id': f'proc-{label}', 'name': label, 'version': '1.0.0'},\n"
-            "    'steps': [{'id': f'step-{label}', 'type': 'shell', 'run': f'echo {label}>{label}.txt'}],\n"
+            "    'steps': [{'id': f'step-{label}', 'type': 'if', 'condition': '{{ true }}', 'then': []}],\n"
             "})\n"
             "ready.write_text('1', encoding='utf-8')\n"
             "deadline = time.monotonic() + 10\n"
@@ -356,11 +354,12 @@ class TestWorkflowStartupArtifacts:
         assert sorted(item["outcome"] for item in outputs) == ["rejected", "succeeded"]
         winner = next(item["label"] for item in outputs if item["outcome"] == "succeeded")
         loser = next(item["label"] for item in outputs if item["outcome"] == "rejected")
-        assert (project_dir / f"{winner}.txt").read_text(encoding="utf-8").splitlines() == [winner]
-        assert not (project_dir / f"{loser}.txt").exists()
         run_dir = project_dir / ".sdd" / "workflows" / "runs" / "subproc-race"
+        saved_state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
         assert yaml.safe_load((run_dir / "workflow.yml").read_text(encoding="utf-8"))["workflow"]["id"] == f"proc-{winner}"
-        assert json.loads((run_dir / "state.json").read_text(encoding="utf-8"))["workflow_id"] == f"proc-{winner}"
+        assert saved_state["workflow_id"] == f"proc-{winner}"
+        assert set(saved_state["step_results"]) == {f"step-{winner}"}
+        assert f"step-{loser}" not in saved_state["step_results"]
 
     def test_auto_generated_run_id_retries_on_collision(self, project_dir, startup_workflows, monkeypatch):
         import uuid
@@ -422,8 +421,8 @@ class TestWorkflowRunNumberInputs:
                     "steps": [
                         {
                             "id": "write",
-                            "type": "shell",
-                            "run": "echo {{ inputs.record_id }} > record-id.txt",
+                            "type": "prompt",
+                            "prompt": "{{ inputs.record_id }}",
                         }
                     ],
                 }
@@ -438,8 +437,8 @@ class TestWorkflowRunNumberInputs:
 
         assert result.exit_code == 0, result.output
         payload = json.loads(result.stdout)
-        assert payload["status"] == "completed"
-        assert (tmp_path / "record-id.txt").read_text().strip() == str(number)
+        assert payload["status"] == "paused"
+        assert payload["request"]["prompt"] == str(number)
         state_path = (
             tmp_path / ".sdd" / "workflows" / "runs" / payload["run_id"] / "state.json"
         )
@@ -472,8 +471,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: fine
-    type: shell
-    run: "exit 0"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     def _run_json(self, tmp_path, monkeypatch, content, *, expected_exit=0):
@@ -697,8 +697,9 @@ steps:
     message: "Review"
     options: [approve, reject]
   - id: after
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     _WF_DONE = """
@@ -709,8 +710,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: only
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     _WF_FAIL = """
@@ -721,8 +723,11 @@ workflow:
   version: "1.0.0"
 steps:
   - id: boom
-    type: shell
-    run: "exit 3"
+    type: switch
+    expression: "fail"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     _WF_RAISE = """
@@ -741,8 +746,9 @@ steps:
     condition: "{{ inputs.payload | from_json | length }}"
     then:
       - id: after
-        type: shell
-        run: "echo parsed"
+        type: if
+        condition: "{{ true }}"
+        then: []
 """
 
     _WF_REQUIRED = """
@@ -757,8 +763,9 @@ inputs:
     required: true
 steps:
   - id: only
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     def _write_wf(self, project_dir, text, name):
@@ -828,19 +835,19 @@ steps:
     def test_run_json_non_value_error_reports_failed_run(
         self, project_dir, monkeypatch
     ):
-        from specify_cli.workflows.step.shell import ShellStep
+        from specify_cli.workflows.step.if_then import IfThenStep
 
         def crash(self, config, context):
-            raise RuntimeError("shell step crashed")
+            raise RuntimeError("step crashed")
 
-        monkeypatch.setattr(ShellStep, "execute", crash)
+        monkeypatch.setattr(IfThenStep, "execute", crash)
         wf = self._write_wf(project_dir, self._WF_DONE, "crash")
         result = self._invoke(project_dir, ["workflow", "run", str(wf), "--json"])
         assert result.exit_code == 1
         payload = json.loads(result.stdout)
         assert payload["status"] == "failed"
         assert payload["current_step_id"] == "only"
-        assert payload["error"] == "shell step crashed"
+        assert payload["error"] == "step crashed"
         assert result.stderr == ""
 
     def test_run_step_exception_reports_failed_run_in_text(self, project_dir):
@@ -961,8 +968,9 @@ class TestWorkflowStepStartProgressLine:
             '  version: "1.0.0"\n'
             "steps:\n"
             f'  - id: "{step_id}"\n'
-            "    type: shell\n"
-            '    run: "exit 0"\n',
+            "    type: if\n"
+            '    condition: "{{ true }}"\n'
+            "    then: []\n",
             encoding="utf-8",
         )
         return path
@@ -1008,8 +1016,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: fine
-    type: shell
-    run: "exit 0"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     _WF_FAIL = """
@@ -1020,8 +1029,11 @@ workflow:
   version: "1.0.0"
 steps:
   - id: boom
-    type: shell
-    run: "exit 1"
+    type: switch
+    expression: "fail"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     def _write(self, tmp_path, content):
@@ -1221,8 +1233,9 @@ workflow:
   description: "CLI alignment test workflow"
 steps:
   - id: step-one
-    type: shell
-    run: "echo hello"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     def _write_workflow_dir(self, base, version="1.0.0"):
@@ -1341,8 +1354,9 @@ class TestWorkflowRunWithoutProject:
             "steps": [
                 {
                     "id": "create-marker",
-                    "type": "shell",
-                    "run": "echo done > marker.txt",
+                    "type": "if",
+                    "condition": "{{ true }}",
+                    "then": [],
                 },
             ],
         }
@@ -1358,7 +1372,6 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
         assert result.exit_code == 0, f"workflow run failed: {result.output}"
         assert "completed" in result.output
-        assert (tmp_path / "marker.txt").exists()
         assert (tmp_path / ".sdd" / "workflows" / "runs").is_dir()
 
     def test_workflow_run_yaml_with_tilde_and_uppercase_suffix(self, tmp_path, monkeypatch):
@@ -1385,8 +1398,9 @@ class TestWorkflowRunWithoutProject:
             "steps": [
                 {
                     "id": "create-marker",
-                    "type": "shell",
-                    "run": "echo done > marker.txt",
+                    "type": "if",
+                    "condition": "{{ true }}",
+                    "then": [],
                 },
             ],
         }
@@ -1402,7 +1416,7 @@ class TestWorkflowRunWithoutProject:
             os.chdir(old_cwd)
         assert result.exit_code == 0, f"workflow run failed: {result.output}"
         assert "Status: completed" in result.output
-        assert (tmp_path / "marker.txt").exists()
+        assert (tmp_path / ".sdd" / "workflows" / "runs").is_dir()
 
     def test_workflow_run_id_still_requires_project(self, tmp_path):
         """Running a workflow by ID should still require a .sdd/ directory."""
@@ -1459,8 +1473,10 @@ class TestWorkflowRunWithoutProject:
             "steps": [
                 {
                     "id": "fail-step",
-                    "type": "shell",
-                    "run": "exit 1",
+                    "type": "switch",
+                    "expression": "fail",
+                    "on_unmatched": "fail",
+                    "cases": {"ok": []},
                 },
             ],
         }
@@ -1495,7 +1511,7 @@ class TestWorkflowRunWithoutProject:
                 "version": "1.0.0",
                 "description": "A workflow for symlink guard testing",
             },
-            "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
+            "steps": [{"id": "noop", "type": "if", "condition": "{{ true }}", "then": []}],
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
 
@@ -1534,7 +1550,7 @@ class TestWorkflowRunWithoutProject:
                 "version": "1.0.0",
                 "description": "A workflow for symlink guard testing",
             },
-            "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
+            "steps": [{"id": "noop", "type": "if", "condition": "{{ true }}", "then": []}],
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
 
@@ -1576,7 +1592,7 @@ class TestWorkflowRunWithoutProject:
                 "version": "1.0.0",
                 "description": "A workflow for symlink guard testing",
             },
-            "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
+            "steps": [{"id": "noop", "type": "if", "condition": "{{ true }}", "then": []}],
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
 
@@ -1618,7 +1634,7 @@ class TestWorkflowRunWithoutProject:
                 "version": "1.0.0",
                 "description": "A workflow for non-directory guard testing",
             },
-            "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
+            "steps": [{"id": "noop", "type": "if", "condition": "{{ true }}", "then": []}],
         }
         workflow_file.write_text(yaml.dump(workflow_content), encoding="utf-8")
         (tmp_path / ".sdd").write_text("not a directory", encoding="utf-8")
@@ -1652,8 +1668,8 @@ class TestWorkflowRunJsonErrorStream:
                         "version": "1.0.0",
                         "description": "fails validation",
                     },
-                    # shell step missing required 'run' -> validation error
-                    "steps": [{"id": "s", "type": "shell"}],
+                    # if step missing required 'condition' -> validation error
+                    "steps": [{"id": "s", "type": "if"}],
                 }
             ),
             encoding="utf-8",
@@ -1699,7 +1715,7 @@ class TestWorkflowRunJsonErrorStream:
                         "version": "1.0.0",
                         "description": "x",
                     },
-                    "steps": [{"id": "s", "type": "shell", "run": "echo hi"}],
+                    "steps": [{"id": "s", "type": "if", "condition": "{{ true }}", "then": []}],
                 }
             ),
             encoding="utf-8",
@@ -1737,8 +1753,8 @@ def test_run_short_circuits_optional_json(tmp_path, monkeypatch, condition, empt
         "inputs": {"payload": {"type": "string", "default": ""}},
         "steps": [{
             "id": "check", "type": "if", "condition": "{{ " + condition + " }}",
-            "then": [{"id": "provided", "type": "shell", "run": "echo provided"}],
-            "else": [{"id": "absent", "type": "shell", "run": "echo absent"}],
+            "then": [{"id": "provided", "type": "switch", "expression": "provided", "cases": {"provided": []}}],
+            "else": [{"id": "absent", "type": "switch", "expression": "absent", "cases": {"absent": []}}],
         }],
     }), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -1756,5 +1772,5 @@ def test_run_short_circuits_optional_json(tmp_path, monkeypatch, condition, empt
         tmp_path / ".sdd" / "workflows" / "runs" / outcome["run_id"] / "state.json"
     ).read_text(encoding="utf-8"))
     branch = "provided" if payload else empty_branch
-    assert state["step_results"][branch]["output"]["stdout"].strip() == branch
+    assert state["step_results"][branch]["output"]["matched_case"] == branch
     assert set(state["step_results"]) == {"check", branch}

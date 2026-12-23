@@ -49,7 +49,6 @@ def _register_builtin_steps() -> None:
     from .step.gate import GateStep
     from .step.if_then import IfThenStep
     from .step.prompt import PromptStep
-    from .step.shell import ShellStep
     from .step.switch import SwitchStep
     from .step.validate import ValidateStep
     from .step.while_loop import WhileStep
@@ -63,7 +62,6 @@ def _register_builtin_steps() -> None:
     _register_step(WorkflowStep())
     _register_step(IfThenStep())
     _register_step(PromptStep())
-    _register_step(ShellStep())
     _register_step(SwitchStep())
     _register_step(ValidateStep())
     _register_step(WhileStep())

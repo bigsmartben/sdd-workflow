@@ -228,3 +228,33 @@ def test_entry_uses_metadata_and_rejects_retired_prefix():
     raw_other["workflow"]["entry_skill"] = "sdd-wf-custom"
     with pytest.raises(ValueError, match="sdd-wf-"):
         render_workflow_entry("custom", yaml.safe_dump(raw_other), template, "1")
+
+
+def test_implement_renders_five_on_demand_guides_deterministically() -> None:
+    first = render_skill(COMMANDS_DIR / "implement.md", version="1.0.0")
+    second = render_skill(COMMANDS_DIR / "implement.md", version="1.0.0")
+    assert first == second
+    assert sorted(rel for rel, _ in first.supporting_files) == [
+        "guides/bugfix.md",
+        "guides/demo.md",
+        "guides/feature.md",
+        "guides/refactor.md",
+        "guides/research.md",
+    ]
+    for rel, content in first.supporting_files:
+        assert "{SCRIPT}" not in content, rel
+        assert "__SPECKIT_COMMAND_" not in content, rel
+        assert "/speckit." not in content, rel
+
+
+def test_supporting_guide_rejects_handoffs_and_script_placeholder(tmp_path: Path) -> None:
+    _write_template(tmp_path, "demo", "---\ndescription: Demo\n---\nBody\n")
+    guides = tmp_path / "demo" / "guides"
+    guides.mkdir(parents=True)
+    bad = guides / "bad.md"
+    bad.write_text("---\nhandoffs: []\n---\nGuide\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="static 'handoffs' are disallowed"):
+        render_skill(tmp_path / "demo.md")
+    bad.write_text("Run {SCRIPT}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\{SCRIPT\} is not supported"):
+        render_skill(tmp_path / "demo.md")

@@ -16,6 +16,7 @@ def test_converge_scaffold_is_strictly_read_only_upstream():
         "**STRICTLY READ-ONLY**",
         "create, modify, append to, renumber, or delete `tasks.md`",
         "`REMEDIATION_SPEC_READY`",
+        "`recommended_task_type`",
         "`CONVERGED`",
         "`gap_fingerprint`",
         "`remediation_items`",
@@ -29,6 +30,8 @@ def test_converge_scaffold_is_strictly_read_only_upstream():
         "`EXISTING_TASKS_PENDING`",
         "All appended Convergence tasks MUST use `[BUILD]`",
         "Append to the **end** of `tasks.md`",
+        "responsible `[BUILD]`",
+        "a UI `[BUILD]`",
     ):
         assert forbidden not in text, f"converge.md must not keep legacy write instruction: {forbidden!r}"
 

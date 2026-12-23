@@ -50,14 +50,10 @@ def evaluate_condition(condition: str, context: Any) -> bool:
     # Treat plain "false"/"true" strings as booleans so that
     # condition: "false" (without {{ }}) behaves as expected.
     #
-    # Strip before matching: the string a condition resolves to is most often
-    # captured command output, and a ``shell`` step stores ``proc.stdout``
-    # verbatim, so ``run: echo false`` resolves to ``"false\n"``. Without the
-    # strip that trailing newline matches neither branch and falls through to
-    # ``bool("false\n")`` -> True, silently taking an ``if`` step's ``then``
-    # branch (and keeping a ``while``/``do-while`` looping) on a step that
-    # printed "false". A workflow cannot strip it itself -- no registered
-    # filter trims whitespace (there is no ``trim``).
+    # Strip before matching so captured text carrying a trailing newline (for
+    # example ``"false\n"``) resolves identically to ``"false"`` rather than
+    # falling through to ``bool("false\n")`` -> True. No registered filter
+    # trims whitespace (there is no ``trim``).
     if isinstance(result, str):
         lower = result.strip().lower()
         if lower == "false":

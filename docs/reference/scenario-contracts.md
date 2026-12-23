@@ -234,6 +234,54 @@ verifies the recorded results.
 A run paused under `2.0.0` finishes on its original pin or restarts. Existing
 `tasks.md` files with `[UAT]` tasks remain valid.
 
+### Typed Engineering Tasks Validation (`check-tasks`)
+
+Under Issue #82, the broad `[BUILD]` task type is retired with zero
+compatibility execution branch. Every active task in `tasks.md` declares one of
+five types (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`); legacy `[UAT]`
+remains preserved only in older lists. `sdd-implement` loads matching internal
+guides on demand from `.sdd/skills/sdd-implement/guides/<type>.md`.
+
+Deterministic checks enforced by `contract_check.py check-tasks` (and the
+allowlisted `validate` steps `task_assignment`, `task_completion`, and
+`experiment_exit`):
+
+- Missing type (`MISSING_TASK_TYPE`), retired `[BUILD]` (`RETIRED_TASK_TYPE`),
+  or unknown type (`INVALID_TASK_TYPE`) fail closed and never default to
+  `FEATURE`.
+- `BUGFIX` requires at least one `F-###` ref (`MISSING_FINDING_REF`).
+- `RESEARCH` may depend only on `RESEARCH`; legacy `UAT` cannot depend directly
+  on `RESEARCH` (`INVALID_TASK_DEPENDENCY`).
+- Task types never expand authorization scope (`OUT_OF_AUTHORIZED_SCOPE`).
+  `EXPERIMENT` permits only `RESEARCH` and `DEMO`; `BUG_FIX` permits only
+  `BUGFIX` and `RESEARCH`; `REFACTOR` permits only `REFACTOR` and `RESEARCH`.
+- Credible `FALSIFIED` / `INFEASIBLE` / `UNRESOLVED` / `INCONCLUSIVE` research
+  blocks dependent non-`RESEARCH` tasks (`INFEASIBLE_RESEARCH_DEPENDENCY`), while
+  independent authorized tasks and dependent `Mode: TECH` research may proceed.
+- Wrong-type evidence never substitutes (`WRONG_EVIDENCE_TYPE`):
+  - `FEATURE` / legacy `UAT`: passing `test_reports` or reproducible
+    `UAT_EXECUTION` / `REGRESSION_CHECK`.
+  - `BUGFIX`: reproducible before-fix `FAILED` / after-fix `PASSED` regression
+    bound per task ID or cited `F-###` finding(s) via `EVD-###`
+    `subject.target_refs` or JUnit `test_reports` `target_tests`/`target_refs`
+    (unbound JUnit pairs and shared `FR-###`-only matches never satisfy a
+    `BUGFIX`; `INVALID_BEFORE_AFTER_EVIDENCE` if missing or invalid).
+  - `RESEARCH`: reproducible `EXPERIMENT_RUN` (`PASSED` or `FALSIFIED`) or
+    non-experiment `SOURCE_INSPECTION` (`PASSED`); `NOT_RUN`/`UNVERIFIABLE`
+    yields `UNEXECUTED_EVIDENCE`.
+  - `DEMO`: `PASSED` `demo_execution`/`live_product_run` with
+    `demo_runnable: true` and existing safe regular-file `actual_result.artifacts`
+    (scoped inside `explore_dir` for experiments; `DEMO_NOT_RUNNABLE` if missing
+    or invalid). Research reports alone never complete a Demo.
+  - `REFACTOR`: both passing reproducible `BEHAVIOR_BASELINE` and
+    `REFACTOR_TARGET_CHECK` (`INCOMPLETE_REFACTOR_EVIDENCE` if either is missing
+    or fails).
+- Protected governance, contract, decision, and engine-state paths cannot be
+  written (`OWNERSHIP_VIOLATION`); exploratory `RESEARCH`/`DEMO` writes stay
+  strictly inside `tests/explore/<EXP-###>-<slug>/` with
+  `contains_sensitive_data: false`, `ci_discovery: "excluded"`, and empty
+  `reverse_imports`.
+
 ### `VERIFIED`, `READY_FOR_REACCEPTANCE` and `ACCEPTED` validation (Accept)
 
 Accept outcomes also include `PAUSED` and `NEEDS_CLARIFICATION`. `check-state`
@@ -386,7 +434,7 @@ The record uses the existing decision schema (constitution object, stable
 object ID/version, scope and live SHA-256 of the owning engineering artifacts).
 Do not add the section to an unlocked project. Research evidence is not an
 approval. Deliver validates the declared records with the read-only
-contract checker at entry, before implementation and at handoff; the shell
+contract checker at entry, before implementation and at handoff; the `validate`
 steps compare the original fingerprint and reject unauthorized changes.
 Implement and Converge must independently check scoped actual technology
 against the records, including appropriate project-owned executable checks.

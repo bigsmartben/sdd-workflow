@@ -134,7 +134,7 @@ def _filter_upper(value: Any) -> str:
     """Return *value* uppercased.
 
     Raises ``ValueError`` on non-string input. Without the guard a non-string
-    value (an authoring mistake like ``| upper`` on a shell exit code) would
+    value (an authoring mistake like ``| upper`` on a numeric exit code) would
     reach ``str.upper`` and raise a cryptic ``AttributeError`` that escapes the
     evaluator and crashes the whole run, since the engine wraps neither
     expression evaluation nor ``execute`` in a try/except. Silently coercing
@@ -214,13 +214,8 @@ def _filter_to_json(value: Any) -> str:
     varies with insertion order and escapes non-ASCII as ``\\uXXXX``, so the
     same workflow would emit different bytes on different runs and hand
     downstream tools mangled text. Determinism buys *reproducibility* — the same
-    value always serializes identically — and nothing more. It does not make the
-    result safe to pass through a shell: expression interpolation adds no
-    quoting or escaping, so JSON quotes and metacharacters are still interpreted
-    by whatever runs the ``run`` field. Interpolate unconstrained JSON into a
-    shell step only when you have constrained what it can contain; see the
-    "Interpolation and shell safety" section of
-    https://github.com/bigsmartben/sdd-workflow/blob/main/docs/workflows/expressions.md#interpolation-and-shell-safety.
+    value always serializes identically — and nothing more: expression
+    interpolation adds no quoting or escaping when spliced into text fields.
 
     Raises ``ValueError`` when *value* is not JSON-serializable, chained from
     the underlying error so the offending type stays visible. ``allow_nan=False``

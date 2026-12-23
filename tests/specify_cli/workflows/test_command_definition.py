@@ -70,8 +70,9 @@ steps:
     options: [approve, reject]
     on_reject: abort
   - id: after
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
 CHILD = (
@@ -157,28 +158,28 @@ steps:
   - id: branch
     type: if
     condition: "{{ true }}"
-    then: [{id: t1, type: shell, run: "echo t"}]
-    else: [{id: e1, type: shell, run: "echo e"}]
+    then: [{id: t1, type: if, condition: "{{ true }}", then: []}]
+    else: [{id: e1, type: if, condition: "{{ true }}", then: []}]
   - id: pick
     type: switch
     expression: "{{ 'a' }}"
     cases:
-      a: [{id: ca, type: shell, run: "echo a"}]
-    default: [{id: dflt, type: shell, run: "echo d"}]
+      a: [{id: ca, type: if, condition: "{{ true }}", then: []}]
+    default: [{id: dflt, type: if, condition: "{{ true }}", then: []}]
   - id: w
     type: while
     condition: "{{ false }}"
     max_iterations: 2
-    steps: [{id: wbody, type: shell, run: "echo w"}]
+    steps: [{id: wbody, type: if, condition: "{{ true }}", then: []}]
   - id: dw
     type: do-while
     condition: "{{ false }}"
     max_iterations: 2
-    steps: [{id: dwbody, type: shell, run: "echo dw"}]
+    steps: [{id: dwbody, type: if, condition: "{{ true }}", then: []}]
   - id: fan
     type: fan-out
     items: "{{ ['a'] }}"
-    step: {id: item, type: shell, run: "echo item"}
+    step: {id: item, type: if, condition: "{{ true }}", then: []}
 """
         run = _run(project_dir, text)
         definition = json.loads(_definition(project_dir, run["run_id"]).stdout)["definition"]
@@ -457,7 +458,7 @@ class TestComposition:
         text = (
             "workflow: {id: collide, name: Collide}\n"
             "steps:\n"
-            "  - {id: g, type: shell, run: 'echo root'}\n"
+            "  - {id: g, type: if, condition: '{{ true }}', then: []}\n"
             "  - id: fan\n    type: fan-out\n    items: \"{{ ['a'] }}\"\n"
             "    max_concurrency: 1\n"
             "    step: {id: g, type: gate, message: Review}\n"
@@ -615,7 +616,7 @@ class TestComposition:
             project_dir,
             "child",
             "workflow: {id: child, name: Child}\n"
-            "steps: [{id: noop, type: shell, run: 'echo done'}]\n",
+            "steps: [{id: noop, type: if, condition: '{{ true }}', then: []}]\n",
         )
         parent = (
             "workflow: {id: parent, name: Parent}\n"
@@ -634,7 +635,7 @@ class TestComposition:
             project_dir,
             "child",
             "workflow: {id: child, name: Child}\n"
-            "steps: [{id: noop, type: shell, run: 'echo done'}]\n",
+            "steps: [{id: noop, type: if, condition: '{{ true }}', then: []}]\n",
         )
         parent = (
             "workflow: {id: parent, name: Parent}\n"

@@ -83,7 +83,7 @@ Load only the minimal necessary context from each artifact:
 **From tasks.md:**
 
 - Task IDs
-- Task type (`[RESEARCH]`, `[BUILD]` or `[UAT]`), research mode and evidence links
+- Task type (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`, or preserved legacy `[UAT]`), research mode and evidence links
 - Descriptions
 - Phase grouping
 - Exact source references, dependencies, completion conditions, and coverage
@@ -108,13 +108,15 @@ Create internal representations (do not include raw artifacts in output):
   applicable prototype references
 - **Task coverage mapping**: Use explicit IDs and anchors, never keyword
   inference, to map tasks to source obligations
-- **Task-shape mapping**: One type per task; `[BUILD]` tasks define requirement-level
-  outcomes, dependencies, and completion evidence including their verification;
-  legacy `[UAT]` tasks (kept only in older lists) reference exactly one UAT; new
-  lists contain none
+- **Task-shape mapping**: Exactly one valid type per task (`[FEATURE]`,
+  `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`); flag missing type,
+  unknown type, or retired `[BUILD]` as CRITICAL (never default to `[FEATURE]`).
+  `[BUGFIX]` tasks must cite at least one `F-###` finding in `Refs:`.
+  Legacy `[UAT]` tasks (kept only in older lists) reference exactly one UAT; new
+  lists contain none.
 - **Verification inventory**: Every objective condition (each FR, SC, anchor, and UAT
   pass criterion) and every subjective judgment, with the `## Verification Coverage`
-  row's layer, kind, and responsible `[BUILD]`
+  row's layer, kind, and responsible task
 - **Constitution rule set**: Extract principle names and MUST/SHOULD normative statements
 
 ### 4. Detection Passes (Token-Efficient Analysis)
@@ -126,10 +128,12 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Build the entire ID map before resolving edges. Report duplicate IDs,
   missing dependencies, self-dependencies and cycles as CRITICAL. Accept
   higher-numbered prerequisites. Check actual dependency order, never ID order.
-- UAT must depend only directly on `[BUILD]` tasks needed by its scenario (legacy
-  `[UAT]` tasks, and every Verification Coverage row, depend only directly on `[BUILD]`).
-  Research may depend only on research. Flag illegal edges, missing consumers
-  and unknown types. Existing BUILD/UAT lists require no research fields.
+- UAT must depend only directly on responsible non-`RESEARCH` tasks needed by
+  its scenario (legacy `[UAT]` tasks, and every Verification Coverage row,
+  depend only directly on non-`RESEARCH` tasks). Research may depend only on
+  research. Flag illegal edges, missing consumers, missing types, retired
+  `[BUILD]`, and unknown types as CRITICAL. Legacy `[UAT]` lists require no
+  research fields.
 - Require one Mode (SYS, SUB, CMP, MOD, TECH) only for research, a question,
   exact refs and a verifiable answer condition. Flag duplicate investigations.
   Inspect only referenced snapshots for reused or completed answers. Report
@@ -169,16 +173,19 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 #### E. Coverage Gaps
 
-- Research never counts as delivery coverage. Exclude research from totals.
-- Every FR without BUILD coverage or SC without observable delivery or UAT coverage
-- Every prototype anchor with zero associated `[BUILD]` task
-- Every UAT with no `[BUILD]` coverage, or any pass criterion without an objective
+- Research never counts as delivery coverage (or Demo coverage). Exclude research from totals.
+- Every FR without responsible delivery task coverage or SC without observable delivery or UAT coverage
+- Every prototype anchor with zero associated UI `[FEATURE]` or `[DEMO]` task
+- Every UAT with no responsible task coverage, or any pass criterion without an objective
   verification row matching Tasks' `## Verification Coverage` and Constitution
-  `## Verification Obligations` (naming layer and responsible `[BUILD]`)
+  `## Verification Obligations` (naming layer and responsible task)
 - Every condition crossing a collaboration boundary with no INTEGRATION row and no
   auditable reason (HIGH)
-- Every `[BUILD]` adding or changing deterministic behavior without test-first or
+- Every `[FEATURE]` or `[BUGFIX]` adding or changing deterministic behavior without test-first or
   standard-entry completion conditions (HIGH)
+- Every `[BUGFIX]` lacking an `F-###` ref or before/after regression condition, every `[DEMO]`
+  lacking mock-boundary and runnable-entry conditions, and every `[REFACTOR]` lacking dual-baseline
+  conditions (HIGH)
 - Objective conditions assigned to a HUMAN row, or subjective judgments assigned to
   an objective row (HIGH)
 - No DELIVERABLE row for the product (HIGH)
@@ -197,7 +204,7 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Task dependencies or ordering that contradict priority/acceptance dependencies
 - `[UAT]` tasks (legacy) that rewrite UAT expectations, source references, or execution
   fields
-- `[BUILD]` tasks that preselect architecture, stack, libraries, APIs, or
+- Typed engineering tasks (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`) that preselect architecture, stack, libraries, APIs, or
   file/component paths
 
 ### 5. Severity Assignment

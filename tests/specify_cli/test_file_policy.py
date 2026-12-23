@@ -249,7 +249,7 @@ def test_direct_workflow_preflights_policy_without_requiring_project(tmp_path, m
     workflow = tmp_path / "local.yml"
     workflow.write_text(
         "workflow:\n  id: local\n  name: Local\n  version: 1.0.0\n"
-        "steps:\n  - id: done\n    type: shell\n    run: echo done\n"
+        "steps:\n  - id: done\n    type: if\n    condition: \"{{ true }}\"\n    then: []\n"
     )
     policy_module().save_project_options(tmp_path, {})
     (tmp_path / ".sdd/init-options.json").write_text("{")

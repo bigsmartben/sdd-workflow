@@ -1,8 +1,9 @@
 # Agentic SDD
 
 The Core Skills support Spec-Driven Development (SDD). For a guided
-workflow run, see the [quickstart](../quickstart.md). For the philosophy, see
-[Understand Spec-Driven Development](../how-to/sdd.md).
+workflow run, see the [quickstart](../quickstart.md). For Core layout and
+unified scenario routing, see the [Core overview](../overview/core.md) and
+[workflow scenarios](../workflows/scenarios.md).
 
 The core process has three delivery stages. `sdd-specify` freezes the
 product contract, `sdd-tasks` packages that contract without making
@@ -24,8 +25,9 @@ sdd-specify -> review-spec -> sdd-tasks -> sdd-implement
 Use `sdd-constitution` before this flow when the project has no agreed
 principles. Add `sdd-clarify` and `sdd-checklist` before Task, and
 `sdd-analyze` after Task and before Implement, when the added review is
-useful. Run `sdd-converge` after an implementation pass and return its
-newly appended `[BUILD]` tasks to `sdd-implement`.
+useful. Run `sdd-converge` after an implementation pass; it emits a read-only
+`REMEDIATION_SPEC_READY` specification (declaring `recommended_task_type`) for
+`sdd-tasks` and `sdd-implement`.
 
 ## Skill overview
 
@@ -40,7 +42,7 @@ After `sdd-init`, the Harness can invoke these Skills:
 | `sdd-specify` | Define requirements, pending UAT and a binding prototype for UI changes |
 | `sdd-tasks` | Turn the frozen contract into independently deliverable, requirement-level work packages |
 | `sdd-implement` | Make technical decisions, execute the work, and persist UAT results |
-| `sdd-converge` | Check implemented behavior and architecture, then append only uncovered `[BUILD]` work |
+| `sdd-converge` | Read-only audit of implemented behavior, evidence, and boundaries, emitting `CONVERGED` or `REMEDIATION_SPEC_READY` |
 | `sdd-clarify` | Resolve ambiguity before task generation |
 | `sdd-analyze` | Check artifact consistency after tasks and before implementation |
 | `sdd-checklist` | Generate requirements-quality checklists |
@@ -313,11 +315,13 @@ Task guarantees that at least one package maps to every:
 - prototype `data-spec-ref`
 - `UAT-*` acceptance scenario
 
-Delivery obligations are `[BUILD]` work packages. Verification is mandatory:
-each package's `Done when` names the automated tests that must pass from the
+Engineering obligations use five typed tasks (`[FEATURE]`, `[BUGFIX]`,
+`[RESEARCH]`, `[DEMO]`, `[REFACTOR]`; retired `[BUILD]` is rejected and never
+defaulted to `[FEATURE]`). Verification is mandatory:
+each task's `Done when` names the automated tests that must pass from the
 project's standard test entry without an Agent session, and a `## Verification
 Coverage` section lists every objective condition with its layer (unit,
-integration, deliverable) and responsible package. Subjective judgments stay
+integration, deliverable) and responsible task. Subjective judgments stay
 reserved for human acceptance. Task no longer generates `[UAT]` execution
 packages; older `tasks.md` files that contain them remain valid.
 
@@ -391,26 +395,19 @@ responsibility or boundary placement. Contract semantics, interface
 compatibility, interaction order, and invariants remain owned by the frozen
 feature artifacts or explicit design artifacts, not by the Constitution.
 
-Converge is append-only. It never changes application code, the frozen Specify
-artifacts, or the Constitution. It creates only corrective `[BUILD]` tasks that
-are not already represented by an existing task. Architecture drift can
-therefore become a traceable refactoring work package without requiring a
-separate architecture authority.
-
-Before appending a task, Converge checks the existing task IDs, source
-references, checkbox state, dependencies, and observable completion conditions.
-An unchecked task whose completion condition already covers the gap is reused;
-the command leaves `tasks.md` unchanged and reports that task ID. A checked task
-that is contradicted by current evidence does require a new corrective task.
+Converge is strictly read-only. It never changes application code, `tasks.md`,
+the frozen Specify artifacts, or the Constitution. When gaps remain, it emits a
+structured `REMEDIATION_SPEC_READY` payload classifying each item with
+`recommended_task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, or
+`REFACTOR`). `sdd-tasks` deduplicates those items against existing tasks before
+creating new typed tasks (preserving prior history and IDs).
 
 Verification is audited per objective condition. Converge treats a missing case
 at the required layer, a missing boundary or side-effect assertion, an
 Agent-dependent test, a test the standard entry did not discover or that was
 skipped, a failed or stale result, and a failed deliverable check as remaining
-work. It never appends a `[UAT]` task: a verification gap becomes a
-verification-enabling `[BUILD]` remediation, and a legacy `[UAT]` task may be
-reused. Valid results are reused; only affected layers and their downstream
-results are rechecked.
+work. It never proposes a new `[UAT]` task; valid results are reused, and only
+affected layers and their downstream results are rechecked.
 
 ```text
 sdd-converge
@@ -418,13 +415,14 @@ sdd-converge
 
 The possible outcomes are:
 
-- `tasks_appended`: new corrective `[BUILD]` tasks were appended; return them to
-  Implement and rerun the affected verification afterward.
-- `existing_tasks_pending`: current tasks already cover the gaps; no file was
-  changed, and Implement should execute or rerun the reported task IDs.
-- `converged`: implementation satisfies the frozen contract, Constitution
-  authority, and task outcomes; proceed to review without another implementation
-  pass.
+- `REMEDIATION_SPEC_READY`: structured remediation items were emitted with
+  `recommended_task_type` for `sdd-tasks` deduplication and subsequent
+  `sdd-implement` execution.
+- `CONVERGED`: implementation satisfies the frozen contract, Constitution
+  authority, and task outcomes; proceed to review or human acceptance without
+  another implementation pass.
+- `CONTRACT_CONFLICT` / `SCOPE_EXPANSION_REQUIRED` / `BLOCKED`: stop and route
+  back to the owning specification or decision authority.
 
 ## `sdd-cleanup`
 

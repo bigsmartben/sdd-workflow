@@ -58,6 +58,15 @@ RETIRED_SKILL_NAMES = frozenset(
 )
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
+REQUIRED_IMPLEMENT_GUIDES = frozenset(
+    {
+        "guides/bugfix.md",
+        "guides/demo.md",
+        "guides/feature.md",
+        "guides/refactor.md",
+        "guides/research.md",
+    }
+)
 _CURRENT_CHECKPOINT_SCHEMA = 2
 
 
@@ -185,6 +194,14 @@ def plan_core_files(
         retired_skills = sorted(RETIRED_SKILL_NAMES & names)
         if retired_skills:
             raise ValueError(f"Retired Skill(s) must not be shipped: {', '.join(retired_skills)}")
+        for skill in skills:
+            if skill.name == "sdd-implement":
+                present_guides = {rel for rel, _ in skill.supporting_files}
+                missing_guides = sorted(REQUIRED_IMPLEMENT_GUIDES - present_guides)
+                if missing_guides:
+                    raise ValueError(
+                        f"sdd-implement is missing required guide(s): {', '.join(missing_guides)}"
+                    )
         with FileHelper(assets.workflows) as workflows:
             template = read_template_text(workflows, "entry.md")
             directories = workflows.iterdir(".", select=lambda name: not name.startswith("."))
@@ -216,6 +233,10 @@ def plan_core_files(
         planned.append(
             PlannedFile(f".sdd/skills/{skill.name}/SKILL.md", skill.content.encode("utf-8"))
         )
+        for rel, content in skill.supporting_files:
+            planned.append(
+                PlannedFile(f".sdd/skills/{skill.name}/{rel}", content.encode("utf-8"))
+            )
 
     planned.append(PlannedFile(".sdd/.gitignore", SPECIFY_GITIGNORE.encode("utf-8")))
     return planned
@@ -356,6 +377,18 @@ def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
             reasons.append(f"checkpoint_schema={schema} (requires {_CURRENT_CHECKPOINT_SCHEMA})")
         if isinstance(installed_wf, str) and installed_wf in RETIRED_BUNDLED_WORKFLOW_IDS:
             reasons.append(f"retired bundled workflow {installed_wf!r}")
+        if data.get("status") != "completed":
+            wf_rel = entry / "workflow.yml"
+            try:
+                if stat.S_ISREG(files.stat(wf_rel).st_mode):
+                    from ..workflows._yaml import fast_safe_load
+                    from ..workflows.engine import _steps_contain_step_type
+
+                    wf_data = fast_safe_load(files.read_bytes(wf_rel).decode("utf-8"))
+                    if isinstance(wf_data, dict) and _steps_contain_step_type(wf_data.get("steps"), "shell"):
+                        reasons.append("retired step type 'shell'")
+            except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+                pass
         if reasons:
             legacy.append(
                 {

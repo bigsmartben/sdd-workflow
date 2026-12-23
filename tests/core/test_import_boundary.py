@@ -11,7 +11,7 @@ REMOVED = {
     "events", "extensions", "integrations", "integration_runtime", "integration_state",
     "mcp_server", "presets", "selfs", "shared_infra", "workflows.catalog",
     "workflows.function", "workflows.overlay", "workflows.step.catalog",
-    "workflows.step.github", "workflows.step.init", "workflows.step.slot",
+    "workflows.step.github", "workflows.step.init", "workflows.step.shell", "workflows.step.slot",
 }
 
 

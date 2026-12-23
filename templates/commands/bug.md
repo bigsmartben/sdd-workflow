@@ -144,6 +144,8 @@ For every reproducible `MISSING` or `DEFECT` fix candidate:
 - **Escape Cause** (`unknown` when Deliver history or evidence is absent);
 - **Fix Boundary**: bounded target modules/files, excluded paths, risks, and
   shared-cause expansion triggers;
+- **Declared Obligation Type**: `BUGFIX` (without creating tasks, assigning task
+  IDs, or writing `tasks.md`);
 - **Re-Verification Conditions**: per Constitution `## Verification Obligations`
   (template defaults if absent), specify the lowest-layer agent-independent
   automated regression test that fails on the earlier build and passes on the

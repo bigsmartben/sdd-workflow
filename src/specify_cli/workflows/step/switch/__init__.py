@@ -23,13 +23,10 @@ class SwitchStep(StepBase):
         expression = config.get("expression", "")
         value = evaluate_expression(expression, context)
 
-        # String-coerce for matching, stripping surrounding whitespace first.
-        # The value a switch dispatches on is most often captured command
-        # output, and a ``shell`` step stores ``proc.stdout`` verbatim, so
-        # ``run: echo approve`` resolves to ``"approve\n"`` and matches no
-        # ``approve:`` case -- the switch silently falls through to ``default:``
-        # while still reporting COMPLETED. A workflow cannot strip it itself:
-        # no registered filter trims whitespace (there is no ``trim``).
+        # String-coerce for matching, stripping surrounding whitespace first so
+        # captured text carrying a trailing newline (for example ``"approve\n"``)
+        # matches its ``approve:`` case rather than silently falling through.
+        # No registered filter trims whitespace (there is no ``trim``).
         # ``evaluate_condition`` and ``InitStep._resolve_bool``
         # already strip before matching a resolved string against declared
         # literals, and case keys are exactly such literals. ``expression_value``

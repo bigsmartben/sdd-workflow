@@ -132,17 +132,19 @@ describes the user-facing protocol, trust and manual fallback.
 This Skill-level amendment supersedes the original two-type checklist,
 earlier-ID restriction and blanket ban on reading research in Task. It applies
 to Tasks, Analyze, Implement, Research and their artifact templates. Existing
-BUILD/UAT lists remain valid. Frozen Specify inputs stay unchanged.
+legacy `[UAT]` lists remain valid; retired `[BUILD]` tasks are superseded by the
+[typed engineering tasks contract](#typed-engineering-tasks-contract-issue-82)
+below. Frozen Specify inputs stay unchanged.
 
 Task alone plans work. It matches feature and repository evidence in tests/research/
 and isolated Explore evidence in tests/explore/ by subject,
 source refs and constraints, cites reusable findings, and schedules only
 material gaps. A research question has a mode (SYS/SUB/CMP/MOD or TECH),
 source refs and an observable answer condition. Evidence can satisfy several
-consumers but cannot fulfill BUILD or UAT coverage. Analyze validates this
-distinction and the entire dependency graph.
+consumers but cannot fulfill delivery, Demo, or UAT coverage. Analyze validates
+this distinction and the entire dependency graph.
 
-For example, with T007 as the highest ID, a selected T003 BUILD may require
+For example, with T007 as the highest ID, a selected T003 `FEATURE` may require
 T008 CMP and then T009 TECH. Task adds edges so T003 depends on T009 and
 T009 on T008. IDs remain stable. In a workflow run, the workflow definition
 and engine route incremental planning (`sdd-tasks`), prerequisite
@@ -158,6 +160,42 @@ Implement decides within Constitution, frozen outcomes and Harness permissions.
 A conclusive negative finding completes research. Without a viable alternative,
 dependent delivery remains unchecked and blocked. Independent work can continue.
 No research result changes a requirement, a review decision or a UAT baseline.
+
+## Typed engineering tasks contract (Issue #82)
+
+The broad `[BUILD]` task type is retired with no compatibility execution branch
+and no new `Delivery Mode` field. Core keeps the same five upstream spec
+producers (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, read-only
+`sdd-converge`), one `sdd-tasks`, one `sdd-implement`, and one built-in
+workflow (`workflows/sdd/workflow.yml`). Every active task declares exactly one
+of five types:
+
+| Type | Professional workflow | Completion & failure rule |
+| --- | --- | --- |
+| `FEATURE` | Test-first unit/integration implementation against frozen requirements & applicable prototype; real-product verification | Current-build `test_reports` or passing reproducible `UAT_EXECUTION`/`REGRESSION_CHECK`. Missing verification blocks exit. |
+| `BUGFIX` | Verify root cause (`F-###`), reproduce, write failing regression first, apply minimal scoped fix, verify impact | Reproducible before-fix `FAILED` / after-fix `PASSED` automated regression proof. Root-cause invalidation or expansion stops and reports a gap. |
+| `RESEARCH` | Hypothesis, controls, safe samples, isolated run/inspection, raw measurements | Reproducible `EXPERIMENT_RUN` (`PASSED` or `FALSIFIED`) or non-experiment `SOURCE_INSPECTION` (`PASSED`). Credible counterevidence completes research while blocking feasibility-dependent downstream tasks; env failures report `BLOCKED`. |
+| `DEMO` | Experience goal, mock boundaries, safe samples, runnable entry & core-path walkthrough | `PASSED` `demo_execution`/`live_product_run` with `demo_runnable: true` and verified artifacts (isolated in `tests/explore/` for exploratory Demos). Research reports alone never complete a Demo. |
+| `REFACTOR` | Dual pre-change baselines, live digest guard (`migration-writes.json`), characterization tests, staged migration, residual-path scan | Both passing reproducible `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` on target build. Either failing blocks the stage exit. |
+
+Rules:
+
+- Upstream spec producers declare delivery obligation types and criteria without
+  creating tasks, assigning `T###`, or editing `tasks.md`. One research spec may
+  declare both `RESEARCH` and `DEMO`. `sdd-converge` emits
+  `recommended_task_type` in `REMEDIATION_SPEC_READY` items.
+- `sdd-tasks` uniquely owns the mixed-type DAG. Necessary engineering prep maps
+  to the primary obligation type it serves. Existing `[BUILD]` tasks must be
+  explicitly reclassified by `sdd-tasks` — never defaulted to `FEATURE`. Missing
+  or ambiguous type returns `NEEDS_CLARIFICATION` (or `MISSING_TASK_TYPE` /
+  `RETIRED_TASK_TYPE` / `INVALID_TASK_TYPE` in deterministic checks).
+- `sdd-implement` stays a single Skill with internal on-demand guides installed
+  under `.sdd/skills/sdd-implement/guides/{feature,bugfix,research,demo,refactor}.md`.
+  It loads only guides matching `assigned_tasks` and never escalates
+  permissions based on task type.
+- Wrong-type evidence never substitutes for a task type's required evidence.
+  Task completion, technical feasibility, engineering exit, and human signoff
+  are judged separately.
 
 ## Prototype delivery contract
 
@@ -256,8 +294,8 @@ decide the next step or judge the result is unfinished and blocks the exit.
 
 | Layer | Must cover | Exit condition |
 | --- | --- | --- |
-| Unit | Module business rules, state changes, normal and error branches, boundary input, recovery, affected existing behavior | Every applicable case of the owning BUILD passes. UI BUILDs also pass real rendered verification against the prototype |
-| Automated integration | Cross-module, cross-process and real-resource chains, success plus applicable failure and recovery paths, results, related state, persistence and forbidden side effects | Participating BUILDs exit first, then every applicable case passes with its key results and side effects asserted |
+| Unit | Module business rules, state changes, normal and error branches, boundary input, recovery, affected existing behavior | Every applicable case of the owning task passes. UI `[FEATURE]` and `[DEMO]` tasks also pass real rendered verification against the prototype |
+| Automated integration | Cross-module, cross-process and real-resource chains, success plus applicable failure and recovery paths, results, related state, persistence and forbidden side effects | Participating tasks exit first, then every applicable case passes with its key results and side effects asserted |
 | Deliverable | The actual build starts in the declared acceptance environment with its resources, configuration, roles and safe samples and reaches the agreed entry | Usable as documented. Valid integration results for the same build, environment and entry are reused |
 | Deliver | Converge compares the frozen contract, implementation, cases and actual results | Objective conditions covered, current build passes every applicable test, deliverable runs, deviations are zero |
 
@@ -265,13 +303,13 @@ Rules:
 
 - Constitution carries the verification obligations. Tasks turns them into
   `Done when` conditions and `## Verification Coverage` rows (condition, source,
-  OBJECTIVE or HUMAN kind, layer, responsible BUILD). One UAT may contain both
+  OBJECTIVE or HUMAN kind, layer, responsible task). One UAT may contain both
   kinds; objective conditions are never handed to the human, and passing tests
   never replace a human decision. No test task type exists and new lists contain
   no `[UAT]` task. Legacy `[UAT]` tasks stay valid and are satisfied by passing
   results rather than manual rehearsal.
 - Implement writes tests first, owns test data and standard-entry wiring, covers the
-  real collaboration boundaries a BUILD names, and verifies UI on the real product.
+  real collaboration boundaries each task names, and verifies UI on the real product.
   Converge audits boundary coverage, business and side-effect assertions,
   discovery by the standard entry, agent-independence and the actual results on
   the current build. Analyze checks that obligations exist.
@@ -615,13 +653,13 @@ dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implement` passes
 until the selected scope reaches `COMPLETE` or halts on `BLOCKED`, `PARTIAL`,
 no progress, or a human gate.
 
-Retained built-in step types: `command`, `prompt`, `gate`, `validate`
-(allowlisted read-only contract checks; zero arbitrary commands or paths),
-`shell` (retained temporarily for user-authored custom YAML until #78 retires
-it; unused by the unified built-in `workflows/sdd/workflow.yml`), `if`,
+Retained built-in step types (11): `command`, `prompt`, `gate`, `validate`
+(allowlisted read-only contract checks; zero arbitrary commands or paths), `if`,
 `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`.
 
-Removed step types and mechanisms: `init` (runs integration scaffolding),
+Removed step types and mechanisms: `shell` (retired by #78; rejected
+explicitly on validation, execution, and unfinished-run resume while completed
+history remains readable), `init` (runs integration scaffolding),
 `github`, `slot` and workflow overlays (project extension points), workflow
 function plugins, step and workflow catalogs, and installable step and
 workflow packages.
@@ -1031,7 +1069,7 @@ The restructuring is complete only when:
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
 | D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
-| D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the explicit built-in step types listed above, including the allowlisted read-only `validate` step. `workflows/sdd/workflow.yml` uses zero `shell` steps (`ShellStep` stays temporarily for custom YAML until #78 retires it). | *confirmed* |
+| D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the 11 explicit built-in step types listed above, including the allowlisted read-only `validate` step. `ShellStep` (`type: shell`) is retired (#78) and explicitly rejected for definitions and unfinished runs; completed history remains readable. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |

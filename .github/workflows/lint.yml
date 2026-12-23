@@ -20,14 +20,10 @@ jobs:
         docs/**/*.md
         README.md
         README.zh-CN.md
-        README.ja.md
-        README.ko.md
-        CODE_OF_CONDUCT.md
         CONTRIBUTING.md
         DEVELOPMENT.md
         SECURITY.md
         SUPPORT.md
-        spec-driven.md
         workflows/*.md
     steps:
       - name: Checkout
@@ -158,7 +154,7 @@ jobs:
       # (notably SC2155). Tighten in a follow-up after cleanup.
       - name: Run shellcheck on shell scripts
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: git ls-files -z -- '*.sh' | xargs -0 shellcheck --severity=error
+        run: git ls-files -z -- '*.sh' | xargs -0 --no-run-if-empty shellcheck --severity=error
 
   dependency-audit-scheduled:
     name: Dependency audit scheduled (${{ matrix.os }}, Python ${{ matrix.python-version }})

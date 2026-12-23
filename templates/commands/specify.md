@@ -276,7 +276,7 @@ Report completion to the user with:
 - `PROTOTYPE_FILE` — the binding prototype path when REQUIRED. Otherwise report NOT_APPLICABLE and its reason
 - `UAT_FILE` — the expectation-only UAT baseline path
 - Contract review readiness (or remaining `[NEEDS CLARIFICATION]` questions before human review approval); human approval freezes the contract **without** creating tasks or starting implementation (development requires separate human `DELIVERY_AUTHORIZATION`)
-- Upstream-to-Tasks input summary when planning is requested later: stable contract/revision refs, objective and scope boundaries, baseline version, verifiable conditions, verification obligations, reusable evidence, and open items
+- Upstream-to-Tasks input summary when planning is requested later: stable contract/revision refs, declared delivery obligation types (`FEATURE`, plus any explicit `DEMO` or `RESEARCH` preconditions when applicable — never task IDs or dependency edges), objective and scope boundaries, baseline version, verifiable conditions, verification obligations, reusable evidence, and open items
 
 Keep the completion message concise and user-facing. Report validation failures in detail only when the generated contract does not pass validation. Do not reproduce requirement mappings, prototype-anchor inventories, UAT matrices, or checklist contents after a successful validation; keep them in the artifacts.
 
@@ -296,7 +296,7 @@ Keep the completion message concise and user-facing. Report validation failures 
 
 ### Section Requirements
 
-- **Mandatory sections**: Must be completed for every feature
+- **Mandatory sections**: Must be completed for every feature (declare delivery obligation types such as `FEATURE`, and any `DEMO`/`RESEARCH` preconditions with observable criteria and constraints, without creating tasks or assigning task IDs)
 - **Optional sections**: Include only when relevant to the feature
 - Remove inapplicable optional sections. Always keep the Prototype Contract declaration and the UAT reference fields.
 

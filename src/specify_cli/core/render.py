@@ -32,10 +32,11 @@ _PROJECT_PATH = re.compile(
 
 @dataclass(frozen=True)
 class RenderedSkill:
-    """A rendered Skill: its name and the full ``SKILL.md`` text."""
+    """A rendered Skill: its name, ``SKILL.md`` text, and supporting files."""
 
     name: str
     content: str
+    supporting_files: tuple[tuple[str, str], ...] = ()
 
 
 def yaml_quote(value: Any) -> str:
@@ -137,6 +138,41 @@ def read_template_text(files: FileHelper, path: Path | str) -> str:
     return files.read_text(path).replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _render_supporting_files(
+    files: FileHelper, command: str,
+) -> tuple[tuple[str, str], ...]:
+    """Render nested ``*.md`` supporting files under ``commands/<command>/``."""
+    if not files.directory_exists(command):
+        return ()
+    rendered: list[tuple[str, str]] = []
+    pending: list[str] = [command]
+    while pending:
+        current = pending.pop(0)
+        for entry in files.iterdir(current, select=lambda name: not name.startswith(".")):
+            mode = files.stat(entry).st_mode
+            rel_from_root = f"{current}/{entry.name}"
+            if stat.S_ISDIR(mode):
+                pending.append(rel_from_root)
+                continue
+            if not stat.S_ISREG(mode) or not entry.name.endswith(".md"):
+                continue
+            raw = read_template_text(files, rel_from_root)
+            frontmatter, body = split_frontmatter(raw)
+            if "handoffs" in frontmatter:
+                raise ValueError(
+                    f"{rel_from_root}: static 'handoffs' are disallowed in atomic Skills; "
+                    "declare cross-Skill orchestration in workflow definitions"
+                )
+            if "{SCRIPT}" in body:
+                raise ValueError(
+                    f"{rel_from_root}: {{SCRIPT}} is not supported in supporting Skill guides"
+                )
+            rel_under_command = rel_from_root.removeprefix(f"{command}/")
+            rendered.append((rel_under_command, render_body(body)))
+    rendered.sort(key=lambda item: item[0])
+    return tuple(rendered)
+
+
 def _render_skill(
     files: FileHelper, filename: str, version: str | None,
 ) -> RenderedSkill:
@@ -162,7 +198,12 @@ def _render_skill(
     header = render_frontmatter(
         name, description, f"templates/commands/{filename}", version
     )
-    return RenderedSkill(name=name, content=f"---\n{header}\n---\n{rendered_body}")
+    supporting = _render_supporting_files(files, command)
+    return RenderedSkill(
+        name=name,
+        content=f"---\n{header}\n---\n{rendered_body}",
+        supporting_files=supporting,
+    )
 
 
 def render_skills(

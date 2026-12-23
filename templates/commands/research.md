@@ -445,11 +445,18 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
     conclusive proof (`snapshot_path`, `mode`, `as_of`, `remaining_gaps`,
     `summary`).
   - `NEEDS_EVIDENCE`: empirical benchmark or isolated runnable Demo in
-    `tests/explore/<EXP-###>-<slug>/` is required before deciding. Supply the
-    research specification (hypothesis, variables, controls, safe samples,
-    measurement method, evidence criteria, budget, stop conditions, and
-    `explore_dir`) so Tasks can plan the isolated experiment without touching
-    product code or routine CI.
+    `tests/explore/<EXP-###>-<slug>/` is required before deciding. One research
+    specification may declare **multiple** engineering obligations (for example,
+    an empirical `RESEARCH` experiment AND a runnable `DEMO`) without creating
+    tasks, assigning task IDs, or writing `tasks.md`. Supply:
+    - for `RESEARCH`: hypothesis, variables, controls, safe samples, measurement
+      method, evidence criteria, budget, stop conditions, and `explore_dir`;
+    - for `DEMO`: experience goal, core user path, explicit mock/simulation
+      boundaries, safe samples, runnable entry expectation, and known-limit
+      criteria inside `explore_dir`.
+    Data credibility (`RESEARCH`) and actual experienceability (`DEMO`) are
+    evaluated separately; a research report alone never completes a Demo, and
+    human experience decisions are organized by the workflow.
   - Post-experiment evaluation: a completed engineering experiment that produces
     falsifying evidence still concludes `INFEASIBLE` (the experiment task can
     be complete while the hypothesis is ruled out). An environment or execution

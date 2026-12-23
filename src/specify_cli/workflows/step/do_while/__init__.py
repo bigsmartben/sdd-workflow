@@ -99,7 +99,7 @@ class DoWhileStep(StepBase):
             # condition silently resolves to its truthiness (e.g.
             # condition: [1, 2] is always truthy, looping to max_iterations)
             # with no error. Reject those at validation, mirroring the
-            # prompt/shell/command 'must be a string' checks.
+            # prompt/command 'must be a string' checks.
             #
             # A literal ``bool`` stays valid: an unquoted ``condition: false``
             # is idiomatic YAML and evaluate_condition() already resolves it

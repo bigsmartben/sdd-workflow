@@ -57,6 +57,7 @@ def _write_task_evidence(
     method_kind: str = "automated_test",
     source_digests: dict[str, str] | None = None,
     demo_runnable: bool | None = None,
+    before_after: dict | None = None,
     test_asset: dict | None = None,
     artifacts: list[str] | None = None,
 ) -> str:
@@ -67,6 +68,8 @@ def _write_task_evidence(
     }
     if demo_runnable is not None:
         actual_result["demo_runnable"] = demo_runnable
+    if before_after is not None:
+        actual_result["before_after"] = before_after
     doc: dict = {
         "schema_version": "1.0",
         "evidence_id": evidence_id,
@@ -255,7 +258,7 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     tasks_rel = _write_tasks_file(
         project,
         f"{exp_dir}/tasks.md",
-        ["- [ ] T001 [BUILD] Build isolated probe | Refs: EXP-001 | Depends: none | Done when: probe runs"],
+        ["- [ ] T001 [DEMO] Build isolated probe | Refs: EXP-001 | Depends: none | Done when: probe runs"],
     )
     (project / exp_dir / "probe.py").write_text("print('ok')\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
@@ -298,7 +301,7 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     _write_tasks_file(
         project,
         f"{exp_dir}/tasks.md",
-        ["- [X] T001 [BUILD] Build isolated probe | Refs: EXP-001 | Depends: none | Done when: probe runs"],
+        ["- [X] T001 [DEMO] Build isolated probe | Refs: EXP-001 | Depends: none | Done when: probe runs"],
     )
     next_req = driver.reply(
         "implement",
@@ -327,7 +330,7 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     tasks_rel = _write_tasks_file(
         project,
         "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     driver = UnifiedDriver(project, "Deliver specs/001-wrong-char-retry/v1")
     driver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
@@ -350,7 +353,7 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     _write_tasks_file(
         project,
         tasks_rel,
-        ["- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -382,7 +385,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
     tasks_rel = _write_tasks_file(
         project,
         "refactors/REF-001/v1/tasks.md",
-        ["- [ ] T001 [BUILD] Align module | Refs: REF-001 | Depends: none | Done when: baselines hold"],
+        ["- [ ] T001 [REFACTOR] Align module | Refs: REF-001 | Depends: none | Done when: baselines hold"],
     )
     driver = UnifiedDriver(project, "Refactor src/app.py responsibility")
     assert driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})["request"]["skill"] == "sdd-refactor"
@@ -404,7 +407,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
     _write_tasks_file(
         project,
         tasks_rel,
-        ["- [X] T001 [BUILD] Align module | Refs: REF-001 | Depends: none | Done when: baselines hold"],
+        ["- [X] T001 [REFACTOR] Align module | Refs: REF-001 | Depends: none | Done when: baselines hold"],
     )
     driver.reply(
         "implement",
@@ -427,8 +430,8 @@ def test_unified_sdd_standalone_bug_and_converge_remediation_loop(project: Path)
         project,
         "bugs/BUG-001/tasks.md",
         [
-            "- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
-            "- [ ] T002 [BUILD] Excluded task | Refs: F-002 | Depends: none | Done when: deferred",
+            "- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
+            "- [ ] T002 [BUGFIX] Excluded task | Refs: F-002 | Depends: none | Done when: deferred",
         ],
     )
     driver = UnifiedDriver(project, "Fix crash F-001")
@@ -465,8 +468,8 @@ def test_unified_sdd_standalone_bug_and_converge_remediation_loop(project: Path)
         project,
         tasks_rel,
         [
-            "- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
-            "- [ ] T002 [BUILD] Excluded task | Refs: F-002 | Depends: none | Done when: deferred",
+            "- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
+            "- [ ] T002 [BUGFIX] Excluded task | Refs: F-002 | Depends: none | Done when: deferred",
         ],
     )
     ev_rel = _write_task_evidence(
@@ -478,6 +481,7 @@ def test_unified_sdd_standalone_bug_and_converge_remediation_loop(project: Path)
         product_version="1.0.1",
         object_kind="finding",
         object_id="F-001",
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
     )
     driver.reply(
         "resume-implement",
@@ -513,7 +517,7 @@ def test_unified_sdd_converge_standalone_and_empty_assignment_blocked(project: P
     tasks_rel = _write_tasks_file(
         project,
         "bugs/BUG-002/tasks.md",
-        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: test passes"],
+        ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: test passes"],
     )
     empty = UnifiedDriver(project, "Fix F-001")
     empty.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
@@ -541,7 +545,7 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     tasks_rel = _write_tasks_file(
         project,
         "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     driver = UnifiedDriver(project, "Deliver specs/001-wrong-char-retry/v1 with remediation")
     driver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
@@ -561,7 +565,7 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     _write_tasks_file(
         project,
         tasks_rel,
-        ["- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -654,7 +658,7 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     tasks_rel = _write_tasks_file(
         project,
         "bugs/BUG-ACC-1/tasks.md",
-        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+        ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
     )
     driver = UnifiedDriver(project, "Accept wrong-char-retry@v1 on 1.0.1")
     driver.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature"})
@@ -682,7 +686,7 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     _write_tasks_file(
         project,
         tasks_rel,
-        ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+        ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -693,6 +697,7 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
         product_version="1.0.1",
         object_kind="finding",
         object_id="F-001",
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
     )
     driver.reply(
         "implement",
@@ -734,7 +739,7 @@ def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: P
     tasks_rel = _write_tasks_file(
         project,
         "bugs/BUG-EXIT-BAD/tasks.md",
-        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+        ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -745,6 +750,7 @@ def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: P
         product_version="1.0.1",
         object_kind="finding",
         object_id="F-001",
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
     )
     bogus = project / "bogus-bug.txt"
     bogus.write_text("not a state file", encoding="utf-8")
@@ -756,7 +762,7 @@ def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: P
     bad.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
     bad.reply("tasks", result={"outcome": "TASKS_READY"})
     bad.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "BUG_FIX"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
     bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
     bad.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
     bad.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
@@ -772,7 +778,7 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
     tasks_rel = _write_tasks_file(
         project,
         "bugs/BUG-EXIT-OK/tasks.md",
-        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+        ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -783,6 +789,7 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
         product_version="1.0.1",
         object_kind="finding",
         object_id="F-001",
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
     )
 
     good = UnifiedDriver(project, "Fix standalone F-001 verified")
@@ -792,7 +799,7 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
     good.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
     good.reply("tasks", result={"outcome": "TASKS_READY"})
     good.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "BUG_FIX"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
     good.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
     good.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
@@ -812,7 +819,7 @@ def test_unified_sdd_standalone_converge_remediation_blocks_arbitrary_evidence(p
     tasks_rel = _write_tasks_file(
         project,
         "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [ ] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -830,7 +837,7 @@ def test_unified_sdd_standalone_converge_remediation_blocks_arbitrary_evidence(p
     bad.reply("converge-standalone", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "g-1"})
     bad.reply("tasks", result={"outcome": "TASKS_READY"})
     bad.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "REMEDIATION"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
     bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     bad.reply("verify-deliverable", result=fx["deliverable"])
     bad.reply("converge", result=fx["converge"])
@@ -844,7 +851,7 @@ def test_unified_sdd_standalone_converge_remediation_passes_exit_guard(project: 
     tasks_rel = _write_tasks_file(
         project,
         "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
+        ["- [ ] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     ev_rel = _write_task_evidence(
         project,
@@ -860,7 +867,7 @@ def test_unified_sdd_standalone_converge_remediation_passes_exit_guard(project: 
     good.reply("converge-standalone", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "g-1"})
     good.reply("tasks", result={"outcome": "TASKS_READY"})
     good.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "REMEDIATION"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     good.reply("verify-deliverable", result=fx["deliverable"])
     good.reply("converge", result=fx["converge"])
@@ -873,3 +880,113 @@ def test_unified_sdd_standalone_converge_remediation_passes_exit_guard(project: 
         and rec.get("status") == "completed"
         for sid, rec in step_results.items()
     )
+
+
+def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project: Path) -> None:
+    """One research spec yields RESEARCH + DEMO; report-only fails DEMO, runnable demo passes."""
+    exp_dir = "tests/explore/EXP-002-dual"
+    tasks_rel = _write_tasks_file(
+        project,
+        f"{exp_dir}/tasks.md",
+        [
+            "- [ ] T001 [RESEARCH] Measure latency | Mode: TECH | Refs: EXP-002 | Depends: none | Done when: metrics saved",
+            "- [ ] T002 [DEMO] Runnable experience demo | Refs: EXP-002 | Depends: none | Done when: demo starts",
+        ],
+    )
+    (project / exp_dir / "demo.py").write_text("print('ok')\n", encoding="utf-8")
+    ta = {"test_id": "EXP-002", "asset_path": f"{exp_dir}/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []}
+    ev_research = _write_task_evidence(
+        project, f"{exp_dir}/EVD-801.json", evidence_id="EVD-801", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["EXP-002", "T001"], object_kind="experiment", object_id="EXP-002",
+        method_kind="benchmark", test_asset=ta,
+    )
+    ev_demo = _write_task_evidence(
+        project, f"{exp_dir}/EVD-802.json", evidence_id="EVD-802", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["EXP-002", "T002"], object_kind="experiment", object_id="EXP-002",
+        method_kind="demo_execution", demo_runnable=True, artifacts=[f"{exp_dir}/demo.py"], test_asset=ta,
+    )
+
+    bad = UnifiedDriver(project, "Benchmark and demo offline speech")
+    bad.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
+    bad.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
+    bad.reply("tasks", result={"outcome": "TASKS_READY"})
+    bad.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001", "T002"], "excluded_tasks": [], "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
+    _write_tasks_file(
+        project, tasks_rel,
+        [
+            "- [X] T001 [RESEARCH] Measure latency | Mode: TECH | Refs: EXP-002 | Depends: none | Done when: metrics saved",
+            "- [X] T002 [DEMO] Runnable experience demo | Refs: EXP-002 | Depends: none | Done when: demo starts",
+        ],
+    )
+    halted = bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001", "T002"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/demo.py"], "evidence_records": [ev_research]})
+    assert halted["status"] == "failed" and "WRONG_EVIDENCE_TYPE" in halted["error"]
+    assert "cannot complete a Demo" in halted["error"]
+
+    good = UnifiedDriver(project, "Benchmark and demo offline speech with runnable demo")
+    good.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
+    good.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
+    clarify_gate = good.reply("tasks", result={"outcome": "NEEDS_CLARIFICATION", "question": "Confirm demo scope?"})
+    assert clarify_gate["type"] == "gate" and clarify_gate["gate"]["step_id"] == "clarify-tasks-gate"
+    good.answer("confirm")
+    good.reply("tasks-after-clarify", result={"outcome": "TASKS_READY"})
+    good.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001", "T002"], "excluded_tasks": [], "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
+    good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001", "T002"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/demo.py"], "evidence_records": [ev_research, ev_demo]})
+    exp_gate = good.reply("evaluate-experiment", result={"outcome": "NEEDS_DECISION", "question": "Review experience?"})
+    assert exp_gate["type"] == "gate" and exp_gate["gate"]["step_id"] == "review-experience"
+    good.answer("accept-conclusion")
+    good.reply("re-evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/demo.py"]}, evidence=[ev_research, ev_demo])
+    good.reply("archive-experiment", result={"outcome": "FEASIBLE"})
+    done = good.reply("evaluate-cycle", result={"outcome": "FEASIBLE", "round": 1, "progress": {"step": "done"}})
+    assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_resume_preserves_state(project: Path) -> None:
+    tasks_rel = _write_tasks_file(
+        project,
+        "specs/001-mixed/tasks.md",
+        [
+            "- [X] T001 [RESEARCH] Test infeasible option | Mode: TECH | Refs: FR-001 | Depends: none | Done when: measured",
+            "- [ ] T002 [FEATURE] Build infeasible option | Refs: FR-001 | Depends: T001 | Done when: passes",
+            "- [ ] T003 [BUGFIX] Fix independent F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
+        ],
+    )
+    bad = UnifiedDriver(project, "Deliver mixed DAG")
+    bad.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
+    bad.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    bad.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    bad.reply("tasks", result={"outcome": "TASKS_READY"})
+    blocked = bad.reply(
+        "assign-tasks",
+        result={
+            "outcome": "TASKS_ASSIGNED",
+            "tasks_path": tasks_rel,
+            "assigned_tasks": ["T002"],
+            "excluded_tasks": ["T003"],
+            "work_kind": "DELIVER",
+            "research_conclusions": {"T001": "INFEASIBLE"},
+        },
+    )
+    assert blocked["status"] == "failed" and "INFEASIBLE_RESEARCH_DEPENDENCY" in blocked["error"]
+
+    ok = UnifiedDriver(project, "Deliver independent authorized task")
+    ok.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
+    ok.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    ok.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    ok.reply("tasks", result={"outcome": "TASKS_READY"})
+    ok.reply(
+        "assign-tasks",
+        result={
+            "outcome": "TASKS_ASSIGNED",
+            "tasks_path": tasks_rel,
+            "assigned_tasks": ["T003"],
+            "excluded_tasks": ["T002"],
+            "work_kind": "DELIVER",
+            "research_conclusions": {"T001": "INFEASIBLE"},
+        },
+    )
+    pause_gate = ok.reply("implement", result={"outcome": "NEEDS_DECISION", "question": "Continue T003?", "completed_tasks": []})
+    assert pause_gate["type"] == "gate"
+    resumed_req = ok.answer("approve")["request"]
+    assert '"assigned_tasks": ["T003"]' in resumed_req["args"]
+    assert '"excluded_tasks": ["T002"]' in resumed_req["args"]
+    assert "without re-executing it" in resumed_req["args"]

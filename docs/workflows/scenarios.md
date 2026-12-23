@@ -17,7 +17,11 @@ by your goal. In Claude Code use `/sdd-workflow`. Start from the project root.
 The thirteen atomic Skills (`sdd-constitution`, `sdd-align`, `sdd-research`,
 `sdd-specify`, `sdd-clarify`, `sdd-checklist`, `sdd-refactor`, `sdd-bug`,
 `sdd-tasks`, `sdd-analyze`, `sdd-implement`, `sdd-converge`, `sdd-cleanup`)
-remain independently callable.
+remain independently callable. Engineering tasks use five typed kinds
+(`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`; retired `BUILD` is
+rejected), and `sdd-implement` loads its internal guides under
+`.sdd/skills/sdd-implement/guides/` on demand without adding extra Skills or
+workflows.
 For example, invoke `sdd-constitution` to ratify principles or delivery phase,
 `sdd-research` for source investigation, or `sdd-tasks` against a reviewed
 contract. These invocations produce domain results against current artifacts
@@ -113,7 +117,7 @@ user's behalf.
 ## Reproduce the acceptance checks
 
 See the [acceptance record](evidence/README.md) and the
-[Epic #36 / #43 evidence matrix](evidence/epic-36-acceptance.md) for tested
+[archived Epic #36 / #43 evidence matrix](evidence/archive/epic-36-acceptance.md) for tested
 versions, automated coverage, redacted reports, and remaining live checks.
 
 1. In each client, record the version, OS, shell and pin. Use separate scratch
@@ -139,7 +143,7 @@ versions, automated coverage, redacted reports, and remaining live checks.
    re-acceptance of affected scenarios, and exact three-way human signoff;
    `uat.md` stays byte-identical), and refactor (`sdd-refactor` + dual baselines).
 
-Automated checks live in `tests/skills/`, `tests/workflows/test_scenarios.py`,
+Automated checks live in `tests/skills/`, `tests/workflows/test_unified_sdd_workflow.py`,
 `tests/workflows/test_epic36_e2e.py`, `tests/test_scenario_contracts.py`, and
 `tests/contract/test_core_wheel.py`. Run the
 [full suite](../../CONTRIBUTING.md#automated-checks) with `SPECKIT_TEST_WHEEL=1`

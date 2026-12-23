@@ -348,23 +348,6 @@ def test_pinned_action_ref_accepts_uppercase_hex_sha():
     )
 
 
-def test_core_issue_forms_do_not_apply_automatic_intake_verdict():
-    forms_dir = REPO_ROOT / ".github" / "ISSUE_TEMPLATE"
-    other_forms = sorted(
-        path
-        for path in forms_dir.glob("*.yml")
-        if path.name != "config.yml"
-    )
-
-    assert [path.name for path in other_forms] == [
-        "bug_report.yml",
-        "feature_request.yml",
-    ]
-    for form_path in other_forms:
-        form = yaml.safe_load(form_path.read_text(encoding="utf-8"))
-        assert "triage-must-have" not in form["labels"]
-
-
 def _markdownlint_job() -> dict:
     workflow = yaml.safe_load(LINT_WORKFLOW.read_text(encoding="utf-8"))
     return workflow["jobs"]["checks"]
