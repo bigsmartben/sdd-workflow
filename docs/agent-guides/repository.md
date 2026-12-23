@@ -43,9 +43,11 @@ uv sync --extra test
 .\.venv\Scripts\python.exe -m pytest <affected-test-paths> -q
 ```
 
-Run affected tests on Windows 11 and Ubuntu 24.04 on WSL, each with its
-own environment. Include manual workflow evidence for Skill behavior.
-Leave cross-platform regression to the maintainer at release time.
+Run only necessary targeted local tests using this checkout's environment (and
+native manual acceptance for Skill or Harness behavior); do not repeat tests
+across both local Windows and WSL environments. Hosted CI covers routine PR
+validation, and the maintainer runs the 15-job hosted cross-platform
+compatibility matrix only for releases.
 
 ## Tags and Installation
 

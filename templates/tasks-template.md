@@ -85,18 +85,15 @@ Remove this phase when no cross-story obligation exists.
 ## Verification Coverage
 
 **Purpose**: Every verifiable condition in the frozen contract, the layer that
-proves it, and the `[BUILD]` responsible. Automated verification is mandatory and
-runs from the project's standard test entry without an Agent session. Implement
-chooses the cases, tools and files and keeps the current-build results; the human
-rows are reserved for Accept and are never Deliver work. `uat.md` stays unchanged.
+proves it, and the `[BUILD]` responsible. Automated verification follows
+Constitution `## Verification Obligations` (template defaults if absent).
+Implement owns the cases, tools, files and current-build results; human rows
+are reserved for Accept and are never Deliver work. `uat.md` stays unchanged.
 
-<!-- Condition IDs are the source ID, optionally suffixed with /<detail>, such as
-     UAT-001/PC1 (pass criterion) or UAT-001/SJ1 (subjective judgment). Kind is
-     OBJECTIVE or HUMAN. Layer is UNIT, INTEGRATION, DELIVERABLE or HUMAN.
-     An INTEGRATION row depends on every participating BUILD and requires
-     assertions on results, related state, persistence and forbidden side effects,
-     plus actual failure and recovery risks; without a collaboration boundary,
-     write an auditable reason. Add at least one DELIVERABLE row. -->
+<!-- Condition IDs: source ID optionally suffixed /<detail> (e.g. UAT-001/PC1,
+     UAT-001/SJ1). Kind: OBJECTIVE | HUMAN. Layer: UNIT | INTEGRATION | DELIVERABLE | HUMAN.
+     See Tasks' Verification obligations for INTEGRATION rules; include at least one
+     DELIVERABLE row. -->
 | Condition | Source | Kind | Layer | Responsible BUILD | Depends | Done when |
 |-----------|--------|------|-------|-------------------|---------|-----------|
 | FR-001 | FR-001 | OBJECTIVE | UNIT | T001 | none | [normal, error, boundary and state-change cases pass from the standard test entry] |
@@ -171,9 +168,8 @@ references.
 - `Depends:` expresses minimal direct prerequisites; independent work
   packages use `Depends: none`.
 - `[BUILD]` does not prescribe a technical design.
-- Verification rows are not tasks. Automated verification is mandatory and lives in
-  `[BUILD]` `Done when` conditions and the Verification Coverage section.
-  Implement records the results of the standard test entry for the current build;
-  `uat.md` stays unchanged.
+- Verification rows are not tasks; `Done when` conditions and `## Verification Coverage`
+  carry the mandatory obligations from Constitution `## Verification Obligations`,
+  and `uat.md` stays unchanged.
 - Stop and return to Specify/Clarify for missing, conflicting, or unresolvable
   contract information.

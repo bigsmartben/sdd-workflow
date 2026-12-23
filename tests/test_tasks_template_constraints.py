@@ -127,12 +127,28 @@ def test_constitution_carries_the_verification_obligations():
         "## Verification Obligations",
         "MUST run from the project's standard test entry without an Agent session",
         "MUST be developed test-first",
+        "Repeat runs from the same initial conditions MUST produce the same verdict",
+        "reuse valid results, rerun only missing, invalidated, or failed checks",
         "Human acceptance MUST NOT substitute for engineering verification",
+        "Never hand an objective condition to human acceptance",
     ):
         assert clause in template, f"Missing constitution obligation: {clause}"
     assert template.index("## Delivery Phase") < template.index("## Verification Obligations") < template.index("## Governance")
     assert "Never weaken or remove it" in command
     assert "Do not add it during a phase-only amendment" in command
+
+
+def test_verification_rules_have_single_source_of_truth():
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE, IMPLEMENT_COMMAND, ANALYZE_COMMAND, CONVERGE_COMMAND):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "## Verification Obligations" in text, f"Expected Constitution reference in {path}"
+    implement = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
+    assert "Follow Constitution's build-bound reuse rule" in implement
+    assert "Repeat runs from the same initial conditions" not in implement
+    assert "partial failure, restart" not in implement
+    converge = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
+    assert "per Constitution's build-bound reuse rule" in converge
+    assert "idempotency assertion for a retry" not in converge
 
 
 def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():

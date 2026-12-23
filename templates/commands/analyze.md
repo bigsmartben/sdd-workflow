@@ -82,7 +82,8 @@ Load only the minimal necessary context from each artifact:
 
 **From constitution:**
 
-- Load `.sdd/memory/constitution.md` for principle validation
+- Load `.sdd/memory/constitution.md` for principle validation, including
+  `## Verification Obligations` (template defaults apply if absent).
 
 ### 3. Build Semantic Models
 
@@ -163,7 +164,8 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Every FR without BUILD coverage or SC without observable delivery or UAT coverage
 - Every prototype anchor with zero associated `[BUILD]` task
 - Every UAT with no `[BUILD]` coverage, or any pass criterion without an objective
-  verification row naming its layer and responsible `[BUILD]`
+  verification row matching Tasks' `## Verification Coverage` and Constitution
+  `## Verification Obligations` (naming layer and responsible `[BUILD]`)
 - Every condition crossing a collaboration boundary with no INTEGRATION row and no
   auditable reason (HIGH)
 - Every `[BUILD]` adding or changing deterministic behavior without test-first or
