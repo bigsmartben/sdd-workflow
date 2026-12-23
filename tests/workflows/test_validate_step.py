@@ -15,11 +15,11 @@ from specify_cli.workflows.step.validate import FORBIDDEN_FIELDS, ValidateStep
 from tests.workflows._exit_fixtures import stage_accept_exit, stage_deliver_exit
 
 
-def test_validate_step_is_explicitly_registered_and_shell_retained() -> None:
+def test_validate_step_is_explicitly_registered_and_shell_retired() -> None:
     assert isinstance(get_step_type("validate"), ValidateStep)
     assert "validate" in STEP_REGISTRY
-    # ShellStep stays registered temporarily for custom YAML until #78 retires it.
-    assert "shell" in STEP_REGISTRY
+    assert "shell" not in STEP_REGISTRY
+    assert get_step_type("shell") is None
 
 
 @pytest.mark.parametrize(

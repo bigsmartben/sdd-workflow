@@ -18,9 +18,10 @@ steps:
   - id: review
     type: prompt
     prompt: "Review the draft at {{ inputs.draft }}."
-  - id: report
-    type: shell
-    run: "echo Review complete"
+  - id: approve
+    type: gate
+    message: "Approve the draft review?"
+    options: [approve, reject]
 ```
 
 Inspect the definition with `workflow info review-draft`. Start it with

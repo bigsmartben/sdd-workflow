@@ -277,8 +277,7 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
             if key == "permissions":
                 errors.append(
                     "'requires.permissions' is not a recognized or "
-                    "enforced capability gate — shell steps always run "
-                    "with the user's privileges. Remove it and gate "
+                    "enforced capability gate. Remove it and gate "
                     "sensitive steps with a 'gate' step instead."
                 )
             elif key not in _RECOGNIZED_REQUIRES_KEYS:
@@ -362,6 +361,13 @@ def _validate_steps(
             errors.append(
                 f"Step {step_id!r}: 'type' must be a string, got "
                 f"{type(step_type).__name__} ({step_type!r})."
+            )
+            continue
+        if step_type == "shell":
+            errors.append(
+                f"Step {step_id!r} uses retired step type 'shell', which is no longer supported; "
+                "use built-in 'validate' for deterministic contract checks or delegate command "
+                "execution to the Harness via 'command'/'prompt' steps."
             )
             continue
         if step_type not in _get_valid_step_types():
@@ -535,28 +541,104 @@ CHECKPOINT_SCHEMA = 2
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
 
 
+def _steps_contain_step_type(steps: Any, target_type: str) -> bool:
+    """Return True if *steps* (or any nested branch/loop/fan-out) contains *target_type*."""
+    if not isinstance(steps, list):
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if step.get("type", "command") == target_type:
+            return True
+        for key in ("then", "else", "default", "steps"):
+            if _steps_contain_step_type(step.get(key), target_type):
+                return True
+        cases = step.get("cases")
+        if isinstance(cases, dict):
+            for branch in cases.values():
+                if _steps_contain_step_type(branch, target_type):
+                    return True
+        fan_step = step.get("step")
+        if isinstance(fan_step, dict) and _steps_contain_step_type([fan_step], target_type):
+            return True
+    return False
+
+
+def _execution_contains_step_type(execution: Any, target_type: str) -> bool:
+    """Return True if a persisted execution tree references *target_type*."""
+    if not isinstance(execution, dict):
+        return False
+    seq = execution.get("sequence")
+    if not isinstance(seq, dict):
+        return False
+    from ._execution import walk_execution
+    from ._yaml import load_cached_yaml
+
+    try:
+        for config, node, _, _ in walk_execution(seq):
+            if isinstance(config, dict) and config.get("type", "command") == target_type:
+                return True
+            if isinstance(node, dict):
+                binding = node.get("binding")
+                if isinstance(binding, dict) and isinstance(binding.get("definition"), str):
+                    bound = load_cached_yaml(binding["definition"])
+                    if isinstance(bound, dict) and _steps_contain_step_type(bound.get("steps"), target_type):
+                        return True
+                template = node.get("template")
+                if isinstance(template, str):
+                    tmpl_step = load_cached_yaml(template)
+                    if isinstance(tmpl_step, dict) and _steps_contain_step_type([tmpl_step], target_type):
+                        return True
+    except (KeyError, TypeError, ValueError, yaml.YAMLError):
+        return False
+    return False
+
+
+def checkpoint_uses_retired_shell(state: RunState) -> bool:
+    """Return True if *state* references retired ``type: shell`` steps (read-only).
+
+    Inspects ``state.execution`` (including bound child workflow definitions and
+    fan-out templates) and the persisted root ``workflow.yml`` without invoking
+    full execution-tree validation.
+    """
+    if _execution_contains_step_type(state.execution, "shell"):
+        return True
+    try:
+        definition = state.load_definition()
+    except (FileNotFoundError, OSError, ValueError):
+        definition = None
+    if definition is not None and _steps_contain_step_type(definition.steps, "shell"):
+        return True
+    return False
+
+
 def is_resumable_checkpoint(state: RunState) -> bool:
-    """Return True only for current-schema checkpoints not tied to retired bundled workflows."""
+    """Return True only for current-schema checkpoints without retired workflows or shell steps."""
     if getattr(state, "checkpoint_schema", 1) != CHECKPOINT_SCHEMA:
         return False
     if state.installed_workflow_id in RETIRED_BUNDLED_WORKFLOW_IDS:
+        return False
+    if checkpoint_uses_retired_shell(state):
         return False
     return True
 
 
 def legacy_checkpoint_error(state: RunState) -> str:
-    """Human-readable read-only refusal message for pre-upgrade checkpoints."""
+    """Human-readable read-only refusal message for pre-upgrade or retired-shell checkpoints."""
     reasons: list[str] = []
     schema = getattr(state, "checkpoint_schema", 1)
     if schema != CHECKPOINT_SCHEMA:
         reasons.append(f"checkpoint_schema={schema} (requires {CHECKPOINT_SCHEMA})")
     if state.installed_workflow_id in RETIRED_BUNDLED_WORKFLOW_IDS:
         reasons.append(f"retired bundled workflow {state.installed_workflow_id!r}")
+    if checkpoint_uses_retired_shell(state):
+        reasons.append("retired step type 'shell' is no longer supported")
     detail = "; ".join(reasons) if reasons else "unsupported legacy checkpoint"
     return (
         f"Run {state.run_id!r} cannot be resumed ({detail}). "
-        "Pre-upgrade runs are read-only and preserved untouched; start a fresh run with "
-        "sdd-workflow ('sdd workflow run sdd --input goal=...')."
+        "Historical and retired-'shell' runs are read-only and preserved untouched; "
+        "start a fresh run using supported non-shell steps (such as 'validate' or "
+        "sdd-workflow: 'sdd workflow run sdd --input goal=...')."
     )
 
 
@@ -1356,6 +1438,11 @@ class WorkflowEngine:
             definition = state.load_definition()
         except FileNotFoundError:
             definition = self.load_workflow(state.workflow_id)
+
+        if _steps_contain_step_type(definition.steps, "shell"):
+            raise ValueError(
+                f"Run {run_id!r} cannot be resumed (retired step type 'shell' is no longer supported)."
+            )
 
         # RunState.load() rejects a non-int/negative current_step_index but
         # can't check the upper bound — the step count isn't known until the

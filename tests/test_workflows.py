@@ -103,7 +103,7 @@ class TestStepRegistry:
         from specify_cli.workflows import STEP_REGISTRY
 
         expected = {
-            "command", "shell", "validate", "prompt", "gate", "if", "switch",
+            "command", "validate", "prompt", "gate", "if", "switch",
             "while", "do-while", "fan-out", "fan-in", "workflow",
         }
         assert set(STEP_REGISTRY) == expected
@@ -1991,320 +1991,6 @@ class TestExpressions:
 
 # ===== Step Type Tests =====
 
-class TestShellStep:
-    """Test the shell step type."""
-
-    @staticmethod
-    def _python_run(tmp_path, body):
-        """A portable shell ``run`` that executes ``body`` with the current
-        interpreter, avoiding non-portable shell quoting (e.g. Windows
-        ``cmd.exe`` keeping single quotes) in the output_format tests."""
-        import sys
-
-        script = tmp_path / "emit.py"
-        script.write_text(body, encoding="utf-8")
-        return f'"{sys.executable}" "{script}"'
-
-    def test_execute_echo(self):
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        step = ShellStep()
-        ctx = StepContext()
-        config = {"id": "test", "run": "echo hello"}
-        result = step.execute(config, ctx)
-        assert result.status == StepStatus.COMPLETED
-        assert result.output["exit_code"] == 0
-        assert "hello" in result.output["stdout"]
-
-    def test_execute_failure(self):
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        step = ShellStep()
-        ctx = StepContext()
-        config = {"id": "test", "run": "exit 1"}
-        result = step.execute(config, ctx)
-        assert result.status == StepStatus.FAILED
-        assert result.output["exit_code"] == 1
-        assert result.error is not None
-
-    def test_validate_missing_run(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        errors = step.validate({"id": "test"})
-        assert any("missing 'run'" in e for e in errors)
-
-    @pytest.mark.parametrize("bad_run", [None, ["echo", "hi"], 42])
-    def test_validate_rejects_non_string_run(self, bad_run):
-        """A non-string 'run' must be rejected at validation.
-
-        execute() str()-coerces run and invokes it under shell=True, so a
-        null or list run would otherwise run the Python repr as a command.
-        """
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        errors = step.validate({"id": "s", "run": bad_run})
-        assert any("'run' must be a string" in e for e in errors)
-
-    def test_validate_accepts_string_and_expression_run(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        assert step.validate({"id": "s", "run": "echo hi"}) == []
-        assert step.validate({"id": "s", "run": "{{ steps.x.output }}"}) == []
-
-    def test_output_format_json_exposes_data(self, tmp_path):
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        step = ShellStep()
-        ctx = StepContext(project_root=str(tmp_path))
-        config = {
-            "id": "emit",
-            "run": self._python_run(
-                tmp_path, 'import json; print(json.dumps({"items": [1, 2]}))\n'
-            ),
-            "output_format": "json",
-        }
-        result = step.execute(config, ctx)
-        assert result.status == StepStatus.COMPLETED
-        assert result.output["data"] == {"items": [1, 2]}
-        assert result.output["exit_code"] == 0  # raw keys still present
-
-    def test_output_format_json_invalid_stdout_fails(self, tmp_path):
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        step = ShellStep()
-        ctx = StepContext(project_root=str(tmp_path))
-        config = {
-            "id": "emit",
-            "run": self._python_run(tmp_path, "print('not-json')\n"),
-            "output_format": "json",
-        }
-        result = step.execute(config, ctx)
-        assert result.status == StepStatus.FAILED
-        assert "output_format: json" in (result.error or "")
-
-    def test_no_output_format_keeps_raw_output_only(self, tmp_path):
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        step = ShellStep()
-        ctx = StepContext(project_root=str(tmp_path))
-        config = {
-            "id": "emit",
-            "run": self._python_run(
-                tmp_path, 'import json; print(json.dumps({"items": []}))\n'
-            ),
-        }
-        result = step.execute(config, ctx)
-        assert result.status == StepStatus.COMPLETED
-        assert "data" not in result.output
-
-    def test_validate_rejects_unknown_output_format(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        errors = step.validate({"id": "emit", "run": "exit 0", "output_format": "yaml"})
-        assert any("'output_format' must be 'json'" in e for e in errors)
-
-    def test_configured_timeout_is_passed_to_subprocess(self, monkeypatch):
-        """A ``timeout:`` value on the step overrides the 300s default and is
-        threaded through to ``subprocess.run`` (issue #3327)."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        captured: dict[str, object] = {}
-
-        def fake_run(*args, **kwargs):
-            captured["timeout"] = kwargs.get("timeout")
-            return subprocess.CompletedProcess(
-                args=args[0] if args else "", returncode=0, stdout=b"", stderr=b""
-            )
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        result = step.execute(
-            {"id": "qa", "run": "echo hi", "timeout": 1800}, StepContext()
-        )
-        assert result.status == StepStatus.COMPLETED
-        assert captured["timeout"] == 1800
-
-    def test_default_timeout_preserved_when_omitted(self, monkeypatch):
-        """Omitting ``timeout:`` preserves the historical 300s default."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext
-
-        captured: dict[str, object] = {}
-
-        def fake_run(*args, **kwargs):
-            captured["timeout"] = kwargs.get("timeout")
-            return subprocess.CompletedProcess(
-                args=args[0] if args else "", returncode=0, stdout=b"", stderr=b""
-            )
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        step.execute({"id": "qa", "run": "echo hi"}, StepContext())
-        assert captured["timeout"] == 300
-
-    def test_timeout_error_reports_configured_value(self, monkeypatch):
-        """The timeout failure message reflects the configured duration, not a
-        hardcoded 300."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        def fake_run(*args, **kwargs):
-            raise subprocess.TimeoutExpired(cmd="echo hi", timeout=5)
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        result = step.execute(
-            {"id": "qa", "run": "echo hi", "timeout": 5}, StepContext()
-        )
-        assert result.status == StepStatus.FAILED
-        assert "5 seconds" in (result.error or "")
-
-    def test_execute_fails_cleanly_on_invalid_timeout(self, monkeypatch):
-        """execute() must fail the step (not raise) on an invalid timeout even
-        when validate() was skipped — the engine does not auto-validate step
-        config, so an unvalidated string/bool/non-finite timeout would
-        otherwise crash subprocess.run() and take down the whole run."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        def fail_if_called(*args, **kwargs):
-            raise AssertionError("subprocess.run should not run on invalid timeout")
-
-        monkeypatch.setattr(subprocess, "run", fail_if_called)
-        step = ShellStep()
-        # A string would raise TypeError; ``True`` would silently become a 1s
-        # timeout (bool is an int subclass); ``.inf`` would raise at runtime.
-        for bad in ("30", True, float("inf"), 0):
-            result = step.execute(
-                {"id": "qa", "run": "echo hi", "timeout": bad}, StepContext()
-            )
-            assert result.status == StepStatus.FAILED
-            assert "'timeout' must be a positive number" in (result.error or "")
-
-    def test_validate_rejects_non_positive_timeout(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        for bad in (0, -30):
-            errors = step.validate({"id": "qa", "run": "echo hi", "timeout": bad})
-            assert any("'timeout' must be a positive number" in e for e in errors)
-
-    def test_validate_rejects_non_numeric_timeout(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        # A string and a bool are both invalid (bool is an int subclass but a
-        # config error, not a duration).
-        for bad in ("30", True):
-            errors = step.validate({"id": "qa", "run": "echo hi", "timeout": bad})
-            assert any("'timeout' must be a positive number" in e for e in errors)
-
-    def test_validate_rejects_non_finite_timeout(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        # inf/nan are floats and slip past a plain ``> 0`` check (``nan <= 0``
-        # is False), but ``subprocess.run(timeout=...)`` would then fail at
-        # runtime. YAML ``.inf``/``.nan`` scalars parse to these via safe_load.
-        for bad in (float("inf"), float("-inf"), float("nan")):
-            errors = step.validate({"id": "qa", "run": "echo hi", "timeout": bad})
-            assert any("'timeout' must be a positive number" in e for e in errors)
-
-    def test_validate_rejects_huge_int_timeout(self):
-        """A too-large-to-convert int must be reported, not raise OverflowError.
-
-        ``math.isfinite(10**400)`` raises ``OverflowError: int too large to
-        convert to float``. Such a value is an ``int`` and is not a ``bool``,
-        so it clears every clause before ``isfinite()`` and raises there —
-        escaping ``validate()`` as the uncaught crash this guard exists to
-        prevent. ``specify workflow run`` then aborts with a bare traceback
-        instead of "Workflow validation failed". Both signs reach
-        ``isfinite()`` because it is checked before ``timeout <= 0``.
-        ``subprocess.run(timeout=...)`` raises the same OverflowError, so the
-        value is genuinely invalid rather than merely unrepresentable here.
-        The prompt step already catches this (PR #3847).
-        """
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        for bad in (10**400, -(10**400)):
-            errors = step.validate({"id": "qa", "run": "echo hi", "timeout": bad})
-            assert any(
-                "'timeout' must be a positive number" in e for e in errors
-            ), (bad, errors)
-
-    def test_validate_workflow_reports_huge_int_timeout(self):
-        """The huge-int timeout surfaces as a validation error end to end.
-
-        ``specify workflow run`` calls ``engine.validate()`` before executing
-        any step; an OverflowError escaping the shell step's ``validate()``
-        propagates out of ``validate_workflow`` and kills the command with a
-        traceback, so pin the whole path, not just the helper.
-        """
-        from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
-
-        definition = WorkflowDefinition(
-            {
-                "schema_version": "1.0",
-                "workflow": {"id": "demo", "name": "Demo", "version": "1.0.0"},
-                "steps": [
-                    {"id": "qa", "type": "shell", "run": "echo hi", "timeout": 10**400}
-                ],
-            }
-        )
-        errors = validate_workflow(definition)
-        assert any("'timeout' must be a positive number" in e for e in errors), errors
-
-    def test_execute_fails_cleanly_on_huge_int_timeout(self, monkeypatch):
-        """execute() must fail just this step on a huge-int timeout.
-
-        The engine does not auto-validate step config and re-raises anything a
-        step throws, so on an unvalidated run the OverflowError would abort the
-        whole workflow after earlier steps had already run their side effects.
-        """
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        def fail_if_called(*args, **kwargs):
-            raise AssertionError("subprocess.run should not run on invalid timeout")
-
-        monkeypatch.setattr(subprocess, "run", fail_if_called)
-        step = ShellStep()
-        for bad in (10**400, -(10**400)):
-            result = step.execute(
-                {"id": "qa", "run": "echo hi", "timeout": bad}, StepContext()
-            )
-            assert result.status == StepStatus.FAILED, bad
-            assert "'timeout' must be a positive number" in (result.error or ""), bad
-
-    def test_validate_accepts_positive_numeric_timeout(self):
-        from specify_cli.workflows.step.shell import ShellStep
-
-        step = ShellStep()
-        for good in (1, 300, 1800, 12.5):
-            errors = step.validate({"id": "qa", "run": "echo hi", "timeout": good})
-            assert not any("'timeout'" in e for e in errors)
-
 class _StubStdin:
     """Stdin stub exposing only a fixed ``isatty`` result.
 
@@ -3232,13 +2918,11 @@ class TestSwitchStep:
     """Test the switch step type."""
 
     def test_execute_matches_case_ignoring_surrounding_whitespace(self):
-        """A shell step's stdout keeps its trailing newline; the case must match.
+        """A captured value may keep its trailing newline; the case must match.
 
-        `ShellStep` stores `proc.stdout` verbatim, so `run: echo approve`
-        resolves to "approve" plus a newline. Unstripped, that matched no
-        `approve:` case and the switch silently fell through to `default:`
-        while still reporting COMPLETED. There is no `trim` filter, so a
-        workflow author cannot strip it themselves.
+        Unstripped, `"approve\n"` matched no `approve:` case and silently fell
+        through to `default:` while still reporting COMPLETED. There is no
+        `trim` filter, so a workflow author cannot strip it themselves.
         """
         from specify_cli.workflows.step.switch import SwitchStep
         from specify_cli.workflows.base import StepContext, StepStatus
@@ -3293,7 +2977,7 @@ class TestSwitchStep:
             "expression": "{{ steps.review.output.choice }}",
             "cases": {
                 "approve": [{"id": "plan", "command": "speckit.plan"}],
-                "reject": [{"id": "log", "type": "shell", "run": "echo rejected"}],
+                "reject": [{"id": "log", "type": "if", "condition": "{{ true }}", "then": []}],
             },
             "default": [{"id": "abort", "type": "gate", "message": "Unknown"}],
         }
@@ -4963,9 +4647,8 @@ steps:
 
     def test_requires_permissions_is_rejected_as_not_enforced(self):
         """A `requires.permissions` block looks like a runtime capability gate
-        but no such gate exists — shell steps always run with the user's
-        privileges. Reject it explicitly so authors are not misled into
-        believing the declaration sandboxes execution.
+        but no such gate exists. Reject it explicitly so authors are not misled
+        into believing the declaration sandboxes execution.
         """
         from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
 
@@ -4976,11 +4659,12 @@ workflow:
   version: "1.0.0"
 requires:
   permissions:
-    shell: true
+    network: true
 steps:
-  - id: run
-    type: shell
-    run: "echo hi"
+  - id: check
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         errors = validate_workflow(definition)
         # Assert on specific markers from the intended message (the offending
@@ -5472,7 +5156,7 @@ class TestWorkflowEngine:
         definition = WorkflowDefinition({
             "workflow": {"id": "invalid-start", "name": "Invalid start", "version": "1.0.0"},
             "inputs": {"value": input_definition},
-            "steps": [{"id": "unexpected", "type": "shell", "run": "echo ran > unexpected.txt"}],
+            "steps": [{"id": "unexpected", "type": "if", "condition": "{{ true }}", "then": []}],
         })
         original_data = deepcopy(definition.data)
         original_inputs = deepcopy(provided)
@@ -5649,16 +5333,18 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "echo test"
+    type: if
+    condition: "{{ true }}"
+    then: []
   - id: gate
     type: gate
     message: "Review?"
     options: [approve, reject]
     on_reject: abort
   - id: step-two
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -5667,28 +5353,6 @@ steps:
         assert state.status == RunStatus.PAUSED
         assert "gate" in state.step_results
         assert state.step_results["gate"]["status"] == "paused"
-
-    def test_execute_with_shell_step(self, project_dir):
-        from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
-        from specify_cli.workflows.base import RunStatus
-
-        yaml_str = """
-schema_version: "1.0"
-workflow:
-  id: "shell-test"
-  name: "Shell Test"
-  version: "1.0.0"
-steps:
-  - id: echo
-    type: shell
-    run: "echo workflow-output"
-"""
-        definition = WorkflowDefinition.from_string(yaml_str)
-        engine = WorkflowEngine(project_dir)
-        state = engine.execute(definition)
-
-        assert state.status == RunStatus.COMPLETED
-        assert "workflow-output" in state.step_results["echo"]["output"]["stdout"]
 
     def test_execute_with_if_then(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
@@ -5710,12 +5374,14 @@ steps:
     condition: "{{ inputs.scope == 'full' }}"
     then:
       - id: full-tasks
-        type: shell
-        run: "echo full"
+        type: if
+        condition: "{{ true }}"
+        then: []
     else:
       - id: partial-tasks
-        type: shell
-        run: "echo partial"
+        type: if
+        condition: "{{ true }}"
+        then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -6077,7 +5743,38 @@ steps:
         errors = validate_workflow(definition)
         assert any("invalid default" in e for e in errors), errors
 
-    def test_while_loop_condition_reads_latest_iteration(self, project_dir):
+    @staticmethod
+    def _register_tick_step(monkeypatch, *, done_at: int | None):
+        from specify_cli.workflows import STEP_REGISTRY
+        from specify_cli.workflows.base import StepBase, StepResult, StepStatus
+        from specify_cli.workflows.expressions import evaluate_expression
+
+        count = {"n": 0}
+
+        class _TickStep(StepBase):
+            type_key = "test-tick"
+
+            def validate(self, config):
+                return []
+
+            def execute(self, config, context):
+                if "echo" in config:
+                    text = str(evaluate_expression(config["echo"], context))
+                    return StepResult(status=StepStatus.COMPLETED, output={"stdout": text})
+                count["n"] += 1
+                n = count["n"]
+                if done_at is not None and n >= done_at:
+                    out = "done"
+                elif config.get("numeric"):
+                    out = str(n)
+                else:
+                    out = "pending"
+                return StepResult(status=StepStatus.COMPLETED, output={"stdout": out})
+
+        monkeypatch.setitem(STEP_REGISTRY, "test-tick", _TickStep())
+        return count
+
+    def test_while_loop_condition_reads_latest_iteration(self, project_dir, monkeypatch):
         """Regression: while-loop condition must see updated step output
         from the most recent iteration, not stale iteration-0 data.
 
@@ -6086,29 +5783,8 @@ steps:
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        # Shell step echoes a counter via a file.
-        # Condition: exit_code != 0 means "keep looping" — but a non-zero
-        # exit code would mark the step FAILED and abort the run, so we
-        # use stdout-based comparison instead.
-        #
-        # Iteration 0: counter=1, echoes "1" → not "done" → loop continues
-        # Iteration 1: counter=2, echoes "done" → condition false → stop
-        # Without the fix, condition always reads iteration-0 stdout,
-        # so the loop runs all max_iterations.
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-        script_file = project_dir / "_tick.py"
-        script_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print('done' if n >= 2 else str(n), end='')\n",
-            encoding="utf-8",
-        )
-
-        yaml_str = f"""
+        counter = self._register_tick_step(monkeypatch, done_at=2)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "while-condition-update"
@@ -6117,26 +5793,22 @@ workflow:
 steps:
   - id: retry-loop
     type: while
-    condition: "{{{{ 'done' not in steps.attempt.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.attempt.output.stdout }}"
     max_iterations: 5
     steps:
       - id: attempt
-        type: shell
-        run: '"{py}" "{script_file}"'
+        type: test-tick
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        # The unprefixed key should reflect the latest iteration's result.
         assert state.step_results["attempt"]["output"]["stdout"] == "done"
-        # Namespaced iteration-1 result should also exist.
         assert "retry-loop:attempt:1" in state.step_results
-        # Counter should be 2 (iteration 0 + iteration 1), not 5.
-        assert counter_file.read_text(encoding="utf-8").strip() == "2"
+        assert counter["n"] == 2
 
-    def test_do_while_loop_condition_reads_latest_iteration(self, project_dir):
+    def test_do_while_loop_condition_reads_latest_iteration(self, project_dir, monkeypatch):
         """Regression: do-while loop condition must also see updated output.
 
         See https://github.com/github/spec-kit/issues/2592
@@ -6144,20 +5816,8 @@ steps:
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-        script_file = project_dir / "_tick.py"
-        script_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print('done' if n >= 2 else str(n), end='')\n",
-            encoding="utf-8",
-        )
-
-        yaml_str = f"""
+        counter = self._register_tick_step(monkeypatch, done_at=2)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "do-while-condition-update"
@@ -6166,12 +5826,11 @@ workflow:
 steps:
   - id: retry-loop
     type: do-while
-    condition: "{{{{ 'done' not in steps.attempt.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.attempt.output.stdout }}"
     max_iterations: 5
     steps:
       - id: attempt
-        type: shell
-        run: '"{py}" "{script_file}"'
+        type: test-tick
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -6179,9 +5838,9 @@ steps:
 
         assert state.status == RunStatus.COMPLETED
         assert state.step_results["attempt"]["output"]["stdout"] == "done"
-        assert counter_file.read_text(encoding="utf-8").strip() == "2"
+        assert counter["n"] == 2
 
-    def test_while_loop_runs_to_max_when_condition_stays_true(self, project_dir):
+    def test_while_loop_runs_to_max_when_condition_stays_true(self, project_dir, monkeypatch):
         """While loop must still run to max_iterations when the condition
         never becomes false — copy-back must not break this path.
 
@@ -6190,20 +5849,8 @@ steps:
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-        script_file = project_dir / "_tick.py"
-        script_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print('pending', end='')\n",
-            encoding="utf-8",
-        )
-
-        yaml_str = f"""
+        counter = self._register_tick_step(monkeypatch, done_at=None)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "while-max-iterations"
@@ -6212,53 +5859,31 @@ workflow:
 steps:
   - id: retry-loop
     type: while
-    condition: "{{{{ 'done' not in steps.tick.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.tick.output.stdout }}"
     max_iterations: 3
     steps:
       - id: tick
-        type: shell
-        run: '"{py}" "{script_file}"'
+        type: test-tick
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        # All 3 iterations ran (iteration 0 + 2 loop iterations).
-        assert counter_file.read_text(encoding="utf-8").strip() == "3"
-        # Unprefixed key holds the last iteration's result.
+        assert counter["n"] == 3
         assert state.step_results["tick"]["output"]["stdout"] == "pending"
-        # Namespaced keys for loop iterations exist.
         assert "retry-loop:tick:1" in state.step_results
         assert "retry-loop:tick:2" in state.step_results
 
-    def test_loop_with_bool_max_iterations_uses_default_cap(self, project_dir):
+    def test_loop_with_bool_max_iterations_uses_default_cap(self, project_dir, monkeypatch):
         """A boolean max_iterations must fall back to the default cap of 10,
         not be treated as the int 1 (bool-is-int trap).
-
-        ``max_iterations: true`` would otherwise slip past the int check
-        (``isinstance(True, int)`` is True and ``True < 1`` is False) and
-        cap the loop at ``range(True - 1) == range(0)`` — a single
-        iteration. ``execute()`` does not auto-validate, so the engine's own
-        guard is the only line of defence here.
         """
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-        script_file = project_dir / "_tick.py"
-        script_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print('pending', end='')\n",
-            encoding="utf-8",
-        )
-
-        yaml_str = f"""
+        counter = self._register_tick_step(monkeypatch, done_at=None)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "while-bool-max-iterations"
@@ -6267,22 +5892,20 @@ workflow:
 steps:
   - id: retry-loop
     type: while
-    condition: "{{{{ 'done' not in steps.tick.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.tick.output.stdout }}"
     max_iterations: true
     steps:
       - id: tick
-        type: shell
-        run: '"{py}" "{script_file}"'
+        type: test-tick
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        # Falls back to the default cap of 10, not range(True - 1) == 1 run.
-        assert counter_file.read_text(encoding="utf-8").strip() == "10"
+        assert counter["n"] == 10
 
-    def test_do_while_loop_runs_to_max_when_condition_stays_true(self, project_dir):
+    def test_do_while_loop_runs_to_max_when_condition_stays_true(self, project_dir, monkeypatch):
         """Do-while loop must still run to max_iterations when the condition
         never becomes false.
 
@@ -6291,20 +5914,8 @@ steps:
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-        script_file = project_dir / "_tick.py"
-        script_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print('pending', end='')\n",
-            encoding="utf-8",
-        )
-
-        yaml_str = f"""
+        counter = self._register_tick_step(monkeypatch, done_at=None)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "do-while-max-iterations"
@@ -6313,22 +5924,21 @@ workflow:
 steps:
   - id: retry-loop
     type: do-while
-    condition: "{{{{ 'done' not in steps.tick.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.tick.output.stdout }}"
     max_iterations: 3
     steps:
       - id: tick
-        type: shell
-        run: '"{py}" "{script_file}"'
+        type: test-tick
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        assert counter_file.read_text(encoding="utf-8").strip() == "3"
+        assert counter["n"] == 3
         assert state.step_results["tick"]["output"]["stdout"] == "pending"
 
-    def test_while_loop_multi_step_body_inter_step_refs(self, project_dir):
+    def test_while_loop_multi_step_body_inter_step_refs(self, project_dir, monkeypatch):
         """Multi-step loop body: step B must see step A's output from the
         current iteration, not a stale previous one.
 
@@ -6337,25 +5947,8 @@ steps:
         from specify_cli.workflows.engine import WorkflowEngine, WorkflowDefinition
         from specify_cli.workflows.base import RunStatus
 
-        import sys
-
-        counter_file = project_dir / ".counter"
-        counter_file.write_text("0", encoding="utf-8")
-        py = sys.executable
-
-        # Step A: increments counter file, echoes the value.
-        step_a_file = project_dir / "_step_a.py"
-        step_a_file.write_text(
-            f"import pathlib; p = pathlib.Path(r'{counter_file}')\n"
-            "n = int(p.read_text()) + 1; p.write_text(str(n))\n"
-            "print(str(n), end='')\n",
-            encoding="utf-8",
-        )
-
-        # Step B uses {{ steps.step-a.output.stdout }} expression
-        # substitution in its run command so the engine resolves the
-        # aliased unprefixed key — this is the real inter-step test.
-        yaml_str = f"""
+        self._register_tick_step(monkeypatch, done_at=None)
+        yaml_str = """
 schema_version: "1.0"
 workflow:
   id: "while-multi-step"
@@ -6364,48 +5957,44 @@ workflow:
 steps:
   - id: retry-loop
     type: while
-    condition: "{{{{ 'done' not in steps.step-a.output.stdout }}}}"
+    condition: "{{ 'done' not in steps.step-a.output.stdout }}"
     max_iterations: 3
     steps:
       - id: step-a
-        type: shell
-        run: '"{py}" "{step_a_file}"'
+        type: test-tick
+        numeric: true
       - id: step-b
-        type: shell
-        run: "echo b-saw-{{{{ steps.step-a.output.stdout }}}}"
+        type: test-tick
+        echo: "b-saw-{{ steps.step-a.output.stdout }}"
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        # Both unprefixed keys reflect the latest iteration's results.
         assert state.step_results["step-a"]["output"]["stdout"] == "3"
-        # Step B saw step A's output via expression substitution.
-        assert "b-saw-3" in state.step_results["step-b"]["output"]["stdout"]
-        # Namespaced keys exist for loop iterations.
         assert "retry-loop:step-a:1" in state.step_results
         assert "retry-loop:step-b:1" in state.step_results
         assert "retry-loop:step-a:2" in state.step_results
         assert "retry-loop:step-b:2" in state.step_results
+        assert state.step_results["step-b"]["output"]["stdout"] == "b-saw-3"
 
 
 # ===== context.run_id Tests =====
 #
 # End-to-end coverage for the `{{ context.run_id }}` template
-# variable introduced in issue #2590. Locks resolution inside the
-# three step types the acceptance criteria called out — shell `run:`,
-# command `input.args:`, and switch `expression:` — plus the
-# "workflow doesn't reference it" backward-compat path.
+# variable introduced in issue #2590. Locks resolution inside
+# `prompt`, `command input.args:`, and `switch expression:` — plus
+# the "workflow doesn't reference it" backward-compat path.
 
 
 class TestContextRunId:
     """End-to-end tests for `{{ context.run_id }}` in workflow YAML."""
 
-    def test_shell_run_resolves_run_id(self, project_dir):
-        """`run: "echo {{ context.run_id }}"` substitutes the
-        engine-assigned run id into the spawned shell, and the
-        same value appears on `state.run_id`.
+    def test_prompt_resolves_run_id(self, project_dir):
+        """`prompt: "RUN_ID={{ context.run_id }}"` substitutes the
+        engine-assigned run id into the request, and the same value appears
+        on `state.run_id`.
         """
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
@@ -6417,15 +6006,14 @@ workflow:
   version: "1.0.0"
 steps:
   - id: stamp
-    type: shell
-    run: "echo RUN_ID={{ context.run_id }}"
+    type: prompt
+    prompt: "RUN_ID={{ context.run_id }}"
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition, run_id="abc12345")
 
         assert state.run_id == "abc12345"
-        stdout = state.step_results["stamp"]["output"]["stdout"]
-        assert stdout.strip() == "RUN_ID=abc12345"
+        assert state.step_results["stamp"]["output"]["request"]["prompt"] == "RUN_ID=abc12345"
 
     def test_command_input_args_resolves_run_id(self, project_dir):
         """`input.args: "{{ context.run_id }}"` is resolved by
@@ -6475,24 +6063,21 @@ steps:
     cases:
       target-run:
         - id: matched-branch
-          type: shell
-          run: "echo nested-run-id={{ context.run_id }}"
+          type: prompt
+          prompt: "nested-run-id={{ context.run_id }}"
     default:
       - id: default-branch
-        type: shell
-        run: "echo defaulted"
+        type: prompt
+        prompt: "defaulted"
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition, run_id="target-run")
 
-        assert state.status == RunStatus.COMPLETED
+        assert state.status == RunStatus.PAUSED
         assert state.step_results["route"]["output"]["matched_case"] == "target-run"
         assert "matched-branch" in state.step_results
         assert "default-branch" not in state.step_results
-        # The nested branch sees the same run id — propagation through
-        # recursive `_execute_steps` is intact.
-        nested_stdout = state.step_results["matched-branch"]["output"]["stdout"]
-        assert nested_stdout.strip() == "nested-run-id=target-run"
+        assert state.step_results["matched-branch"]["output"]["request"]["prompt"] == "nested-run-id=target-run"
 
     def test_workflow_without_context_reference_unchanged(self, project_dir):
         """Workflows that do not reference `{{ context.run_id }}`
@@ -6510,14 +6095,15 @@ workflow:
   version: "1.0.0"
 steps:
   - id: only-step
-    type: shell
-    run: "echo hello"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        assert state.step_results["only-step"]["output"]["stdout"].strip() == "hello"
+        assert "only-step" in state.step_results
 
     def test_run_id_uses_speckit_workflow_run_id_env_override(self, project_dir, monkeypatch):
         """When no run_id argument is provided, SPECKIT_WORKFLOW_RUN_ID overrides the auto-generated run ID."""
@@ -6532,13 +6118,13 @@ workflow:
   version: "1.0.0"
 steps:
   - id: stamp
-    type: shell
-    run: "echo {{ context.run_id }}"
+    type: prompt
+    prompt: "{{ context.run_id }}"
 """)
         state = WorkflowEngine(project_dir).execute(definition)
 
         assert state.run_id == "env-run-123"
-        assert state.step_results["stamp"]["output"]["stdout"].strip() == "env-run-123"
+        assert state.step_results["stamp"]["output"]["request"]["prompt"] == "env-run-123"
 
     def test_run_id_arg_takes_precedence_over_env_override(self, project_dir, monkeypatch):
         """Explicit run_id keeps existing precedence over SPECKIT_WORKFLOW_RUN_ID."""
@@ -6553,13 +6139,13 @@ workflow:
   version: "1.0.0"
 steps:
   - id: stamp
-    type: shell
-    run: "echo {{ context.run_id }}"
+    type: prompt
+    prompt: "{{ context.run_id }}"
 """)
         state = WorkflowEngine(project_dir).execute(definition, run_id="explicit-456")
 
         assert state.run_id == "explicit-456"
-        assert state.step_results["stamp"]["output"]["stdout"].strip() == "explicit-456"
+        assert state.step_results["stamp"]["output"]["request"]["prompt"] == "explicit-456"
 
 
 # ===== context.workflow_dir Tests =====
@@ -6622,15 +6208,14 @@ workflow:
   version: "1.0.0"
 steps:
   - id: check-dir
-    type: shell
-    run: "echo DIR={{ context.workflow_dir }}"
+    type: prompt
+    prompt: "DIR={{ context.workflow_dir }}"
 """)
         definition = WorkflowDefinition.from_yaml(wf_file)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
-        stdout = state.step_results["check-dir"]["output"]["stdout"]
-        assert stdout.strip() == f"DIR={wf_dir.resolve()}"
+        assert state.step_results["check-dir"]["output"]["request"]["prompt"] == f"DIR={wf_dir.resolve()}"
 
     def test_from_string_has_empty_workflow_dir(self, project_dir):
         """String-loaded workflows have empty workflow_dir."""
@@ -6644,66 +6229,13 @@ workflow:
   version: "1.0.0"
 steps:
   - id: check-dir
-    type: shell
-    run: "echo DIR={{ context.workflow_dir }}"
+    type: prompt
+    prompt: "DIR={{ context.workflow_dir }}"
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
-        stdout = state.step_results["check-dir"]["output"]["stdout"]
-        assert stdout.strip() == "DIR="
-
-    def test_shell_step_receives_speckit_workflow_dir_env_var(self, project_dir):
-        """Shell steps receive SPECKIT_WORKFLOW_DIR in their environment."""
-        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
-        import sys
-
-        wf_dir = project_dir / "wf"
-        wf_dir.mkdir()
-        wf_file = wf_dir / "workflow.yml"
-        python = sys.executable.replace("\\", "/")
-        wf_file.write_text(f"""
-schema_version: "1.0"
-workflow:
-  id: "env-var-test"
-  name: "Env Var Test"
-  version: "1.0.0"
-steps:
-  - id: print-env
-    type: shell
-    run: '"{python}" -c "import os; print(os.environ.get(''SPECKIT_WORKFLOW_DIR'', ''UNSET''))"'
-""")
-        definition = WorkflowDefinition.from_yaml(wf_file)
-        engine = WorkflowEngine(project_dir)
-        state = engine.execute(definition)
-
-        stdout = state.step_results["print-env"]["output"]["stdout"]
-        assert stdout.strip() == str(wf_dir.resolve())
-
-    def test_shell_step_no_env_var_when_workflow_dir_unset(self, project_dir, monkeypatch):
-        """Shell steps do not set SPECKIT_WORKFLOW_DIR for string-loaded workflows."""
-        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
-        import sys
-
-        monkeypatch.delenv("SPECKIT_WORKFLOW_DIR", raising=False)
-
-        python = sys.executable.replace("\\", "/")
-        definition = WorkflowDefinition.from_string(f"""
-schema_version: "1.0"
-workflow:
-  id: "no-env-var"
-  name: "No Env Var"
-  version: "1.0.0"
-steps:
-  - id: check-env
-    type: shell
-    run: '"{python}" -c "import os; print(os.environ.get(''SPECKIT_WORKFLOW_DIR'', ''UNSET''))"'
-""")
-        engine = WorkflowEngine(project_dir)
-        state = engine.execute(definition)
-
-        stdout = state.step_results["check-env"]["output"]["stdout"]
-        assert stdout.strip() == "UNSET"
+        assert state.step_results["check-dir"]["output"]["request"]["prompt"] == "DIR="
 
     def test_resume_preserves_original_workflow_dir(self, project_dir):
         """Resumed workflow uses the original source directory, not the
@@ -6726,8 +6258,8 @@ steps:
     type: gate
     message: "Approve?"
   - id: after-gate
-    type: shell
-    run: "echo DIR={{ context.workflow_dir }}"
+    type: prompt
+    prompt: "DIR={{ context.workflow_dir }}"
 """)
         definition = WorkflowDefinition.from_yaml(wf_file)
         engine = WorkflowEngine(project_dir)
@@ -6747,9 +6279,8 @@ steps:
         ):
             state = engine.resume(state.run_id)
 
-        assert state.status == RunStatus.COMPLETED
-        stdout = state.step_results["after-gate"]["output"]["stdout"]
-        assert stdout.strip() == f"DIR={wf_dir.resolve()}"
+        assert state.status == RunStatus.PAUSED
+        assert state.step_results["after-gate"]["output"]["request"]["prompt"] == f"DIR={wf_dir.resolve()}"
 
     def test_workflow_dir_persisted_in_state(self, project_dir):
         """workflow_dir is persisted in state.json and survives load/save."""
@@ -6766,8 +6297,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: noop
-    type: shell
-    run: "echo ok"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         definition = WorkflowDefinition.from_yaml(wf_file)
         engine = WorkflowEngine(project_dir)
@@ -6795,16 +6327,15 @@ workflow:
   version: "1.0.0"
 steps:
   - id: check-dir
-    type: shell
-    run: "echo DIR={{ context.workflow_dir }}"
+    type: prompt
+    prompt: "DIR={{ context.workflow_dir }}"
 """)
         engine = WorkflowEngine(project_dir)
         definition = engine.load_workflow(wf_id)
         state = engine.execute(definition)
 
-        assert state.status == RunStatus.COMPLETED
-        stdout = state.step_results["check-dir"]["output"]["stdout"]
-        assert stdout.strip() == f"DIR={install_dir.resolve()}"
+        assert state.status == RunStatus.PAUSED
+        assert state.step_results["check-dir"]["output"]["request"]["prompt"] == f"DIR={install_dir.resolve()}"
 
     def test_workflow_dir_is_resolved_to_absolute(self, project_dir):
         """workflow_dir is resolved to an absolute path even when the
@@ -6823,8 +6354,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: check
-    type: shell
-    run: "echo ok"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         # Load via a relative path
         saved_cwd = os.getcwd()
@@ -6858,16 +6390,38 @@ steps:
 class TestContinueOnError:
     """Test the `continue_on_error` step-level field."""
 
-    def test_undeclared_failure_halts_run(self, project_dir):
-        """Default behaviour (no `continue_on_error`): a failing step
-        halts the workflow run with `status == StepStatus.FAILED`.
+    @staticmethod
+    def _register_outcome_step(monkeypatch):
+        from specify_cli.workflows import STEP_REGISTRY
+        from specify_cli.workflows.base import StepBase, StepResult, StepStatus
+        from specify_cli.workflows.expressions import evaluate_expression
 
-        Locks the byte-equivalent default — workflows that do not
-        declare the flag must behave exactly as before this feature.
-        """
+        class _OutcomeStep(StepBase):
+            type_key = "test-outcome"
+
+            def validate(self, config):
+                return []
+
+            def execute(self, config, context):
+                code = int(evaluate_expression(str(config.get("code", 0)), context))
+                if code != 0:
+                    return StepResult(
+                        status=StepStatus.FAILED,
+                        output={"exit_code": code},
+                        error=f"failed with code {code}",
+                    )
+                return StepResult(
+                    status=StepStatus.COMPLETED,
+                    output={"exit_code": 0, "label": config.get("label", "ok")},
+                )
+
+        monkeypatch.setitem(STEP_REGISTRY, "test-outcome", _OutcomeStep())
+
+    def test_undeclared_failure_halts_run(self, project_dir, monkeypatch):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -6876,11 +6430,11 @@ workflow:
   version: "1.0.0"
 steps:
   - id: fail-step
-    type: shell
-    run: "exit 7"
+    type: test-outcome
+    code: 7
   - id: after
-    type: shell
-    run: "echo should-not-run"
+    type: test-outcome
+    code: 0
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
@@ -6888,17 +6442,13 @@ steps:
         assert state.status == RunStatus.FAILED
         assert "fail-step" in state.step_results
         assert state.step_results["fail-step"]["output"]["exit_code"] == 7
-        # Subsequent step never executes when the flag is absent.
         assert "after" not in state.step_results
 
-    def test_declared_and_fired_continues_run(self, project_dir):
-        """`continue_on_error: true` + failing step: the run keeps
-        going, the failed step's result is recorded, and the
-        downstream step runs.
-        """
+    def test_declared_and_fired_continues_run(self, project_dir, monkeypatch):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -6907,31 +6457,26 @@ workflow:
   version: "1.0.0"
 steps:
   - id: flaky-step
-    type: shell
-    run: "exit 42"
+    type: test-outcome
+    code: 42
     continue_on_error: true
   - id: after
-    type: shell
-    run: "echo did-run"
+    type: test-outcome
+    code: 0
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.COMPLETED
-        # Failed step's exit_code is preserved so downstream branching
-        # can inspect it.
         assert state.step_results["flaky-step"]["output"]["exit_code"] == 42
         assert state.step_results["flaky-step"]["status"] == "failed"
-        # Downstream step ran successfully.
         assert state.step_results["after"]["output"]["exit_code"] == 0
 
-    def test_declared_but_step_succeeded_is_noop(self, project_dir):
-        """`continue_on_error: true` on a step that succeeds is a
-        no-op — the flag only changes behaviour on StepStatus.FAILED status.
-        """
+    def test_declared_but_step_succeeded_is_noop(self, project_dir, monkeypatch):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -6940,12 +6485,12 @@ workflow:
   version: "1.0.0"
 steps:
   - id: ok-step
-    type: shell
-    run: "echo ok"
+    type: test-outcome
+    code: 0
     continue_on_error: true
   - id: after
-    type: shell
-    run: "echo done"
+    type: test-outcome
+    code: 0
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
@@ -6955,17 +6500,11 @@ steps:
         assert state.step_results["ok-step"]["output"]["exit_code"] == 0
         assert state.step_results["after"]["output"]["exit_code"] == 0
 
-    def test_if_branch_routes_around_failure(self, project_dir):
-        """End-to-end: `continue_on_error` + `if` cleanly routes around
-        a failure. The recovery branch runs; the success branch does
-        not.
-
-        Mirrors the canonical usage pattern from the original feature
-        discussion in issue #2591.
-        """
+    def test_if_branch_routes_around_failure(self, project_dir, monkeypatch):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -6974,20 +6513,20 @@ workflow:
   version: "1.0.0"
 steps:
   - id: heavy-thing
-    type: shell
-    run: "exit 1"
+    type: test-outcome
+    code: 1
     continue_on_error: true
   - id: check-result
     type: if
     condition: "{{ steps.heavy-thing.output.exit_code != 0 }}"
     then:
       - id: recovery
-        type: shell
-        run: "echo recovery-ran"
+        type: test-outcome
+        code: 0
     else:
       - id: happy-path
-        type: shell
-        run: "echo happy-path-ran"
+        type: test-outcome
+        code: 0
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
@@ -7032,8 +6571,9 @@ steps:
     on_reject: abort
     continue_on_error: true
   - id: should-not-run
-    type: shell
-    run: "echo nope"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
@@ -7074,8 +6614,9 @@ steps:
     options: [Approve, Reject]
     on_reject: abort
   - id: should-not-run
-    type: shell
-    run: "echo nope"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
@@ -7101,8 +6642,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "true"
+    type: if
+    condition: "{{ true }}"
+    then: []
     continue_on_error: "true"
 """)
         errors = validate_workflow(definition)
@@ -7127,30 +6669,22 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "true"
+    type: if
+    condition: "{{{{ true }}}}"
+    then: []
     continue_on_error: {yaml_value}
 """)
             errors = validate_workflow(definition)
             assert errors == [], errors
 
-    def test_engine_ignores_truthy_non_bool_continue_on_error(self, project_dir):
-        """Defense-in-depth: even if a caller bypasses
-        `validate_workflow()` and feeds the engine a definition with
-        `continue_on_error: "true"` (a string), the engine must NOT
-        honour the flag — only a literal boolean enables the
-        behaviour. `WorkflowEngine.execute()` does not auto-validate
-        (the `WorkflowEngine.load_workflow` docstring explicitly
-        notes the definition is "not yet validated; call
-        `validate_workflow()` or `engine.validate()` separately"),
-        so the engine guards against truthy non-bool values itself
-        via an identity check rather than truthiness.
+    def test_engine_ignores_truthy_non_bool_continue_on_error(self, project_dir, monkeypatch):
+        """Defense-in-depth: even if a caller bypasses validate_workflow(),
+        only a literal boolean enables continue_on_error.
         """
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
-        # Bypass `validate_workflow()` — execute() is what would
-        # be called by a caller that skipped validation.
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -7159,34 +6693,29 @@ workflow:
   version: "1.0.0"
 steps:
   - id: fail-step
-    type: shell
-    run: "exit 1"
+    type: test-outcome
+    code: 1
     continue_on_error: "true"
   - id: should-not-run
-    type: shell
-    run: "echo should-not-run"
+    type: test-outcome
+    code: 0
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
-        # String "true" is truthy but not a literal boolean, so the
-        # engine must treat the step as a halting failure.
         assert state.status == RunStatus.FAILED
         assert "should-not-run" not in state.step_results
 
     def test_continue_on_error_failure_not_surfaced_as_terminal_error(
-        self, project_dir
+        self, project_dir, monkeypatch
     ):
-        """A continue_on_error step's error must not be reported as the
-        terminal run error when a later step fails for a different reason.
-
-        Regression test: the engine sets state.error only at terminal
-        branches, not in the continue_on_error branch. A handled failure
-        must not leak into the run-level error.
+        """A continue_on_error step's error must not leak into state.error when
+        a later step fails for a different reason.
         """
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         from specify_cli.workflows.base import RunStatus
 
+        self._register_outcome_step(monkeypatch)
         definition = WorkflowDefinition.from_string("""
 schema_version: "1.0"
 workflow:
@@ -7195,22 +6724,19 @@ workflow:
   version: "1.0.0"
 steps:
   - id: handled-failure
-    type: shell
-    run: "exit 42"
+    type: test-outcome
+    code: 42
     continue_on_error: true
   - id: terminal-failure
-    type: shell
-    run: "exit 7"
+    type: test-outcome
+    code: 7
 """)
         engine = WorkflowEngine(project_dir)
         state = engine.execute(definition)
 
         assert state.status == RunStatus.FAILED
-        # The terminal error must be from the terminal-failure step, not
-        # the handled-failure step.
         assert state.error is not None
         assert "42" not in (state.error or "")
-        # The handled step's per-step error is still preserved.
         assert state.step_results["handled-failure"]["status"] == "failed"
         assert state.step_results["handled-failure"].get("error") is not None
 
@@ -7258,8 +6784,9 @@ steps:
     type: definitely-not-a-real-step
     continue_on_error: true
   - id: after
-    type: shell
-    run: "echo should-not-run"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """)
         state = WorkflowEngine(project_dir).execute(definition)
 
@@ -7394,8 +6921,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: noop
-    type: shell
-    run: "echo ok"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """,
             encoding="utf-8",
         )
@@ -7927,8 +7455,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "echo test"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8015,8 +7544,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "echo test"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8042,8 +7572,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "echo test"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8080,8 +7611,9 @@ workflow:
   version: "1.0.0"
 steps:
   - id: step-one
-    type: shell
-    run: "echo test"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8116,24 +7648,28 @@ inputs:
     default: "login"
 steps:
   - id: specify
-    type: shell
-    run: "echo speckit.specify {{ inputs.feature }}"
+    type: if
+    condition: "{{ true }}"
+    then: []
 
   - id: check-scope
     type: if
     condition: "{{ inputs.feature == 'login' }}"
     then:
       - id: echo-full
-        type: shell
-        run: "echo full scope"
+        type: if
+        condition: "{{ true }}"
+        then: []
     else:
       - id: echo-partial
-        type: shell
-        run: "echo partial scope"
+        type: if
+        condition: "{{ true }}"
+        then: []
 
   - id: plan
-    type: shell
-    run: "echo speckit.plan"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8168,16 +7704,19 @@ steps:
     cases:
       specify:
         - id: do-specify
-          type: shell
-          run: "echo specify"
+          type: if
+          condition: "{{ true }}"
+          then: []
       plan:
         - id: do-plan
-          type: shell
-          run: "echo plan"
+          type: if
+          condition: "{{ true }}"
+          then: []
     default:
       - id: do-default
-        type: shell
-        run: "echo default"
+        type: if
+        condition: "{{ true }}"
+        then: []
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
@@ -8224,11 +7763,14 @@ workflow:
 inputs:
   cmd:
     type: string
-    default: "exit 1"
+    default: "fail"
 steps:
   - id: s
-    type: shell
-    run: "{{ inputs.cmd }}"
+    type: switch
+    expression: "{{ inputs.cmd }}"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     _WF_NUM = """
@@ -8330,11 +7872,11 @@ steps:
         engine = self._engine(project_dir)
 
         state = engine.execute(definition)
-        assert state.status == RunStatus.FAILED  # "exit 1" fails
+        assert state.status == RunStatus.FAILED
 
-        resumed = engine.resume(state.run_id, {"cmd": "exit 0"})
+        resumed = engine.resume(state.run_id, {"cmd": "ok"})
         assert resumed.status == RunStatus.COMPLETED
-        assert resumed.inputs["cmd"] == "exit 0"
+        assert resumed.inputs["cmd"] == "ok"
 
     def test_resume_without_input_preserves_inputs(self, project_dir):
         from specify_cli.workflows.engine import WorkflowDefinition
@@ -8347,8 +7889,8 @@ steps:
         assert state.status == RunStatus.FAILED
 
         resumed = engine.resume(state.run_id)
-        assert resumed.status == RunStatus.FAILED  # still "exit 1"
-        assert resumed.inputs["cmd"] == "exit 1"
+        assert resumed.status == RunStatus.FAILED
+        assert resumed.inputs["cmd"] == "fail"
 
     def test_resume_merges_and_coerces_typed_input(self, project_dir):
         import json as _json

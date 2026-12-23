@@ -1,8 +1,9 @@
 # Agentic SDD
 
 The Core Skills support Spec-Driven Development (SDD). For a guided
-workflow run, see the [quickstart](../quickstart.md). For the philosophy, see
-[Understand Spec-Driven Development](../how-to/sdd.md).
+workflow run, see the [quickstart](../quickstart.md). For Core layout and
+unified scenario routing, see the [Core overview](../overview/core.md) and
+[workflow scenarios](../workflows/scenarios.md).
 
 The core process has three delivery stages. `sdd-specify` freezes the
 product contract, `sdd-tasks` packages that contract without making

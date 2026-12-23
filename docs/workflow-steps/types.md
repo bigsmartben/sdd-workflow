@@ -1,6 +1,6 @@
 # Built-in workflow step types
 
-Core has twelve step types. Each step has an `id`; omitting `type` selects
+Core has eleven step types. Each step has an `id`; omitting `type` selects
 `command`. For YAML layout and invocation, see
 [authoring workflows](../workflows/developing.md) and the
 [workflow CLI](../workflows/cli.md).
@@ -11,7 +11,6 @@ Core has twelve step types. Each step has an `id`; omitting `type` selects
 | `prompt` | `prompt`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request free-form work from the Harness |
 | `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
 | `validate` | `check`, `inputs` | Run an allowlisted read-only deterministic contract check |
-| `shell` | `run`, `env`, `strict`, `timeout`, `output_format` | Run an authored local shell command (unused by built-in `sdd` workflow; retained until #78) |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
 | `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
 | `while` | `condition`, `steps`, `max_iterations`, `on_exhausted`, `progress_key` | Repeat while a condition holds |
@@ -110,36 +109,16 @@ On failure, the step fails cleanly with structured `violations` and leaves no
 side effects, so fixing the underlying artifact/state file and resuming the run
 re-executes only the `validate` step.
 
-## Shell step
+## Retired `shell` step
 
-`shell` launches a local command with the caller's privileges, not inside a
-sandbox. Review the workflow, called definitions, files, and environment
-before running it. Use `strict: true` to reject expressions in `run`, and
-bind dynamic data through `env`:
-
-```yaml
-- id: display
-  type: shell
-  strict: true
-  env:
-    RESULT: "{{ inputs.summary }}"
-  run: 'printf "%s\n" "$RESULT"'
-```
-
-The example uses POSIX shell syntax. For a cross-platform command, read the
-environment inside the invoked program. The default timeout is 300 seconds.
-Shell output records `stdout`, `stderr`, and `exit_code`. `output_format: json`
-also parses stdout into `output.data`; invalid JSON fails the step.
-
-### Shell step environment variables
-
-`SPECKIT_WORKFLOW_DIR` is the absolute source directory when available and
-cannot be overridden. Environment names are literal identifiers
-(`[A-Za-z_][A-Za-z0-9_]*`). Bindings apply only to the subprocess and must
-resolve to strings without NUL characters. A single expression preserves
-its value type; use `to_json` to encode structured data. Strict mode does
-not validate execution-controlling environment variables or commands.
-See [interpolation and shell safety](../workflows/expressions.md#interpolation-and-shell-safety).
+The `shell` step type is retired (#78) and has no registered implementation.
+Workflow definitions containing `type: shell` (top-level, nested, or in child
+workflows) fail validation and execution explicitly, and unfinished runs
+referencing `type: shell` are rejected read-only without mutating checkpoints.
+Completed historical runs remain readable via `workflow status`,
+`workflow definition`, and `workflow next`. Use `validate` for allowlisted
+deterministic contract checks, or delegate commands to the Harness via
+`command`/`prompt`.
 
 ## Branches, loops, and aggregation
 

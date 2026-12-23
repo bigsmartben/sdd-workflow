@@ -377,6 +377,18 @@ def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
             reasons.append(f"checkpoint_schema={schema} (requires {_CURRENT_CHECKPOINT_SCHEMA})")
         if isinstance(installed_wf, str) and installed_wf in RETIRED_BUNDLED_WORKFLOW_IDS:
             reasons.append(f"retired bundled workflow {installed_wf!r}")
+        if data.get("status") != "completed":
+            wf_rel = entry / "workflow.yml"
+            try:
+                if stat.S_ISREG(files.stat(wf_rel).st_mode):
+                    from ..workflows._yaml import fast_safe_load
+                    from ..workflows.engine import _steps_contain_step_type
+
+                    wf_data = fast_safe_load(files.read_bytes(wf_rel).decode("utf-8"))
+                    if isinstance(wf_data, dict) and _steps_contain_step_type(wf_data.get("steps"), "shell"):
+                        reasons.append("retired step type 'shell'")
+            except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+                pass
         if reasons:
             legacy.append(
                 {

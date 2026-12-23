@@ -25,10 +25,10 @@ can register step types or expression functions.
   safe across concurrent workers and retries, and fails explicitly with
   structured `violations` when a gate precondition or exit contract fails.
   The unified built-in `workflows/sdd/workflow.yml` uses `validate` for all
-  deterministic gates and contains zero `shell` steps. `shell` runs explicitly
-  authored shell commands and remains registered temporarily for user-authored
-  custom YAML until #78 retires it. Core must not add Harness-specific command
-  building, dispatch, or SDD business rules.
+  deterministic gates. `shell` is retired and explicitly rejected on
+  validation, execution, and unfinished-run resume (completed historical runs
+  remain readable). Core must not add Harness-specific command building,
+  dispatch, or SDD business rules.
 - `if`, `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`
   use the execution tree for branching, iteration, scoped calls, and replay.
   `switch` supports `on_unmatched: fail` so unexpected outcomes cannot fall

@@ -15,6 +15,9 @@ def next_action(state: Any) -> dict[str, Any]:
 
     status = state.status.value
     action: dict[str, Any] = {"run_id": state.run_id, "status": status}
+    if status == "completed":
+        action["type"] = "done"
+        return action
     if not is_resumable_checkpoint(state):
         action.update(type="none", legacy=True, error=legacy_checkpoint_error(state))
         return action
@@ -69,9 +72,11 @@ def workflow_next(
     err = cli._error_console(json_output)
     try:
         state = cli._load_run_state(run_id, project_root)
+        from .base import RunStatus
         from .engine import assert_resumable_checkpoint
 
-        assert_resumable_checkpoint(state)
+        if state.status != RunStatus.COMPLETED:
+            assert_resumable_checkpoint(state)
     except ValueError as exc:
         err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
         raise cli.typer.Exit(1)

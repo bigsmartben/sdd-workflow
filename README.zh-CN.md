@@ -120,8 +120,8 @@ Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`�
 **`sdd-converge` · 已有实现，想找出还需要补做的工作**
 
 ```text
-请对照已审核的规格、原型、验收场景和项目宪章检查现有实现，重点排查跨页漏单
-和越权导出。只把现有任务未覆盖的修正工作追加到 tasks.md，留给 sdd-implement 执行。
+请对照已审核的规格、原型、验收场景和项目宪章只读检查现有实现，重点排查跨页漏单
+和越权导出。仅输出 `CONVERGED` 或 `REMEDIATION_SPEC_READY` 结论，不直接修改 `tasks.md` 或代码。
 ```
 
 ## 安装与初始化
@@ -139,16 +139,16 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 **`sdd-init` · 首次在仓库中使用 SDD Workflow**
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 12 个原子技能和 5 个场景工作流入口，并报告验证结果。
+请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 13 个原子技能和统一的 `sdd-workflow` 入口，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十二个可独立调用的原子 Skill 和五个可暂停、恢复的场景工作流入口。
-引擎保存执行进度，编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
+SDD Workflow 提供十三个可独立调用的原子 Skill、五份按需加载的 `sdd-implement` 指引和统一的可暂停、可恢复工作流入口 `sdd-workflow`。
+引擎保存执行进度并运行只读确定性 `validate` 门禁（不包含 `shell` 步骤），编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
 
 本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。
 
-参见[安装说明](docs/installation.md)、[快速上手](docs/quickstart.md)和[升级说明](docs/upgrade.md)。
+参见[文档索引](docs/README.md)、[安装说明](docs/installation.md)、[快速上手](docs/quickstart.md)、[五类场景与人工审核/中断恢复](docs/workflows/scenarios.md)、[产物契约](docs/reference/scenario-contracts.md)、[CLI 协议](docs/workflows/cli.md)和[升级说明](docs/upgrade.md)。
 原项目署名见 [NOTICE.md](NOTICE.md)，许可证见 [LICENSE](LICENSE)。
-其他语言：[English](README.md) · [日本語](README.ja.md) · [한국어](README.ko.md)。
+其他语言：[English](README.md)。

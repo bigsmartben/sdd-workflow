@@ -37,7 +37,7 @@ def _make_project(root, name):
 
 
 def _workflow_yaml(wf_id):
-    """A minimal valid standalone workflow YAML with a single no-op shell step."""
+    """A minimal valid standalone workflow YAML with a single no-op step."""
     return yaml.dump(
         {
             "schema_version": "1.0",
@@ -47,7 +47,7 @@ def _workflow_yaml(wf_id):
                 "version": "1.0.0",
                 "description": f"standalone workflow {wf_id}",
             },
-            "steps": [{"id": "noop", "type": "shell", "run": "echo done"}],
+            "steps": [{"id": "noop", "type": "if", "condition": "{{ true }}", "then": []}],
         }
     )
 

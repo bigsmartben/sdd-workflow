@@ -28,7 +28,7 @@ and `sdd-implement`, runs the real product against `uat.md` into separate
 
 If interrupted, use `workflow next <run-id> --json` with the same pin.
 The [CLI reference](workflows/cli.md) shows how the Harness reports each result
-and resumes a gate. The twelve atomic Skills can also be invoked individually
+and resumes a gate. The thirteen atomic Skills can also be invoked individually
 using the Harness's native Skill invocation syntax.
 
 ## Other entry points

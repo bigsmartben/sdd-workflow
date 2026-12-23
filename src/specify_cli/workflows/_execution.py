@@ -33,6 +33,11 @@ HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
 
 def unknown_step_error(kind):
+    if kind == "shell":
+        return (
+            "Step type 'shell' has been retired and is no longer supported; "
+            "use 'validate' for deterministic checks or 'command'/'prompt' for Harness execution."
+        )
     return f"Unknown step type: {kind!r}"
 
 

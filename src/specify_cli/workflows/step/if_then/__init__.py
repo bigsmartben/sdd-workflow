@@ -74,7 +74,7 @@ class IfThenStep(StepBase):
             # list/dict/number condition silently resolves to its truthiness
             # (e.g. condition: [1, 2] is always True) with no error, branching
             # wrongly on an authoring mistake. Reject those at validation,
-            # mirroring the prompt/shell/command 'must be a string' checks.
+            # mirroring the prompt/command 'must be a string' checks.
             #
             # A literal ``bool`` stays valid: an unquoted ``condition: false``
             # is idiomatic YAML, evaluate_condition() already resolves it

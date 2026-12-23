@@ -5,7 +5,7 @@
 Please search the [SDD Workflow issues](https://github.com/bigsmartben/sdd-workflow/issues) before opening an issue.
 
 - Review the [README](./README.md) for getting started instructions and troubleshooting tips
-- Check the [comprehensive guide](./spec-driven.md) for detailed documentation on the Spec-Driven Development process
+- Check the [documentation index](./docs/README.md) for installation, unified workflow scenarios, contracts, and upgrades
 - Open an [SDD Workflow issue](https://github.com/bigsmartben/sdd-workflow/issues/new) for bug reports and feature requests.
 
 ## Project Status

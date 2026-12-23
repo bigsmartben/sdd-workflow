@@ -6,9 +6,18 @@ Each row describes a specific build and project. No report here authorizes
 automatic continuation on another installation. Raw transcripts, trust
 settings, local paths and conversation markers remain outside Git.
 
-See [Epic #36 / #43 five-scenario acceptance record](epic-36-acceptance.md)
-for the five-scenario cutover, `AC-01`..`AC-13`, and `E2E-01`..`E2E-07` status matrix
+See [archived Epic #36 / #43 five-scenario acceptance record](archive/epic-36-acceptance.md)
+for the historical five-scenario cutover, `AC-01`..`AC-13`, and `E2E-01`..`E2E-07` status matrix
 (including truthfully `UNVERIFIED` Windows/macOS and live Harness items).
+
+## Directory layout
+
+- **Active open-issue evidence** (retained for open issues `#17`, `#20`, `#21`, `#24`, `#25`):
+  `codex-native.json`, `codex-prototype.json`, `codex.json`, `claude.json`,
+  `codex-sessions.json`, `agy-sessions.json`, `agy-handoff.json`.
+- **Archived closed records** (`archive/`):
+  [archive/epic-36-acceptance.md](archive/epic-36-acceptance.md),
+  `archive/scenarios.json`.
 
 ## Historical release checks (pre-#36 archive)
 
@@ -19,7 +28,7 @@ for the five-scenario cutover, `AC-01`..`AC-13`, and `E2E-01`..`E2E-07` status m
 | Local adaptation (#20) | [Verifier tests](../../../tests/skills/test_verify.py) check all ten cases, stale versions, changed or missing configuration, missing artifacts, corrupt traces and denied commands. Five additional regressions reproduced incomplete or mistyped client results and a stale binding after timeout. All five passed after the fix. | Each client needs a complete current report before unattended use. |
 | Four-step handoff (#21) | [Native Codex verifier report](codex-native.json) records eight passes and `automatic=true`. The [prototype](codex-prototype.json), [manual onboarding](codex.json), and [Claude Code attempt](claude.json) have separate records. | Verify native Windows sandbox execution and repeat the Claude Code run after authentication. |
 | Installation (#22) | [Renderer tests](../../../tests/specify_cli/core/test_render.py), [wheel checks](../../../tests/contract/test_core_wheel.py) and the upgrade probe below cover atomic Skills, generated entries and the legacy entry. | Recheck client discovery after changes. |
-| Scenarios (#23) | [Scenario tests](../../../tests/workflows/test_scenarios.py) cover the two Refactor contract paths, refusal, missing evidence, regressions and scoped Deliver approval. Real entry results are below. | [Terminal results](scenarios.json) include rejection and the approved migration. |
+| Scenarios (#23) | [Archived scenario tests](archive/epic-36-acceptance.md) cover the two Refactor contract paths, refusal, missing evidence, regressions and scoped Deliver approval. Real entry results are below. | [Terminal results](archive/scenarios.json) include rejection and the approved migration. |
 | Compatibility (#24) | Local full suite including wheel, cross-platform CI, pinned upgrade and [manual fallback](../scenarios.md#recovery-without-hooks). | Live client parity remains open. |
 | Independent sessions (#25) | [Codex](codex-sessions.json) and [agy](agy-sessions.json) report separately. | Codex HC-005 and HC-006 passed in the research lab. [agy handoff](agy-handoff.json) used two versions and an external command runner. |
 
@@ -145,7 +154,7 @@ Codex CLI exercised the generated entries at local Git pin `0f1e38f`.
 | Deliver `d277be55` | The human rejected `delivery/review-spec`. Resume returned 1. The parent and nested workflow aborted. The next action was none. Four contract files were unchanged, with no Tasks or implementation. |
 | Refactor `6d8ad5c8` | Reused the reviewed greeting contract. After architecture approval the client completed Tasks, Implement, Verify, Converge and Closeout. All three tasks passed and no corrective work remained. |
 
-The [scenario record](scenarios.json) includes before and after observations
+The [scenario record](archive/scenarios.json) includes before and after observations
 and evidence hashes. Refactor preserved the exact 15 stdout bytes, empty
 stderr and exit 0 in clean Python environments. The formatter performs no
 I/O, main prints once and import is now silent. The direct CLI check passed

@@ -430,7 +430,7 @@ The record uses the existing decision schema (constitution object, stable
 object ID/version, scope and live SHA-256 of the owning engineering artifacts).
 Do not add the section to an unlocked project. Research evidence is not an
 approval. Deliver validates the declared records with the read-only
-contract checker at entry, before implementation and at handoff; the shell
+contract checker at entry, before implementation and at handoff; the `validate`
 steps compare the original fingerprint and reject unauthorized changes.
 Implement and Converge must independently check scoped actual technology
 against the records, including appropriate project-owned executable checks.

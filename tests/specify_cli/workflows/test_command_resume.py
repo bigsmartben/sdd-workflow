@@ -24,8 +24,9 @@ steps:
     message: "Review"
     options: [approve, reject]
   - id: after
-    type: shell
-    run: "echo done"
+    type: if
+    condition: "{{ true }}"
+    then: []
 """
 
     _WF_RAISE = """
@@ -52,8 +53,9 @@ steps:
     condition: "{{ inputs.payload | from_json | length }}"
     then:
       - id: after
-        type: shell
-        run: "echo parsed"
+        type: if
+        condition: "{{ true }}"
+        then: []
 """
 
     _WF_FAIL = """
@@ -68,8 +70,11 @@ inputs:
     default: 1
 steps:
   - id: boom
-    type: shell
-    run: "exit 3"
+    type: switch
+    expression: "fail"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     def _write_wf(self, project_dir, text, name):
@@ -269,8 +274,11 @@ class TestWorkflowStepStartProgressLine:
             '  version: "1.0.0"\n'
             "steps:\n"
             "  - id: boom\n"
-            "    type: shell\n"
-            '    run: "exit 1"\n',
+            "    type: switch\n"
+            '    expression: "fail"\n'
+            "    on_unmatched: fail\n"
+            "    cases:\n"
+            "      ok: []\n",
             encoding="utf-8",
         )
         runner = CliRunner()
@@ -294,8 +302,11 @@ workflow:
   version: "1.0.0"
 steps:
   - id: boom
-    type: shell
-    run: "exit 1"
+    type: switch
+    expression: "fail"
+    on_unmatched: fail
+    cases:
+      ok: []
 """
 
     def _write(self, tmp_path, content):

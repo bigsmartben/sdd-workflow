@@ -1,9 +1,11 @@
 # Core assets
 
-Core includes twelve atomic Skills and five generated workflow entry Skills
-(`sdd-workflow`, backed by `.sdd/workflows/sdd/workflow.yml` with entry input `goal`) under `.sdd/skills/`, templates under `.sdd/templates/`,
-JSON contract schemas under `.sdd/contracts/`, Python project scripts under
-`.sdd/scripts/python/`, and the five bundled workflow definitions under
+Core includes thirteen atomic Skills and the unified generated workflow entry
+Skill (`sdd-workflow`, backed by `.sdd/workflows/sdd/workflow.yml` with entry
+input `goal`) under `.sdd/skills/`, on-demand implementation guides under
+`.sdd/skills/sdd-implement/guides/`, templates under `.sdd/templates/`, JSON
+contract schemas under `.sdd/contracts/`, Python project scripts under
+`.sdd/scripts/python/`, and the bundled `sdd` workflow definition under
 `.sdd/workflows/`. Projects can provide template overrides under
 `.sdd/templates/overrides/`. No other template layers are used.
 

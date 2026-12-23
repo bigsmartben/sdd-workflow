@@ -653,13 +653,13 @@ dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implement` passes
 until the selected scope reaches `COMPLETE` or halts on `BLOCKED`, `PARTIAL`,
 no progress, or a human gate.
 
-Retained built-in step types: `command`, `prompt`, `gate`, `validate`
-(allowlisted read-only contract checks; zero arbitrary commands or paths),
-`shell` (retained temporarily for user-authored custom YAML until #78 retires
-it; unused by the unified built-in `workflows/sdd/workflow.yml`), `if`,
+Retained built-in step types (11): `command`, `prompt`, `gate`, `validate`
+(allowlisted read-only contract checks; zero arbitrary commands or paths), `if`,
 `switch`, `while`, `do-while`, `fan-out`, `fan-in`, and `workflow`.
 
-Removed step types and mechanisms: `init` (runs integration scaffolding),
+Removed step types and mechanisms: `shell` (retired by #78; rejected
+explicitly on validation, execution, and unfinished-run resume while completed
+history remains readable), `init` (runs integration scaffolding),
 `github`, `slot` and workflow overlays (project extension points), workflow
 function plugins, step and workflow catalogs, and installable step and
 workflow packages.
@@ -1069,7 +1069,7 @@ The restructuring is complete only when:
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
 | D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
-| D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the explicit built-in step types listed above, including the allowlisted read-only `validate` step. `workflows/sdd/workflow.yml` uses zero `shell` steps (`ShellStep` stays temporarily for custom YAML until #78 retires it). | *confirmed* |
+| D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the 11 explicit built-in step types listed above, including the allowlisted read-only `validate` step. `ShellStep` (`type: shell`) is retired (#78) and explicitly rejected for definitions and unfinished runs; completed history remains readable. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |

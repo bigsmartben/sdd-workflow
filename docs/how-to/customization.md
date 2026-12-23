@@ -7,6 +7,6 @@ file name. The runtime resolves this project override before the Core
 template. Keep artifact fields needed by downstream Skills and UAT.
 
 Use [local workflow YAML](../workflows/developing.md) for a different workflow.
-Do not modify the canonical `speckit` definition to change the frozen
+Do not modify the bundled `sdd` definition to change the frozen
 phase responsibilities. The Harness guide and local Skill mappings can use
 the Harness's own paths without changing any Core asset.

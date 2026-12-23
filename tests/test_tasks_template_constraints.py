@@ -250,13 +250,11 @@ def test_prototype_exemption_is_understood_by_all_contract_consumers():
 
 
 def test_task_and_downstream_commands_omit_parallel_marker():
-    docs_complex_features = REPO_ROOT / "docs" / "how-to" / "complex-features.md"
     for path in (
         TASKS_COMMAND,
         TASKS_TEMPLATE,
         IMPLEMENT_COMMAND,
         ANALYZE_COMMAND,
-        docs_complex_features,
     ):
         text = " ".join(path.read_text(encoding="utf-8").split())
         for forbidden in (
