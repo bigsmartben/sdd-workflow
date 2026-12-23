@@ -21,7 +21,7 @@ SCENARIO_IDS = ("accept", "deliver", "explore", "refactor", "specify")
 def test_bundled_workflows_are_strictly_five_scenarios_with_used_inputs() -> None:
     """Only the five target scenarios ship and every declared input is referenced."""
     discovered = sorted(p.name for p in WORKFLOWS_DIR.iterdir() if p.is_dir())
-    assert discovered == sorted(SCENARIO_IDS)
+    assert discovered == sorted((*SCENARIO_IDS, "sdd"))
     assert not (WORKFLOWS_DIR / "speckit").exists()
     assert not (WORKFLOWS_DIR / "govern").exists()
 

@@ -170,6 +170,9 @@ def _dispatch_check(
         return module.check_accept_exit(project_root, inputs=resolved_inputs)
     if check_name in {"task_assignment", "task_completion"}:
         mode = "assignment" if check_name == "task_assignment" else "completion"
+        def _opt_str(val: Any) -> str | None:
+            return val if isinstance(val, str) and val.strip() else None
+
         return module.check_tasks(
             project_root,
             resolved_inputs.get("tasks_path", ""),
@@ -177,11 +180,11 @@ def _dispatch_check(
             assigned_tasks=_coerce_list(resolved_inputs.get("assigned_tasks"), "assigned_tasks"),
             excluded_tasks=_coerce_list(resolved_inputs.get("excluded_tasks"), "excluded_tasks"),
             completed_tasks=_coerce_list(resolved_inputs.get("completed_tasks"), "completed_tasks"),
-            work_kind=resolved_inputs.get("work_kind"),
-            explore_dir=resolved_inputs.get("explore_dir"),
-            product_version=resolved_inputs.get("product_version"),
-            contract_id=resolved_inputs.get("contract_id"),
-            contract_revision=resolved_inputs.get("contract_revision"),
+            work_kind=_opt_str(resolved_inputs.get("work_kind")),
+            explore_dir=_opt_str(resolved_inputs.get("explore_dir")),
+            product_version=_opt_str(resolved_inputs.get("product_version")),
+            contract_id=_opt_str(resolved_inputs.get("contract_id")),
+            contract_revision=_opt_str(resolved_inputs.get("contract_revision")),
             evidence_records=_coerce_list(resolved_inputs.get("evidence_records"), "evidence_records"),
             test_reports=_coerce_list(resolved_inputs.get("test_reports"), "test_reports"),
             written_paths=_coerce_list(resolved_inputs.get("written_paths"), "written_paths"),
