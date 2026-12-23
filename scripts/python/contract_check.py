@@ -2084,10 +2084,14 @@ def _accept_scope(
         and all(isinstance(ref, str) and ref.strip() for ref in scope.get("excluded", []))
         and (scope.get("contract_id") is None or (isinstance(scope["contract_id"], str) and CONTRACT_ID_RE.fullmatch(scope["contract_id"])))
     ):
-        return (
-            scope["object_id"], scope.get("contract_id") or scope["object_id"], scope["contract_revision"],
-            list(scope["included"]), list(scope.get("excluded", [])),
-        )
+        included = list(scope["included"])
+        excluded = list(scope.get("excluded", []))
+        overlap = sorted(set(included) & set(excluded))
+        if overlap:
+            violations.append(
+                _violation("CONFLICTING_AUTHORIZATION_SCOPE", "domain_result.scope", f"Scope items appear in both included and excluded: {overlap}.")
+            )
+        return scope["object_id"], scope.get("contract_id") or scope["object_id"], scope["contract_revision"], included, excluded
     violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "domain_result.scope", message))
     return None, None, None, [], []
 
@@ -2135,9 +2139,12 @@ def _check_accept_repair_verification(
         bad("INVALID_VERIFICATION_SCHEMA", "domain_result.required_verifications", "required_verifications must be a non-empty list.")
         return
 
-    passing: set[str] = set()
-    human_refs: set[str] = set()
+    passing_exact: set[str] = set()
+    passing_base: set[str] = set()
+    human_exact: set[str] = set()
+    human_base: set[str] = set()
     regression_findings: set[str] = set()
+    all_after_results = _merge_report_results(after_by_id)
     for idx, item in enumerate(items):
         prefix = f"domain_result.required_verifications[{idx}]"
         if not isinstance(item, dict):
@@ -2167,7 +2174,8 @@ def _check_accept_repair_verification(
             if tests or evidence_refs or reason is not None or before_fix is not None:
                 bad("INVALID_VERIFICATION_SCHEMA", prefix, "HUMAN_JUDGMENT items cannot carry automated verification.")
             else:
-                human_refs.add(base)
+                human_exact.add(ref)
+                human_base.add(base)
             continue
         if reason is not None:
             if layer != "INTEGRATION" or tests or evidence_refs or before_fix is not None:
@@ -2188,6 +2196,7 @@ def _check_accept_repair_verification(
         results = _merge_report_results(after_by_id, pool_ids)
         for test_id in tests:
             statuses = results.get(test_id)
+            all_statuses = all_after_results.get(test_id, set())
             if not statuses:
                 item_ok = False
                 bad("MISSING_REQUIRED_VERIFICATION", prefix, f"Test {test_id!r} for {ref!r} was not discovered or executed by the standard entry on the fixed build.")
@@ -2200,6 +2209,12 @@ def _check_accept_repair_verification(
             elif "PASSED" not in statuses:
                 item_ok = False
                 bad("REQUIRED_VERIFICATION_SKIPPED", prefix, f"Test {test_id!r} for {ref!r} was skipped and has no passing result.")
+            elif pool_ids is not None and "FAILED" in all_statuses:
+                item_ok = False
+                if "PASSED" in all_statuses:
+                    bad("CONFLICTING_VERIFICATION_RESULTS", prefix, f"Test {test_id!r} passed in selected reports but failed in another AFTER_FIX report on the fixed build.")
+                else:
+                    bad("REQUIRED_VERIFICATION_FAILED", prefix, f"Test {test_id!r} failed in another AFTER_FIX report on the fixed build.")
 
         item_regression = False
         if before_fix is not None:
@@ -2281,11 +2296,8 @@ def _check_accept_repair_verification(
             if record_id in evidence_refs or record.get("execution_status") != "FAILED":
                 continue
             subject = record.get("subject") if isinstance(record.get("subject"), dict) else {}
-            binding = record.get("version_binding") if isinstance(record.get("version_binding"), dict) else {}
-            pv = binding.get("product_version")
-            if (
-                (covered | {base}) & set(subject.get("target_refs") or [])
-                and isinstance(pv, dict) and pv.get("version_id") == product_version
+            if (covered | {base}) & set(subject.get("target_refs") or []) and _evidence_matches_scope(
+                record, product_version, contract_id, revision,
             ):
                 item_ok = False
                 bad("CONFLICTING_VERIFICATION_RESULTS", prefix, f"Evidence {record_id!r} failed for {base!r} on the same build.")
@@ -2293,33 +2305,37 @@ def _check_accept_repair_verification(
             item_ok = False
             bad("INVALID_BEFORE_AFTER_EVIDENCE", prefix, "Item declares a regression but proves no failure before the fix.")
         if item_ok:
-            passing.add(base)
-            passing.update(covered)
+            passing_exact.add(ref)
+            passing_exact.update(covered)
+            passing_base.add(base)
+            passing_base.update(covered)
             if item_regression:
                 regression_findings.update(covered)
 
     for idx, ref in enumerate(included):
         path = f"domain_result.scope.included[{idx}]"
+        ref_base = ref.split("/", 1)[0]
+        has_detail = "/" in ref
         if FINDING_RE.fullmatch(ref):
             if ref not in regression_findings:
-                if ref in passing:
+                if ref in passing_exact:
                     bad("INVALID_BEFORE_AFTER_EVIDENCE", path, f"Finding {ref!r} has no automated regression that failed before the fix and passes now.")
                 else:
                     bad("MISSING_REQUIRED_VERIFICATION", path, f"Finding {ref!r} has no passing verification on the fixed build.")
-        elif _COVERAGE_REQUIRED_REF_RE.fullmatch(ref):
-            if ref not in passing:
+        elif _COVERAGE_REQUIRED_REF_RE.fullmatch(ref_base):
+            ok = (ref in passing_exact) if has_detail else (ref in passing_base)
+            if not ok:
                 bad("MISSING_REQUIRED_VERIFICATION", path, f"Scope item {ref!r} has no passing objective verification.")
-        elif SC_RE.fullmatch(ref) and ref not in passing and ref not in human_refs:
-            bad("MISSING_REQUIRED_VERIFICATION", path, f"Scope item {ref!r} has no passing verification.")
+        elif SC_RE.fullmatch(ref_base):
+            ok = (ref in passing_exact or ref in human_exact) if has_detail else (ref in passing_base or ref in human_base)
+            if not ok:
+                bad("MISSING_REQUIRED_VERIFICATION", path, f"Scope item {ref!r} has no passing verification.")
     for record_id, record in records_by_id.items():
         if record.get("execution_status") != "FAILED":
             continue
         subject = record.get("subject") if isinstance(record.get("subject"), dict) else {}
-        binding = record.get("version_binding") if isinstance(record.get("version_binding"), dict) else {}
-        pv = binding.get("product_version")
-        if (
-            set(included) & set(subject.get("target_refs") or [])
-            and isinstance(pv, dict) and pv.get("version_id") == product_version
+        if set(included) & set(subject.get("target_refs") or []) and _evidence_matches_scope(
+            record, product_version, contract_id, revision,
         ):
             bad("CONFLICTING_VERIFICATION_RESULTS", "evidence_records", f"Evidence {record_id!r} failed for an in-scope item on the same build.")
 
@@ -2378,7 +2394,7 @@ def _check_accepted_state(
     if not isinstance(product_version, str) or not product_version.strip():
         bad("INVALID_VERIFICATION_SCHEMA", "product_version", "ACCEPTED requires the accepted build product_version.")
         product_version = None
-    object_id, contract_id, revision, included, _excluded = _accept_scope(
+    object_id, contract_id, revision, included, excluded = _accept_scope(
         domain_result, violations,
         "ACCEPTED requires scope.object_id, scope.contract_revision and a non-empty scope.included list.",
     )
@@ -2412,7 +2428,7 @@ def _check_accepted_state(
         bad("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision_state", "An APPROVE signoff must leave human_decision_state APPROVED.")
     if granularity == "RELEASE":
         decided = human_decision.get("scope") if isinstance(human_decision.get("scope"), dict) else {}
-        if human_state != "APPROVED" or human_decision.get("verdict") != "APPROVE" or decided.get("excluded"):
+        if human_state != "APPROVED" or human_decision.get("verdict") != "APPROVE" or decided.get("excluded") or excluded:
             bad("SIGNOFF_SCOPE_INSUFFICIENT", "human_decision", "RELEASE acceptance requires a full APPROVE without excluded items.")
             bad("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "The signoff does not accept the whole release.")
         unresolved = [
@@ -2478,6 +2494,235 @@ def _check_evidence_state_path(
     except (OSError, UnicodeDecodeError, ContractIOError, ValueError) as exc:
         violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{field_name}.state_path", f"Cannot load state file {rel!r}: {exc}"))
         return None
+
+
+def _load_optional_json_env(env_name: str, expected_type: type, violations: list[dict[str, str]]) -> Any:
+    raw = os.getenv(env_name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", env_name, f"{env_name} is not valid JSON: {exc}"))
+        return None
+    if parsed is None or parsed == "":
+        return None
+    if not isinstance(parsed, expected_type):
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", env_name, f"{env_name} must be a {expected_type.__name__}."))
+        return None
+    return parsed
+
+
+def _effective_accept_findings(
+    fix_auth: dict[str, Any] | None,
+    fix_auth_request_id: str | None,
+    expanded_auth: dict[str, Any] | None,
+) -> list[str]:
+    if not isinstance(fix_auth, dict):
+        return []
+    if (
+        isinstance(expanded_auth, dict)
+        and fix_auth_request_id
+        and expanded_auth.get("base_authorization_request") == fix_auth_request_id
+        and isinstance(expanded_auth.get("included"), list)
+    ):
+        return [str(x) for x in expanded_auth["included"] if isinstance(x, str) and FINDING_RE.fullmatch(x)]
+    raw_included = fix_auth.get("included")
+    if isinstance(raw_included, list):
+        return [str(x) for x in raw_included if isinstance(x, str) and FINDING_RE.fullmatch(x)]
+    return []
+
+
+def _bind_accept_contract(
+    prepare: dict[str, Any] | None,
+    state_data: dict[str, Any],
+    violations: list[dict[str, str]],
+) -> None:
+    if not isinstance(prepare, dict):
+        return
+    scope = (state_data.get("domain_result") or {}).get("scope")
+    if not isinstance(scope, dict):
+        return
+    prep_cid = prepare.get("contract_id")
+    prep_rev = prepare.get("contract_revision")
+    state_cid = scope.get("contract_id") or scope.get("object_id")
+    state_rev = scope.get("contract_revision")
+    if isinstance(prep_cid, str) and prep_cid.strip() and state_cid != prep_cid:
+        violations.append(
+            _violation("CONTRACT_MISMATCH", "domain_result.scope.contract_id", f"State contract {state_cid!r} does not match prepared contract {prep_cid!r}.")
+        )
+    if isinstance(prep_rev, str) and prep_rev.strip() and state_rev != prep_rev:
+        violations.append(
+            _violation("WRONG_VERSION_REFERENCE", "domain_result.scope.contract_revision", f"State revision {state_rev!r} does not match prepared contract revision {prep_rev!r}.")
+        )
+
+
+def check_accept_repair_exit(project_root: Path) -> dict[str, Any]:
+    """Read-only engine gate verifying Accept repair verification before leaving the repair phase."""
+    violations: list[dict[str, str]] = []
+    prepare = _load_optional_json_env("SDD_ACCEPT_PREPARE", dict, violations)
+    fix_auth = _load_json_env("SDD_ACCEPT_FIX_AUTH", dict, violations)
+    fix_auth_request_id = (os.getenv("SDD_ACCEPT_FIX_AUTH_REQUEST_ID") or "").strip()
+    expanded_auth = _load_optional_json_env("SDD_ACCEPT_EXPANDED_AUTH", dict, violations)
+    verify = _load_json_env("SDD_ACCEPT_VERIFY", dict, violations)
+    verify_evidence = _load_json_env("SDD_ACCEPT_VERIFY_EVIDENCE", list, violations)
+    verify_request_id = (os.getenv("SDD_ACCEPT_VERIFY_REQUEST_ID") or "").strip()
+    reverify = _load_optional_json_env("SDD_ACCEPT_REVERIFY", dict, violations)
+    reverify_evidence = _load_optional_json_env("SDD_ACCEPT_REVERIFY_EVIDENCE", list, violations)
+    reverify_prompt = os.getenv("SDD_ACCEPT_REVERIFY_PROMPT") or ""
+    if violations or fix_auth is None or verify is None or verify_evidence is None:
+        return _result(violations)
+
+    use_reverify = bool(verify_request_id and verify_request_id in reverify_prompt and isinstance(reverify, dict))
+    active = reverify if use_reverify else verify
+    active_evidence = reverify_evidence if (use_reverify and isinstance(reverify_evidence, list)) else verify_evidence
+    field_name = "reverify" if use_reverify else "verify"
+    if active.get("outcome") != "VERIFIED":
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{field_name}.outcome", f"Expected VERIFIED, got {active.get('outcome')!r}."))
+        return _result(violations)
+    state_data = _check_evidence_state_path(project_root, active, active_evidence, field_name, violations)
+    if state_data is None:
+        return _result(violations)
+    dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
+    if state_data.get("scenario") != "accept" or dr.get("outcome") != "VERIFIED":
+        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Repair exit state must declare scenario='accept' and domain_result.outcome='VERIFIED'."))
+        return _result(violations)
+    state_res = check_state(project_root, state_data, verify_files=True)
+    violations.extend(state_res["violations"])
+    _bind_accept_contract(prepare, state_data, violations)
+
+    effective_findings = _effective_accept_findings(fix_auth, fix_auth_request_id, expanded_auth)
+    scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
+    state_included = set(scope.get("included") or [])
+    for fid in effective_findings:
+        if fid not in state_included:
+            violations.append(
+                _violation("MISSING_REQUIRED_VERIFICATION", "domain_result.scope.included", f"Authorized finding {fid!r} is missing from verified scope.")
+            )
+    return _result(violations, verified_by=field_name)
+
+
+_ACCEPT_SIGNOFF_CHOICE_GRANULARITY = {
+    "signoff-item": "ITEM",
+    "signoff-batch": "BATCH",
+    "signoff-release": "RELEASE",
+}
+_ACCEPT_NON_SIGNOFF_FEEDBACK = {"pass-batch", "report-deviations", "pause", "reject"}
+_ACCEPT_NON_SIGNOFF_SIGNOFF = {"pause", "reject"}
+
+
+def check_accept_exit(project_root: Path) -> dict[str, Any]:
+    """Read-only engine gate verifying Accept closeout against real gate choices and state."""
+    violations: list[dict[str, str]] = []
+    prepare = _load_optional_json_env("SDD_ACCEPT_PREPARE", dict, violations)
+    feedback_choice = (os.getenv("SDD_ACCEPT_FEEDBACK_CHOICE") or "").strip()
+    signoff_choice = (os.getenv("SDD_ACCEPT_SIGNOFF_CHOICE") or "").strip()
+    fix_auth = _load_optional_json_env("SDD_ACCEPT_FIX_AUTH", dict, violations)
+    fix_auth_request_id = (os.getenv("SDD_ACCEPT_FIX_AUTH_REQUEST_ID") or "").strip()
+    expanded_auth = _load_optional_json_env("SDD_ACCEPT_EXPANDED_AUTH", dict, violations)
+    round_result = _load_optional_json_env("SDD_ACCEPT_ROUND", dict, violations)
+    record_signoff = _load_optional_json_env("SDD_ACCEPT_RECORD_SIGNOFF", dict, violations)
+    closeout = _load_json_env("SDD_ACCEPT_CLOSEOUT", dict, violations)
+    closeout_evidence = _load_json_env("SDD_ACCEPT_CLOSEOUT_EVIDENCE", list, violations)
+    if violations or closeout is None or closeout_evidence is None:
+        return _result(violations)
+
+    outcome = closeout.get("outcome")
+    if outcome == "ACCEPTED":
+        expected_granularity: str | None = None
+        if signoff_choice:
+            if signoff_choice.lower() in _ACCEPT_NON_SIGNOFF_SIGNOFF:
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", f"Gate choice {signoff_choice!r} does not grant acceptance."))
+            elif not isinstance(round_result, dict) or round_result.get("outcome") != "READY_FOR_SIGNOFF":
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "evaluate-round", "confirm-signoff requires evaluate-round outcome READY_FOR_SIGNOFF."))
+            elif not isinstance(record_signoff, dict) or record_signoff.get("outcome") != "ACCEPTED":
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "record-signoff", "ACCEPTED closeout requires record-signoff outcome ACCEPTED."))
+            expected_granularity = _ACCEPT_SIGNOFF_CHOICE_GRANULARITY.get(signoff_choice.lower())
+        else:
+            if not isinstance(round_result, dict) or round_result.get("outcome") != "SIGNED_OFF":
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "evaluate-round", "Single-pass ACCEPTED requires evaluate-round outcome SIGNED_OFF."))
+            if not feedback_choice or feedback_choice.lower() in _ACCEPT_NON_SIGNOFF_FEEDBACK:
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "collect-uat-feedback", f"Feedback choice {feedback_choice!r} cannot produce ACCEPTED without explicit signoff intent."))
+        state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
+        if state_data is None:
+            return _result(violations)
+        dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
+        if state_data.get("scenario") != "accept" or dr.get("outcome") != "ACCEPTED":
+            violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Closeout ACCEPTED state must declare scenario='accept' and domain_result.outcome='ACCEPTED'."))
+            return _result(violations)
+        state_res = check_state(project_root, state_data, verify_files=True)
+        violations.extend(state_res["violations"])
+        _bind_accept_contract(prepare, state_data, violations)
+
+        scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
+        if expected_granularity is not None and scope.get("signoff_granularity") != expected_granularity:
+            violations.append(
+                _violation(
+                    "SIGNOFF_SCOPE_INSUFFICIENT",
+                    "domain_result.scope.signoff_granularity",
+                    f"Gate choice {signoff_choice!r} requires granularity {expected_granularity!r}, got {scope.get('signoff_granularity')!r}.",
+                )
+            )
+            violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Claimed signoff granularity does not match the human gate choice."))
+        expected_version = (
+            round_result.get("product_version")
+            if isinstance(round_result, dict) and isinstance(round_result.get("product_version"), str) and round_result["product_version"].strip()
+            else (prepare.get("product_version") if isinstance(prepare, dict) else None)
+        )
+        if isinstance(expected_version, str) and expected_version.strip() and state_data.get("product_version") != expected_version:
+            violations.append(
+                _violation("VERSION_MISMATCH", "product_version", f"State build {state_data.get('product_version')!r} does not match round build {expected_version!r}.")
+            )
+        if isinstance(record_signoff, dict) and isinstance(record_signoff.get("decision_id"), str):
+            dec = state_data.get("human_decision") if isinstance(state_data.get("human_decision"), dict) else {}
+            if dec.get("decision_id") != record_signoff["decision_id"]:
+                violations.append(
+                    _violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision.decision_id", f"Expected decision {record_signoff['decision_id']!r}, got {dec.get('decision_id')!r}.")
+                )
+        return _result(violations, outcome=outcome)
+
+    if outcome == "READY_FOR_REACCEPTANCE":
+        state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
+        if state_data is None:
+            return _result(violations)
+        dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
+        if state_data.get("scenario") != "accept" or dr.get("outcome") not in {"VERIFIED", "READY_FOR_REACCEPTANCE"}:
+            violations.append(
+                _violation("INVALID_STATE_SCHEMA", "state", "Closeout READY_FOR_REACCEPTANCE state must declare scenario='accept' and outcome VERIFIED or READY_FOR_REACCEPTANCE.")
+            )
+            return _result(violations)
+        state_res = check_state(project_root, state_data, verify_files=True)
+        violations.extend(state_res["violations"])
+        _bind_accept_contract(prepare, state_data, violations)
+        if isinstance(round_result, dict) and isinstance(round_result.get("product_version"), str) and round_result["product_version"].strip():
+            if state_data.get("product_version") != round_result["product_version"]:
+                violations.append(
+                    _violation("VERSION_MISMATCH", "product_version", f"State build {state_data.get('product_version')!r} does not match round build {round_result['product_version']!r}.")
+                )
+        effective_findings = _effective_accept_findings(fix_auth, fix_auth_request_id, expanded_auth)
+        scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
+        state_included = list(scope.get("included") or [])
+        if effective_findings:
+            eff_set = set(effective_findings)
+            for ref in state_included:
+                if FINDING_RE.fullmatch(ref) and ref not in eff_set:
+                    violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "domain_result.scope.included", f"Finding {ref!r} is outside authorized fix scope."))
+            if not (isinstance(round_result, dict) and round_result.get("outcome") == "PARTIAL"):
+                for fid in effective_findings:
+                    if fid not in state_included:
+                        violations.append(_violation("MISSING_REQUIRED_VERIFICATION", "domain_result.scope.included", f"Authorized finding {fid!r} is missing from re-acceptance scope."))
+        return _result(violations, outcome=outcome)
+
+    if outcome in {"PAUSED", "NO_FIX_REQUIRED", "NEEDS_CLARIFICATION", "PARTIAL"}:
+        if isinstance(closeout.get("state_path"), str) and closeout["state_path"].strip():
+            state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
+            if state_data is not None:
+                state_res = check_state(project_root, state_data, verify_files=True)
+                violations.extend(state_res["violations"])
+        return _result(violations, outcome=outcome)
+
+    violations.append(_violation("UNKNOWN_DOMAIN_OUTCOME", "closeout.outcome", f"Unexpected Accept closeout outcome {outcome!r}."))
+    return _result(violations, outcome=outcome)
 
 
 def check_deliver_exit(project_root: Path) -> dict[str, Any]:
@@ -3067,6 +3312,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_deliver_exit = subparsers.add_parser("check-deliver-exit", help="Read-only Deliver exit check bound to authorization, deliverable, Converge, and handoff state.")
     add_common(p_deliver_exit)
 
+    p_accept_repair_exit = subparsers.add_parser("check-accept-repair-exit", help="Read-only Accept repair verification check bound to authorized findings and target build.")
+    add_common(p_accept_repair_exit)
+
+    p_accept_exit = subparsers.add_parser("check-accept-exit", help="Read-only Accept closeout check bound to real human gate choices, build, contract, and state.")
+    add_common(p_accept_exit)
+
     p_trace = subparsers.add_parser("check-traceability", help="Validate cross-version IDs, approvals, and traceability.")
     add_common(p_trace)
     p_trace.add_argument("--bundle", required=True, help="Traceability bundle JSON path")
@@ -3170,6 +3421,10 @@ def main(argv: list[str] | None = None) -> int:
             payload = check_state(root, state_data, verify_files=args.verify_files, deliver_baseline=baseline)
         elif args.command == "check-deliver-exit":
             payload = check_deliver_exit(root)
+        elif args.command == "check-accept-repair-exit":
+            payload = check_accept_repair_exit(root)
+        elif args.command == "check-accept-exit":
+            payload = check_accept_exit(root)
         elif args.command == "check-traceability":
             bundle_data = load_strict_json(checked_cli_file(root, args.bundle))
             payload = check_traceability(root, bundle_data, verify_digests=not args.no_verify_digests)

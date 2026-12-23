@@ -951,6 +951,9 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
         return
 
     # Partial authorization on the 6-item batch: fix F-001 & F-002 only, defer F-003, via DIRECT_FIX (no tasks.md)
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001", "F-002"), prefix="six")
     rec = driver.answer("review_triage", "approve F-001, F-002; defer F-003")["request"]
     assert _base_step(rec["step_id"]).endswith("record-fix-authorization")
     assert "approve F-001, F-002; defer F-003" in rec["prompt"]
@@ -980,10 +983,10 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
     assert "REGRESSION_CHECK" in verify["prompt"]
     evaluate = driver.reply("verify", result={"outcome": "PARTIAL"})["request"]
     assert evaluate["step_id"] == "evaluate-round"
-    closeout = driver.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE"})["request"]
+    closeout = driver.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"})["request"]
     assert closeout["step_id"] == "closeout"
     assert "ACCEPTED" in closeout["prompt"] and "sdd-wf-specify" in closeout["prompt"]
-    done = driver.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})
+    done = driver.reply("closeout", result=acc_fx["reaccept"], evidence=[acc_fx["reaccept_path"]])
     assert done["type"] == "done"
 
     dispatched = [
@@ -1012,18 +1015,21 @@ def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
         assert outcome["status"] == "aborted" and outcome["type"] == "none"
         return
     driver.answer("review_triage", "approve-all")
-    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "USE_TASKS"})
-    for step, result in (
-        ("converge", {"outcome": "TASKS_APPENDED"}),
-        ("implement", {"outcome": "COMPLETE"}),
-        ("verify", {"outcome": "VERIFIED"}),
-        ("evaluate-round", {"outcome": "READY_FOR_REACCEPTANCE"}),
-        ("closeout", {"outcome": "READY_FOR_REACCEPTANCE"}),
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001",), prefix="prereq")
+    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "repair_mode": "USE_TASKS"})
+    for step, result, ev in (
+        ("converge", {"outcome": "TASKS_APPENDED"}, None),
+        ("implement", {"outcome": "COMPLETE"}, None),
+        ("verify", acc_fx["verified"], [acc_fx["verified_path"]]),
+        ("evaluate-round", {"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"}, None),
+        ("closeout", acc_fx["reaccept"], [acc_fx["reaccept_path"]]),
     ):
         if step == stop_at:
             assert driver.reply(step, status="failed")["type"] == "resume"
             return
-        driver.reply(step, result=result)
+        driver.reply(step, result=result, evidence=ev)
 
 
 def test_entries_install_upgrade_and_repair(project):
@@ -1468,13 +1474,16 @@ def test_accept_supports_tasks_repair_scope_expansion_and_reanalyze_loop(project
     assert reauth_gate["type"] == "gate" and reauth_gate["gate"]["options"] == ["approve", "defer", "reject"]
     remed = accept.answer("reauth", "approve")["request"]
     assert _base_step(remed["step_id"]).endswith("remediate-fix")
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001",), prefix="reana")
     reverify = accept.reply("remediate-fix", result={"outcome": "COMPLETE"})["request"]
     assert _base_step(reverify["step_id"]).endswith("reverify")
-    evaluate = accept.reply("reverify", result={"outcome": "VERIFIED"})["request"]
+    evaluate = accept.reply("reverify", result=acc_fx["verified"], evidence=[acc_fx["verified_path"]])["request"]
     assert evaluate["step_id"] == "evaluate-round"
-    closeout = accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE"})["request"]
+    closeout = accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"})["request"]
     assert closeout["step_id"] == "closeout"
-    assert accept.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
+    assert accept.reply("closeout", result=acc_fx["reaccept"], evidence=[acc_fx["reaccept_path"]])["type"] == "done"
 
 
 def test_accept_reanalyze_defer_and_no_progress_halt_cleanly(project):

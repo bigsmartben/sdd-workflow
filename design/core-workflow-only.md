@@ -344,11 +344,17 @@ enters Triage without a reliable contract and keeps unknown expectations as
 
 `check-state` accepts `VERIFIED` and `READY_FOR_REACCEPTANCE` only when the
 target build passes the recorded standard-entry results (native `test_reports`
-alone or with `EVD-###`) and `human_decision_state` stays `PENDING`. It accepts
-`ACCEPTED` only for a verified human `ACCEPTANCE_SIGNOFF` that matches the exact
-product, contract, `product_version`, `contract_revision`, scope and
-`signoff_granularity`. Workflow `accept` 3.0.0 replaces the single-pass 2.0.0
-definition. A run paused under 2.0.0 finishes on its original pin or restarts.
+alone or with `EVD-###`) and `human_decision_state` stays `PENDING`. Conflict
+checks inspect every target-build `AFTER_FIX` report even when
+`after_report_ids` selects passing reports. It accepts `ACCEPTED` only for a
+verified human `ACCEPTANCE_SIGNOFF` that matches the exact product, contract,
+`product_version`, `contract_revision`, scope (no exclusions for `RELEASE` in
+either the decision or the state), and `signoff_granularity`. The engine runs
+read-only `check-accept-repair-exit` (`verify-repair-exit`) and
+`check-accept-exit` (`verify-accept-exit`) bound to the real gate choice and
+state file in step evidence, so bare outcomes or mismatched signoffs cannot
+exit. Workflow `accept` 3.0.0 replaces the single-pass 2.0.0 definition. A run
+paused under 2.0.0 finishes on its original pin or restarts.
 
 ## Vertical Skill independence and centralized orchestration
 

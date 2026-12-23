@@ -252,7 +252,11 @@ requires, for `VERIFIED` and `READY_FOR_REACCEPTANCE`:
   One standard-entry run may cover several findings, and the native JUnit XML
   alone is enough: no `EVD-###`, screenshot or per-finding report is required.
   Manual-only, agent-dependent, missing, failed, skipped-without-pass,
-  conflicting, stale and wrong-version results are rejected.
+  conflicting, stale and wrong-version results are rejected. Even when
+  `after_report_ids` selects passing reports for coverage, all target-build
+  `AFTER_FIX` reports are checked so a failing report cannot be hidden.
+  Conflicting `FAILED` evidence is scoped to the same `product_version`,
+  `contract_id`, and `contract_revision`.
 - `uat_progress` entries (`uat_id`, `status`, `product_version`) with status
   `PENDING`, `FEEDBACK_PASSED`, `DEVIATION`, `DEFERRED`, `BLOCKED`,
   `PENDING_REACCEPTANCE` or `ACCEPTED`. An `ACCEPTED` entry is bound to the build
@@ -262,13 +266,24 @@ requires, for `VERIFIED` and `READY_FOR_REACCEPTANCE`:
 a verified `ACCEPTANCE_SIGNOFF` whose target matches the exact product
 (`object_id`), `contract_id`, `product_version`, `contract_revision`, scope
 (`included` and `excluded`) and `scope.signoff_granularity` (`ITEM`, `BATCH` or
-`RELEASE`). It rejects an old version, a wrong contract, an excluded item, an
-`ITEM` or `BATCH` signoff presented as `RELEASE`, a `RELEASE` with unresolved
-deferred, blocked or remaining items, and `deliver_exit_satisfied: true`. A
-`RELEASE` signoff needs a `product_release` target, verdict `APPROVE` and no
-excluded item. `verify-authorization` accepts `--contract-id` and
-`--contract-revision` for this binding. A passing scenario needs no `F-###`,
-fix authorization or regression record.
+`RELEASE`). It rejects an old version, a wrong contract, an excluded item in
+either the decision or `domain_result.scope.excluded`, overlapping
+`included`/`excluded` entries, an `ITEM` or `BATCH` signoff presented as
+`RELEASE`, a `RELEASE` with unresolved deferred, blocked or remaining items,
+and `deliver_exit_satisfied: true`. A `RELEASE` signoff needs a
+`product_release` target, verdict `APPROVE` and no excluded item.
+`verify-authorization` accepts `--contract-id` and `--contract-revision` for
+this binding. A passing scenario needs no `F-###`, fix authorization or
+regression record.
+
+Accept workflow `3.0.0` runs two read-only shell checks:
+`check-accept-repair-exit` (`verify-repair-exit`) binds `VERIFIED` state files
+to the authorized `F-###` scope and prepared contract revision, and
+`check-accept-exit` (`verify-accept-exit`) binds `ACCEPTED` and
+`READY_FOR_REACCEPTANCE` closeout state files to the real human gate choice,
+required granularity, build version, contract revision, and `state_path`
+recorded in step evidence. Bare outcomes, mismatched choices, or missing
+decisions block exit without re-running tests.
 
 `acceptance.md` is append-only: Triage and a human append `scenario_progress`,
 Triage and Implement append `repair_verification_links`, only a human records

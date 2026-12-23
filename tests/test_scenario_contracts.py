@@ -1943,3 +1943,119 @@ def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_
     assert run_exit(auth, deliverable, converge, handoff, ["other.txt"]).returncode == 1
     assert run_exit(auth, {"outcome": "DELIVERABLE_READY", "product_version": "2.0.0"}, converge, handoff, ["deliver-state.json"]).returncode == 1
     assert run_exit(auth, deliverable, {"outcome": "CONVERGED", "required_conditions": []}, handoff, ["deliver-state.json"]).returncode == 1
+
+
+def test_accept_repair_rejects_failing_report_outside_after_report_ids_and_scopes_evd_conflicts(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _repair_state(project, "VERIFIED")
+    failing_cases = [(c, n, "FAILED" if n == "test_f001_retry_lists_only_wrong_items" else s) for c, n, s in _ACC_AFTER]
+    state["test_reports"].append(
+        _install_accept_report(project, failing_cases, filename="after-fail-1.0.1.xml", report_id="RUN-A2", product_version="1.0.1")
+    )
+    state["domain_result"]["required_verifications"][0]["after_report_ids"] = ["RUN-A1"]
+    res = contract_check.check_state(project, state)
+    assert not res["valid"]
+    assert "CONFLICTING_VERIFICATION_RESULTS" in _violation_codes(res)
+
+    # Unrelated contract/revision failed EVD on the same build must not conflict.
+    clean = _repair_state(project, "VERIFIED")
+    other = _live_evidence("1.0.1", evidence_id="EVD-099", execution_status="FAILED")
+    other["subject"] = {"object_kind": "finding", "object_id": "F-001", "target_refs": ["F-001"]}
+    other["version_binding"]["contract_ref"] = {
+        "contract_id": "unrelated-feature",
+        "revision": "v2",
+        "content_digests": other["version_binding"]["contract_ref"]["content_digests"],
+    }
+    clean["evidence_records"] = [other]
+    assert contract_check.check_state(project, clean)["valid"]
+
+
+def test_release_accepted_rejects_state_scope_exclusions_and_overlapping_scope(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _accepted_state("release_signoff", "APPROVED")
+    state["domain_result"]["scope"]["excluded"] = ["UAT-009"]
+    res = contract_check.check_state(project, state)
+    assert not res["valid"]
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(res)
+
+    overlap = _accepted_state("batch_signoff", "APPROVED")
+    overlap["domain_result"]["scope"]["excluded"] = ["UAT-001"]
+    res_overlap = contract_check.check_state(project, overlap)
+    assert not res_overlap["valid"]
+    assert "CONFLICTING_AUTHORIZATION_SCOPE" in _violation_codes(res_overlap)
+
+
+def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
+    import os
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    project = _copy_ref_product(tmp_path)
+    fx_rel = stage_accept_exit(project, findings=("F-001",), signoff_key="release_signoff", prefix="rel")
+    fx_item = stage_accept_exit(project, findings=("F-001",), signoff_key="item_signoff", prefix="itm")
+    fx_batch = stage_accept_exit(project, findings=("F-001",), signoff_key="batch_signoff", prefix="bat")
+    validator = Path(__file__).resolve().parents[1] / "scripts" / "python" / "contract_check.py"
+
+    def run_cli(cmd: str, extra_env: dict[str, str]):
+        return subprocess.run(
+            [sys.executable, str(validator), cmd, "--project-root", str(project), "--json"],
+            env={**os.environ, **extra_env}, capture_output=True, text=True, check=False,
+        )
+
+    # Repair exit positive & bare negative
+    base_repair = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_FIX_AUTH_REQUEST_ID": "req-auth-1",
+        "SDD_ACCEPT_VERIFY": json.dumps(fx_rel["verified"]),
+        "SDD_ACCEPT_VERIFY_EVIDENCE": json.dumps([fx_rel["verified_path"]]),
+        "SDD_ACCEPT_VERIFY_REQUEST_ID": "req-ver-1",
+    }
+    assert run_cli("check-accept-repair-exit", base_repair).returncode == 0
+    assert run_cli("check-accept-repair-exit", {**base_repair, "SDD_ACCEPT_VERIFY": json.dumps({"outcome": "VERIFIED"})}).returncode == 1
+
+    # Accept exit positive for RELEASE, BATCH, ITEM, READY_FOR_REACCEPTANCE, PAUSED
+    for choice, fx in (("signoff-release", fx_rel), ("signoff-batch", fx_batch), ("signoff-item", fx_item)):
+        env = {
+            "SDD_ACCEPT_PREPARE": json.dumps(fx["prepare"]),
+            "SDD_ACCEPT_SIGNOFF_CHOICE": choice,
+            "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx["signoff_version"]}),
+            "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx["record_signoff"]),
+            "SDD_ACCEPT_CLOSEOUT": json.dumps(fx["accepted"]),
+            "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx["accepted_path"]]),
+        }
+        assert run_cli("check-accept-exit", env).returncode == 0, choice
+
+    # Forged RELEASE under signoff-item choice is rejected
+    bad_gran = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }
+    assert run_cli("check-accept-exit", bad_gran).returncode == 1
+
+    # Forged ACCEPTED under pass-batch feedback choice is rejected
+    forged_fb = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "pass-batch",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }
+    assert run_cli("check-accept-exit", forged_fb).returncode == 1
+
+    # READY_FOR_REACCEPTANCE & PAUSED positives
+    reacc_env = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["reaccept"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["reaccept_path"]]),
+    }
+    assert run_cli("check-accept-exit", reacc_env).returncode == 0
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "PAUSED"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["paused.txt"]),
+    }).returncode == 0

@@ -19,7 +19,8 @@ steps:
       approved contract revision (vN) with its read-only uat.md (and prototype.html when applicable) exists
       for the build under test, and DIRECT_FEEDBACK when the reviewer brings observations and no reliable
       contract applies. Verify and report the actual product_version under test, the approved contract
-      revision, the materials found, and list the acceptance environment, safe entrypoint, roles,
+      revision (return product_version, contract_id and contract_revision when a contract exists),
+      the materials found, and list the acceptance environment, safe entrypoint, roles,
       preconditions and safe sample data. Resume from the append-only acceptance.md when it exists, keeping
       confirmed still-applicable results. Work without Deliver history, tasks.md or complete engineering
       verification: report engineering_verification_status honestly (verified, incomplete, missing, stale or
@@ -58,7 +59,8 @@ steps:
             Re-prepare human acceptance for {{ inputs.spec }} after the human version decision
             {{ steps.resolve-version-mismatch.output.choice | to_json }} (decisions:
             {{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}). For
-            provide-matching-baseline verify the matching build and contract and return CONTRACT_UAT.
+            provide-matching-baseline verify the matching build and contract and return CONTRACT_UAT
+            with product_version, contract_id and contract_revision.
             For direct-feedback return DIRECT_FEEDBACK without a contract baseline. For pause-affected
             record the paused scenarios in acceptance.md and return PAUSED. Never judge against the
             wrong baseline.
@@ -662,6 +664,8 @@ steps:
               {{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default(steps.record-fix-authorization.output.result)) | to_json }}
               (apply an expanded authorization only when its base_authorization_request equals
               {{ steps.record-fix-authorization.output.request.request_id }}). Verify by impact scope and trace by finding: one run of the project's standard test entry on the fixed build covers every authorized finding. Reuse valid native test or CI output (JUnit XML in test_reports bound to the fixed product_version and contract revision) instead of re-running per finding, rehearsing the full UAT or creating extra EVD-###, screenshots or reports; optional EVD-### REGRESSION_CHECK records are only for links the native output cannot carry. Record the failing run on the earlier build as BEFORE_FIX and the passing run as AFTER_FIX, link findings through finding_refs and append repair_verification_links to acceptance.md. Selective re-verification: an unchanged resume reruns nothing already valid; after a change rerun only missing, invalidated or failed checks and their downstream checks. Validate with .sdd/scripts/python/contract_check.py check-state before returning VERIFIED, and never return it for manual-only, agent-dependent, missing, failed, skipped-without-pass, conflicting, stale or wrong-version results. Keep uat.md byte-for-byte unchanged and human_decision_state=PENDING.
+              When returning VERIFIED, write the validated state JSON to a project-relative file,
+              pass it in --evidence, and return its state_path in the domain result.
               Return REANALYZE_ROOT_CAUSE if the fix failed or root cause proved incorrect, and
               PARTIAL for items paused or deferred by a human decision.
 
@@ -743,6 +747,8 @@ steps:
                 prompt: >-
                   Verify request: {{ steps.verify.output.request.request_id }}. Return this value as result.verify_request.
                   Re-verify the reauthorized fix on the fixed build. Verify by impact scope and trace by finding: one run of the project's standard test entry on the fixed build covers every authorized finding. Reuse valid native test or CI output (JUnit XML in test_reports bound to the fixed product_version and contract revision) instead of re-running per finding, rehearsing the full UAT or creating extra EVD-###, screenshots or reports; optional EVD-### REGRESSION_CHECK records are only for links the native output cannot carry. Record the failing run on the earlier build as BEFORE_FIX and the passing run as AFTER_FIX, link findings through finding_refs and append repair_verification_links to acceptance.md. Selective re-verification: an unchanged resume reruns nothing already valid; after a change rerun only missing, invalidated or failed checks and their downstream checks. Validate with .sdd/scripts/python/contract_check.py check-state before returning VERIFIED, and never return it for manual-only, agent-dependent, missing, failed, skipped-without-pass, conflicting, stale or wrong-version results. Keep uat.md byte-for-byte unchanged and human_decision_state=PENDING.
+                  When returning VERIFIED, write the validated state JSON to a project-relative file,
+                  pass it in --evidence, and return its state_path in the domain result.
             else:
               - id: pause-after-defer
                 type: prompt
@@ -791,6 +797,27 @@ steps:
             cases:
               VERIFIED: []
               PARTIAL: []
+
+      - id: verify-repair-exit
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id not in (steps.defer-to-reverify.output.request.prompt | default(''))) and (((steps.verify.output.request.request_id in (steps.reverify.output.request.prompt | default(''))) and ((steps.reverify.output.result | get('outcome')) == 'VERIFIED')) or ((steps.verify.output.request.request_id not in (steps.reverify.output.request.prompt | default(''))) and ((steps.verify.output.result | get('outcome')) == 'VERIFIED'))) }}"
+        then:
+          - id: check-accept-repair-exit
+            type: shell
+            strict: true
+            run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-accept-repair-exit --json
+            env:
+              SDD_ACCEPT_PREPARE: "{{ (steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result)) | to_json }}"
+              SDD_ACCEPT_FIX_AUTH: "{{ steps.record-fix-authorization.output.result | to_json }}"
+              SDD_ACCEPT_FIX_AUTH_REQUEST_ID: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+              SDD_ACCEPT_EXPANDED_AUTH: "{{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default('')) | to_json }}"
+              SDD_ACCEPT_VERIFY: "{{ steps.verify.output.result | to_json }}"
+              SDD_ACCEPT_VERIFY_EVIDENCE: "{{ (steps.verify.output.evidence | default([])) | to_json }}"
+              SDD_ACCEPT_VERIFY_REQUEST_ID: "{{ steps.verify.output.request.request_id }}"
+              SDD_ACCEPT_REVERIFY: "{{ (steps.reverify.output.result | default('')) | to_json }}"
+              SDD_ACCEPT_REVERIFY_EVIDENCE: "{{ (steps.reverify.output.evidence | default([])) | to_json }}"
+              SDD_ACCEPT_REVERIFY_PROMPT: "{{ steps.reverify.output.request.prompt | default('') }}"
+            output_format: json
 
 
       - id: evaluate-round
@@ -892,7 +919,10 @@ steps:
       {{ steps.record-signoff.output.result | default('') | to_json }}. Provide the fixed product version, safe
       entrypoint, sample data, per-item re-acceptance steps, CHANGE_REQUEST drafts for sdd-wf-specify,
       CLARIFY/ENVIRONMENT_ACTION items, the unfinished scenarios to resume later, and resume instructions for
-      NOT_REPRODUCED F-### items. Report engineering_verification_status honestly. Never auto-approve
+      NOT_REPRODUCED F-### items. Report engineering_verification_status honestly. Return
+      READY_FOR_REACCEPTANCE or ACCEPTED only when the validated state passes contract_check.py check-state;
+      write that state JSON to a project-relative file, pass it in --evidence, and return its state_path
+      in the domain result so the engine enforces read-only check-accept-exit. Never auto-approve
       acceptance, never claim the Deliver exit, and never start another scenario.
 
   - id: check-closeout
@@ -906,3 +936,20 @@ steps:
       NO_FIX_REQUIRED: []
       NEEDS_CLARIFICATION: []
       PARTIAL: []
+
+  - id: verify-accept-exit
+    type: shell
+    strict: true
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-accept-exit --json
+    env:
+      SDD_ACCEPT_PREPARE: "{{ (steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result)) | to_json }}"
+      SDD_ACCEPT_FEEDBACK_CHOICE: "{{ steps.collect-uat-feedback.output.choice | default('') }}"
+      SDD_ACCEPT_SIGNOFF_CHOICE: "{{ steps.confirm-signoff.output.choice | default('') }}"
+      SDD_ACCEPT_FIX_AUTH: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_FIX_AUTH_REQUEST_ID: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+      SDD_ACCEPT_EXPANDED_AUTH: "{{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default('')) | to_json }}"
+      SDD_ACCEPT_ROUND: "{{ (steps.evaluate-round.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_RECORD_SIGNOFF: "{{ (steps.record-signoff.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_CLOSEOUT: "{{ steps.closeout.output.result | to_json }}"
+      SDD_ACCEPT_CLOSEOUT_EVIDENCE: "{{ (steps.closeout.output.evidence | default([])) | to_json }}"
+    output_format: json

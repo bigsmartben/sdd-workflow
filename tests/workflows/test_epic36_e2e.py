@@ -128,7 +128,10 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     assert deliver.reply("handoff-acceptance", result=deliver_exit["handoff"], evidence=[deliver_exit["state_path"]])["type"] == "done"
     assert "sdd-specify" not in deliver.dispatched_skills()
 
-    # 4. Accept: 6-item mixed batch, partial F-001 & F-002 fix only, EVD-020 before/after regression
+    # 4. Accept: 6-item mixed batch, partial F-001 & F-002 fix only, verified state exit
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(proj, findings=("F-001", "F-002"), prefix="e2e01")
     accept = _E2ERunner(proj, "accept", "重练出现全部题目；全对仍有入口；手机按钮遮挡；想看七天错题；成绩规则不明；偶尔无声")
     accept.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     accept.reply("triage", result={"outcome": "FIX_REQUIRED"})
@@ -136,9 +139,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001", "F-002"], "repair_mode": "USE_TASKS"})
     accept.reply("converge", result={"outcome": "TASKS_APPENDED"})
     accept.reply("implement", result={"outcome": "COMPLETE"})
-    accept.reply("verify", result={"outcome": "VERIFIED"})
-    accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE"})
-    assert accept.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
+    accept.reply("verify", result=acc_fx["verified"], evidence=[acc_fx["verified_path"]])
+    accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"})
+    assert accept.reply("closeout", result=acc_fx["reaccept"], evidence=[acc_fx["reaccept_path"]])["type"] == "done"
 
     # 5. Refactor: decouple scoring responsibility + dual baseline verification
     refactor = _E2ERunner(proj, "refactor", "REF-001 align wrong-char retry scoring responsibility")

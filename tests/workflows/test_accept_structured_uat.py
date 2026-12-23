@@ -63,29 +63,34 @@ def _at_collect_gate(project):
 
 
 def test_contract_uat_without_deliver_history_signs_off_in_one_pass(project):
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
     assert not list(project.glob("specs/**/tasks.md"))
+    fx = stage_accept_exit(project, findings=("F-001",), signoff_key="release_signoff", prefix="onepass")
     driver = _at_collect_gate(project)
     record = driver.answer("collect", "confirm-and-signoff")["request"]
     assert record["step_id"] == "record-uat-feedback"
     assert "ACCEPTANCE_SIGNOFF" in record["prompt"] and "without asking twice" in record["prompt"]
     evaluate = driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})["request"]
     assert evaluate["step_id"] == "evaluate-round"
-    closeout = driver.reply("evaluate-round", result=_round(1, "1.0.0", "SIGNED_OFF"))["request"]
+    closeout = driver.reply("evaluate-round", result=_round(1, fx["signoff_version"], "SIGNED_OFF"))["request"]
     assert closeout["step_id"] == "closeout"
-    done = driver.reply("closeout", result={"outcome": "ACCEPTED", "human_decision_state": "APPROVED"})
+    done = driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])
     assert done["type"] == "done"
     assert not _dispatched(driver) & REPAIR_SKILLS
     ids = set(_results(driver))
     assert not ids & {"triage", "record-fix-authorization", "verify", "confirm-signoff", "record-signoff"}
 
 
-@pytest.mark.parametrize("choice", ["signoff-release", "pause", "reject"])
+@pytest.mark.parametrize("choice", ["signoff-release", "signoff-batch", "signoff-item", "pause", "reject"])
 def test_no_deviation_feedback_goes_to_human_conclusion_without_triage(project, choice):
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
     driver = _at_collect_gate(project)
     assert driver.answer("collect", "pass-batch")["request"]["step_id"] == "record-uat-feedback"
     evaluate = driver.reply("record-uat-feedback", result={"outcome": "NO_DEVIATIONS"})["request"]
     assert evaluate["step_id"] == "evaluate-round"
-    gate = driver.reply("evaluate-round", result=_round(1, "1.0.0", "READY_FOR_SIGNOFF"))
+    gate = driver.reply("evaluate-round", result=_round(1, "1.0.1", "READY_FOR_SIGNOFF"))
     assert gate["type"] == "gate"
     assert gate["gate"]["options"] == ["signoff-release", "signoff-batch", "signoff-item", "pause", "reject"]
     assert not _dispatched(driver) & REPAIR_SKILLS and "triage" not in _results(driver)
@@ -95,10 +100,16 @@ def test_no_deviation_feedback_goes_to_human_conclusion_without_triage(project, 
         return
     record = driver.answer("confirm", choice)["request"]
     assert record["step_id"] == "record-signoff" and "verify-authorization" in record["prompt"]
-    outcome = "ACCEPTED" if choice == "signoff-release" else "PAUSED"
-    closeout = driver.reply("record-signoff", result={"outcome": outcome})["request"]
+    if choice == "pause":
+        closeout = driver.reply("record-signoff", result={"outcome": "PAUSED"})["request"]
+        assert closeout["step_id"] == "closeout"
+        assert driver.reply("closeout", result={"outcome": "PAUSED"})["type"] == "done"
+        return
+    key = {"signoff-release": "release_signoff", "signoff-batch": "batch_signoff", "signoff-item": "item_signoff"}[choice]
+    fx = stage_accept_exit(project, findings=("F-001",), signoff_key=key, prefix=f"nd-{choice}")
+    closeout = driver.reply("record-signoff", result=fx["record_signoff"])["request"]
     assert closeout["step_id"] == "closeout"
-    assert driver.reply("closeout", result={"outcome": outcome})["type"] == "done"
+    assert driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])["type"] == "done"
 
 
 def test_unfinished_uat_pauses_and_survives_a_new_session(project):
@@ -143,8 +154,12 @@ def test_version_mismatch_never_judges_against_the_wrong_baseline(project, choic
 
 
 def test_multiple_rounds_repair_reaccept_and_sign_off_without_stale_state(project):
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    fx1 = stage_accept_exit(project, findings=("F-001",), product_version="1.0.1", signoff_key="release_signoff", prefix="r1")
+    fx2 = stage_accept_exit(project, findings=("F-002",), product_version="1.0.1", signoff_key="release_signoff", prefix="r2")
     driver = Driver(project, "accept", {"spec": "Formal UAT of wrong-char-retry@v1 on build 1.0.0"})
-    driver.reply("prepare-acceptance", result={"outcome": "CONTRACT_UAT"})
+    driver.reply("prepare-acceptance", result=fx1["prepare"])
     driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
     driver.answer("collect", "report-deviations")
 
@@ -173,7 +188,7 @@ def test_multiple_rounds_repair_reaccept_and_sign_off_without_stale_state(projec
     driver.reply("remediate-fix", result={"outcome": "COMPLETE"})
     reverify = driver.next()["request"]
     assert first_verify["request_id"] in reverify["prompt"]
-    driver.reply("reverify", result={"outcome": "VERIFIED", "verify_request": first_verify["request_id"]})
+    driver.reply("reverify", result={**fx1["verified"], "verify_request": first_verify["request_id"]}, evidence=[fx1["verified_path"]])
     evaluate = driver.next()["request"]
     assert evaluate["step_id"] == "evaluate-round"
     present = driver.reply("evaluate-round", result=_round(1, "1.0.1", "NEEDS_REACCEPTANCE"))["request"]
@@ -197,18 +212,18 @@ def test_multiple_rounds_repair_reaccept_and_sign_off_without_stale_state(projec
     resumed = driver.answer("impl", "approve")["request"]
     assert f"Implement request: {second_implement['request_id']}" in resumed["args"]
     assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify"
-    after_verify = driver.reply("verify", result={"outcome": "VERIFIED"})["request"]
+    after_verify = driver.reply("verify", result=fx2["verified"], evidence=[fx2["verified_path"]])["request"]
     assert _base(after_verify["step_id"]).endswith("evaluate-round")
-    driver.reply("evaluate-round", result=_round(2, "1.0.2", "NEEDS_REACCEPTANCE"))
+    driver.reply("evaluate-round", result=_round(2, "1.0.1", "NEEDS_REACCEPTANCE"))
 
     # Round 3: the human signs off the fixed version; no deviation, so no Triage or repair runs.
     driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
     driver.answer("collect", "confirm-and-signoff")
     signed = driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})["request"]
     assert _base(signed["step_id"]).endswith("evaluate-round")
-    closeout = driver.reply("evaluate-round", result=_round(3, "1.0.2", "SIGNED_OFF"))["request"]
+    closeout = driver.reply("evaluate-round", result=_round(3, "1.0.1", "SIGNED_OFF"))["request"]
     assert closeout["step_id"] == "closeout"
-    assert driver.reply("closeout", result={"outcome": "ACCEPTED"})["type"] == "done"
+    assert driver.reply("closeout", result=fx2["accepted"], evidence=[fx2["accepted_path"]])["type"] == "done"
     assert not _results(driver).get("confirm-signoff")
 
 
@@ -388,27 +403,6 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
     for broken in (wrong_build, stale, no_native_results):
         assert _check(proj, broken).returncode == 1
 
-    # The real engine drives the same project: pause and resume, a repair round, re-acceptance, signoff.
-    driver = Driver(proj, "accept", {"spec": "Formal UAT of mini-retry@v1 on build 1.0.0"})
-    driver.reply("prepare-acceptance", result={"outcome": "CONTRACT_UAT"})
-    gate = driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
-    assert WorkflowEngine(proj, allow_gate_prompt=False).resume(driver.run).status is RunStatus.PAUSED
-    assert driver.next() == gate
-    driver.answer("collect", "report-deviations")
-    driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
-    driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
-    driver.answer("review", "approve-all")
-    driver.reply("record-fix-authorization", result={
-        "outcome": "FIX_AUTHORIZED", "included": ["F-001", "F-002"], "repair_mode": "DIRECT_FIX"})
-    driver.reply("direct-fix", result={"outcome": "COMPLETE"})
-    driver.reply("verify", result={"outcome": "VERIFIED"})
-    driver.reply("evaluate-round", result=_round(1, "1.0.1", "NEEDS_REACCEPTANCE"))
-    driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
-    driver.answer("collect", "confirm-and-signoff")
-    driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})
-    driver.reply("evaluate-round", result=_round(2, "1.0.1", "SIGNED_OFF"))
-    assert driver.reply("closeout", result={"outcome": "ACCEPTED"})["type"] == "done"
-
     # Strict signoff: only a verified human decision for this exact build, contract and scope is ACCEPTED.
     def signoff(**scope):
         return {
@@ -446,6 +440,31 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
             },
         }
 
+    (proj / "mini-verified.json").write_text(json.dumps(repaired("VERIFIED")), encoding="utf-8")
+    (proj / "mini-accepted.json").write_text(json.dumps(accepted()), encoding="utf-8")
+
+    # The real engine drives the same project: pause and resume, a repair round, re-acceptance, signoff.
+    driver = Driver(proj, "accept", {"spec": "Formal UAT of mini-retry@v1 on build 1.0.0"})
+    driver.reply("prepare-acceptance", result={
+        "outcome": "CONTRACT_UAT", "product_version": "1.0.0", "contract_id": "mini-retry", "contract_revision": "v1"})
+    gate = driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
+    assert WorkflowEngine(proj, allow_gate_prompt=False).resume(driver.run).status is RunStatus.PAUSED
+    assert driver.next() == gate
+    driver.answer("collect", "report-deviations")
+    driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
+    driver.answer("review", "approve-all")
+    driver.reply("record-fix-authorization", result={
+        "outcome": "FIX_AUTHORIZED", "included": ["F-001", "F-002"], "repair_mode": "DIRECT_FIX"})
+    driver.reply("direct-fix", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result={"outcome": "VERIFIED", "state_path": "mini-verified.json"}, evidence=["mini-verified.json"])
+    driver.reply("evaluate-round", result=_round(1, "1.0.1", "NEEDS_REACCEPTANCE"))
+    driver.reply("present-scenarios", result={"outcome": "SCENARIOS_READY"})
+    driver.answer("collect", "confirm-and-signoff")
+    driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})
+    driver.reply("evaluate-round", result=_round(2, "1.0.1", "SIGNED_OFF"))
+    assert driver.reply("closeout", result={"outcome": "ACCEPTED", "state_path": "mini-accepted.json"}, evidence=["mini-accepted.json"])["type"] == "done"
+
     ok = _check(proj, accepted(), "accepted.json")
     assert ok.returncode == 0, ok.stdout + ok.stderr
     old_build = accepted()
@@ -473,3 +492,79 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
     assert ownership("sdd-triage", "runtime_continuation_pointers", "write") == 1
     assert ownership("sdd-triage", "acceptance_signoff", "write") == 1
     assert uat.read_bytes() == uat_before
+
+
+@pytest.mark.parametrize(
+    "bypass",
+    ["bare_accepted", "pass_batch_forged_accepted", "item_choice_release_state", "wrong_version_signoff", "bare_verified"],
+)
+def test_accept_engine_blocks_bypass_outcomes_and_mismatched_signoffs(project, bypass):
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    fx = stage_accept_exit(project, findings=("F-001",), signoff_key="release_signoff", prefix=f"byp-{bypass}")
+    if bypass == "bare_verified":
+        driver = Driver(project, "accept", {"spec": "Direct feedback"})
+        driver.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
+        driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
+        driver.answer("review", "approve-all")
+        driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "repair_mode": "DIRECT_FIX"})
+        driver.reply("direct-fix", result={"outcome": "COMPLETE"})
+        halted = driver.reply("verify", result={"outcome": "VERIFIED"})
+        assert halted["status"] == "failed" and halted["type"] == "resume"
+        assert _base(RunState.load(driver.run, project).current_step_id).endswith("check-accept-repair-exit")
+        return
+
+    driver = _at_collect_gate(project)
+    if bypass == "pass_batch_forged_accepted":
+        driver.answer("collect", "pass-batch")
+        driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})
+        driver.reply("evaluate-round", result=_round(1, "1.0.1", "SIGNED_OFF"))
+        halted = driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])
+    elif bypass == "bare_accepted":
+        driver.answer("collect", "confirm-and-signoff")
+        driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})
+        driver.reply("evaluate-round", result=_round(1, "1.0.1", "SIGNED_OFF"))
+        halted = driver.reply("closeout", result={"outcome": "ACCEPTED"})
+    elif bypass == "item_choice_release_state":
+        driver.answer("collect", "pass-batch")
+        driver.reply("record-uat-feedback", result={"outcome": "NO_DEVIATIONS"})
+        driver.reply("evaluate-round", result=_round(1, "1.0.1", "READY_FOR_SIGNOFF"))
+        driver.answer("confirm", "signoff-item")
+        driver.reply("record-signoff", result=fx["record_signoff"])
+        halted = driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])
+    else:  # wrong_version_signoff
+        driver.answer("collect", "confirm-and-signoff")
+        driver.reply("record-uat-feedback", result={"outcome": "SIGNED_OFF"})
+        driver.reply("evaluate-round", result=_round(1, "9.9.9", "SIGNED_OFF"))
+        halted = driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])
+
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+    assert RunState.load(driver.run, project).current_step_id == "verify-accept-exit"
+
+
+def test_accept_engine_blocks_tampered_reacceptance_state_and_recovers_without_rerun(project):
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    fx = stage_accept_exit(project, findings=("F-001",), prefix="recov")
+    state_file = project / fx["reaccept_path"]
+    good_bytes = state_file.read_bytes()
+    tampered = json.loads(good_bytes.decode("utf-8"))
+    tampered["test_reports"][1]["digest"] = "sha256:" + "0" * 64
+    state_file.write_text(json.dumps(tampered), encoding="utf-8")
+
+    driver = Driver(project, "accept", {"spec": "Direct feedback"})
+    driver.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
+    driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
+    driver.answer("review", "approve-all")
+    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "repair_mode": "DIRECT_FIX"})
+    driver.reply("direct-fix", result={"outcome": "COMPLETE"})
+    driver.reply("verify", result=fx["verified"], evidence=[fx["verified_path"]])
+    driver.reply("evaluate-round", result=_round(1, "1.0.1", "READY_FOR_REACCEPTANCE"))
+    halted = driver.reply("closeout", result=fx["reaccept"], evidence=[fx["reaccept_path"]])
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+    assert RunState.load(driver.run, project).current_step_id == "verify-accept-exit"
+
+    # Fixing the state file on disk (no test rerun) lets resume complete cleanly.
+    state_file.write_bytes(good_bytes)
+    driver.engine().resume(driver.run)
+    assert driver.next()["type"] == "done"

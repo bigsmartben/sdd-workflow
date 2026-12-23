@@ -170,3 +170,11 @@ def test_accept_enforces_structured_uat_and_shared_repair_standard() -> None:
     assert "check-state" in _text(by_id["closeout"]) and "sdd-wf-specify" in _text(by_id["closeout"])
     assert "deliver_exit_satisfied" in _text(by_id["record-signoff"])
     assert by_id["collect-uat-feedback"]["options"][-1] == "reject"
+    for shell_id, cmd in (
+        ("check-accept-repair-exit", "check-accept-repair-exit --json"),
+        ("verify-accept-exit", "check-accept-exit --json"),
+    ):
+        assert by_id[shell_id]["type"] == "shell"
+        assert by_id[shell_id]["strict"] is True
+        assert by_id[shell_id]["output_format"] == "json"
+        assert f"contract_check.py {cmd}" in by_id[shell_id]["run"]
