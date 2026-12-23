@@ -131,6 +131,24 @@ def test_fixtures_validate_with_optional_jsonschema() -> None:
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(accept_state, state_schema)
 
+    # Optional testReport binding fields used by per-BUGFIX regression verification.
+    pending["disposition"] = "CLARIFY"
+    accept_state["test_reports"] = [
+        {
+            "report_id": "R-1",
+            "path": "reports/after.xml",
+            "format": "junit-xml",
+            "digest": "sha256:" + "a" * 64,
+            "product_version": "1.0.1",
+            "contract_revision": "v1",
+            "entrypoint": "pytest",
+            "phase": "AFTER_FIX",
+            "target_refs": ["F-001"],
+            "target_tests": {"F-001": ["suite::test_login"]},
+        }
+    ]
+    jsonschema.validate(accept_state, state_schema)
+
 
 def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path: Path) -> None:
     project = _copy_ref_product(tmp_path)

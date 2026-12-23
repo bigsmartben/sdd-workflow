@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -638,3 +639,87 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
         ctx,
     )
     assert exp_ok.status is StepStatus.COMPLETED, exp_ok.error
+
+    # PR #85 r5030427216: deleting the demo artifact fails experiment_exit & task_completion.
+    demo_file.unlink()
+    exp_deleted = step.execute(
+        {
+            "id": "v-exp-deleted",
+            "type": "validate",
+            "check": "experiment_exit",
+            "inputs": {
+                "explore_dir": "tests/explore/EXP-001-mixed",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "written_paths": [],
+                "evidence_paths": [ev_r_rel, ev_d_rel],
+            },
+        },
+        ctx,
+    )
+    assert exp_deleted.status is StepStatus.FAILED
+    assert "DEMO_NOT_RUNNABLE" in {v["code"] for v in exp_deleted.output["violations"]}
+    demo_task_deleted = step.execute(
+        {
+            "id": "v-demo-deleted",
+            "type": "validate",
+            "check": "task_completion",
+            "inputs": {
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "assigned_tasks": ["T002"],
+                "completed_tasks": ["T002"],
+                "work_kind": "EXPERIMENT",
+                "explore_dir": "tests/explore/EXP-001-mixed",
+                "product_version": "1.0.0",
+                "evidence_records": [ev_d_rel],
+            },
+        },
+        ctx,
+    )
+    assert demo_task_deleted.status is StepStatus.FAILED
+    assert "DEMO_NOT_RUNNABLE" in {v["code"] for v in demo_task_deleted.output["violations"]}
+
+    # PR #85 r5030427190: second BUGFIX without its own bound regression pair fails task_completion.
+    bug_tasks = tmp_path / "bugs/BUG-TWO/tasks.md"
+    bug_tasks.parent.mkdir(parents=True, exist_ok=True)
+    bug_tasks.write_text(
+        "- [X] T001 [BUGFIX] Fix login | Refs: F-001 | Depends: none | Done when: login fixed\n"
+        "- [X] T002 [BUGFIX] Fix billing | Refs: F-002 | Depends: none | Done when: billing fixed\n",
+        encoding="utf-8",
+    )
+    b_xml = '<?xml version="1.0"?><testsuite><testcase classname="s" name="test_login"><failure/></testcase></testsuite>\n'
+    a_xml = '<?xml version="1.0"?><testsuite><testcase classname="s" name="test_login"/></testsuite>\n'
+    (tmp_path / "b.xml").write_bytes(b_xml.encode("utf-8"))
+    (tmp_path / "a.xml").write_bytes(a_xml.encode("utf-8"))
+    b_rep = {
+        "report_id": "B-1", "path": "b.xml", "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(b_xml.encode("utf-8")).hexdigest(),
+        "product_version": "1.0.0", "contract_revision": "v1", "entrypoint": "pytest",
+        "phase": "BEFORE_FIX", "target_tests": {"F-001": ["s::test_login"]},
+    }
+    a_rep = {
+        "report_id": "A-1", "path": "a.xml", "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(a_xml.encode("utf-8")).hexdigest(),
+        "product_version": "1.0.1", "contract_revision": "v1", "entrypoint": "pytest",
+        "phase": "AFTER_FIX", "target_tests": {"F-001": ["s::test_login"]},
+    }
+    bug_bad = step.execute(
+        {
+            "id": "v-bug-two",
+            "type": "validate",
+            "check": "task_completion",
+            "inputs": {
+                "tasks_path": "bugs/BUG-TWO/tasks.md",
+                "assigned_tasks": ["T001", "T002"],
+                "completed_tasks": ["T001", "T002"],
+                "work_kind": "BUG_FIX",
+                "product_version": "1.0.1",
+                "contract_revision": "v1",
+                "test_reports": [b_rep, a_rep],
+            },
+        },
+        ctx,
+    )
+    assert bug_bad.status is StepStatus.FAILED
+    assert [v["path"] for v in bug_bad.output["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"] == [
+        "completed_tasks.T002",
+    ]

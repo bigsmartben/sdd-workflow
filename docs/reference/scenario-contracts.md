@@ -262,13 +262,17 @@ allowlisted `validate` steps `task_assignment`, `task_completion`, and
   - `FEATURE` / legacy `UAT`: passing `test_reports` or reproducible
     `UAT_EXECUTION` / `REGRESSION_CHECK`.
   - `BUGFIX`: reproducible before-fix `FAILED` / after-fix `PASSED` regression
-    (`INVALID_BEFORE_AFTER_EVIDENCE` if missing or invalid).
+    bound per task ID or cited `F-###` finding(s) via `EVD-###`
+    `subject.target_refs` or JUnit `test_reports` `target_tests`/`target_refs`
+    (unbound JUnit pairs and shared `FR-###`-only matches never satisfy a
+    `BUGFIX`; `INVALID_BEFORE_AFTER_EVIDENCE` if missing or invalid).
   - `RESEARCH`: reproducible `EXPERIMENT_RUN` (`PASSED` or `FALSIFIED`) or
     non-experiment `SOURCE_INSPECTION` (`PASSED`); `NOT_RUN`/`UNVERIFIABLE`
     yields `UNEXECUTED_EVIDENCE`.
   - `DEMO`: `PASSED` `demo_execution`/`live_product_run` with
-    `demo_runnable: true` and verified non-empty artifacts (`DEMO_NOT_RUNNABLE`
-    if unmet). Research reports alone never complete a Demo.
+    `demo_runnable: true` and existing safe regular-file `actual_result.artifacts`
+    (scoped inside `explore_dir` for experiments; `DEMO_NOT_RUNNABLE` if missing
+    or invalid). Research reports alone never complete a Demo.
   - `REFACTOR`: both passing reproducible `BEHAVIOR_BASELINE` and
     `REFACTOR_TARGET_CHECK` (`INCOMPLETE_REFACTOR_EVIDENCE` if either is missing
     or fails).

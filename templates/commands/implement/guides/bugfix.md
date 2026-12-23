@@ -51,8 +51,11 @@ This guide never expands permissions beyond the human `FIX_AUTHORIZATION`,
     `before_product_version != after_product_version`, and
     `after_product_version` matching the target build; OR
   - Option B: Both a `BEFORE_FIX` JUnit XML report (from the earlier build
-    showing `test_id` `FAILED`) and an `AFTER_FIX` JUnit XML report (from the
-    fixed build showing that same `test_id` `PASSED` with zero failures).
+    showing the bound `test_id` `FAILED`) and an `AFTER_FIX` JUnit XML report
+    (from the fixed build showing that same `test_id` `PASSED` with zero
+    failures), explicitly bound to the task ID or every cited `F-###` finding
+    via `target_tests` (preferred for multi-fix runs) or `target_refs`. Unbound
+    JUnit pairs never satisfy a `[BUGFIX]` task.
 - Wrong-type evidence **never** satisfies `[BUGFIX]`: `REPRODUCTION` alone,
   manual observation, `EXPERIMENT_RUN`, `SOURCE_INSPECTION`,
   `BEHAVIOR_BASELINE`, `REFACTOR_TARGET_CHECK`, `UAT_EXECUTION`, `AFTER_FIX`

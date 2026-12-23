@@ -1455,19 +1455,30 @@ def check_evidence(
                 )
         if require_runnable_demo:
             artifacts = actual.get("artifacts")
+            artifact_errors = _validate_demo_artifacts(
+                project_root, artifacts, verify_files=verify_files
+            )
             if (
                 actual.get("demo_runnable") is not True
-                or not isinstance(artifacts, list)
-                or not artifacts
                 or exec_status not in {"PASSED", "FALSIFIED"}
+                or artifact_errors
             ):
-                violations.append(
-                    _violation(
-                        "DEMO_NOT_RUNNABLE",
-                        "actual_result.demo_runnable",
-                        "Requested Demo cannot be marked complete without runnable demo_runnable=true, artifacts, and executed outcome.",
+                if artifact_errors:
+                    violations.append(
+                        _violation(
+                            "DEMO_NOT_RUNNABLE",
+                            "actual_result.artifacts",
+                            " ".join(artifact_errors),
+                        )
                     )
-                )
+                if actual.get("demo_runnable") is not True or exec_status not in {"PASSED", "FALSIFIED"}:
+                    violations.append(
+                        _violation(
+                            "DEMO_NOT_RUNNABLE",
+                            "actual_result.demo_runnable",
+                            "Requested Demo cannot be marked complete without runnable demo_runnable=true, existing artifacts, and executed outcome.",
+                        )
+                    )
 
     test_asset = evidence_data.get("test_asset")
     if check_promotion and not isinstance(test_asset, dict):
@@ -1769,6 +1780,47 @@ def _load_report_set(
             violations.append(
                 _violation("WRONG_VERSION_REFERENCE", f"{prefix}.contract_revision", f"Report is bound to {report.get('contract_revision')!r}, not contract revision {revision!r}.")
             )
+        target_refs = report.get("target_refs")
+        validated_target_refs: list[str] | None = None
+        if target_refs is not None:
+            if (
+                not isinstance(target_refs, list)
+                or not target_refs
+                or not all(isinstance(r, str) and r.strip() for r in target_refs)
+            ):
+                violations.append(
+                    _violation(
+                        "INVALID_VERIFICATION_SCHEMA",
+                        f"{prefix}.target_refs",
+                        "target_refs must be a non-empty list of non-empty strings when present.",
+                    )
+                )
+            else:
+                validated_target_refs = list(target_refs)
+        target_tests = report.get("target_tests")
+        validated_target_tests: dict[str, list[str]] | None = None
+        if target_tests is not None:
+            if (
+                not isinstance(target_tests, dict)
+                or not target_tests
+                or not all(
+                    isinstance(k, str)
+                    and k.strip()
+                    and isinstance(v, list)
+                    and bool(v)
+                    and all(isinstance(t, str) and t.strip() for t in v)
+                    for k, v in target_tests.items()
+                )
+            ):
+                violations.append(
+                    _violation(
+                        "INVALID_VERIFICATION_SCHEMA",
+                        f"{prefix}.target_tests",
+                        "target_tests must be a non-empty mapping from ref ID to non-empty list of test IDs.",
+                    )
+                )
+            else:
+                validated_target_tests = {k: list(v) for k, v in target_tests.items()}
         if len(violations) > before:
             continue
         try:
@@ -1788,7 +1840,13 @@ def _load_report_set(
         except ContractIOError as exc:
             violations.append(_violation("INVALID_TEST_REPORT", f"{prefix}.path", str(exc)))
             continue
-        loaded[report_id] = {"phase": phase, "product_version": report.get("product_version"), "results": parsed}
+        loaded[report_id] = {
+            "phase": phase,
+            "product_version": report.get("product_version"),
+            "results": parsed,
+            "target_refs": validated_target_refs,
+            "target_tests": validated_target_tests,
+        }
     return loaded
 
 
@@ -3115,18 +3173,145 @@ def _ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
     return task["task_id"] in target_refs or bool(set(task["refs"]) & set(target_refs))
 
 
-def _is_valid_demo_evidence(ev: dict[str, Any]) -> bool:
+def _bugfix_ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
+    """Match BUGFIX evidence strictly by task ID or all cited F-### findings (never shared FR-###)."""
+    target_refs = set((ev.get("subject") or {}).get("target_refs") or ())
+    task_findings = {r for r in task["refs"] if FINDING_RE.fullmatch(r)}
+    return task["task_id"] in target_refs or (bool(task_findings) and task_findings <= target_refs)
+
+
+def _has_bound_bugfix_junit_pair(
+    task: dict[str, Any],
+    before_reports: dict[str, dict[str, Any]],
+    after_reports: dict[str, dict[str, Any]],
+    product_version: str | None,
+    after_results: dict[str, set[str]],
+    has_failed_report_test: bool,
+) -> bool:
+    """Return True only when a task or every cited F-### finding has a bound BEFORE_FIX->AFTER_FIX JUnit pair."""
+    if has_failed_report_test:
+        return False
+    tid = task["task_id"]
+    findings = [r for r in task["refs"] if FINDING_RE.fullmatch(r)]
+    if not findings:
+        return False
+
+    def _ref_has_junit_pair(ref_key: str) -> bool:
+        for after_rep in after_reports.values():
+            after_target_tests = after_rep.get("target_tests")
+            after_target_refs = after_rep.get("target_refs")
+            if after_target_tests is not None:
+                if ref_key not in after_target_tests:
+                    continue
+                after_bound_tests = set(after_target_tests[ref_key])
+                used_target_tests = True
+            elif after_target_refs is not None:
+                if ref_key not in after_target_refs:
+                    continue
+                after_bound_tests = set(after_rep["results"].keys())
+                used_target_tests = False
+            else:
+                continue
+            after_passed = {
+                t
+                for t in after_bound_tests
+                if "PASSED" in after_rep["results"].get(t, set())
+                and "FAILED" not in after_rep["results"].get(t, set())
+                and "FAILED" not in after_results.get(t, set())
+            }
+            if not after_passed:
+                continue
+            for before_rep in before_reports.values():
+                if product_version is not None and before_rep.get("product_version") == product_version:
+                    continue
+                before_target_tests = before_rep.get("target_tests")
+                before_target_refs = before_rep.get("target_refs")
+                if used_target_tests:
+                    if before_target_tests is not None:
+                        if ref_key not in before_target_tests:
+                            continue
+                        candidates = after_passed & set(before_target_tests[ref_key])
+                    elif before_target_refs is not None:
+                        if ref_key not in before_target_refs:
+                            continue
+                        candidates = after_passed
+                    else:
+                        candidates = after_passed
+                else:
+                    if before_target_tests is not None:
+                        if ref_key not in before_target_tests:
+                            continue
+                        candidates = after_passed & set(before_target_tests[ref_key])
+                    elif before_target_refs is not None:
+                        if ref_key not in before_target_refs:
+                            continue
+                        candidates = after_passed
+                    else:
+                        continue
+                if any(
+                    "FAILED" in before_rep["results"].get(t, set())
+                    and "PASSED" not in before_rep["results"].get(t, set())
+                    for t in candidates
+                ):
+                    return True
+        return False
+
+    return _ref_has_junit_pair(tid) or all(_ref_has_junit_pair(fid) for fid in findings)
+
+
+def _validate_demo_artifacts(
+    project_root: Path,
+    artifacts: Any,
+    *,
+    explore_dir: str | None = None,
+    verify_files: bool = True,
+) -> list[str]:
+    """Validate DEMO actual_result.artifacts entries are safe, scoped, existing regular files."""
+    if not isinstance(artifacts, list) or not artifacts:
+        return ["actual_result.artifacts must be a non-empty list of existing relative file paths."]
+    errors: list[str] = []
+    prefix = f"{explore_dir.rstrip('/')}/" if explore_dir else None
+    for idx, raw in enumerate(artifacts):
+        if not isinstance(raw, str) or not raw.strip():
+            errors.append(f"actual_result.artifacts[{idx}] must be a non-empty relative file path.")
+            continue
+        try:
+            norm = validate_rel_path(raw)
+        except ContractIOError as exc:
+            errors.append(f"Demo artifact {raw!r} is invalid: {exc}")
+            continue
+        if prefix is not None and not norm.startswith(prefix):
+            errors.append(f"Demo artifact {norm!r} escapes experiment directory {explore_dir!r}.")
+            continue
+        if verify_files:
+            try:
+                checked_regular_file(project_root, norm)
+            except (ContractIOError, OSError) as exc:
+                errors.append(f"Demo artifact {norm!r} does not exist or is not a safe regular file: {exc}")
+    return errors
+
+
+def _is_valid_demo_evidence(
+    project_root: Path,
+    ev: dict[str, Any],
+    *,
+    explore_dir: str | None = None,
+    verify_files: bool = True,
+) -> bool:
     method = ev.get("method") if isinstance(ev.get("method"), dict) else {}
     actual = ev.get("actual_result") if isinstance(ev.get("actual_result"), dict) else {}
-    artifacts = actual.get("artifacts")
     return (
         ev.get("execution_status") == "PASSED"
         and ev.get("evidence_kind") in {"EXPERIMENT_RUN", "UAT_EXECUTION"}
         and method.get("kind") in {"demo_execution", "live_product_run"}
         and method.get("reproducible") is True
         and actual.get("demo_runnable") is True
-        and isinstance(artifacts, list)
-        and len(artifacts) > 0
+        and not _validate_demo_artifacts(
+            project_root,
+            actual.get("artifacts"),
+            explore_dir=explore_dir,
+            verify_files=verify_files,
+        )
     )
 
 
@@ -3632,15 +3817,6 @@ def check_tasks(
             violations.append(
                 _violation("REQUIRED_VERIFICATION_SKIPPED", "test_reports", "Recorded test_reports contain no passing test cases (all tests were skipped).")
             )
-        before_failed_tests: set[str] = set()
-        for r in before_reports.values():
-            if product_version is not None and r.get("product_version") == product_version:
-                continue
-            for test_id, statuses in r["results"].items():
-                if "FAILED" in statuses:
-                    before_failed_tests.add(test_id)
-        has_before_after_junit_pair = bool(before_failed_tests & passing_after_tests) and not has_failed_report_test
-
         any_ev_supplied = bool(evidence_records)
         any_after_report_supplied = bool(after_reports) or bool(after_results)
         all_valid_ev = {**passed_ev, **falsified_ev}
@@ -3689,18 +3865,32 @@ def check_tasks(
                         )
 
             elif ttype == "BUGFIX":
-                has_valid_ba_ev = any(_is_valid_before_after_ev(ev, product_version) for ev in matching_passed)
-                if not has_valid_ba_ev and not has_before_after_junit_pair:
-                    has_reg_ev = any(ev.get("evidence_kind") == "REGRESSION_CHECK" for ev in matching_passed + matching_falsified)
+                bug_matching_passed = [ev for ev in passed_ev.values() if _bugfix_ev_matches_task(ev, task)]
+                bug_matching_falsified = [ev for ev in falsified_ev.values() if _bugfix_ev_matches_task(ev, task)]
+                bug_matching_unexecuted = [ev for ev in unexecuted_ev.values() if _bugfix_ev_matches_task(ev, task)]
+                has_valid_ba_ev = any(_is_valid_before_after_ev(ev, product_version) for ev in bug_matching_passed)
+                has_task_junit_pair = _has_bound_bugfix_junit_pair(
+                    task,
+                    before_reports,
+                    after_reports,
+                    product_version,
+                    after_results,
+                    has_failed_report_test,
+                )
+                if not has_valid_ba_ev and not has_task_junit_pair:
+                    has_reg_ev = any(
+                        ev.get("evidence_kind") == "REGRESSION_CHECK"
+                        for ev in bug_matching_passed + bug_matching_falsified
+                    )
                     if has_reg_ev or any_after_report_supplied:
                         violations.append(
                             _violation(
                                 "INVALID_BEFORE_AFTER_EVIDENCE",
                                 loc_comp,
-                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof on the target build.",
+                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof bound to {tid!r} or its cited F-### finding(s) on the target build.",
                             )
                         )
-                    elif matching_passed or matching_falsified or any_ev_supplied:
+                    elif bug_matching_passed or bug_matching_falsified or any_ev_supplied:
                         violations.append(
                             _violation(
                                 "WRONG_EVIDENCE_TYPE",
@@ -3712,10 +3902,10 @@ def check_tasks(
                             _violation(
                                 "INVALID_BEFORE_AFTER_EVIDENCE",
                                 loc_comp,
-                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof.",
+                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof bound to {tid!r} or its cited F-### finding(s).",
                             )
                         )
-                    elif matching_unexecuted:
+                    elif bug_matching_unexecuted:
                         violations.append(
                             _violation("UNEXECUTED_EVIDENCE", loc_comp, f"BUGFIX task {tid!r} has only NOT_RUN/UNVERIFIABLE evidence.")
                         )
@@ -3758,7 +3948,11 @@ def check_tasks(
                         )
 
             elif ttype == "DEMO":
-                has_valid_demo = any(_is_valid_demo_evidence(ev) for ev in matching_passed)
+                demo_explore_dir = effective_explore_dir if is_experiment else None
+                has_valid_demo = any(
+                    _is_valid_demo_evidence(project_root, ev, explore_dir=demo_explore_dir, verify_files=True)
+                    for ev in matching_passed
+                )
                 if not has_valid_demo:
                     if matching_unexecuted and not matching_passed and not matching_falsified:
                         violations.append(
@@ -3786,13 +3980,27 @@ def check_tasks(
                                         f"DEMO task {tid!r} requires method.kind in ('demo_execution', 'live_product_run'); a research report or benchmark cannot complete a Demo.",
                                     )
                                 )
-                            violations.append(
-                                _violation(
-                                    "DEMO_NOT_RUNNABLE",
-                                    loc_comp,
-                                    f"DEMO task {tid!r} requires PASSED demo_runnable=true evidence with non-empty runnable artifacts.",
-                                )
+                            artifact_errs: list[str] = []
+                            for ev in matching_demo_like:
+                                if (
+                                    ev.get("execution_status") == "PASSED"
+                                    and (ev.get("method") or {}).get("kind") in {"demo_execution", "live_product_run"}
+                                    and (ev.get("actual_result") or {}).get("demo_runnable") is True
+                                ):
+                                    artifact_errs.extend(
+                                        _validate_demo_artifacts(
+                                            project_root,
+                                            (ev.get("actual_result") or {}).get("artifacts"),
+                                            explore_dir=demo_explore_dir,
+                                            verify_files=True,
+                                        )
+                                    )
+                            msg = (
+                                f"DEMO task {tid!r} artifact check failed: {' '.join(artifact_errs)}"
+                                if artifact_errs
+                                else f"DEMO task {tid!r} requires PASSED demo_runnable=true evidence with existing runnable artifacts."
                             )
+                            violations.append(_violation("DEMO_NOT_RUNNABLE", loc_comp, msg))
                         elif any_ev_supplied or any_after_report_supplied:
                             violations.append(
                                 _violation(
@@ -3956,12 +4164,15 @@ def check_experiment_exit(
         violations.extend(res["violations"])
         if res["valid"] and isinstance(ev, dict):
             valid_records.append(ev)
-    if require_demo and not any(_is_valid_demo_evidence(ev) for ev in valid_records):
+    if require_demo and not any(
+        _is_valid_demo_evidence(project_root, ev, explore_dir=explore_dir, verify_files=True)
+        for ev in valid_records
+    ):
         violations.append(
             _violation(
                 "DEMO_NOT_RUNNABLE",
                 "evidence_paths",
-                "Experiment contains a completed DEMO task (or requires runnable demo), but no valid PASSED runnable demo evidence record was supplied.",
+                "Experiment contains a completed DEMO task (or requires runnable demo), but no valid PASSED runnable demo evidence record with existing artifacts inside explore_dir was supplied.",
             )
         )
     return _result(violations, explore_dir=explore_dir, require_runnable_demo=require_demo)

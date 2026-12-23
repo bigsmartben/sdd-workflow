@@ -275,7 +275,23 @@
         "product_version": {"type": "string", "minLength": 1},
         "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
         "entrypoint": {"type": "string", "minLength": 1},
-        "phase": {"enum": ["BEFORE_FIX", "AFTER_FIX"], "description": "Accept only: BEFORE_FIX records the failing run on the earlier build. Default AFTER_FIX."}
+        "phase": {"enum": ["BEFORE_FIX", "AFTER_FIX"], "description": "Accept only: BEFORE_FIX records the failing run on the earlier build. Default AFTER_FIX."},
+        "target_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Optional task or finding IDs covered by this JUnit report."
+        },
+        "target_tests": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "description": "Optional mapping from task or finding ID to exact JUnit test IDs verifying it."
+        }
       },
       "additionalProperties": false
     },

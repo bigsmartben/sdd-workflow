@@ -610,9 +610,19 @@ def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_
     assert {"WRONG_EVIDENCE_TYPE", "INVALID_BEFORE_AFTER_EVIDENCE"} <= {v["code"] for v in repro_res["violations"]}
     j_before = _write_junit_report(proj, "reports/b.xml", "FAILED", version="1.0.0", phase="BEFORE_FIX", test_name="test_reg")
     j_after = _write_junit_report(proj, "reports/a.xml", "PASSED", version="1.0.1", phase="AFTER_FIX", test_name="test_reg")
-    assert contract_check.check_tasks(
+    # Unbound JUnit pair must NOT satisfy BUGFIX.
+    unbound_res = contract_check.check_tasks(
         proj, t_bug, mode="completion", assigned_tasks=["T002"], completed_tasks=["T002"],
         product_version="1.0.1", contract_revision="v1", test_reports=[j_before, j_after],
+    )
+    assert unbound_res["valid"] is False
+    assert "INVALID_BEFORE_AFTER_EVIDENCE" in {v["code"] for v in unbound_res["violations"]}
+    # Bound JUnit pair satisfies BUGFIX.
+    j_before_bound = {**j_before, "target_tests": {"F-001": ["t.mod::test_reg"]}}
+    j_after_bound = {**j_after, "target_tests": {"F-001": ["t.mod::test_reg"]}}
+    assert contract_check.check_tasks(
+        proj, t_bug, mode="completion", assigned_tasks=["T002"], completed_tasks=["T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[j_before_bound, j_after_bound],
     )["valid"] is True
 
     # 3. RESEARCH + DEMO in SAME research spec: research report alone fails DEMO; runnable demo passes!
@@ -746,3 +756,268 @@ def test_mixed_dag_infeasible_research_blocks_dependent_only_and_permissions_enf
         product_version="1.0.1", evidence_records=[ev_feat], written_paths=["specs/001-orig/uat.md"],
     )
     assert prot["valid"] is False and "OWNERSHIP_VIOLATION" in {v["code"] for v in prot["violations"]}
+
+
+def _write_multi_case_junit(
+    project: Path,
+    rel: str,
+    cases: list[tuple[str, str]],
+    *,
+    version: str,
+    phase: str,
+    report_id: str,
+    target_refs: list[str] | None = None,
+    target_tests: dict[str, list[str]] | None = None,
+) -> dict:
+    body = []
+    for name, status in cases:
+        if status == "FAILED":
+            body.append(f'<testcase classname="suite" name="{name}"><failure message="boom"/></testcase>')
+        elif status == "SKIPPED":
+            body.append(f'<testcase classname="suite" name="{name}"><skipped/></testcase>')
+        else:
+            body.append(f'<testcase classname="suite" name="{name}"/>')
+    xml = f'<?xml version="1.0" encoding="utf-8"?><testsuite name="suite">{"".join(body)}</testsuite>\n'
+    out = project / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(xml, encoding="utf-8")
+    entry: dict = {
+        "report_id": report_id,
+        "path": rel,
+        "format": "junit-xml",
+        "digest": _digest(out),
+        "product_version": version,
+        "contract_revision": "v1",
+        "entrypoint": "pytest",
+        "phase": phase,
+    }
+    if target_refs is not None:
+        entry["target_refs"] = target_refs
+    if target_tests is not None:
+        entry["target_tests"] = target_tests
+    return entry
+
+
+def test_bugfix_regression_proof_is_bound_per_task_and_finding(tmp_path: Path) -> None:
+    """PR #85 r5030427190: one BUGFIX's regression pair must never satisfy another BUGFIX."""
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    tasks_rel = "bugs/BUG-MULTI/tasks.md"
+    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
+    (proj / tasks_rel).write_text(
+        "- [X] T001 [BUGFIX] Fix login crash | Refs: F-001, FR-001 | Depends: none | Done when: login fixed\n"
+        "- [X] T002 [BUGFIX] Fix billing rounding | Refs: F-002, FR-001 | Depends: none | Done when: billing fixed\n",
+        encoding="utf-8",
+    )
+
+    # Negative 1: Unbound before/after JUnit pair fails BOTH tasks.
+    b_login_unbound = _write_multi_case_junit(
+        proj, "reports/b_login_unbound.xml", [("test_login", "FAILED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-LOGIN-U",
+    )
+    a_login_unbound = _write_multi_case_junit(
+        proj, "reports/a_login_unbound.xml", [("test_login", "PASSED")],
+        version="1.0.1", phase="AFTER_FIX", report_id="A-LOGIN-U",
+    )
+    r_unbound = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_login_unbound, a_login_unbound],
+    )
+    assert r_unbound["valid"] is False
+    assert {v["path"] for v in r_unbound["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"} == {
+        "completed_tasks.T001", "completed_tasks.T002",
+    }
+
+    # Negative 2: Bound to F-001 only -> T001 passes alone, [T001, T002] fails strictly on T002.
+    b_login = _write_multi_case_junit(
+        proj, "reports/b_login.xml", [("test_login", "FAILED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-LOGIN",
+        target_tests={"F-001": ["suite::test_login"]},
+    )
+    a_login = _write_multi_case_junit(
+        proj, "reports/a_login.xml", [("test_login", "PASSED")],
+        version="1.0.1", phase="AFTER_FIX", report_id="A-LOGIN",
+        target_tests={"F-001": ["suite::test_login"]},
+    )
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_login, a_login],
+    )["valid"] is True
+    r_partial = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_login, a_login],
+    )
+    assert r_partial["valid"] is False
+    assert [v["path"] for v in r_partial["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"] == [
+        "completed_tasks.T002",
+    ]
+
+    # Negative 3: Combined before report where billing did NOT fail before -> T002 fails.
+    b_only_login_fail = _write_multi_case_junit(
+        proj, "reports/b_combo_bad.xml", [("test_login", "FAILED"), ("test_billing", "PASSED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-COMBO-BAD",
+    )
+    a_combo = _write_multi_case_junit(
+        proj, "reports/a_combo.xml", [("test_login", "PASSED"), ("test_billing", "PASSED")],
+        version="1.0.1", phase="AFTER_FIX", report_id="A-COMBO",
+        target_tests={"F-001": ["suite::test_login"], "F-002": ["suite::test_billing"]},
+    )
+    r_no_before_fail = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_only_login_fail, a_combo],
+    )
+    assert r_no_before_fail["valid"] is False
+    assert [v["path"] for v in r_no_before_fail["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"] == [
+        "completed_tasks.T002",
+    ]
+
+    # Negative 4: REGRESSION_CHECK EVD-### for F-001 + shared FR-001 does NOT satisfy T002 (F-002 + FR-001).
+    ba_ok = {
+        "before_status": "FAILED",
+        "after_status": "PASSED",
+        "before_product_version": "1.0.0",
+        "after_product_version": "1.0.1",
+        "comparable_conditions": True,
+    }
+    ev_f001 = _write_typed_ev(
+        proj, "ev/f001.json", eid="EVD-510", evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "FR-001"], version="1.0.1", before_after=ba_ok,
+    )
+    r_shared_fr = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", evidence_records=[ev_f001],
+    )
+    assert r_shared_fr["valid"] is False
+    assert [v["path"] for v in r_shared_fr["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"] == [
+        "completed_tasks.T002",
+    ]
+
+    # Positive 1: Combined before/after reports with target_tests mapping both findings pass.
+    b_combo_ok = _write_multi_case_junit(
+        proj, "reports/b_combo_ok.xml", [("test_login", "FAILED"), ("test_billing", "FAILED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-COMBO-OK",
+    )
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_combo_ok, a_combo],
+    )["valid"] is True
+
+    # Positive 2: Dedicated per-finding report pairs with matching target_refs pass.
+    b_f1 = _write_multi_case_junit(
+        proj, "reports/b_f1.xml", [("test_login", "FAILED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-F1", target_refs=["F-001"],
+    )
+    a_f1 = _write_multi_case_junit(
+        proj, "reports/a_f1.xml", [("test_login", "PASSED")],
+        version="1.0.1", phase="AFTER_FIX", report_id="A-F1", target_refs=["F-001"],
+    )
+    b_f2 = _write_multi_case_junit(
+        proj, "reports/b_f2.xml", [("test_billing", "FAILED")],
+        version="1.0.0", phase="BEFORE_FIX", report_id="B-F2", target_refs=["F-002"],
+    )
+    a_f2 = _write_multi_case_junit(
+        proj, "reports/a_f2.xml", [("test_billing", "PASSED")],
+        version="1.0.1", phase="AFTER_FIX", report_id="A-F2", target_refs=["F-002"],
+    )
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001", "T002"], completed_tasks=["T001", "T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[b_f1, a_f1, b_f2, a_f2],
+    )["valid"] is True
+
+
+def test_demo_evidence_requires_existing_regular_artifact_files(tmp_path: Path) -> None:
+    """PR #85 r5030427216: missing, escaping, or deleted demo artifacts must fail all three validators."""
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    exp_dir = "tests/explore/EXP-001-speech"
+    tasks_rel = f"{exp_dir}/tasks.md"
+    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
+    (proj / tasks_rel).write_text(
+        "- [X] T001 [DEMO] Runnable speech demo | Refs: EXP-001 | Depends: none | Done when: demo runs\n",
+        encoding="utf-8",
+    )
+    (proj / "specs/001-orig/feat.md").parent.mkdir(parents=True, exist_ok=True)
+    (proj / "specs/001-orig/feat.md").write_text("outside\n", encoding="utf-8")
+
+    missing_rel = f"{exp_dir}/EVD-601.json"
+    ev_missing = _write_typed_ev(
+        proj, missing_rel, eid="EVD-601", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["T001", "EXP-001"], object_kind="experiment", object_id="EXP-001",
+        method_kind="demo_execution", demo_runnable=True,
+        artifacts=[f"{exp_dir}/does-not-exist.py"],
+        test_asset={"test_id": "EXP-001", "asset_path": f"{exp_dir}/does-not-exist.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+    )
+    assert "DEMO_NOT_RUNNABLE" in {
+        v["code"] for v in contract_check.check_evidence(proj, ev_missing, require_runnable_demo=True, verify_files=True)["violations"]
+    }
+    comp_missing = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="EXPERIMENT", explore_dir=exp_dir, product_version="1.0.1", evidence_records=[ev_missing],
+    )
+    assert comp_missing["valid"] is False and "DEMO_NOT_RUNNABLE" in {v["code"] for v in comp_missing["violations"]}
+    exit_missing = contract_check.check_experiment_exit(
+        proj, inputs={"explore_dir": exp_dir, "tasks_path": tasks_rel, "written_paths": [missing_rel], "evidence_paths": [missing_rel]},
+    )
+    assert exit_missing["valid"] is False and "DEMO_NOT_RUNNABLE" in {v["code"] for v in exit_missing["violations"]}
+
+    # Path traversal and out-of-explore_dir artifacts are rejected.
+    for idx, bad_art in enumerate(("../escape.py", "specs/001-orig/feat.md"), start=2):
+        ev_rel = f"{exp_dir}/EVD-60{idx}.json"
+        ev_bad = _write_typed_ev(
+            proj, ev_rel, eid=f"EVD-60{idx}", evidence_kind="EXPERIMENT_RUN",
+            target_refs=["T001", "EXP-001"], object_kind="experiment", object_id="EXP-001",
+            method_kind="demo_execution", demo_runnable=True,
+            artifacts=[bad_art],
+            test_asset={"test_id": "EXP-001", "asset_path": f"{exp_dir}/probe.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+        )
+        assert "DEMO_NOT_RUNNABLE" in {
+            v["code"] for v in contract_check.check_tasks(
+                proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+                work_kind="EXPERIMENT", explore_dir=exp_dir, product_version="1.0.1", evidence_records=[ev_bad],
+            )["violations"]
+        }
+        assert "DEMO_NOT_RUNNABLE" in {
+            v["code"] for v in contract_check.check_experiment_exit(
+                proj, inputs={"explore_dir": exp_dir, "tasks_path": tasks_rel, "written_paths": [ev_rel], "evidence_paths": [ev_rel]},
+            )["violations"]
+        }
+
+    # Creating the real demo file makes all three checks pass; deleting it fails all three again.
+    demo_file = proj / exp_dir / "probe.py"
+    demo_file.write_text("print('demo')\n", encoding="utf-8")
+    ok_rel = f"{exp_dir}/EVD-604.json"
+    ev_ok = _write_typed_ev(
+        proj, ok_rel, eid="EVD-604", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["T001", "EXP-001"], object_kind="experiment", object_id="EXP-001",
+        method_kind="demo_execution", demo_runnable=True,
+        artifacts=[f"{exp_dir}/probe.py"],
+        test_asset={"test_id": "EXP-001", "asset_path": f"{exp_dir}/probe.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+    )
+    assert contract_check.check_evidence(proj, ev_ok, require_runnable_demo=True, verify_files=True)["valid"] is True
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="EXPERIMENT", explore_dir=exp_dir, product_version="1.0.1", evidence_records=[ev_ok],
+    )["valid"] is True
+    assert contract_check.check_experiment_exit(
+        proj, inputs={"explore_dir": exp_dir, "tasks_path": tasks_rel, "written_paths": [f"{exp_dir}/probe.py", ok_rel], "evidence_paths": [ok_rel]},
+    )["valid"] is True
+
+    demo_file.unlink()
+    assert "DEMO_NOT_RUNNABLE" in {
+        v["code"] for v in contract_check.check_evidence(proj, ev_ok, require_runnable_demo=True, verify_files=True)["violations"]
+    }
+    assert "DEMO_NOT_RUNNABLE" in {
+        v["code"] for v in contract_check.check_tasks(
+            proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+            work_kind="EXPERIMENT", explore_dir=exp_dir, product_version="1.0.1", evidence_records=[ev_ok],
+        )["violations"]
+    }
+    assert "DEMO_NOT_RUNNABLE" in {
+        v["code"] for v in contract_check.check_experiment_exit(
+            proj, inputs={"explore_dir": exp_dir, "tasks_path": tasks_rel, "written_paths": [ok_rel], "evidence_paths": [ok_rel]},
+        )["violations"]
+    }
