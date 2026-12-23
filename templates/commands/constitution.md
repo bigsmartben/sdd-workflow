@@ -11,15 +11,20 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
 
-This command maintains `.sdd/memory/constitution.md`. The constitution contains governance
+Owned exclusively by Role `sdd-architect`. Executes in one explicit mode (`PROPOSE` or `APPLY`; defaults to `PROPOSE` when omitted):
+
+- **`PROPOSE` (strictly read-only — zero writes)**: analyzes governance impact, delivery-phase constraints, and candidate principle/boundary amendments before spec freeze without writing `.sdd/memory/constitution.md`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`.
+- **`APPLY` (ratified governance update)**: updates `.sdd/memory/constitution.md` only after verified human `GOVERNANCE_DECISION` for delivery phase changes or major amendments, returning `RATIFIED`, `UNCHANGED`, `NEEDS_DECISION`, or `BLOCKED`.
+
+The constitution contains governance
 principles and, when the repository needs it, a high-level system/subsystem/component boundary
 map. It also declares the repository delivery phase (`OFFLINE_ITERATION` or
 `ONLINE_MAINTENANCE`) that downstream commands apply. It does not own product contracts,
 component interfaces, interaction sequences, feature-level compatibility rules, failure semantics,
 architectural invariants, or implementation design. Dependent templates, feature artifacts, and
-downstream commands are not modified here.
+downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`; never read or modify it.
 
 - Classify every part of the user input as:
   - governance principles or work constraints;
@@ -251,13 +256,12 @@ Follow this execution flow:
    - If validation fails — including any Brownfield evidence-coverage gate failure — report the
      exact failure and uninspected file list, and do **not** write `.sdd/memory/constitution.md`.
 
-9. Write the completed constitution:
-   - Write only `.sdd/memory/constitution.md`.
-   - Do not create or modify resolved templates, project overrides, feature artifacts, or
-     application files.
+9. Write the completed constitution (**`APPLY` mode ONLY**):
+   - In **`PROPOSE`** mode: **do NOT write `.sdd/memory/constitution.md` or any file.** Return the candidate amendment proposal in-memory with `PROPOSAL_READY` (or `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, `BLOCKED`).
+   - In **`APPLY`** mode: verify an explicit human `GOVERNANCE_DECISION` matching the approved delta and live digests before writing. Only then write `.sdd/memory/constitution.md`. Do not create or modify resolved templates, project overrides, feature artifacts, or application files.
 
 10. Output a final summary to the user with:
-    - Domain outcome (`RATIFIED`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `BLOCKED`),
+    - Domain outcome (`PROPOSE`: `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`; `APPLY`: `RATIFIED`, `UNCHANGED`, `NEEDS_DECISION`, or `BLOCKED`),
       new constitution version and bump rationale.
     - Amendment class (phase-only or evidence-backed) and the effective delivery phase.
     - Evidence coverage summary (mode, scope, exact `inspected/total` percentage, top-level
@@ -276,19 +280,21 @@ regardless of caller; never branch on caller identity, start or advance a
 workflow run, or emit routing fields (`next_skill`, `next_command`,
 `next_step`, `dispatch`, `invoke`, `target_skill`):
 
-- `RATIFIED`: `.sdd/memory/constitution.md` was validated and written
+- `PROPOSAL_READY` (`PROPOSE` only): read-only candidate constitution amendment ready for human review (`proposed_version`, `amendment_class`, `affected_boundaries`, `summary`). Zero files written.
+- `RATIFIED` (`APPLY` only): `.sdd/memory/constitution.md` was validated against verified `GOVERNANCE_DECISION` and written
   (`version`, `amendment_class`, `delivery_phase`, `scope`, `record_sha256` if
   evidence-backed, `deferred_intents`, `summary`).
 - `UNCHANGED`: current `.sdd/memory/constitution.md` already satisfies the
   mandate without edits (`version`, `delivery_phase`, `summary`).
-- `NEEDS_EVIDENCE`: source evidence under `tests/research/` is missing,
+- `NEEDS_EVIDENCE` (`PROPOSE` only): source evidence under `tests/research/` is missing,
   stale, narrower than the mandate, or fails coverage/anchor validation;
   `.sdd/memory/constitution.md` was **not** written (`scope`, `mode`, `roots`,
   `gates`, `applicable_ids`, `gaps`, `pending_paths`, `record_sha256`,
   `summary`).
+- `NEEDS_CLARIFICATION` (`PROPOSE` only): proposed principle, scope, or boundary wording has unresolved ambiguities (`question`, `summary`).
 - `NEEDS_DECISION`: explicit human authority is required before drafting or
   ratifying (such as declaring `## Delivery Phase`, approving a narrower
-  mandate, or resolving a principle/boundary contradiction);
+  mandate, resolving a principle/boundary contradiction, or missing/stale `GOVERNANCE_DECISION` in `APPLY` mode);
   `.sdd/memory/constitution.md` was **not** written. Report `decision_kind` as
   `delivery_phase` for a missing phase, `compatibility_baseline` for a missing or invalid online baseline, and `governance` for other decisions.
   For every decision give the exact `question`, an `options` list of distinct strings

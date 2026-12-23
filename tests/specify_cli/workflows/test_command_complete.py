@@ -47,41 +47,47 @@ class FakeHarness:
         import re
 
         request = payload["request"]
-        self.executed.append(request.get("skill") or request["step_id"])
+        self.executed.append(request.get("role") or request["step_id"])
         step_base = re.sub(r":\d+$", "", request["step_id"]).split(":")[-1]
         safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
         out = self.project_dir / f"{safe_id}.out"
-        out.write_text(f"{request.get('skill') or step_base} done", encoding="utf-8")
+        out.write_text(f"{request.get('role') or step_base} done", encoding="utf-8")
         exit_steps = {
             "record-authorization": "auth",
             "verify-deliverable": "deliverable",
             "converge": "converge",
             "handoff-acceptance": "handoff",
         }
-        static_outcomes = {
-            "classify-goal": {"outcome": "DELIVER", "context_kind": "feature"},
-            "verify-authorization": {"outcome": "NEEDS_AUTHORIZATION"},
-            "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
-            "tasks": {"outcome": "TASKS_READY"},
-            "evaluate-cycle": {"outcome": "READY_FOR_ACCEPTANCE", "round": 1, "progress": {"step": "done"}},
-        }
         tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
+        static_outcomes = {
+            "classify-goal": {"outcome": "DELIVER", "context_kind": "feature", "work_kind": "DELIVER"},
+            "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
+            "qa-task-review": {"outcome": "PASS"},
+        }
         evidence = f"specs/{safe_id}.md"
+        ev_path = self.project_dir / evidence
+        ev_path.parent.mkdir(parents=True, exist_ok=True)
+        ev_path.write_text(f"evidence for {safe_id}", encoding="utf-8")
         result_args: list[str] = []
+        role_args: list[str] = []
+        if request.get("kind") == "command":
+            role_args.extend(["--role", request["role"]])
+            if request.get("mode"):
+                role_args.extend(["--mode", request["mode"]])
+            role_args.extend(["--role-evidence", f"harness:codex:{request['role']}:{request['request_id']}:sess-1"])
         if status == "completed":
             if step_base in exit_steps:
                 exit_fx = self._deliver_exit_fx()
                 result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
-            elif step_base == "assign-tasks":
+            elif step_base == "tasks":
                 self._deliver_exit_fx()
                 tpath = self.project_dir / tasks_rel
                 tpath.parent.mkdir(parents=True, exist_ok=True)
                 tpath.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
                 result_args = ["--result", json.dumps({
-                    "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
-                    "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "DELIVER",
+                    "outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER",
                 })]
             elif step_base == "implement":
                 tpath = self.project_dir / tasks_rel
@@ -111,12 +117,15 @@ class FakeHarness:
                 "workflow", "complete", payload["run_id"],
                 "--request", request["request_id"],
                 "--status", status,
+                *role_args,
                 "--output-file", str(out),
                 "--evidence", evidence,
                 *result_args,
                 "--json",
             ],
         )
+        if status == "completed":
+            assert result.exit_code == 0, result.output
         return _json(result)
 
     def drive(self, payload: dict) -> dict:
@@ -158,26 +167,27 @@ def test_deliver_workflow_completes_without_integration(project_dir):
     first = _start(project_dir)
     assert first["status"] == "paused"
     assert first["request"]["step_id"] == "classify-goal"
+    assert first["request"]["role"] == "sdd-analyst"
+    assert first["request"]["mode"] == "CLASSIFY"
     harness = FakeHarness(project_dir)
     final = harness.drive(first)
     assert final["status"] == "completed"
+    # Deterministic verify-authorization, assign-tasks, and evaluate-cycle run in Engine without prompts!
     assert harness.executed == [
-        "classify-goal",
-        "verify-authorization",
+        "sdd-analyst",         # classify-goal
         "record-authorization",
-        "inventory-gaps",
-        "sdd-tasks",
-        "assign-tasks",
-        "sdd-implement",
-        "verify-deliverable",
-        "sdd-converge",
+        "sdd-qa",              # inventory-gaps
+        "sdd-planner",         # tasks
+        "sdd-qa",              # qa-task-review
+        "sdd-implement",       # implement
+        "sdd-qa",              # verify-deliverable
+        "sdd-qa",              # converge
         "handoff-acceptance",
-        "evaluate-cycle",
     ]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))
     tasks_key = next(k for k in state["step_results"] if k.split(":")[-1].startswith("tasks"))
     tasks = state["step_results"][tasks_key]["output"]
-    assert tasks["output"] == "sdd-tasks done"
+    assert tasks["output"] == "sdd-planner done"
     assert any(k.split(":")[-1].startswith("validate-deliver-exit") and v["output"]["data"]["valid"] is True for k, v in state["step_results"].items())
 
 
@@ -277,6 +287,9 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
         "completed",
         evidence=["evd.txt"],
         result={"outcome": "DELIVER", "context_kind": "feature"},
+        invoked_role="sdd-analyst",
+        invoked_mode="CLASSIFY",
+        role_evidence=f"harness:codex:sdd-analyst:{first['request']['request_id']}:race",
     )
     rendezvous = Barrier(2)
     original = RunState.load
@@ -316,7 +329,7 @@ workflow:
 steps:
   - id: check
     command: speckit.tasks
-    outcomes: [PLANNED, BLOCKED]
+    outcomes: [TASKS_READY, BLOCKED]
     input:
       args: "plan"
   - id: echo
@@ -330,7 +343,7 @@ steps:
     raw_tasks.write_text("- [ ] T001 [FEATURE] Demo\n", encoding="utf-8")
     result_file = project_dir / "result.json"
     result_file.write_text(
-        json.dumps({"outcome": "PLANNED", "count": 1}), encoding="utf-8"
+        json.dumps({"outcome": "TASKS_READY", "count": 1}), encoding="utf-8"
     )
 
     res = _invoke(
@@ -352,11 +365,11 @@ steps:
     )
     assert res.exit_code == 0, res.output
     continued = _json(res)
-    assert continued["request"]["prompt"] == "Outcome=PLANNED Tasks=1"
+    assert continued["request"]["prompt"] == "Outcome=TASKS_READY Tasks=1"
     saved = json.loads(_state_file(project_dir, started["run_id"]).read_text("utf-8"))
     check_out = saved["step_results"]["check"]["output"]
     assert check_out["output"] == "- [ ] T001 [FEATURE] Demo\n"
-    assert check_out["result"] == {"outcome": "PLANNED", "count": 1}
+    assert check_out["result"] == {"outcome": "TASKS_READY", "count": 1}
 
 
 def test_complete_rejects_routing_directives_and_undeclared_outcomes_without_state_change(

@@ -21,6 +21,8 @@ spec.loader.exec_module(verify)
 def lab(tmp_path):
     with FileHelper(tmp_path) as files:
         files.mkdir(".sdd/workflows/runs/r1", parents=True)
+        files.mkdir(".sdd/contracts", parents=True)
+        files.write_bytes(".sdd/contracts/roles.json", (ROOT / "contracts" / "roles.json").read_bytes())
         files.write_text(".sdd/core.json", '{"source":"pin"}')
         files.write_text("config", "reviewed")
         yield files
@@ -37,6 +39,12 @@ def fixture(files, case):
     if is_deliver:
         files.write_text("contract.md", "spec")
         facts["artifacts"]["contract"] = "contract.md"
+    role_by_step = {
+        "specify": "sdd-analyst",
+        "tasks": "sdd-planner",
+        "implement": "sdd-implement",
+        "converge": "sdd-qa",
+    }
     for step in step_names:
         path = step + ".md"
         files.write_text(path, step)
@@ -46,7 +54,8 @@ def fixture(files, case):
             "status": "completed",
             "output": {"status": "completed", "exit_code": 0, "evidence": [path],
                        "request": {"request_id": step + "-id", "step_id": step,
-                                   "run_id": "r1", "skill": "sdd-" + step}},
+                                   "run_id": "r1", "operation": "speckit." + step,
+                                   "role": role_by_step[step]}},
         }
     if is_deliver:
         steps["authorize-delivery"] = {"output": {"choice": "approve"}}
@@ -218,3 +227,9 @@ def test_unsupported_and_corrupt_trace_do_not_pass(lab):
     assert report["capabilities"]["HC-001"]["status"] == "failed"
     assert report["capabilities"]["HC-005"]["status"] == "unsupported"
     assert not report["enabled"]
+
+
+def test_missing_project_roles_json_fails_explicitly(lab):
+    (lab.root / ".sdd/contracts/roles.json").unlink()
+    with pytest.raises(ValueError, match="roles\\.json"):
+        verify._expected_operation_and_role(lab, "specify")

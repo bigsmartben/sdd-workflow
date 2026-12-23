@@ -11,18 +11,26 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
 
-This Skill is a **read-only upstream specification producer** for refactoring.
+Owned exclusively by Role `sdd-analyst` (mode `SPECIFY`). This Command is a
+**read-only upstream specification producer** for refactoring; architecture
+impact proposals belong to `__SPECKIT_COMMAND_ARCHITECT__` (`sdd-architect`),
+migration execution belongs to `__SPECKIT_COMMAND_IMPLEMENT__` (`sdd-implement`),
+and independent post-change dual-baseline verification belongs to
+`__SPECKIT_COMMAND_CONVERGE__` (`VERIFY`, `sdd-qa`).
 
 - **Allowed writes**: ONLY the refactor specification (`refactors/<REF-###>/<vN>/spec.md`),
   versioned work package (`refactors/<REF-###>/<vN>/work-package.json`), and
-  dual-baseline evidence records (`BEHAVIOR_BASELINE` and
-  `REFACTOR_TARGET_CHECK` JSON files) inside `refactors/<REF-###>/<vN>/`.
+  pre-change dual-baseline evidence records (`BEHAVIOR_BASELINE` and
+  `REFACTOR_TARGET_CHECK` JSON files) strictly under `evidence/analyst/` (or
+  scoped baseline pointers inside `refactors/<REF-###>/<vN>/`, never
+  `evidence/qa/` or `evidence/implement/`).
 - **Strictly read-only elsewhere**: You **MUST NOT** create, modify, or delete
   product source code, formal tests, dependencies, `.sdd/memory/constitution.md`,
-  `.sdd/memory/domain.md`, any Feature contract (`spec.md`, `prototype.html`,
-  `uat.md`), `.sdd/feature.json`, `tasks.md`, or human authorization records.
+  any Feature contract (`spec.md`, `prototype.html`, `uat.md`),
+  `.sdd/feature.json`, `tasks.md`, or human authorization records.
+  `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
 - **No cross-Skill dispatch**: Never invoke another Skill, start or advance a
   workflow run, auto-start `__SPECKIT_COMMAND_SPECIFY__` when baselines are
   insufficient, or emit routing fields (`next_skill`, `next_command`,

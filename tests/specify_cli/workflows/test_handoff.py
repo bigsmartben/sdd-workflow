@@ -58,21 +58,23 @@ def _state_file(project_dir: Path, run_id: str) -> Path:
 
 
 class TestHandoffStep:
-    def test_skill_names_preserve_other_command_namespaces(self):
+    def test_role_names_resolve_from_registry_and_preserve_custom_namespaces(self):
         context = StepContext(run_id="r1")
         core = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
-            operation="speckit.tasks",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN",
         )
         other = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
             operation="custom.tasks",
         )
         assert core.output["request"]["operation"] == "speckit.tasks"
-        assert core.output["request"]["skill"] == "sdd-tasks"
-        assert other.output["request"]["skill"] == "custom-tasks"
+        assert core.output["request"]["role"] == "sdd-planner"
+        assert core.output["request"]["mode"] == "PLAN"
+        assert "skill" not in core.output["request"]
+        assert other.output["request"]["role"] == "custom-tasks"
 
-    def test_legacy_skill_name_is_not_reused_as_pending_request(self):
+    def test_legacy_skill_request_is_not_reused_as_pending_request(self):
         context = StepContext(run_id="r1")
         previous = {
             "request_id": "original",
@@ -80,22 +82,24 @@ class TestHandoffStep:
             "step_id": "t",
             "kind": "command",
             "operation": "speckit.tasks",
-            "skill": "speckit-tasks",
+            "skill": "sdd-tasks",
             "args": "a",
             "attempt": 1,
         }
         reissued = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": previous, "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         assert reissued.output["request"]["request_id"] != previous["request_id"]
-        assert reissued.output["request"]["skill"] == "sdd-tasks"
+        assert reissued.output["request"]["role"] == "sdd-planner"
+        assert reissued.output["request"]["mode"] == "PLAN"
+        assert "skill" not in reissued.output["request"]
 
         same = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": reissued.output["request"], "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         assert same.output["request"] == reissued.output["request"]
 
@@ -114,13 +118,13 @@ class TestHandoffStep:
         context = StepContext(run_id="r1")
         first = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         request = first.output["request"]
         again = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": request, "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         assert again.status == StepStatus.PAUSED
         assert again.output["request"] == request
@@ -129,13 +133,13 @@ class TestHandoffStep:
         context = StepContext(run_id="r1")
         first = handoff_step(
             {"id": "t"}, context, kind="command", base_output={},
-            operation="speckit.tasks", args="a",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="a",
         )
         request = first.output["request"]
         again = handoff_step(
             {"id": "t", HANDOFF_KEY: {"request": request, "previous_status": "paused"}},
             context, kind="command", base_output={},
-            operation="speckit.tasks", args="b",
+            operation="speckit.tasks", role="sdd-planner", mode="PLAN", args="b",
         )
         assert again.output["request"]["request_id"] != request["request_id"]
         assert again.output["request"]["args"] == "b"
@@ -210,7 +214,9 @@ class TestEngineHandoff:
         request = pending_request(state)
         assert request["kind"] == "command"
         assert request["operation"] == "speckit.specify"
-        assert request["skill"] == "sdd-specify"
+        assert request["role"] == "sdd-analyst"
+        assert request["mode"] == "AUTHOR"
+        assert "skill" not in request
         assert request["args"] == "build it"
         assert request["attempt"] == 1
         assert request["run_id"] == state.run_id
@@ -391,3 +397,206 @@ def test_evidence_exemptions_require_explicit_outcome_policy(options, error):
     config = {"require_evidence": True, "outcomes": ["FEASIBLE", "BLOCKED"], **options}
     errors = unsupported_step_fields(config)
     assert any("evidence_optional_for" in item and error in item for item in errors)
+
+
+def test_speckit_operation_without_role_fails_closed():
+    context = StepContext(run_id="r1")
+    result = handoff_step(
+        {"id": "t"},
+        context,
+        kind="command",
+        base_output={},
+        operation="speckit.tasks",
+    )
+    assert result.status == StepStatus.FAILED
+    assert "mapped Role" in (result.error or "")
+
+
+def test_input_versions_change_mints_new_request_id():
+    context = StepContext(run_id="r1")
+    first = handoff_step(
+        {"id": "t"},
+        context,
+        kind="command",
+        base_output={},
+        operation="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        args="T001",
+        input_versions={"tasks.md": "sha256:aaa"},
+        authorization={"ref": "DEC-002"},
+        scope=["FR-001"],
+        assignment=["T001"],
+    )
+    req1 = first.output["request"]
+    same = handoff_step(
+        {"id": "t", HANDOFF_KEY: {"request": req1, "previous_status": "paused"}},
+        context,
+        kind="command",
+        base_output={},
+        operation="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        args="T001",
+        input_versions={"tasks.md": "sha256:aaa"},
+        authorization={"ref": "DEC-002"},
+        scope=["FR-001"],
+        assignment=["T001"],
+    )
+    assert same.output["request"]["request_id"] == req1["request_id"]
+
+    changed = handoff_step(
+        {"id": "t", HANDOFF_KEY: {"request": req1, "previous_status": "paused"}},
+        context,
+        kind="command",
+        base_output={},
+        operation="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        args="T001",
+        input_versions={"tasks.md": "sha256:bbb"},
+        authorization={"ref": "DEC-002"},
+        scope=["FR-001"],
+        assignment=["T001"],
+    )
+    assert changed.output["request"]["request_id"] != req1["request_id"]
+
+
+def test_structured_role_evidence_token_and_json_receipt_validation(tmp_path: Path):
+    wf = tmp_path / "strict-role.yml"
+    wf.write_text(
+        """
+schema_version: "1.0"
+workflow:
+  id: "strict-role"
+  name: "Strict Role"
+  version: "1.0.0"
+steps:
+  - id: cls
+    command: speckit.specify
+    mode: CLASSIFY
+    require_role_evidence: true
+    outcomes: [SPECIFY, BLOCKED]
+""",
+        encoding="utf-8",
+    )
+    engine = _engine(tmp_path)
+    state = engine.execute(engine.load_workflow(str(wf)), {})
+    req = pending_request(state)
+    assert req is not None
+
+    # Rejected tokens: free text, wrong role, wrong request_id
+    for bad_token in (
+        "trust me",
+        f"harness:codex:sdd-qa:{req['request_id']}:s1",
+        "harness:codex:sdd-analyst:other-req:s1",
+    ):
+        with pytest.raises(HandoffError):
+            check_outcome(
+                state,
+                build_outcome(
+                    req["request_id"],
+                    "completed",
+                    result={"outcome": "SPECIFY"},
+                    invoked_role="sdd-analyst",
+                    invoked_mode="CLASSIFY",
+                    role_evidence=bad_token,
+                ),
+                project_root=tmp_path,
+            )
+
+    # Valid JSON receipt accepted; tampered JSON receipt rejected
+    receipt_path = tmp_path / "receipt.json"
+    receipt = {
+        "run_id": state.run_id,
+        "request_id": req["request_id"],
+        "role": "sdd-analyst",
+        "mode": "CLASSIFY",
+        "harness": "codex",
+        "session_id": "sess-42",
+    }
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    matched = check_outcome(
+        state,
+        build_outcome(
+            req["request_id"],
+            "completed",
+            result={"outcome": "SPECIFY"},
+            invoked_role="sdd-analyst",
+            invoked_mode="CLASSIFY",
+            role_evidence="receipt.json",
+        ),
+        project_root=tmp_path,
+    )
+    assert matched["request_id"] == req["request_id"]
+
+    tampered = dict(receipt, request_id="forged-id")
+    receipt_path.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(HandoffError, match="request_id"):
+        check_outcome(
+            state,
+            build_outcome(
+                req["request_id"],
+                "completed",
+                result={"outcome": "SPECIFY"},
+                invoked_role="sdd-analyst",
+                invoked_mode="CLASSIFY",
+                role_evidence="receipt.json",
+            ),
+            project_root=tmp_path,
+        )
+
+
+def test_failed_receipt_requires_role_and_mode_when_role_evidence_required(tmp_path: Path):
+    wf = tmp_path / "fail-role.yml"
+    wf.write_text(
+        """
+schema_version: "1.0"
+workflow:
+  id: "fail-role"
+  name: "Fail Role"
+  version: "1.0.0"
+steps:
+  - id: cls
+    command: speckit.specify
+    mode: CLASSIFY
+    require_role_evidence: true
+    outcomes: [SPECIFY, BLOCKED]
+""",
+        encoding="utf-8",
+    )
+    engine = _engine(tmp_path)
+    state = engine.execute(engine.load_workflow(str(wf)), {})
+    req = pending_request(state)
+    assert req is not None
+
+    with pytest.raises(HandoffError, match="--role"):
+        check_outcome(
+            state,
+            build_outcome(req["request_id"], "failed", error="boom"),
+            project_root=tmp_path,
+        )
+    with pytest.raises(HandoffError, match="--mode"):
+        check_outcome(
+            state,
+            build_outcome(
+                req["request_id"],
+                "failed",
+                error="boom",
+                invoked_role="sdd-analyst",
+                invoked_mode="AUTHOR",
+            ),
+            project_root=tmp_path,
+        )
+    matched = check_outcome(
+        state,
+        build_outcome(
+            req["request_id"],
+            "failed",
+            error="boom",
+            invoked_role="sdd-analyst",
+            invoked_mode="CLASSIFY",
+        ),
+        project_root=tmp_path,
+    )
+    assert matched["request_id"] == req["request_id"]

@@ -11,15 +11,17 @@ description: "Traceable work-package template for the frozen Specify contract"
 - [prototype.html](./prototype.html)
 - [uat.md](./uat.md)
 
-**Authority**: Upstream specifications (`sdd-specify`, `sdd-research`,
-`sdd-refactor`, `sdd-bug`, `sdd-converge` remediation specs) define what must be
-delivered or investigated. `sdd-tasks` is the **sole owner** of the task graph
-(`T###`, `Mode`, `Refs`, `Depends`, `Done when`, `Contract Coverage`;
-`sdd-converge` is strictly read-only and never edits `tasks.md`). `sdd-implement`
-chooses the technical approach, repository paths, and testing mechanisms, and
-exclusively owns task completion checkboxes (`- [ ]` / `- [X]`). Workflow run
-continuation belongs to Engine checkpoints under `.sdd/workflows/runs/`, never
-to `tasks.md`.
+**Authority**: Upstream specifications (`sdd-analyst` via `speckit.specify`,
+`speckit.research`, `speckit.refactor`, `speckit.bug`, and `sdd-qa` read-only
+`speckit.converge(AUDIT)` remediation specs) define what must be delivered or
+investigated. `sdd-planner` (`speckit.tasks`) is the **sole owner** of the task
+graph (`T###`, `Mode`, `Refs`, `Depends`, `Done when`, `Contract Coverage`, and
+planning-stage `research_evidence_planning`; `sdd-qa` is strictly read-only on
+`tasks.md`). `sdd-implement` (`speckit.implement`) chooses the technical
+approach, repository paths, and testing mechanisms, and exclusively owns task
+completion checkboxes (`- [ ]` / `- [X]`) and verified citations
+(`research_evidence_verified`). Workflow run continuation belongs to Engine
+checkpoints under `.sdd/workflows/runs/`, never to `tasks.md`.
 
 **Supported task locations (never modify `.sdd/feature.json` for non-Feature work)**:
 - Feature delivery: `specs/<feature>/tasks.md`

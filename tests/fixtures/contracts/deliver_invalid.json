@@ -1,21 +1,24 @@
 {
   "out_of_bounds_checks": [
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
       "path": "specs/001-wrong-char-retry/v1/spec.md",
       "operation": "write",
       "asset_category": "requirement_contract",
       "artifact_kind": "spec"
     },
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
       "path": "specs/001-wrong-char-retry/v1/uat.md",
       "operation": "write",
       "asset_category": "requirement_contract",
       "artifact_kind": "uat_expectation"
     },
     {
-      "actor": "sdd-tasks",
+      "actor": "speckit.tasks",
+      "role": "sdd-planner",
       "path": "specs/001-wrong-char-retry/v1/tasks.md",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
@@ -23,7 +26,8 @@
       "field": "checkboxes"
     },
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
       "path": "specs/001-wrong-char-retry/v1/tasks.md",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
@@ -31,7 +35,8 @@
       "field": "runtime_continuation_pointers"
     },
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
       "path": ".sdd/workflows/runs/run-1/state.json",
       "operation": "write",
       "asset_category": "engine_runtime_state"

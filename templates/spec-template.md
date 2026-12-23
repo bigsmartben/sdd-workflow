@@ -1,6 +1,6 @@
-# Feature Specification: [FEATURE NAME]
+# Requirement Specification: [TITLE]
 
-**Feature Branch**: `[###-feature-name]`
+**Directory / Identifier**: `[###-slug or REF/BUG/EXP/GOV-ID]`
 
 **Created**: [DATE]
 
@@ -13,13 +13,45 @@
 
 **Input**: User description: "$ARGUMENTS"
 
-## Prototype Contract *(mandatory)*
+**Requirement Type(s)**: [ARCHITECTURE/GOVERNANCE | FEATURE | BUGFIX | REFACTOR | RESEARCH | PROTOTYPE | DEMO]
+
+## Requirement Summary & Delivery Obligations *(mandatory)*
+
+- **Background**: [Business or system context prompting this requirement]
+- **Goal**: [Primary desired outcome in user or system terms]
+- **Current Problem**: [Observed gap, pain point, or baseline limitation]
+- **Scope / Out of Scope**: [Explicitly included scope and concrete exclusions]
+- **Constraints**: [Applicable Constitution principles, delivery phase, upper-tier architecture constraints, or external limits]
+- **Expected Outcome**: [Observable, verifiable end state]
+- **Open Items**: [Unresolved questions or `None`]
+
+| Obligation ID | Kind | Summary / Target | Preconditions | Acceptance / Done Criteria | Verification Layer & Evidence | Authorization Scope & Exclusions | Target Refs | Status |
+|---------------|------|------------------|---------------|----------------------------|-------------------------------|----------------------------------|-------------|--------|
+| [OBL-001] | [SPEC / FEATURE / BUGFIX / RESEARCH / DEMO / REFACTOR / GOVERNANCE] | [Expected output or capability] | [Required approvals, baselines, or `None`] | [Observable pass criteria] | [UNIT / INTEGRATION / DELIVERABLE / HUMAN + evidence path] | [Authorized included scope / concrete exclusions] | [FR/SC/UAT/F/REF/EXP IDs] | [UNCONDITIONAL / CONDITIONAL / UNAUTHORIZED] |
+
+## Domain-Specific Requirements
+
+<!-- Document applicable non-feature specifics (governance/architecture invariants,
+     dual refactor baselines, research hypotheses/isolation, or bug reproduction
+     bounds). Keep concise; write `None` when not applicable. -->
+
+- **Architecture / Governance Impact**: [Affected `SYS/SUB/CMP` boundaries, upper-tier assets, or `None`]
+- **Dual Baselines / Reproduction / Isolation**: [Applicable `BEHAVIOR_BASELINE`/`REFACTOR_TARGET_CHECK`, `F-###` repro baseline, `tests/explore/<EXP-###>-<slug>/` isolation, or `None`]
+
+## Human Approval & Authorization References
+
+- **`REVIEW_APPROVAL`**: [DEC-### path and digest binding, or `PENDING`]
+- **`GOVERNANCE_DECISION`**: [DEC-### path if upper-tier governance/architecture changes apply, or `NOT_REQUIRED`]
+- **`DELIVERY_AUTHORIZATION` / `FIX_AUTHORIZATION` / `REFACTOR_AUTHORIZATION`**: [DEC-### path, included scope, excluded scope, or `PENDING`]
+
+## Prototype Contract *(mandatory for FEATURE / PROTOTYPE / DEMO; otherwise `NOT_APPLICABLE`)*
 
 <!-- Keep the heading and field labels exactly as written. Choose one value.
-     For NOT_APPLICABLE, give the concrete reason on one line and remove the
-     remaining UI fields, prototype link and table. For REQUIRED, remove Reason. -->
+     For NOT_APPLICABLE (including non-feature work), give the concrete reason on
+     one line and remove the remaining UI fields, prototype link and table.
+     For REQUIRED, remove Reason. -->
 - **Applicability**: [REQUIRED or NOT_APPLICABLE]
-- **Reason**: [Why the interface and interactions remain unchanged]
+- **Reason**: [Why the interface and interactions remain unchanged or why this is non-feature work]
 - **Design basis**: [Existing product or new UI, applicable design inputs and their scope]
 - **Scope**: [What stays and which requirements change the UI]
 - **Prototype**: [prototype.html](./prototype.html)
@@ -34,9 +66,10 @@
 |-------------|---------------------|--------------------------|
 | [US1 / FR-###] | [data-spec-ref] | [What is fixed by the prototype] |
 
-## User Acceptance Contract *(mandatory)*
+## User Acceptance Contract *(mandatory for FEATURE / PROTOTYPE / DEMO; otherwise `NOT_APPLICABLE`)*
 
-- **Acceptance baseline**: [uat.md](./uat.md)
+- **Applicability**: [REQUIRED or NOT_APPLICABLE]
+- **Acceptance baseline**: [uat.md](./uat.md) (or `NOT_APPLICABLE` with concrete rationale for non-feature work)
 - The expectation-only baseline defines stable `UAT-*` scenarios before
   implementation.
 - Every UAT must map to one or more requirements. Scenarios exercising the UI
@@ -45,7 +78,7 @@
   does not execute acceptance tests or record status, actual results, evidence,
   deviations, or human signoffs in `uat.md`.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing *(mandatory for FEATURE / PROTOTYPE / DEMO; mark `NOT_APPLICABLE` for non-feature work)*
 
 <!--
   IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.

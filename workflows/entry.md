@@ -5,58 +5,101 @@ Work at the project root. Read the reviewed project source from `.sdd/core.json`
 ENGINE means `uvx --from "<source>" sdd`. Pass values as separate quoted
 arguments, never evaluate a string as a shell command.
 
-1. For a new run, obtain the user's goal if missing. Run
-   `ENGINE workflow run {{ID}} --input "{{INPUT}}=<goal>" --json` once.
-   Save the run ID. Never supply gate decisions at startup. For recovery
-   use the original ID and verify the workflow ID with
-   `ENGINE workflow definition <run_id> --json`. Never restart to recover.
-2. If this Harness supplied a session key and verified automatic continuation
-   through sdd-init, follow its local instructions to bind this run. Rebind after
-   an explicit restart or human answer. Never infer a key from another session.
-   Without a connection report that premature stops need manual recovery.
-   The same driver loop works with or without hooks.
-3. Read `ENGINE workflow next <run_id> --json` now and immediately after
-   every transition. Continue within this turn until blocked or finished.
-   Only the saved workflow determines the next action.
+## Driver Protocol
 
-   - **request** — Compare the exact ID, args and attempt with existing
-     work and evidence. Reconcile any unreported result before acting.
-     Perform only outstanding work. For command requests invoke the named
-     Skill with its args, for prompt requests follow the resolved prompt.
-     Stay within this request even if a Skill reports a gap or suggests
-     another handoff; never invoke another Skill inside this request.
-     Verify actual outcomes. Supply requested textual results via UTF-8
-     `--output-file <file>`, structured JSON domain results (`{"outcome": ...}`)
-     via `--result-file <file>` or `--result '<json>'` when the step or Skill
-     produces one, and repeat `--evidence <path>` for available artifacts. For
-     a result with no artifact, check the saved step definition. Only omit
-     required evidence when the reported outcome is listed in the step's
-     `evidence_optional_for` field. Include the reason for the result.
-     Run `ENGINE workflow complete <run_id> --request <request_id> --status completed --json`
-     when the Skill executed within its boundaries (including when its domain
-     outcome reports a gap such as `NEEDS_EVIDENCE` or `INFEASIBLE`). On
-     execution, tool, or protocol failure report `--status failed --error "<reason>"`.
-     Read next even on nonzero exit or lost reply. Never replay a stale ID.
-   - **gate** — Present the message, evidence and all options. Wait for a
-     real human reply. When the gate reports `allow_text: true`, collect the text
-     requested in its message or the user's named rejection. Pass that text as one
-     line without newlines or control characters. Never turn ordinary feedback,
-     silence or a passing automated result into an approval or signoff. When one
-     human message already states the decision and its exact scope, record that
-     decision in the same step instead of asking again. If the gate
-     returns a `gate_id`, pass the answer for exactly that occurrence with
-     `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`. Read the current gate again
-     before asking or answering a later question. For a gate without `gate_id`,
-     match its step ID and scope in the saved definition to the verdict input
-     and root mapping, then use `ENGINE workflow resume <run_id> --input "<verdict_input>=<choice>" --json`.
-     Rebind and immediately inspect next.
-   - **resume** — Explain the error or interruption. Retry deliberately
-     with `ENGINE workflow resume <run_id> --json` only after resolving it.
-   - **done** — Summarize results and evidence. **none** — Stop and report
-     actual status, including rejection. Never retry a terminal run.
+1. **Start or recover a run**:
+   - New run: obtain the user's goal if missing. Run
+     `ENGINE workflow run {{ID}} --input "{{INPUT}}=<goal>" --json` once.
+     Save the run ID. Never supply gate decisions at startup.
+   - Recovery: use the original run ID and verify the workflow ID with
+     `ENGINE workflow definition <run_id> --json`. Never restart to recover.
+     Legacy pre-v3 checkpoints are read-only and cannot be resumed; start a fresh
+     run on the current workflow instead.
+2. **Optional local session continuation**:
+   - If this Harness supplied a session key and verified automatic continuation
+     through `sdd-init`, follow its local instructions to bind this run. Rebind
+     after an explicit restart or human answer. Never infer a key from another
+     session. Without a connection, report that premature stops need manual
+     recovery. The same driver loop works with or without hooks.
+3. **Execute the Engine loop**:
+   - Read `ENGINE workflow next <run_id> --json` now and immediately after every
+     transition. Continue within this turn until blocked or finished. Only the
+     saved workflow determines the next action.
+   - **request** — Reconcile `request_id`, `operation`, `role`, `mode`, `args`,
+     and `attempt` against existing work and evidence before acting. Perform
+     only outstanding work; never replay a settled request or a stale ID.
+     - **Command request (`kind: "command"`)**: Look up `request.operation` in
+       the fixed Command-to-Role table below and confirm it matches
+       `request.role`. Invoke that exact native Harness Role, passing
+       `operation`, `mode` (when present), and `args` using stable references,
+       versions, scope, relevant tasks, change summaries, and evidence paths
+       rather than full transcript dumps. The Role loads only the requested
+       Command module under `.sdd/commands/` and, for `speckit.implement`, only
+       the on-demand Guides under `.sdd/commands/implement/guides/` matching
+       explicitly assigned task types. Never invoke another Role inside this
+       request, never fall back to a retired vertical Skill, and never let a
+       Role dispatch another Role or advance the workflow.
+     - **Session reuse & isolation**: When the Harness supports reusing an
+       active native Role session and permissions, input versions, and isolation
+       boundaries still hold, reuse that Role's session across consecutive
+       Commands or Guides while still verifying every request's ID, mode, and
+       permissions. Prefer direct persistent native Role session continuation
+       (e.g., direct Role selection with session resume) over spawning a cold
+       per-step subagent wrapper when the Harness supports direct Role
+       invocation. Start a fresh Role session whenever permissions change,
+       input versions invalidate, context becomes stale, or an isolation
+       boundary is crossed: `sdd-qa` MUST stay context-isolated from
+       `sdd-analyst` and `sdd-implement` private conversations, and
+       `speckit.align` corpus (`.sdd/memory/domain.md`) MUST never leak into
+       other operations.
+     - **Prompt request (`kind: "prompt"`)**: Execute Main Agent presentation,
+       human-decision transcription, or fixed-format state assembly verbatim
+       without assuming domain authority belonging to a Role.
+     - **Submit real outcome**: Verify actual outcomes and artifacts. Supply
+       requested text via UTF-8 `--output-file <file>`, structured JSON domain
+       results (`{"outcome": ...}`) via `--result-file <file>` or
+       `--result '<json>'`, and repeat `--evidence <path>` for existing
+       project-relative artifacts (only omit required evidence when
+       `require_evidence` is false or the outcome appears in
+       `evidence_optional_for`). For command requests, ALWAYS pass real
+       `--role <invoked_role>`, `--mode <invoked_mode>`, and structured
+       `--role-evidence` captured from the actual Harness Role invocation
+       (`harness:<codex|agy|codebuddy|copilot>:<role>:<request_id>:<session_id>`
+       or a project-relative JSON receipt file containing `run_id`,
+       `request_id`, `role`, `mode`, `harness`, and `session_id`/`invocation_id`;
+       never free-form or self-asserted text). Run
+       `ENGINE workflow complete <run_id> --request <request_id> --status completed --role <invoked_role> --mode <invoked_mode> --role-evidence <ref> --json`
+       when the Role executed within its boundaries (including domain outcomes
+       like `NEEDS_EVIDENCE`, `INFEASIBLE`, or `REMEDIATION_SPEC_READY`). On
+       execution, tool, or protocol failure report
+       `--status failed --role <invoked_role> --mode <invoked_mode> --error "<reason>"`.
+       Read `next` even after nonzero exit or lost reply.
+   - **gate** — Present the message, evidence, scope, exclusions, and all
+     options. Wait for a real human reply. When `allow_text: true`, collect the
+     requested text or named rejection on one line without newlines or control
+     characters. Never treat silence, ordinary feedback, or passing automated
+     checks as approval or signoff. When one clear human reply explicitly covers
+     multiple distinct decisions and exact scopes, record those decisions
+     without re-asking. Submit via
+     `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`
+     (or `--input "<verdict_input>=<choice>"` if no `gate_id`), rebind, and
+     immediately inspect `next`.
+   - **resume** — Explain the error or interruption. Retry deliberately with
+     `ENGINE workflow resume <run_id> --json` only after resolving the cause and
+     verifying side effects.
+   - **done** — Summarize per-obligation results, versions, and evidence.
+   - **none** — Stop and report actual status, including rejection, budget
+     exhaustion, or no-progress stop. Never retry a terminal run.
+4. **Pause cleanly**:
+   - Before yielding for permission, clarification, interruption, unknown side
+     effects, lack of progress, or human product testing, release any local
+     binding and respond with `SDD_PAUSED`, reason, run ID, and the exact next
+     command. Never decide for the user, blindly repeat work, or loop on a
+     failed operation.
 
-4. Before yielding for permission, clarification, interruption, unknown results,
-   lack of progress or a human who needs time to test the product and report
-   later, release the local binding if active. Respond
-   with `SDD_PAUSED`, reason, run ID and the exact next command. Never decide
-   for the user, blindly repeat work or loop on a failed operation.
+## Fixed Command-to-Role Mapping
+
+Generated deterministically from `contracts/roles.json`. Main Agent MUST
+dispatch every `command` request exclusively to its mapped native Role:
+
+{{COMMAND_ROLE_TABLE}}

@@ -1,154 +1,93 @@
 # SDD Workflow
 
-想从一句需求走到验收，可以启动完整工作流。只想澄清一个问题、调研现有代码或检查遗漏，也可以单独调用对应的技能。
+用户只需通过唯一的项目业务入口 `sdd-workflow` 表达目标，无需挑选角色、背诵步骤或记忆十余个垂直 Skill。系统由统一的需求分析师（Analyst）跨领域对齐需求并生产规格契约，由上下文隔离的独立 QA 负责规格评审与交付复验，由确定性 Workflow Engine 编排六个原生 Harness Role 推进八个逻辑阶段。参见 [Core 概览](docs/overview/core.md)、[产物契约](docs/reference/scenario-contracts.md) 与 [Role 与 Command 参考](docs/reference/agentic-sdd.md)。
 
-下面以「导出筛选后的订单」为例。首次使用请先看[安装与初始化](#安装与初始化)。在编码助手中按它支持的方式选择技能，再粘贴提示词。把示例中的订单场景换成你的需求即可。
+首次使用请先完成[安装与初始化](#安装与初始化)，随后在编码助手（Harness）中直接调用 `sdd-workflow`。
 
-## 选择场景
+## 运行架构
 
-| 入口 | 适用场景 |
+| 层级 | 核心职责 |
 | --- | --- |
-| `sdd-workflow` | 统一入口（输入 `goal`）：自动分流至五个上游规格产出 Skill（`sdd-specify`、`sdd-research`、`sdd-refactor`、`sdd-bug`、只读 `sdd-converge`）、统一的 `sdd-tasks` / `sdd-implement` 工程闭环与结构化人工验收 |
+| **用户级引导（`sdd-init`）** | 通过 `uvx --from <approved-source> sdd install` 仅全局安装一次。负责项目级 Core 安装、`AGENTS.md` 受管入口机械初始化、原生 Role 适配与接入验证。 |
+| **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循坏、按固定映射调用原生 Role 并处理真人门禁。 |
+| **六个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师，取代原 `sdd-tasks`）、`sdd-implement`（软件工程师）、`sdd-qa`（独立 QA）、`sdd-cleanup`（显式退役清理执行者）。 |
+| **14 个按需 Command 模块与 5 份专项 Guide** | 安装于 `.sdd/commands/` 与 `.sdd/commands/implement/guides/`（`FEATURE`、`BUGFIX`、`RESEARCH`、`DEMO`、`REFACTOR`），仅由所属 Role 按需加载，不注册为独立业务 Skill 或 Agent。 |
+| **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），执行只读确定性 `validate` 检查（`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
 
-在 Codex CLI 输入 `$sdd-workflow`，在 Claude Code 输入 `/sdd-workflow`，后面写上目标（`goal`）。
-审核时通过门禁选项作答（如 `approve` / `reject` 或逐项选择）。中断后把原运行 ID 交给同一入口恢复。
-Hook 不可用时，用项目固定版本执行 `workflow next <run_id> --json`，先核对已有证据。
-参见[客户端配置、人工审核和恢复](docs/workflows/scenarios.md)。
+每个功能契约都包含 `spec.md` 与只含验收预期的 `uat.md`；凡新增或变更界面、交互与状态反馈，还需产出可体验 `prototype.html`（无界面变更则显式记录 `NOT_APPLICABLE` 及原因）。执行证据（`EVD-###`）与真人决定（`DEC-###`）独立存放，绝不回写 `uat.md`。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
 
-每个需求契约都要交付 `spec.md` 和只含验收预期的 `uat.md`。只要新增或改变界面、交互或反馈状态，就必须生成 `prototype.html`，审核通过后按原型还原。保持界面和交互不变的内部重构等需求，在规格中声明 `NOT_APPLICABLE` 并说明原因，无需生成 HTML。执行证据与人工签收记录写入独立的 `EVD-###` / `DEC-###`，不得回写 `uat.md`。
+## 用 `sdd-workflow` 表达目标
 
-## 从需求到交付
+在 Codex CLI 输入 `$sdd-workflow`（或在其他 Harness 使用对应 Skill 语法）并直接写出你的目标：
 
-先使用 `sdd-workflow` 明确并评审需求契约，直接发送这段话：
+- **分析并完整交付新功能（阶段 01–07）**
 
-```text
-请启动 specify 工作流。客服要把订单列表中符合当前筛选条件的所有订单导出为 CSV，
-包括其他分页的结果。只导出订单号、下单时间和金额。
-请给我看 spec.md、可操作的 prototype.html 和只含预期的 uat.md，仅做评审不进入开发。
-```
+  ```text
+  给现有订单列表增加跨页 CSV 导出（包含订单号、下单时间、金额），帮我分析并开发。
+  ```
 
-工作流会保存进度。审核通过冻结契约（`CONTRACT_APPROVED`）后，再由人工启动 `sdd-workflow` 提交交付目标，授权并执行 `sdd-tasks`、`sdd-implement`、交付物实测与只读 `sdd-converge`。
+  Analyst 对齐需求并起草规格/原型/UAT，QA 冻结前独立评审；你在阶段 04 确认并授权后，Planner、Implementer 与 QA 在阶段 05–07 自主完成规划、开发、测试与授权内纠偏，无需反复打断你做业务决策。
 
-## 按场景单独使用技能
+- **仅梳理规格与原型，不进入开发（阶段 01–04）**
 
-### 需求还在讨论
+  ```text
+  只梳理会员积分需求并输出原型，先不要开发。
+  ```
 
-**`sdd-align` · 用仓库 DSL 输出结构化需求对齐契约**
+  经 QA 独立评审与真人确认冻结后直接结束，零工程授权询问，零 Planner/Implementer 调用与代码变更。
 
-```text
-请对照订单列表界面和现有用例，用结构化需求对齐契约说明「导出当前页」「导出勾选项」和
-「导出全部筛选结果」的差异。等我确认后，将约定的 DSL 符号沉淀到 .sdd/memory/domain.md。
-```
+- **按已批准规则修复缺陷**
 
-**`sdd-align` · 用仓库 DSL 输出结构化方案对齐契约**
+  ```text
+  按已批准规则，登录失败五次应锁定，第六次还能登录，请修复。
+  ```
 
-```text
-请使用仓库 DSL 与项目宪章中的组件边界，输出结构化方案对齐契约，对比直接下载和后台生成
-文件两种方案。从触发导出动作开始，追踪数据流向、等待态与失败重试归属。
-```
+  Analyst 登记 `F-###` 与复现证据，确认最小修复范围后进入统一的 Planner → Implementer（BUGFIX Guide）→ QA 复验闭环，产出修复前后回归对照证据。
 
-**`sdd-research` · 接手旧项目，想知道现有能力能否复用**
+- **组合需求：调研 + 可运行 Demo + 条件集成**
 
-```text
-请从订单列表的筛选入口追踪到查询接口和数据模型，画出调用时序。
-标出分页和权限过滤发生在哪里，附上代码位置，列出测试还没覆盖的分支。
-```
+  ```text
+  调研本地检索，做可运行 Demo，验证可行后再集成。
+  ```
 
-**`sdd-research` · 要为大批量导出比较技术方案**
+  分列研究、Demo 与条件集成三项义务；假设被证伪仅阻断依赖可行性的 `FEATURE`，独立 Demo 仍以真实运行验证，绝不以研究报告替代 Demo。
 
-```text
-请做一次 TECH 调研。以导出 10 万条订单为例，比较流式下载和后台生成文件的
-内存占用、超时风险与恢复成本。注明来源和日期，把需要实测的假设单独列出。
-```
+- **只读合规审计（零修改）**
 
-**`sdd-constitution` · 需要把跨功能的约束写进项目宪章**
+  ```text
+  只检查当前实现是否符合已批准规格，不要修改任何文件。
+  ```
 
-```text
-请结合仓库调研结果和现有系统边界，更新项目宪章。所有批量读取操作都必须
-遵守与单条读取相同的数据访问权限。列出这条原则影响的子系统，冲突处请我确认。
-```
+  `sdd-qa` 以严格只读 `speckit.converge(AUDIT)` 输出带范围与依据的偏差报告后直接结束，不写工单、不改代码、不索取修复授权。
 
-### 准备规格和验收场景
+- **显式领域对齐或退役资产清理**
+  - 仅在明确提出领域对齐时由 `sdd-analyst` 执行 `speckit.align` 维护 `.sdd/memory/domain.md`（与普通流程严格隔离）。
+  - 仅在明确提出清理时由 `sdd-cleanup` 执行 `speckit.cleanup(PLAN)` → 真人确认 → 基准提交复核 → `APPLY`，绝不自动触发。
 
-**`sdd-specify` · 需求已明确，想先试用原型**
-
-```text
-客服需要把符合当前筛选条件的所有订单导出为 CSV，跨页导出，仅包含订单号、
-下单时间和金额。请生成 spec.md、可操作的 prototype.html 和 uat.md
-中的期望验收场景，覆盖多页结果、没有匹配订单和无导出权限三种情况。
-```
-
-**`sdd-clarify` · 已有规格，但拆任务前还有决定要做**
-
-```text
-请检查订单导出规格中「没有匹配订单」的处理。按钮应禁用，还是允许下载只有表头的文件？
-一次问我一个问题，把确认后的决定写回 spec.md。
-```
-
-**`sdd-checklist` · 评审时想知道需求是否写得足够具体**
-
-```text
-请生成一份需求评审清单，检查规格是否明确了跨页范围、金额单位、时间所在时区、
-权限不足时的提示，以及空结果的处理。每项都要能对照规格回答。
-```
-
-### 从审核通过到交付
-
-**`sdd-tasks` · 已审核规格、原型和验收场景，需要拆分工作**
-
-```text
-请根据已审核的订单导出规格、原型和验收场景生成 tasks.md。按依赖顺序排列工作包，
-标明每个工作包对应的需求和验收场景，把技术选型留给实现阶段。
-```
-
-**`sdd-analyze` · 已有任务清单，想在动工前排查遗漏**
-
-```text
-请交叉检查 spec.md、prototype.html、uat.md 和 tasks.md。
-重点看「全部筛选结果」是否被写成了「当前页」，以及无权限场景是否有对应任务。
-列出冲突或遗漏及其文件位置。
-```
-
-**`sdd-implement` · 任务已就绪，需要实现并验证**
-
-```text
-请按 tasks.md 实现订单导出，自行选择符合项目宪章的技术方案。
-用真实构建产物逐项运行 uat.md 中的验收场景，将实测结果和证据记入独立 EVD-### 记录，
-不要修改 uat.md；无法执行的项请说明原因。
-```
-
-**`sdd-converge` · 已有实现，想找出还需要补做的工作**
-
-```text
-请对照已审核的规格、原型、验收场景和项目宪章只读检查现有实现，重点排查跨页漏单
-和越权导出。仅输出 `CONVERGED` 或 `REMEDIATION_SPEC_READY` 结论，不直接修改 `tasks.md` 或代码。
-```
+详见[八阶段流程、门禁与中断恢复](docs/workflows/scenarios.md)。
 
 ## 安装与初始化
 
-安装 `uv` 和 Git 后，只需一条 `uvx` 命令即可安装全局引导 Skill，无需先安装项目 CLI。请选择本仓库已验证的提交或标签：
+安装 `uv` 和 Git 后，通过一条 `uvx` 命令安装全局 `sdd-init` 引导 Skill（不向 `PATH` 添加全局命令）：
 
 ```bash
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-在 Harness 中打开项目并调用 `sdd-init`。它会将 Core 安装到 `.sdd/`，
-初始化或更新仓库根目录的 `AGENTS.md`，按当前 Harness 的约定注册这些 Skill，
-并验证工作流交接。不需要向 `PATH` 添加命令。
+在目标 Harness（Codex、AGY、CodeBuddy 或 GitHub Copilot CLI）中打开仓库并调用 `sdd-init`，它将：
 
-**`sdd-init` · 首次在仓库中使用 SDD Workflow**
+1. 安装锁定版本 Core 资产至 `.sdd/`（`.sdd/roles/`、`.sdd/commands/`、`.sdd/contracts/`、`.sdd/scripts/`、`.sdd/templates/` 与唯一项目 Skill `.sdd/skills/sdd-workflow/SKILL.md`）。
+2. 机械初始化或增量更新 `AGENTS.md` 中的受管入口段落（保留用户自有内容；后续上位架构与治理维护归 `sdd-architect`）。
+3. 依据 `contracts/roles.json` 生成六个原生 Harness Role 配置，清理未修改的旧版垂直 Skill 复制件（含 `sdd-tasks`），并验证发现与交接。
 
 ```text
-请在当前仓库初始化 SDD Workflow，检查编码助手能否发现 13 个原子技能和统一的 `sdd-workflow` 入口，并报告验证结果。
+请在当前仓库初始化 SDD Workflow：注册唯一业务入口 `sdd-workflow` 和六个原生 Role（`sdd-analyst`、`sdd-architect`、`sdd-planner`、`sdd-implement`、`sdd-qa`、`sdd-cleanup`），清理旧版垂直 Skill，并报告验证结果。
 ```
 
 ## 关于项目
 
-SDD Workflow 提供十三个可独立调用的原子 Skill、五份按需加载的 `sdd-implement` 指引和统一的可暂停、可恢复工作流入口 `sdd-workflow`。
-引擎保存执行进度并运行只读确定性 `validate` 门禁（不包含 `shell` 步骤），编码助手（Harness）执行 Skill 并回报结果。Core 不会安装或启动编码助手。
+本仓库是 `sdd-workbench` 中可独立安装的工作流子系统，配套项目包括 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench) 与 [SDD Harness](https://github.com/bigsmartben/sdd-harness)。
 
-本仓库是 `sdd-workbench` 中可独立安装的工作流子系统。同一项目还包括面向程序员的本地终端工作台 [SDD Terminal Workbench](https://github.com/bigsmartben/sdd-terminal-workbench)，以及面向普通用户的 Chatbox [SDD Harness](https://github.com/bigsmartben/sdd-harness)，其移动端和桌面端处于规划阶段。
-
-参见[文档索引](docs/README.md)、[安装说明](docs/installation.md)、[快速上手](docs/quickstart.md)、[五类场景与人工审核/中断恢复](docs/workflows/scenarios.md)、[产物契约](docs/reference/scenario-contracts.md)、[CLI 协议](docs/workflows/cli.md)和[升级说明](docs/upgrade.md)。
+参见[文档索引](docs/README.md)、[安装说明](docs/installation.md)、[快速上手](docs/quickstart.md)、[八阶段场景与恢复](docs/workflows/scenarios.md)、[产物契约](docs/reference/scenario-contracts.md)、[CLI 协议](docs/workflows/cli.md)和[原地升级说明](docs/upgrade.md)。
 原项目署名见 [NOTICE.md](NOTICE.md)，许可证见 [LICENSE](LICENSE)。
 其他语言：[English](README.md)。

@@ -76,56 +76,63 @@ instructions, including:
 - the implementation and UAT evidence expected by the current instructions;
 - every core command-to-template-to-script dependency.
 
-## Scenario entry points
+## Scenario entry points (Unified Role-Based SDD — Issue #84)
 
 Core distributes **one built-in workflow definition** (`workflows/sdd/workflow.yml`,
-`workflow.id: sdd`, `entry_input: goal`) rendered as the single workflow Skill
-entry `sdd-workflow`. The five former independent bundled definitions
-(`explore`, `specify`, `deliver`, `accept`, `refactor`) and their `sdd-wf-*`
-entries are removed; all user goals (requirements definition, research/analysis,
-authorized delivery, refactoring, bug triage/repair, independent convergence
-review, and formal human acceptance) enter through `sdd-workflow` with
-`--input goal="..."` (no compatibility alias for the old `spec` input).
+`workflow.id: sdd`, `entry_input: goal`, `max_steps: 200`) rendered as the
+**sole runtime project Skill** `.sdd/skills/sdd-workflow/SKILL.md`. All thirteen
+legacy vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implement`, etc.),
+`sdd-triage`, and the five former `sdd-wf-*` entries are retired with no
+fallback aliases or dual-track dispatch.
 
-Thirteen atomic Skills stay independent and caller-neutral:
+Professional capabilities are organized by responsibility into **six native
+Harness Roles** and **fourteen on-demand Command modules** (authoritatively
+declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
+`.sdd/commands/*.md`, plus five on-demand guides under
+`.sdd/commands/implement/guides/`):
 
-- **Five upstream spec producers**: `sdd-specify`, `sdd-research`,
-  `sdd-refactor`, `sdd-bug` (replacing `sdd-triage`), and `sdd-converge`
-  (strictly read-only review returning a verdict or remediation specification,
-  never writing `tasks.md`).
-- **One midstream planner**: `sdd-tasks` (sole owner of `tasks.md` task graph).
-- **One downstream executor**: `sdd-implement` (sole executor of engineering
-  tasks, isolated experiments, bug fixes, refactors, and checkbox completion).
-- **Six independent auxiliary Skills**: `sdd-constitution`, `sdd-align`,
-  `sdd-clarify`, `sdd-checklist`, `sdd-analyze`, and `sdd-cleanup`.
+| Native Role | Responsibility | Owned Command modules (`speckit.*`) |
+| --- | --- | --- |
+| `sdd-analyst` | Unified cross-domain requirement alignment, classification, clarification, specification/prototype/UAT authoring, research/bug/refactor packages, explicit Align | `specify`, `align`, `clarify`, `research`, `bug`, `refactor` |
+| `sdd-architect` | Pre-freeze candidate architecture & governance proposals (`PROPOSE`); post-approval upper-tier governance (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) (`APPLY`) | `constitution`, `architect` |
+| `sdd-planner` | Sole owner of the typed `tasks.md` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation (replaces retired `sdd-tasks` vertical Skill) | `tasks` |
+| `sdd-implement` | Sole writer of product code, automated tests, isolated experiments/demos, and task checkboxes strictly on non-empty Engine task assignments, loading only matching task-type guides | `implement` |
+| `sdd-qa` | Context-isolated independent QA: verification checklists, pre-freeze `SPEC_REVIEW` (zero `tasks.md` required), post-planning `TASK_REVIEW`, independent `VERIFY`, and strictly read-only `AUDIT` | `checklist`, `analyze`, `converge` |
+| `sdd-cleanup` | Explicit-only retired asset deletion (`PLAN` → human confirmation → `base_commit` recheck → `APPLY`); never auto-triggered | `cleanup` |
 
-The unified workflow distinguishes:
+Effective per-request permissions are the intersection of the Role permission
+ceiling, Command and controlled mode read/write scope, verified human
+authorization, request scope (plus non-empty Engine assignment for
+`speckit.implement`), and Harness permissions (`contracts/asset-ownership.json`
+v2.0).
 
-- unified workflow ID (`sdd`),
-- business goal (`SPECIFY`, `RESEARCH`, `DELIVER`, `REFACTOR`, `BUG`, `ACCEPT`,
-  `CONVERGE`),
-- contract revision (`vN`),
-- product version (`product_version`), and
-- authorization kind (`REVIEW_APPROVAL`, `DELIVERY_AUTHORIZATION`,
-  `FIX_AUTHORIZATION`, `REFACTOR_AUTHORIZATION`, `ACCEPTANCE_SIGNOFF`,
-  `GOVERNANCE_DECISION`).
+The unified workflow executes eight logical stages (`01` Intent & Context →
+`02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
+`04` Human Confirmation, Freeze & Authorization → `05` Delivery Prep, Pre-Task
+Audit & Planning → `06` Autonomous Execution → `07` Independent QA Verification &
+Exit → `08` Independent Human Acceptance), plus explicit standalone `ALIGN`,
+`CLEANUP`, and read-only `AUDIT` branches. Stages `05–07` contain **zero human
+business decision gates**; scope expansion, contract conflicts, governance
+drift, or missing decisions exit the engineering loop cleanly to upstream
+review/authorization.
 
 Non-Feature work uses isolated task directories without reading or writing
 `.sdd/feature.json` or fabricating a Feature contract:
 
-- Experiments: `tests/explore/<EXP-###>-<slug>/tasks.md`
+- Experiments & exploratory Demos: `tests/explore/<EXP-###>-<slug>/tasks.md`
 - Bugs: `bugs/<BUG-or-batch-id>/tasks.md` (keeping stable links to `F-###`)
 - Refactors: `refactors/<REF-###>/<vN>/tasks.md`
 
-Pre-upgrade run checkpoints (including non-Shell runs) are rejected read-only
-without conversion or continuation. User-authored custom YAML workflows remain
-loadable independently.
+Pre-v3 checkpoints (`checkpoint_schema < 3`, including v1 and v2 runs) are
+rejected read-only without conversion or continuation. User-authored custom
+YAML workflows, custom Skills, and custom Roles remain preserved independently.
 
-The global `sdd-init` Skill distributes optional client connection helpers.
-The target Agent owns native configuration and event mapping. The helpers
-validate capability evidence and bound session reminders. These live outside Core installation and orchestration.
-Core never interprets client events. [Scenarios](../docs/workflows/scenarios.md)
-describes the user-facing protocol, trust and manual fallback.
+The global `sdd-init` Skill distributes Harness Role adapters (`adapt_roles.py`
+for Codex, AGY, CodeBuddy, and GitHub Copilot CLI) and optional client
+connection helpers outside Core installation and orchestration. Core remains
+100% Harness-neutral and never interprets Harness-private Role formats or
+client events. [Scenarios](../docs/workflows/scenarios.md) describes the
+user-facing protocol, stages, trust, and manual fallback.
 
 ## Research task contract
 
@@ -719,9 +726,10 @@ hands work to it through persisted requests. In this section, `<engine>` is the
 pinned engine invocation `uvx --from <source> sdd` defined in
 [Distribution and Invocation](#distribution-and-invocation).
 
-1. `<engine> workflow run speckit --input spec=... --json` starts a run. The
-   engine executes until a step needs a Harness or a human, checkpoints the run,
-   and returns `status: paused` with one pending request.
+1. `<engine> workflow run sdd --input "goal=..." --json` starts a run. The
+   engine executes until a step needs a Harness Role, Main Agent prompt, or
+   human gate, checkpoints the run (`checkpoint_schema: 3`), and returns
+   `status: paused` with one pending request.
 2. A `command` or `prompt` step produces a **step request** instead of
    dispatching:
 
@@ -732,64 +740,77 @@ pinned engine invocation `uvx --from <source> sdd` defined in
      "step_id": "tasks",
      "kind": "command",
      "operation": "speckit.tasks",
-     "skill": "sdd-tasks",
+     "role": "sdd-planner",
+     "mode": "PLAN",
      "args": "<resolved args>",
      "attempt": 1
    }
    ```
 
-   A `prompt` step uses `kind: prompt` and a resolved `prompt` field instead of
-   `operation` and `skill`.
-3. The Harness runs the requested Skill with its native capabilities, then
-   records the outcome:
+   Legacy `skill` dispatch is retired with no compatibility fallback. A
+   `prompt` step uses `kind: prompt` and a resolved `prompt` field instead of
+   `operation`, `role`, and `mode`.
+3. The Harness invokes the mapped native Role (`request.role`) passing
+   `operation`, `mode`, and `args`, then records the outcome:
 
    ```text
    <engine> workflow complete <run_id> --request <request_id> \
-     --status completed|failed [--output-file <file>] \
-     [--result <json>|--result-file <file>] [--evidence <path>]...
+     --status completed|failed \
+     --role <invoked_role> --mode <invoked_mode> --role-evidence <harness-ref> \
+     [--output-file <file>] [--result <json>|--result-file <file>] \
+     [--evidence <path>]...
    ```
 
    The engine validates that the request is the run's current pending request,
+   verifies `invoked_role == request.role`, `invoked_mode == request.mode`, and
+   non-empty Harness `role_evidence` for built-in `speckit.*` command steps,
    preserves raw `--output-file` text in `output`, stores any validated
    structured domain result (`{"outcome": "<CODE>", ...}`) in `result`
    (including auto-projecting JSON `--output-file` objects that declare
    `outcome` without altering raw `output`), stores `status`, `evidence`, and
    `error` in `steps.<id>.output`, checkpoints, and continues until the next
    pause or the end of the run.
-4. A gate pauses exactly as today. The Harness shows the gate message to the
-   user and passes only the user's decision back with
-   `<engine> workflow resume <run_id> --input <verdict_input>=<option>`.
+4. A gate pauses exactly as today (strictly outside Stages 05–07). The Harness
+   shows the gate message to the user and passes only the user's decision back
+   with `<engine> workflow resume <run_id> --gate-response "<gate_id>=<option>"`.
 5. `<engine> workflow next <run_id> --json` reprints the current pending
    request, gate or step, so an interrupted Harness session can continue.
 
 Protocol rules:
 
-- Request ids are single-use. A stale, duplicate, mismatched, unknown-outcome,
-  or routing-polluted `complete` fails without changing run state.
-- A `failed` outcome follows the existing step failure propagation; a
-  `completed` outcome settles execution while `result.outcome` drives declared
-  workflow branches and loops.
-- The engine stores evidence paths as given; it does not hardcode SDD domain
-  judgments. Tests, UAT, scripts, and recorded evidence remain the basis for
-  domain results.
-- Core holds no Harness names, invocation prefixes, or launch commands. A
-  generic process launcher is out of scope for this restructuring.
+- Request ids are single-use. A stale, duplicate, wrong-role, wrong-mode,
+  missing-role-evidence, unknown-outcome, or routing-polluted `complete`
+  (including `next_role` or `target_role`) fails without changing run state.
+- A `failed` outcome follows the existing step failure propagation (bounded by
+  per-step `max_attempts`); a `completed` outcome settles execution while
+  `result.outcome` drives declared workflow branches and loops.
+- The engine stores evidence paths as given and delegates deterministic checks
+  to allowlisted read-only `validate` steps (`verify_authorization`,
+  `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
+  `cleanup_plan_check`, governance and exit guards).
+- Core holds no Harness names, native Role config formats, invocation prefixes,
+  or launch commands. `sdd-init` adapts native Role definitions outside Core.
 
-## Skill Rendering
+## Role, Command, and Workflow Skill Rendering
 
-Core renders the command templates deterministically into one
-Harness-neutral Skill set that follows the open Agent Skills layout:
-`sdd-<name>/SKILL.md`.
+Core renders three deterministic, Harness-neutral artifact sets directly from
+`contracts/roles.json`, `templates/commands/`, and `workflows/sdd/workflow.yml`:
 
-- `{SCRIPT}` resolves the single `script` in template frontmatter to
-  `uv run --no-project --python ">=3.11" python -X utf8` followed by the
-  script and its arguments. The host project's dependencies and Python pin
-  do not control this invocation.
-- `scripts/` and `templates/` paths are rewritten to `.sdd/` paths.
-- `$ARGUMENTS` stays as the generic argument placeholder.
-- `__SPECKIT_COMMAND_<NAME>__` references resolve to the neutral skill name
-  `sdd-<name>`, without a Harness-specific invocation prefix.
-- Frontmatter contains `name`, `description`, and Core provenance metadata.
+- **Core Role definitions** (`.sdd/roles/<role>.md`): six native Roles
+  (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implement`, `sdd-qa`,
+  `sdd-cleanup`) with responsibility, permission ceilings, isolation rules, and
+  owned Command index.
+- **On-demand Command modules & Guides** (`.sdd/commands/<name>.md` and
+  `.sdd/commands/implement/guides/<type>.md`): fourteen Command modules plus
+  five `implement` guides. `{SCRIPT}` resolves to
+  `uv run --no-project --python ">=3.11" python -X utf8 <script>`; `scripts/`,
+  `memory/`, and `templates/` rewrite to `.sdd/`; `$ARGUMENTS` stays generic;
+  `__SPECKIT_COMMAND_<NAME>__` resolves to stable operation IDs
+  (`speckit.<name>`). Commands are never registered as independent Skills.
+- **Sole runtime project Skill** (`.sdd/skills/sdd-workflow/SKILL.md`): rendered
+  from `workflows/entry.md` + `workflows/sdd/workflow.yml`, embedding the
+  deterministic Command→Role table from `contracts/roles.json`. Legacy vertical
+  Skills (including `sdd-tasks`) are retired and rejected.
   Static command `handoffs` are omitted; cross-Skill transitions belong to
   workflow definitions and user-facing capability indexes.
 

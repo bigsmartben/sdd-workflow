@@ -66,7 +66,7 @@ def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
         assert result.returncode == 1
         assert not result.stdout
         assert ("spec.md not found" if contents is None else "spec.md is empty") in result.stderr
-        assert "sdd-specify" in result.stderr
+        assert "speckit.specify" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
     if contents is None:

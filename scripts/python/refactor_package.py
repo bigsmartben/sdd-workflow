@@ -186,7 +186,7 @@ def refactor_context(
         available_docs = ["tasks.md"]
     except FileNotFoundError:
         if require_tasks or in_progress:
-            raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 
     return {
@@ -243,7 +243,7 @@ def explore_context(
         available_docs = ["tasks.md"]
     except FileNotFoundError:
         if require_tasks:
-            raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
     return {
         "CONTEXT_KIND": "explore",
@@ -322,7 +322,7 @@ def bug_context(
         available_docs = ["tasks.md"]
     except FileNotFoundError:
         if require_tasks:
-            raise ValueError(f"Run sdd-tasks to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 
     return {

@@ -64,25 +64,22 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
     ev = tmp_path / "evd.txt"
     ev.write_text("checked", encoding="utf-8")
 
-    # check-governance-start runs automatically; classify-goal is first request.
+    # check-governance-start runs automatically; classify-goal is first request (sdd-analyst).
     req = next_action(state)["request"]
-    after_classify = engine.resume(
+    assert req["operation"] == "speckit.specify"
+    assert req["role"] == "sdd-analyst"
+    assert req["mode"] == "CLASSIFY"
+    # Deterministic verify_authorization runs immediately and pauses at authorize-delivery gate!
+    paused = engine.resume(
         state.run_id,
         outcome=build_outcome(
             req["request_id"],
             "completed",
             evidence=["evd.txt"],
             result={"outcome": "DELIVER", "context_kind": "feature"},
-        ),
-    )
-    req2 = next_action(after_classify)["request"]
-    paused = engine.resume(
-        state.run_id,
-        outcome=build_outcome(
-            req2["request_id"],
-            "completed",
-            evidence=["evd.txt"],
-            result={"outcome": "NEEDS_AUTHORIZATION", "summary": "Authorize wrong-char retry slice"},
+            invoked_role="sdd-analyst",
+            invoked_mode="CLASSIFY",
+            role_evidence=f"harness:codex:{req['role']}:{req['request_id']}:sess-1",
         ),
     )
     assert paused.status is RunStatus.PAUSED

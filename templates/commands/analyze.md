@@ -1,6 +1,6 @@
 ---
-description: Analyze consistency and complete traceability across the frozen Specify contract and tasks.md.
-script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks
+description: Independent read-only QA review of draft specifications (SPEC_REVIEW, no tasks.md required) and post-planning task coverage and traceability (TASK_REVIEW).
+script: scripts/python/check_prerequisites.py --json --require-spec --include-tasks
 ---
 
 ## User Input
@@ -11,45 +11,45 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Goal
+## Role, Modes & Goal
 
-Identify inconsistencies, duplications, ambiguities, and traceability gaps across
-`spec.md`, `prototype.html`, `uat.md`, and `tasks.md` before
-implementation. This command MUST run only after `__SPECKIT_COMMAND_TASKS__`
-has successfully produced a complete `tasks.md`.
+Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes strictly read-only in one of two explicit modes:
+
+- **`SPEC_REVIEW` (pre-freeze, zero `tasks.md` required)**:
+  - Audits draft `spec.md`, applicable `prototype.html`, expectation-only `uat.md`, refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, delivery obligation coverage, and verification design before human review and freeze.
+  - Does **not** require `tasks.md` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `spec.md`.
+- **`TASK_REVIEW` (post-planning, requires `tasks.md`)**:
+  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `spec.md`, `prototype.html`, `uat.md`, and `tasks.md` (or non-Feature work packages and `tasks.md`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
 
 ## Operating Constraints
 
-**STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
+**STRICTLY READ-ONLY**: Do **not** modify any files (including checklists, specs, tasks, code, or tests). Output a structured analysis report and domain result (`PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or `BLOCKED`). Recording version-bound checklist pass/fail status belongs to `__SPECKIT_COMMAND_CHECKLIST__` (`RECORD_REVIEW`). Never ask humans to approve remediation or emit routing directives.
+`.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
 
 Supports Feature contracts as well as non-Feature contexts via
 `--refactor-package <path>`, `--explore-dir <tests/explore/EXP-###-slug>`, or
-`--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}`. Non-Feature
+`--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}` (add `--require-tasks` in `TASK_REVIEW`). Non-Feature
 checks never touch `.sdd/feature.json` and enforce strict `Refs` vs `Depends`
 separation (`UAT-###`/`F-###`/findings belong in `Refs:`, never `Depends:`),
-sole `sdd-tasks` graph ownership (no `sdd-converge` writes), zero new `[UAT]`
+sole `sdd-planner` (`__SPECKIT_COMMAND_TASKS__`) graph ownership (no `__SPECKIT_COMMAND_CONVERGE__` writes), zero new `[UAT]`
 tasks, and experiment isolation (`tests/explore/`, `ci_discovery: excluded`,
 zero reverse imports).
 
 **Constitution Authority**: The project constitution (`.sdd/memory/constitution.md`)
 is **non-negotiable** within this analysis scope. Constitution conflicts are
-automatically CRITICAL and require adjustment at the owner phase: Specify for
-contract conflicts or Task for work-package gaps. Never dilute, reinterpret, or
-silently ignore a principle.
+automatically CRITICAL. Never dilute, reinterpret, or silently ignore a principle.
 
 ## Execution Steps
 
-### 1. Initialize Analysis Context
+### 1. Initialize Analysis Context (Branch by Mode)
 
-Run `{SCRIPT}` once from repo root and parse JSON for FEATURE_DIR and AVAILABLE_DOCS. Derive absolute paths:
+- **Minimal Context & Non-Crawling Guard**: Load ONLY the explicit target artifacts referenced in `$ARGUMENTS` (or returned by `{SCRIPT}`), affected code/tests when reviewing a bug/refactor package, and `.sdd/memory/constitution.md` (if non-template). **Never** inspect `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, or run recursive `find`/`grep` over `.sdd/`. If `{SCRIPT}` fails on an explicit non-Feature artifact path (such as a lightweight bug findings file without `bug-package.json`), audit the explicit artifact paths supplied in `$ARGUMENTS` directly rather than debugging script internals.
 
-- SPEC = FEATURE_DIR/spec.md
-- PROTOTYPE = FEATURE_DIR/prototype.html (REQUIRED only, including legacy specs)
-- UAT = FEATURE_DIR/uat.md
-- TASKS = FEATURE_DIR/tasks.md
+Run `{SCRIPT}` once from repo root (with matching non-Feature context flags when applicable; add `--require-tasks` **only** in `TASK_REVIEW`; skip if explicit non-Feature target paths are already supplied in `$ARGUMENTS`) and parse JSON paths:
 
-Abort with an error message if any required file is missing (instruct the user to run missing prerequisite command).
-For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
+- **`SPEC_REVIEW` mode**: inspect the target artifact(s) referenced in `$ARGUMENTS` — Feature draft (`spec.md`, applicable `prototype.html`, `uat.md`), candidate Architect/Constitution proposal, `refactors/<REF-###>/<vN>/work-package.json`, `bugs/<BUG-id>/bug-package.json`, or `tests/explore/<EXP-###>-<slug>/`. Do **not** abort when `tasks.md` (or a Feature `spec.md` for non-Feature/governance reviews) is absent.
+- **`TASK_REVIEW` mode**: require `TASKS` (`tasks.md`) alongside the governing spec/package. If `tasks.md` or the governing contract/package is missing, return `BLOCKED` listing the exact missing prerequisite paths.
+- For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 ### 2. Load Artifacts (Progressive Disclosure)
 
@@ -264,20 +264,17 @@ coverage.
 ### 7. Domain Result Summary
 
 At end of report, output a caller-neutral Domain Result Summary (never invoke
-another Skill or emit routing directives):
+another Role/Skill, ask humans for remediation approval, or emit routing directives):
 
-- `CRITICAL_ISSUES`: one or more CRITICAL findings block implementation
-  readiness (`__SPECKIT_COMMAND_IMPLEMENT__`); identify whether each defect
-  lives in the frozen source contract (owned by `__SPECKIT_COMMAND_SPECIFY__`
-  and `__SPECKIT_COMMAND_CLARIFY__`) or in work-package decomposition (owned by
-  `__SPECKIT_COMMAND_TASKS__`).
-- `ISSUES_FOUND`: only LOW/MEDIUM findings exist; list affected artifacts and
-  improvement notes without mutating files.
+- `CRITICAL_ISSUES`: one or more CRITICAL findings block progression; for
+  `TASK_REVIEW`, include `defect_source` set to `"PLANNING"` (task graph /
+  decomposition defect), `"SPEC"` (contract/expectation defect), or
+  `"ARCHITECTURE"` (upper-tier boundary/governance conflict).
+- `ISSUES_FOUND`: only LOW/MEDIUM non-blocking findings exist; list affected
+  artifacts and factual notes without mutating files.
 - `PASS`: zero consistency, coverage, or boundary defects detected.
-
-### 8. Offer Remediation
-
-Ask the user: "Would you like me to suggest concrete remediation edits for the top N issues?" (Do NOT apply them automatically.)
+- `NEEDS_CLARIFICATION`: critical ambiguity prevents a reliable quality judgment (`question`, `summary`).
+- `BLOCKED`: required prerequisite artifacts or tooling cannot be inspected (`blockers`, `summary`).
 
 ## Operating Principles
 

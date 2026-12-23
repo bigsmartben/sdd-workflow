@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..file_helper import FileHelper
 from .file_changes import after_file_change, atomic_write_bytes, before_file_change
 
 OWNERSHIP_MODES = frozenset({"whole", "partial", "shared"})
@@ -618,6 +619,20 @@ CORE_MANIFEST_KEY = "core"
 class CoreManifest(IntegrationManifest):
     """Hash-tracked manifest of Core-managed files at ``.sdd/core.manifest.json``."""
 
+    def __init__(
+        self,
+        key: str,
+        project_root: Path,
+        version: str = "",
+        *,
+        resolve_project_root: bool = True,
+    ) -> None:
+        super().__init__(
+            key, project_root, version, resolve_project_root=resolve_project_root
+        )
+        self.retired_hashes: dict[str, str] = {}
+        self.previous_hashes: dict[str, list[str]] = {}
+
     def record_installed_file(self, relative: str, digest: str, *, written: bool) -> None:
         """Track a file already validated and read or written by the project FileHelper."""
         self._files[relative] = digest
@@ -628,11 +643,62 @@ class CoreManifest(IntegrationManifest):
             self._ownership_modes.setdefault(relative, "shared")
         self._recovered_files.discard(relative)
 
+    def record_retired_hash(self, relative: str, digest: str) -> None:
+        """Record the SHA-256 of a Core-managed file removed during upgrade."""
+        if isinstance(relative, str) and isinstance(digest, str) and digest:
+            self.retired_hashes[relative] = digest
+
+    def record_previous_hash(self, relative: str, digest: str) -> None:
+        """Append a superseded SHA-256 for a refreshed Core-managed file."""
+        if not (isinstance(relative, str) and isinstance(digest, str) and digest):
+            return
+        history = self.previous_hashes.setdefault(relative, [])
+        if digest not in history:
+            history.append(digest)
+
     def owns_file(self, relative: str) -> bool:
         return self._ownership_modes.get(relative) == "whole" and not self.is_recovered(relative)
 
     def _manifest_path_for(self, root: Path) -> Path:
         return root / ".sdd" / "core.manifest.json"
+
+    def save(self) -> Path:
+        """Write Core manifest including optional retired_hashes and previous_hashes."""
+        self._installed_at = self._installed_at or datetime.now(timezone.utc).isoformat()
+        data: dict[str, Any] = {
+            "integration": self.key,
+            "version": self.version,
+            "installed_at": self._installed_at,
+            "files": self._files,
+            **(
+                {"ownership_modes": self._ownership_modes}
+                if self._ownership_modes else {}
+            ),
+            **(
+                {"recovered_files": sorted(self._recovered_files)}
+                if self._recovered_files
+                else {}
+            ),
+            **(
+                {"retired_hashes": dict(sorted(self.retired_hashes.items()))}
+                if self.retired_hashes
+                else {}
+            ),
+            **(
+                {"previous_hashes": dict(sorted(self.previous_hashes.items()))}
+                if self.previous_hashes
+                else {}
+            ),
+        }
+        path = self.manifest_path
+        rel_path = path.relative_to(self.project_root)
+        content = json.dumps(data, indent=2) + "\n"
+        before_file_change(path)
+        with FileHelper(self.project_root) as files:
+            files.mkdir(rel_path.parent, parents=True, exist_ok=True)
+            files.write_text(rel_path, content, mode=0o644)
+        after_file_change(path)
+        return path
 
     @classmethod
     def for_project(cls, project_root: Path, version: str = "") -> CoreManifest:
@@ -649,4 +715,24 @@ class CoreManifest(IntegrationManifest):
                 manifest._ownership_modes[relative] = "shared"
             else:
                 manifest._ownership_modes.setdefault(relative, "shared")
+        try:
+            with FileHelper(manifest.project_root) as files:
+                raw = json.loads(
+                    files.read_text(manifest.manifest_path.relative_to(manifest.project_root))
+                )
+        except (OSError, ValueError):
+            raw = {}
+        if isinstance(raw, dict):
+            rh = raw.get("retired_hashes")
+            if isinstance(rh, dict):
+                manifest.retired_hashes = {
+                    k: v for k, v in rh.items() if isinstance(k, str) and isinstance(v, str)
+                }
+            ph = raw.get("previous_hashes")
+            if isinstance(ph, dict):
+                manifest.previous_hashes = {
+                    k: [item for item in v if isinstance(item, str)]
+                    for k, v in ph.items()
+                    if isinstance(k, str) and isinstance(v, list)
+                }
         return manifest

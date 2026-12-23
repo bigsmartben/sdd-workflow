@@ -113,7 +113,7 @@ def test_legacy_runs_rejected_read_only_with_zero_locks_and_identical_bytes(
     assert not list((tmp_path / ".sdd" / "workflows").glob(".*.lock"))
 
 
-def test_custom_yaml_run_resumes_on_checkpoint_schema_two(tmp_path: Path) -> None:
+def test_custom_yaml_run_resumes_on_checkpoint_schema_three(tmp_path: Path) -> None:
     core_install(tmp_path, source="test-pin")
     wf_yaml = """
 schema_version: "1.0"
@@ -132,9 +132,9 @@ steps:
     engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
     state = engine.execute(definition, {"msg": "hello"})
     assert state.status is RunStatus.PAUSED
-    assert state.checkpoint_schema == CHECKPOINT_SCHEMA == 2
+    assert state.checkpoint_schema == CHECKPOINT_SCHEMA == 3
     persisted = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
-    assert persisted["checkpoint_schema"] == 2
+    assert persisted["checkpoint_schema"] == 3
     assert is_resumable_checkpoint(RunState.load(state.run_id, tmp_path))
 
     from specify_cli.workflows.handoff import build_outcome

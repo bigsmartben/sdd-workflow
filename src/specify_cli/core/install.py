@@ -1,11 +1,15 @@
 """Core installation operations: ``core install``, ``core status``, ``core uninstall``.
 
-Core materializes ``.sdd/`` (templates, scripts, bundled workflows,
-memory) and the rendered Harness-neutral Skill set under ``.sdd/skills/``.
-Every managed file is hash-tracked in ``.sdd/core.manifest.json`` so a
-re-install refreshes unmodified files, preserves user edits, and removes
-files a newer Core no longer ships. The pinned engine source is recorded in
-``.sdd/core.json``.
+Core materializes ``.sdd/`` (templates, scripts, contracts, rendered Command
+modules and on-demand Guides under ``.sdd/commands/``, Harness-neutral Core
+Role definitions under ``.sdd/roles/``, the single bundled workflow under
+``.sdd/workflows/sdd/``, memory, and the single runtime Skill
+``.sdd/skills/sdd-workflow/SKILL.md``).
+
+Every managed file is hash-tracked in ``.sdd/core.manifest.json`` so an
+in-place upgrade refreshes unmodified files, preserves user edits, and retires
+unmodified pre-upgrade vertical Skills cleanly. The pinned engine source is
+recorded in ``.sdd/core.json``.
 """
 
 from __future__ import annotations
@@ -23,7 +27,19 @@ from typing import Any
 from .._assets import _locate_core_pack, _repo_root, get_speckit_version
 from ..file_helper import FileHelper, FileHelperError
 from .manifest import CoreManifest
-from .render import read_template_text, render_skills, render_workflow_entry, resolve_command_refs
+from .render import (
+    read_template_text,
+    render_commands,
+    render_roles,
+    render_workflow_entry,
+    resolve_command_refs,
+)
+from .roles import (
+    FORBIDDEN_ROLE_NAMES,
+    REQUIRED_ROLES,
+    load_role_registry,
+    render_role_summary_bullets,
+)
 from .source import engine_command, validate_source
 
 CORE_STATE_FILE = ".sdd/core.json"
@@ -46,28 +62,9 @@ workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
-RETIRED_SKILL_NAMES = frozenset(
-    {
-        "sdd-triage",
-        "sdd-wf-accept",
-        "sdd-wf-deliver",
-        "sdd-wf-explore",
-        "sdd-wf-refactor",
-        "sdd-wf-specify",
-    }
-)
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
-REQUIRED_IMPLEMENT_GUIDES = frozenset(
-    {
-        "guides/bugfix.md",
-        "guides/demo.md",
-        "guides/feature.md",
-        "guides/refactor.md",
-        "guides/research.md",
-    }
-)
-_CURRENT_CHECKPOINT_SCHEMA = 2
+_CURRENT_CHECKPOINT_SCHEMA = 3
 
 
 class CoreInstallError(Exception):
@@ -158,13 +155,21 @@ def plan_core_files(
     planned: list[PlannedFile] = []
 
     try:
+        role_registry = load_role_registry(assets.contracts)
+
         with FileHelper(assets.templates) as templates:
             for src in templates.iterdir(
                 ".", select=lambda name: name not in _SKIPPED_TEMPLATES and not name.startswith("."),
             ):
                 if not stat.S_ISREG(templates.stat(src).st_mode):
                     continue
-                text = resolve_command_refs(read_template_text(templates, src))
+                raw_text = read_template_text(templates, src)
+                if src.name == "agents-template.md":
+                    raw_text = raw_text.replace(
+                        "{{ROLE_COMMAND_INDEX}}",
+                        render_role_summary_bullets(role_registry),
+                    )
+                text = resolve_command_refs(raw_text)
                 planned.append(PlannedFile(f".sdd/templates/{src.name}", text.encode("utf-8")))
 
         with FileHelper(assets.scripts) as scripts:
@@ -189,19 +194,54 @@ def plan_core_files(
                             )
                         )
 
-        skills = render_skills(assets.commands, version=version)
-        names = {skill.name for skill in skills}
-        retired_skills = sorted(RETIRED_SKILL_NAMES & names)
-        if retired_skills:
-            raise ValueError(f"Retired Skill(s) must not be shipped: {', '.join(retired_skills)}")
-        for skill in skills:
-            if skill.name == "sdd-implement":
-                present_guides = {rel for rel, _ in skill.supporting_files}
-                missing_guides = sorted(REQUIRED_IMPLEMENT_GUIDES - present_guides)
+        commands = render_commands(
+            assets.commands, version=version, role_registry=role_registry
+        )
+        command_ops = {cmd.operation for cmd in commands}
+        expected_ops = set(role_registry.commands.keys())
+        if command_ops != expected_ops:
+            missing_ops = sorted(expected_ops - command_ops)
+            extra_ops = sorted(command_ops - expected_ops)
+            parts = []
+            if missing_ops:
+                parts.append(f"missing command(s): {', '.join(missing_ops)}")
+            if extra_ops:
+                parts.append(f"unexpected command(s): {', '.join(extra_ops)}")
+            raise ValueError(f"Command templates do not match roles.json ({'; '.join(parts)})")
+        expected_implement_guides = {
+            guide_path.split("/implement/", 1)[1]
+            for guide_path in role_registry.commands["speckit.implement"].guides.values()
+            if "/implement/" in guide_path
+        }
+        for cmd in commands:
+            if cmd.operation == "speckit.implement":
+                present_guides = {rel for rel, _ in cmd.supporting_files}
+                missing_guides = sorted(expected_implement_guides - present_guides)
                 if missing_guides:
                     raise ValueError(
-                        f"sdd-implement is missing required guide(s): {', '.join(missing_guides)}"
+                        f"speckit.implement is missing required guide(s): {', '.join(missing_guides)}"
                     )
+            planned.append(
+                PlannedFile(f".sdd/commands/{cmd.name}.md", cmd.content.encode("utf-8"))
+            )
+            for rel, content in cmd.supporting_files:
+                planned.append(
+                    PlannedFile(f".sdd/commands/{cmd.name}/{rel}", content.encode("utf-8"))
+                )
+
+        roles = render_roles(assets.contracts, version=version, role_registry=role_registry)
+        role_names = {role.name for role in roles}
+        if role_names != set(REQUIRED_ROLES) or FORBIDDEN_ROLE_NAMES & role_names:
+            raise ValueError(
+                f"Core roles must match {list(REQUIRED_ROLES)} without legacy role names; got {sorted(role_names)}"
+            )
+        for role in roles:
+            planned.append(
+                PlannedFile(f".sdd/roles/{role.name}.md", role.content.encode("utf-8"))
+            )
+
+        skills = []
+        names: set[str] = set()
         with FileHelper(assets.workflows) as workflows:
             template = read_template_text(workflows, "entry.md")
             directories = workflows.iterdir(".", select=lambda name: not name.startswith("."))
@@ -216,14 +256,25 @@ def plan_core_files(
                     raise ValueError(f"Unexpected bundled workflow directory: {wf_id}")
                 workflow = f"{wf_id}/workflow.yml"
                 data = workflows.read_bytes(workflow)
-                entry = render_workflow_entry(wf_id, data.decode("utf-8"), template, version)
+                entry = render_workflow_entry(
+                    wf_id,
+                    data.decode("utf-8"),
+                    template,
+                    version,
+                    role_registry=role_registry,
+                )
                 if entry.name in names:
                     raise ValueError(f"Duplicate Skill name: {entry.name}")
                 names.add(entry.name)
                 found_workflows.add(wf_id)
                 skills.append(entry)
                 planned.append(PlannedFile(f".sdd/workflows/{workflow}", data))
-            if found_workflows != {REQUIRED_WORKFLOW_ID} or REQUIRED_ENTRY_SKILL not in names:
+            retired_skills = sorted(set(role_registry.retired_vertical_skills) & names)
+            if retired_skills:
+                raise ValueError(
+                    f"Retired Skill(s) must not be shipped: {', '.join(retired_skills)}"
+                )
+            if found_workflows != {REQUIRED_WORKFLOW_ID} or names != {REQUIRED_ENTRY_SKILL}:
                 raise ValueError(
                     f"Bundled workflows must ship strictly '{REQUIRED_WORKFLOW_ID}' -> '{REQUIRED_ENTRY_SKILL}'"
                 )
@@ -450,6 +501,8 @@ def _install_files(
         except (FileHelperError, IsADirectoryError, NotADirectoryError):
             result.skipped.append(item.rel)
             continue
+        if mode is not None and item.rel in prior and current is not None and current != digest:
+            manifest.record_previous_hash(item.rel, prior[item.rel])
         manifest.record_installed_file(item.rel, digest, written=True)
         result.written.append(item.rel)
 
@@ -463,11 +516,14 @@ def _install_files(
             elif not force and _current_hash(files, path) != prior[rel]:
                 result.stale_preserved.append(rel)
             else:
+                if rel.startswith(".sdd/skills/"):
+                    manifest.record_retired_hash(rel, prior[rel])
                 files.delete(path, directory=False)
                 result.removed.append(rel)
                 _prune_empty_parents(files, path.parent, Path(".sdd"))
         except FileNotFoundError:
-            pass
+            if rel.startswith(".sdd/skills/"):
+                manifest.record_retired_hash(rel, prior[rel])
         except (OSError, FileHelperError):
             result.stale_preserved.append(rel)
         manifest.remove(rel)

@@ -11,7 +11,13 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
-## Scope Guard
+## Scope Guard & Mode Contract
+
+Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`; defaults to `INVESTIGATE`):
+
+- **`INVESTIGATE`**: read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/`.
+- **`EVALUATE`**: evaluates QA-verified experiment/demo evidence from `tests/explore/<EXP-###>-<slug>/` and concludes `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`, `NEEDS_EVIDENCE`, or `NEEDS_DECISION`. Never writes product code, formal tests, or `tasks.md`.
+- **`ARCHIVE`**: archives QA-verified research conclusions into `tests/explore/<EXP-###>-<slug>/README.md`, recording `demo_runnable`, `user_experienced`, and `user_endorsed` separately (the latter two ONLY from explicit human feedback).
 
 This command produces a **non-authoritative research snapshot** for either an
 architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
@@ -461,9 +467,17 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
     falsifying evidence still concludes `INFEASIBLE` (the experiment task can
     be complete while the hypothesis is ruled out). An environment or execution
     failure that prevents running reports `BLOCKED`, never `INFEASIBLE`.
+  - `NEEDS_DECISION`: an explicit human decision is required before choosing among
+    conflicting options or governance constraints (`snapshot_path` if written,
+    `mode`, `question`, `options`, `summary`).
   - `UNRESOLVED`: current repository or primary sources cannot decide the
     question (`snapshot_path` if written, `mode`, `blockers`, `remaining_gaps`,
     `summary`).
+- Mode `ARCHIVE` (`tests/explore/<EXP-###>-<slug>/README.md`):
+  - Records `demo_runnable`, `user_experienced`, and `user_endorsed` separately
+    (the latter two ONLY from explicit human feedback).
+  - Emits `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`,
+    or `BLOCKED`.
 - Repository / `constitution-sync` inspection:
   - `EVIDENCE_READY`: all requested coverage and freshness gates pass
     (`scope`, `mode`, `snapshot_path`, `record_path`, `record_sha256`, `as_of`,
@@ -491,4 +505,5 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
       evidence obligations; no fabricated files, symbols, or coverage metrics
 - [ ] Snapshot written only to the target research path; authoritative files,
       source code, tests, dependencies, and Core-managed assets remain untouched
-- [ ] Completion report summarizes findings, drift/risks, and next Skill
+- [ ] Completion report summarizes findings, drift/risks, and domain outcome
+      (without cross-Skill routing directives)

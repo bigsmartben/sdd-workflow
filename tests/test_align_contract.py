@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from specify_cli.core.render import render_skill
+from specify_cli.core.render import render_command
 from tests.script_helpers import (
     PROJECT_ROOT,
     clean_env,
@@ -55,7 +55,7 @@ def test_align_command_defines_repository_dsl_corpus_and_scope_guard() -> None:
 
 
 def test_align_checks_corpus_state_before_confirmed_writes() -> None:
-    text = render_skill(ALIGN_CMD, version="0.1.0").content
+    text = render_command(ALIGN_CMD, version="0.1.0").content
     _, heading, body = text.partition("3. **Update `.sdd/memory/domain.md` after confirmed alignment**:")
     assert heading
     update = " ".join(body.partition("## Done When")[0].split())
@@ -101,7 +101,7 @@ def test_align_template_defines_structured_requirement_and_solution_contracts() 
 
 
 def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> None:
-    """No other Skill may instruct reading .sdd/memory/domain.md."""
+    """No other Command may instruct reading .sdd/memory/domain.md."""
     read_pattern = re.compile(r"\bread\b[^\n]*domain\.md", re.IGNORECASE)
 
     for cmd_path in sorted(COMMANDS_DIR.glob("*.md")):
@@ -110,22 +110,22 @@ def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> No
         text = cmd_path.read_text(encoding="utf-8")
         assert not read_pattern.search(text), (
             f"{cmd_path.name} must not read .sdd/memory/domain.md; "
-            "the DSL corpus is opt-in for explicit sdd-align invocations only"
+            "the DSL corpus is opt-in for explicit speckit.align invocations only"
         )
 
     agents_text = AGENTS_TEMPLATE.read_text(encoding="utf-8")
-    assert "not loaded automatically by other Skills" in agents_text
+    assert "never read, modified, or deleted by other operations or Roles" in agents_text
 
-    cleanup = render_skill(COMMANDS_DIR / "cleanup.md", version="0.1.0").content
+    cleanup = render_command(COMMANDS_DIR / "cleanup.md", version="0.1.0").content
     assert (
-        "`.sdd/memory/domain.md` belongs exclusively to Align. Never read, modify or delete it."
+        "`.sdd/memory/domain.md` belongs exclusively to `speckit.align`. Never read, modify or delete it."
         in " ".join(cleanup.split())
     )
 
 
-def test_rendered_align_skill_preserves_paths_script_and_no_handoffs() -> None:
-    rendered = render_skill(ALIGN_CMD, version="0.1.0")
-    assert rendered.name == "sdd-align"
+def test_rendered_align_command_preserves_paths_script_and_no_handoffs() -> None:
+    rendered = render_command(ALIGN_CMD, version="0.1.0")
+    assert rendered.operation == "speckit.align"
     assert ".sdd/.sdd/" not in rendered.content
     assert ".sdd/memory/domain.md" in rendered.content
     assert ".sdd/scripts/python/resolve_template.py align-template --json" in rendered.content

@@ -2,7 +2,9 @@
   "scenario": "deliver",
   "ownership_checks": [
     {
-      "actor": "sdd-tasks",
+      "actor": "speckit.tasks",
+      "role": "sdd-planner",
+      "mode": "PLAN",
       "path": "specs/001-wrong-char-retry/v1/tasks.md",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
@@ -10,18 +12,24 @@
       "field": "task_graph"
     },
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
+      "mode": "EXECUTE",
       "path": "specs/001-wrong-char-retry/v1/tasks.md",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",
-      "field": "checkboxes"
+      "field": "checkboxes",
+      "has_assignment": true
     },
     {
-      "actor": "sdd-implement",
+      "actor": "speckit.implement",
+      "role": "sdd-implement",
+      "mode": "EXECUTE",
       "path": "src/hanzi_practice/retry.py",
       "operation": "write",
-      "asset_category": "product_implementation"
+      "asset_category": "product_implementation",
+      "has_assignment": true
     }
   ],
   "state_ready_for_acceptance": {
