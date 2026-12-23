@@ -178,6 +178,45 @@ equivalence/target judgment in Refactor) stay inside existing vertical
 capabilities and workflow steps rather than pre-creating an extra `sdd-verify`
 Skill before `#39`/`#40`/`#42` execute.
 
+### `READY_FOR_ACCEPTANCE` verification exit (Deliver)
+
+`check-state` accepts `domain_result.outcome: READY_FOR_ACCEPTANCE` only when the
+state proves that the current build passes every applicable automated test. It
+requires:
+
+- `product_version`, `domain_result.scope` (`object_id` as contract ID,
+  `contract_revision`, non-empty `included` list) and `human_decision_state:
+  PENDING`.
+- `domain_result.required_verifications`: items `{condition_ref, layer, tests?,
+  evidence_refs?, not_applicable_reason?}`. `condition_ref` is a source ID (`FR-001`,
+  `SC-001`, `UAT-001`, `proto:<anchor>`) optionally suffixed `/<detail>` such as
+  `UAT-001/PC1`. `layer` is `UNIT`, `INTEGRATION`, `DELIVERABLE`, or
+  `HUMAN_JUDGMENT` (which carries no automated verification). Only an
+  `INTEGRATION` item may declare a `not_applicable_reason`. Every `FR-*`,
+  `UAT-*` and `proto:` ref in scope needs a passing objective item, every `SC-*` a
+  passing objective or human item, and at least one `DELIVERABLE` item must pass.
+- Results from the project's standard test entry, cited by `tests` (JUnit id
+  `<classname>::<name>`) in `test_reports`, or by `evidence_refs` that name
+  reproducible `automated_test` (or, for `DELIVERABLE`, `live_product_run`)
+  `EVD-###` records. `test_reports` entries are `{report_id, path, format:
+  "junit-xml", digest, product_version, contract_revision, entrypoint}`. The
+  digest is re-checked and DOCTYPE or entity declarations are refused. A
+  separate evidence record or screenshot is not required.
+
+Violation codes: `INVALID_VERIFICATION_SCHEMA`, `MISSING_REQUIRED_VERIFICATION`,
+`MISSING_DELIVERABLE_VERIFICATION`, `REQUIRED_VERIFICATION_FAILED`,
+`REQUIRED_VERIFICATION_SKIPPED`, `CONFLICTING_VERIFICATION_RESULTS`,
+`AGENT_DEPENDENT_VERIFICATION`, `VERSION_MISMATCH`, `WRONG_VERSION_REFERENCE`,
+`CONTRACT_MISMATCH`, `STALE_TEST_REPORT`, `INVALID_TEST_REPORT`,
+`UNSAFE_TEST_REPORT`, `HUMAN_DECISION_NOT_PENDING`. Whether a passing test truly
+proves its condition and runs without an Agent is judged by Converge; `check-state`
+verifies the recorded results.
+
+**Compatibility**: Deliver workflow `3.0.0` replaces `rehearse-uat` and
+`remediate-rehearse` with `verify-deliverable` and `remediate-verify-deliverable`.
+A run paused under `2.0.0` finishes on its original pin or restarts. Existing
+`tasks.md` files with `[UAT]` tasks remain valid.
+
 ## Refactor Work Package
 
 For a cross-module refactor, prepare `refactors/<REF-###>/<vN>/work-package.json`

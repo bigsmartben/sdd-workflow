@@ -58,6 +58,11 @@ Follow this execution flow:
      compatible ratified decisions, IDs and dates. In **Bootstrap** (absent or unfilled
      constitution), apply the minimum policy below and user intent. In **Governed** mode,
      also apply the existing constitution, including stricter evidence gates.
+   - Verification obligations: keep the template's `## Verification Obligations` section
+     verbatim in a new constitution and in every evidence-backed amendment, plus any stricter
+     owner additions. Never weaken or remove it. A legacy constitution without the section
+     still carries these defaults, and adding it states no repository fact, so it needs no
+     Research snapshot. Do not add it during a phase-only amendment.
    - Delivery phase: only an explicit user decision sets or changes `## Delivery Phase`. Never
      infer it from releases, device usage, existing data or repository content. In Bootstrap,
      require the user to choose `OFFLINE_ITERATION` (in-place upgrade) or `ONLINE_MAINTENANCE`
@@ -221,6 +226,8 @@ Follow this execution flow:
      `ONLINE_MAINTENANCE`. `ONLINE_MAINTENANCE` names a `Compatibility Baseline` release;
      `OFFLINE_ITERATION` uses `N/A`. The decision maker and ISO date are recorded. A phase
      left undeclared in Governed mode remains an explicit TODO, never a guessed value.
+   - `## Verification Obligations` is present and not weaker than the template defaults,
+     except in a phase-only amendment, which leaves it untouched.
    - In Brownfield mode, every observed repository fact and `SYS-*`/`SUB-*`/`CMP-*` boundary is
      backed by verified production / main source code or executable engineering configurations —
      never solely by prose documentation, test source code, or comments.

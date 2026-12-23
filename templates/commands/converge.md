@@ -111,10 +111,12 @@ Load only the minimal necessary context from each artifact:
 
 - Exact `data-spec-ref` anchors and visible/state behavior
 
-**From uat.md and separate EVD-### records:**
+**From uat.md, tests and separate EVD-### records:**
 
 - UAT IDs, expected results, pass criteria, and source references from read-only `uat.md`
-- Separate current-version `EVD-###` (`UAT_EXECUTION`, `REGRESSION_CHECK`) evidence records
+- The automated test assets and the native results of the project's standard test
+  entry (test or CI output) for the current build
+- Any separate current-version `EVD-###` records (deliverable checks, `REGRESSION_CHECK`)
 
 **From tasks.md:**
 
@@ -155,9 +157,14 @@ Create an internal model (do not echo raw artifacts):
   exact source references, dependencies, phase, and observable `Done when`
   condition. Preserve each task's existing ownership; do not merge tasks solely
   because they share a source identifier.
-- **UAT execution map**: resolve each `UAT-*` to its exactly one existing
-  `[UAT]` task. Never infer that a new UAT execution task is needed merely
-  because the existing task is unchecked, failed, blocked, or stale.
+- **Verification map**: for every objective condition (each FR, SC, prototype
+  anchor, and UAT pass criterion) resolve the `## Verification Coverage` row, its
+  layer (unit, integration, deliverable), the responsible `[BUILD]`, the concrete
+  test cases in the repository, and their actual results on the current build. For
+  a legacy `tasks.md` without that section, use each UAT's pass criteria with the
+  FR, SC and anchor refs, and resolve any legacy `[UAT]` task. Never infer that
+  new execution work is needed merely because a task is unchecked, failed,
+  blocked, or stale.
 - **Code-scope map**: from task references, source identifiers, the implemented
   technology actually present in the repository, boundary evidence, and
   targeted source search, derive the files/components in scope. Do not infer
@@ -195,7 +202,7 @@ a severity, a short human-readable description with the evidence (the file/area
 observed), and one disposition:
 
 - **`append_build`**: no existing task adequately covers the corrective work.
-- **`reuse_task`**: an existing unchecked task, or an existing `[UAT]` task that
+- **`reuse_task`**: an existing unchecked task, or a legacy `[UAT]` task that
   must be re-executed, already covers the remaining work.
 
 If the frozen contract, Constitution, or task authority is incomplete or
@@ -210,17 +217,33 @@ new corrective `[BUILD]` task rather than changing the old task.
 
 **Edge cases:**
 
-- Treat every UAT lacking a current-version `PASSED` `EVD-###`
-  (`UAT_EXECUTION`) record — or recording `FAILED`, `NOT_RUN`, or
-  `UNVERIFIABLE` evidence — as remaining work even when its task checkbox is
-  checked. Treat `PASSED` as evidence only when bound to the current contract
-  revision and product version and consistent with the frozen Expected Result
-  and Pass Criteria in `uat.md`. Never rewrite the UAT baseline in Converge.
-- Never append a new `[UAT]` task. Reuse the exactly one existing `[UAT]` task
-  for a `UAT-*`; a `FAIL` or `BLOCKED` result may justify one or more `[BUILD]`
-  remediation tasks, followed by re-execution of that original `[UAT]` task.
-  `PENDING` alone reuses the original `[UAT]` task and does not create another
-  execution task.
+- Treat each of the following as remaining work even when the task checkbox is
+  checked or an earlier run passed:
+  - an objective condition with no test case at its required layer;
+  - a missing assertion on a collaboration boundary, business result, related
+    state, persistence, or forbidden side effect (for example, no idempotency
+    assertion for a retry after a lost response, or a deleted edge case);
+  - a required test that depends on an Agent to operate, decide the next step, or
+    judge the result;
+  - a required test that the standard entry did not discover, or that was
+    filtered, skipped, or executed zero times;
+  - a required result that failed, conflicts with another run, is absent, or is
+    bound to another build, contract revision, or changed source (stale);
+  - a test double or direct driver that bypasses the boundary it claims to cover;
+  - a UI `[BUILD]` without real rendered verification against its prototype
+    anchors, or with an uncorrected deviation;
+  - a deliverable check that failed or was never run.
+  Treat a result as evidence only when it is bound to the current contract
+  revision and product version and consistent with the frozen Expected Result and
+  Pass Criteria in `uat.md`. Never rewrite the UAT baseline in Converge.
+  Subjective judgments are reserved for human acceptance and are never Deliver
+  work.
+- Reuse results that are still valid. After remediation recheck only the
+  affected layers and their downstream results; never rerun unchanged suites.
+- Never append a `[UAT]` task. A verification gap becomes a verification-enabling
+  `[BUILD]` task whose `Done when` names the missing cases, boundaries, and
+  standard-entry results. A legacy `[UAT]` task may be reused (`reuse_task`) but
+  no new one is created, and `PENDING` alone never creates one.
 - **Little or no code yet**: treat the entire specified scope as `missing` remaining work
   rather than failing, and reuse the original unchecked tasks that already cover it.
 - **Nothing remains**: produce zero findings and follow the converged branch in Step 7.
@@ -251,7 +274,7 @@ Before appending anything, output a compact, severity-graded summary (no file wr
 **Summary metrics:**
 
 - Requirements / acceptance criteria checked
-- Prototype anchors and UAT outcomes checked
+- Prototype anchors, verification layers and UAT conditions checked
 - Constitution principles and boundary IDs checked, by ID class
   (`SYS`, `SUB`, `CMP`), or "skipped — template/no repository architecture"
 - Findings by gap type (missing / partial / contradicts / unrequested)
@@ -265,7 +288,7 @@ Before writing, resolve every finding against the existing task map:
 - Reuse an existing unchecked task when its exact source references and
   observable completion condition already cover the remediation. Do not append
   a duplicate.
-- Reuse the exactly one existing `[UAT]` task for UAT execution or re-execution.
+- Reuse a legacy `[UAT]` task when one already covers the work. Never append one.
 - Confirm that no unresolved authority conflict remains; never convert one into
   guessed implementation work.
 - Group uncovered findings into the smallest set of independently deliverable
@@ -299,9 +322,9 @@ Append to the **end** of `tasks.md`, per the append contract:
 
    Constitution-violation tasks MUST be emitted first and described as
    `CRITICAL`.
-4. All appended Convergence tasks MUST use `[BUILD]`. Do not create another
-   `[UAT]` task for an existing `UAT-*`. Complete the corrective `[BUILD]`
-   task first, then re-execute the original `[UAT]` task as a separate next
+4. All appended Convergence tasks MUST use `[BUILD]`. Do not create a
+   `[UAT]` task. Complete the corrective `[BUILD]` task first; then its
+   verification is rerun through the standard test entry as a separate next
    action. Describe the authoritative outcome and evidence, not a guessed
    refactoring technique, file path, framework, or internal design.
 5. Never reuse or renumber existing IDs. If a prior Convergence phase exists, add a new,
@@ -311,8 +334,8 @@ Append to the **end** of `tasks.md`, per the append contract:
 (`existing_tasks_pending` outcome):
 
 - Do **not** modify `tasks.md` and do not create an empty Convergence phase.
-- List the exact existing task IDs to execute or re-execute, including the
-  original `[UAT]` task IDs when re-execution is required.
+- List the exact existing task IDs to execute or re-execute, including any
+  legacy `[UAT]` task IDs when re-execution is required.
 - Report why no new task was appended.
 
 **If there are no actionable findings** (`converged` outcome):
@@ -330,8 +353,8 @@ start or advance a workflow run, or emit routing fields (`next_skill`,
 `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
 
 - `TASKS_APPENDED` (`tasks_appended`): state how many `[BUILD]` tasks were
-  appended under which `Convergence` phase in `tasks.md` and which existing
-  mapped `[UAT]` task IDs remain pending re-execution (owned by
+  appended under which `Convergence` phase in `tasks.md` and which verification
+  results (and any legacy `[UAT]` task IDs) remain pending (owned by
   `__SPECKIT_COMMAND_IMPLEMENT__`).
 - `EXISTING_TASKS_PENDING` (`existing_tasks_pending`): list the exact existing
   unchecked or failed task IDs (owned by `__SPECKIT_COMMAND_IMPLEMENT__`)

@@ -91,8 +91,10 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
      when the existing file predates research.
    - Translate user stories and requirements into independently deliverable
      outcomes in priority order.
-   - Use `[BUILD]` tasks for delivery obligations and `[UAT]` tasks for one
-     explicit execution task per `UAT-*`.
+   - Use `[BUILD]` tasks for delivery obligations. Do not generate new `[UAT]`
+     tasks: each `UAT-*` becomes verification obligations (see Verification
+     obligations below), and its subjective judgments stay reserved for human
+     acceptance.
    - State requirement-level outcomes, source references, dependencies, and
      observable completion conditions.
    - Never choose or imply a language, framework, library, database, protocol,
@@ -110,8 +112,10 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
      execution order from `Depends`, using priority then ID among ready peers.
    - Group shared obligations only when one deliverable can satisfy multiple
      stories without changing the priority/delivery boundary.
-   - Every `[UAT]` task must depend only on the `[BUILD]` tasks needed to make
-     its scenario observable and must identify the matching `UAT-*`.
+   - Every verification row depends only on the `[BUILD]` tasks that must be
+     complete before its condition can be verified. In an existing `tasks.md`,
+     keep legacy `[UAT]` tasks with their IDs, dependencies and state; never add
+     a new one.
 
 6. **Prove complete coverage before writing**:
    - Research never counts as delivery coverage. Exclude it from all
@@ -122,8 +126,11 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
      create the requirement-preserving measurement/readiness work package;
      do not weaken or invent the criterion.
    - Every `data-spec-ref` maps to at least one `[BUILD]` task.
-   - Every `UAT-*` maps to at least one `[BUILD]` task and exactly one `[UAT]`
-     execution task.
+   - Every `UAT-*` maps to at least one `[BUILD]` task, and every objective
+     condition it states (each Pass Criteria item and each requirement it
+     references) has a verification row naming its layer and responsible
+     `[BUILD]`. Its subjective judgments become human rows. Never hand an
+     objective condition to a human row.
    - Every task maps to at least one explicit user story, requirement,
      prototype anchor, or UAT source reference.
    - Reconcile the generated coverage matrix with the inventories. Any gap is a
@@ -136,8 +143,9 @@ Leave product code, Feature artifacts, the Feature pointer and approvals alone.
    - A frozen-contract summary identifying applicable inputs and prototype applicability
    - One delivery phase per priority-ordered user story
    - Cross-story requirement/completion phases when required
-   - A UAT execution phase with one task per `UAT-*`
+   - A `## Verification Coverage` section with one row per verifiable condition
    - Strict checklist items following Task Generation Rules
+   - The verification obligations that Implement must realize and Converge must audit
    - A source coverage matrix for every required inventory class
    - Dependencies and execution order expressed at work-package level
    - An incremental delivery strategy based on completed observable outcomes
@@ -183,7 +191,7 @@ depend on the investigation and the affected BUILD depend on the evaluation.
 Replace only affected pending dependency edges, updating their evidence links
 and order notes. If fresh verified evidence already resolves the gap, record
 its citation in `tasks.md` without adding work (`outcome: "EVIDENCE_REUSED"`).
-Preserve all other tasks, IDs, checkboxes, UAT records and evidence. Revalidate
+Preserve all other tasks, IDs, checkboxes, legacy UAT records and evidence. Revalidate
 the whole graph and coverage before applying the delta. On conflict leave the
 file intact and report `outcome: "BLOCKED"`. Never invoke another Skill,
 identify a caller, or start or advance a workflow run.
@@ -206,10 +214,11 @@ include routing directives such as `next_skill`):
 Output path to generated tasks.md, domain outcome (`TASKS_READY`,
 `EVIDENCE_REUSED`, or `BLOCKED`), and summary:
 - Total task count
-- Task count by `[RESEARCH]`, `[BUILD]` and `[UAT]`, with reused evidence and gaps
+- Task count by `[RESEARCH]` and `[BUILD]` (plus preserved legacy `[UAT]`), with reused evidence and gaps
+- Verification rows by layer (unit, integration, deliverable) and human judgment rows
 - Task count per user story and cross-story work
 - Dependency overview (independent root tasks with `Depends: none` and cross-phase dependencies)
-- Coverage totals for FR, SC, prototype anchors, and UAT
+- Coverage totals for FR, SC, prototype anchors, and UAT conditions
 - Suggested MVP scope (typically just User Story 1)
 - Blockers: state "none" only after preflight and coverage validation pass
 - Format validation: confirm every task has a checkbox, ID, type, source
@@ -226,10 +235,10 @@ frozen Specify contract and not copy entire source documents into task prose.
 **CRITICAL**: Organize delivery by user story so each priority can produce an
 independently verifiable increment.
 
-**Tests are OPTIONAL except for UAT**: Generate additional deterministic test work
-only when the frozen contract requests it or the user explicitly requests a
-development approach. Every UAT is mandatory and always has an explicit `[UAT]`
-task.
+**Verification is REQUIRED**: Automated verification is a delivery obligation even
+when no test is requested. Do not wait for the contract or the user to ask for
+tests. Express it as `Done when` conditions and Verification Coverage rows (see
+Verification obligations). Never add a separate task type for tests.
 
 ### Checklist Format (REQUIRED)
 
@@ -252,7 +261,8 @@ Every task MUST strictly follow this format:
    - `[RESEARCH]` for an evidence question. Insert `Mode: <value>` before
      `Refs` only for this type. Choose one of SYS, SUB, CMP, MOD or TECH.
    - `[BUILD]` for a deliverable or verification-enabling obligation
-   - `[UAT]` for executing one frozen `UAT-*` scenario
+   - Legacy `[UAT]` tasks already present in `tasks.md` stay valid. Never generate
+     a new one.
 5. **Description**: Evidence question or clear requirement-level deliverable without implementation
    choices.
 6. **Refs**: One or more exact IDs/anchors, such as `FR-001`, `SC-002`,
@@ -260,11 +270,11 @@ Every task MUST strictly follow this format:
 7. **Depends**: `none` or an explicit comma-separated list of minimal direct
    prerequisite task IDs.
 8. **Done when**: Observable acceptance condition derived from the frozen
-   contract. A `[UAT]` task is complete only when a current-version `EVD-###`
-   (`UAT_EXECUTION`) record establishes `PASSED` status with actual result,
-   evidence, and deviations without modifying `uat.md`. These completion
-   conditions are the acceptance evidence Implement must produce; they are not
-   technical instructions.
+   contract. A `[BUILD]` that adds or changes deterministic behavior is complete
+   only when its covering automated tests pass on the current build from the
+   project's standard test entry without an Agent session. These completion
+   conditions are the verification Implement must deliver; they are not
+   technical instructions. Never modify `uat.md`.
 
 No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
@@ -284,10 +294,11 @@ exists. Follow the Research evidence format in the template.
 **Examples**:
 
 - CORRECT: `- [ ] T001 [US1] [BUILD] Deliver the account creation outcome | Refs: FR-001, proto:account-form | Depends: none | Done when: the specified account flow and visible states are available`
-- CORRECT: `- [ ] T014 [US1] [UAT] Execute UAT-001 for account creation | Refs: UAT-001, FR-001, proto:account-form | Depends: T001 | Done when: version-bound EVD-### UAT_EXECUTION records PASSED against uat.md expectations`
+- CORRECT: `- [ ] T002 [US1] [BUILD] Deliver account creation with its normal, duplicate-account and invalid-input behavior verified | Refs: FR-001, FR-002, UAT-001, proto:account-form | Depends: T001 | Done when: the covering automated tests, written first, pass from the project's standard test entry without an Agent and the account flow works across the participating components`
 - WRONG: `- [ ] T001 [BUILD] Use React and create src/components/Form.tsx` (technology/path lock-in)
 - WRONG: `- [ ] T001 Deliver account creation` (missing type, references, dependencies, and completion condition)
-- WRONG: `- [ ] T014 [UAT] Run acceptance tests` (missing UAT ID and exact contract references)
+- WRONG: `- [ ] T014 [UAT] Execute UAT-001 for account creation | ...` (new `[UAT]` tasks are never generated)
+- WRONG: `- [ ] T002 [BUILD] Deliver account creation | ... | Done when: tests are added if time permits` (verification is mandatory and cannot be optional)
 
 ### Task Organization
 
@@ -310,20 +321,52 @@ exists. Follow the Research evidence format in the template.
    - Never soften the prototype as inspiration or redesign a state in Task
 
 4. **From the UAT baseline (`UAT-*`)**:
-   - Map every UAT to the `[BUILD]` work needed to make the scenario executable
-   - Emit exactly one `[UAT]` task per UAT ID in the UAT execution phase
+   - Map every UAT to the `[BUILD]` work needed to make its objective conditions
+     verifiable
+   - Derive one verification row per objective condition (each Pass Criteria
+     item and each referenced requirement) and one human row per subjective
+     judgment. One scenario may contain both kinds
    - Preserve user/role, preconditions, ordered actions, expected result, and
-     exact references; Implement executes them later
-   - A `[UAT]` task never changes expected results or source references
+     exact references in the row's source reference; Implement designs the cases
+   - Never change expected results or source references
+
+### Verification obligations
+
+Verification is mandatory for every deliverable, with or without a test request.
+Tasks defines the obligation and Implement chooses cases, tools and files.
+
+- **Test-first and independent**: A `[BUILD]` that adds or changes deterministic
+  behavior carries test-first obligations. Its `Done when` names the behaviors to
+  cover (normal, error, boundary, state change, affected existing behavior) and the
+  collaboration boundaries it crosses, and states that the covering tests pass from
+  the project's standard test entry without an Agent session. A UI `[BUILD]` also
+  requires real rendered verification against its prototype anchors.
+- **Rows**: Each `## Verification Coverage` row records the condition (the source
+  ID, optionally suffixed `/<detail>` such as `UAT-001/PC1`), its source, kind
+  (OBJECTIVE or HUMAN), layer (UNIT, INTEGRATION, DELIVERABLE or HUMAN), the
+  responsible `[BUILD]`, `Depends`, and `Done when`. Unit rows belong to the
+  `[BUILD]` that owns the behavior.
+- **Integration**: An INTEGRATION row is owned by the `[BUILD]` that completes the
+  chain and depends on every participating `[BUILD]`. It requires assertions on
+  returned results, related state, persistence, and forbidden side effects, plus
+  the failure and recovery risks that actually exist (concurrency, retry after a
+  lost response, duplicate submission, permission denial, partial failure, restart).
+  Without an applicable collaboration boundary, record an auditable reason.
+- **Deliverable**: At least one DELIVERABLE row requires the actual build to start
+  in the acceptance environment with its resources, configuration, roles and safe
+  sample data available.
+- Never name a framework, tool, file or path in any row.
 
 ### Phase Structure
 
 - **Phase 1+**: User Stories in priority order (P1, P2, P3...)
   - `[BUILD]` work needed for each independently verifiable increment
-  - Optional requested test-enabling work when it is part of the contract
+  - Required verification work for each independently verifiable increment (carried in
+    `Done when` and Verification Coverage, never a separate test task type)
   - Completion checkpoint expressed as an observable outcome
 - **Cross-Story Phase**: Only for explicit requirements shared across stories
-- **Final UAT Phase**: Exactly one `[UAT]` task per `UAT-*`
+- **Verification Coverage**: A section (not a task phase) with a row for every
+  objective condition and human judgment
 - **No implicit Setup/Foundation phase**: If the contract requires a shared
   prerequisite, identify the actual requirement/SC and task it in a requirement
   phase. Implement creates technical setup as needed.
@@ -331,8 +374,11 @@ exists. Follow the Research evidence format in the template.
 ## Done When
 
 - [ ] `tasks.md` generated from the frozen contract with all task metadata
-- [ ] Every FR, SC, prototype anchor, and UAT appears in the coverage matrix
-- [ ] Every UAT has exactly one `[UAT]` execution task
+- [ ] Every FR, SC, prototype anchor, and UAT appears in the coverage matrix and
+      Verification Coverage
+- [ ] Every objective condition has a verification row with a layer and a
+      responsible `[BUILD]`; no new `[UAT]` task exists; every deliverable has a
+      DELIVERABLE row
 - [ ] No framework, architecture, library, API, component, or file-path choice
       was introduced by Task
 - [ ] Every missing/conflicting/unresolvable contract condition blocked

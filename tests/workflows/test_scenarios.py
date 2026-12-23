@@ -446,8 +446,8 @@ def test_deliver_starts_from_approved_contract_and_gates_authorization(project, 
     assert inv["request"]["step_id"] == "inventory-gaps"
     assert driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]["skill"] == "sdd-tasks"
     assert driver.reply("tasks", result={"outcome": "TASKS_READY"})["request"]["skill"] == "sdd-implement"
-    assert driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
-    assert driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})["request"]["skill"] == "sdd-converge"
+    assert driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
+    assert driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY"})["request"]["skill"] == "sdd-converge"
     assert driver.reply("converge", result={"outcome": "CONVERGED"})["request"]["step_id"] == "handoff-acceptance"
     done = driver.reply(
         "handoff-acceptance",
@@ -486,9 +486,9 @@ def test_deliver_supports_batch_scoping_dependency_conflict_and_takeover(project
     # Existing implementation takeover with ALREADY_SATISFIED skips tasks/implement
     takeover = Driver(project, "deliver", {"spec": "specs/001-wrong-char-retry/v1/spec.md takeover"})
     takeover.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
-    rehearse = takeover.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})
-    assert rehearse["request"]["step_id"] == "rehearse-uat"
-    takeover.reply("rehearse-uat", result={"outcome": "REHEARSED"})
+    verify = takeover.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})
+    assert verify["request"]["step_id"] == "verify-deliverable"
+    takeover.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
     takeover.reply("converge", result={"outcome": "CONVERGED"})
     done = takeover.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE"})
     assert done["type"] == "done"
@@ -512,13 +512,13 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
     driver.reply("tasks", result={"outcome": "TASKS_READY"})
     driver.reply("implement", result={"outcome": "COMPLETE"})
 
-    driver.reply("rehearse-uat", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     rem_req = driver.reply(
         "converge",
         result={
             "outcome": "TASKS_APPENDED",
             "gap_fingerprint": "missing:全对时隐藏入口",
-            "evidence_refs": ["rehearse-uat.txt"],
+            "evidence_refs": ["verify-deliverable.txt"],
         },
     )
     assert _base_step(rem_req["request"]["step_id"]).endswith("remediate-implement")
@@ -576,13 +576,13 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
     assert _base_step(after_research["step_id"]).endswith("remediate-implement")
     assert 'Existing prerequisite research: {"outcome": "FEASIBLE"}' in after_research["args"]
 
-    # Iteration 4: COMPLETE -> remediate-rehearse -> recheck-converge CONVERGED -> handoff
-    re_rehearse = driver.reply(
+    # Iteration 4: COMPLETE -> remediate-verify-deliverable -> recheck-converge CONVERGED -> handoff
+    re_verify = driver.reply(
         "remediate-implement",
         result={"outcome": "COMPLETE", "completed_tasks": ["T021", "T022", "T023"]},
     )
-    assert _base_step(re_rehearse["request"]["step_id"]).endswith("remediate-rehearse")
-    recheck = driver.reply("remediate-rehearse", result={"outcome": "REHEARSED"})
+    assert _base_step(re_verify["request"]["step_id"]).endswith("remediate-verify-deliverable")
+    recheck = driver.reply("remediate-verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
     assert _base_step(recheck["request"]["step_id"]).endswith("recheck-converge")
     handoff = driver.reply("recheck-converge", result={"outcome": "CONVERGED"})
     assert handoff["request"]["step_id"] == "handoff-acceptance"
@@ -598,11 +598,11 @@ def test_deliver_halts_on_contract_conflict_missing_env_and_remediation_no_progr
     driver.reply("implement", result={"outcome": "COMPLETE"})
 
     if case == "missing_env":
-        halted = driver.reply("rehearse-uat", result={"outcome": "BLOCKED"})
+        halted = driver.reply("verify-deliverable", result={"outcome": "BLOCKED"})
         assert halted["status"] == "failed" and halted["type"] == "resume"
         return
 
-    driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})
+    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
     if case == "contract_conflict":
         halted = driver.reply("converge", result={"outcome": "CONTRACT_CONFLICT"})
         assert halted["status"] == "failed" and halted["type"] == "resume"
@@ -612,10 +612,10 @@ def test_deliver_halts_on_contract_conflict_missing_env_and_remediation_no_progr
     stalled_impl = {"outcome": "COMPLETE", "completed_tasks": [], "gap_fingerprint": "gap-stalled"}
     driver.reply("converge", result=stalled_converge)
     driver.reply("remediate-implement", result=stalled_impl)
-    driver.reply("remediate-rehearse", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("remediate-verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     driver.reply("recheck-converge", result=stalled_converge)
     driver.reply("remediate-implement", result=stalled_impl)
-    driver.reply("remediate-rehearse", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("remediate-verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     halted = driver.reply("recheck-converge", result=stalled_converge)
     assert halted["status"] == "failed" and "no progress" in halted["error"].lower()
 
@@ -1105,9 +1105,9 @@ def test_deliver_resolves_prerequisites_research_and_preserves_original_selectio
     assert "only T003" in action["request"]["args"].splitlines()[0]
     assert "specs/001/research/mod-hook.md" in action["request"]["args"]
 
-    rehearsal = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
-    assert rehearsal["request"]["step_id"] == "rehearse-uat"
-    assert driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})["request"]["skill"] == "sdd-converge"
+    verification = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
+    assert verification["request"]["step_id"] == "verify-deliverable"
+    assert driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY"})["request"]["skill"] == "sdd-converge"
     assert driver.reply("converge", result={"outcome": "CONVERGED"})["request"]["step_id"] == "handoff-acceptance"
     done = driver.reply(
         "handoff-acceptance",
@@ -1156,7 +1156,7 @@ def test_deliver_skips_research_when_tasks_reuses_existing_evidence(project):
     action = driver.reply("derive-prerequisites", result={"outcome": "EVIDENCE_REUSED"})
     assert action["request"]["skill"] == "sdd-implement"
     assert action["request"]["step_id"].endswith("resume-implement")
-    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
+    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
 
 
 def test_deliver_handles_infeasible_finding_with_tech_alternative(project):
@@ -1203,7 +1203,7 @@ def test_deliver_handles_infeasible_finding_with_tech_alternative(project):
     assert action["request"]["skill"] == "sdd-research"
     action = driver.reply("investigate-derived", result={"outcome": "FEASIBLE"})
     assert action["request"]["skill"] == "sdd-implement"
-    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
+    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
 
 
 @pytest.mark.parametrize(
@@ -1328,7 +1328,7 @@ def test_implementation_gate_records_decision_and_keeps_original_arguments(proje
     assert 'Existing prerequisites: {"outcome": "FEASIBLE"}' in resumed["request"]["args"]
     finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     if workflow == "deliver":
-        assert finished["request"]["step_id"] == "rehearse-uat"
+        assert finished["request"]["step_id"] == "verify-deliverable"
     else:
         assert finished["request"]["step_id"] == "verify"
 
@@ -1368,7 +1368,7 @@ def test_implementation_requires_a_fresh_verdict_for_each_question(project, work
     assert driver.next()["request"] == restored
     finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     if workflow == "deliver":
-        assert finished["request"]["step_id"] == "rehearse-uat"
+        assert finished["request"]["step_id"] == "verify-deliverable"
     else:
         assert finished["request"]["step_id"] == "verify"
 

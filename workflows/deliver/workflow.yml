@@ -2,8 +2,8 @@ schema_version: "1.0"
 workflow:
   id: deliver
   name: Deliver approved contract
-  version: "2.0.0"
-  description: "Autonomously plan, implement, rehearse live UATs, converge against approved contracts, and hand off an acceptance-ready build."
+  version: "3.0.0"
+  description: "Autonomously plan, implement with independently runnable automated tests, verify the deliverable, converge against approved contracts, and hand off an acceptance-ready build."
   entry_input: spec
 
 inputs:
@@ -75,13 +75,20 @@ steps:
     outcomes: [GAPS_INVENTORIED, ALREADY_SATISFIED, CONTRACT_CONFLICT, BLOCKED]
     prompt: >-
       From the approved spec.md, applicable prototype.html, expectation-only uat.md,
-      codebase, existing tests, and valid current-version EVD-### records for
-      {{ inputs.spec }}, inventory satisfied, missing, conflicting, and preserved
-      behaviors. Derive all required build, test, and UAT execution items from the
-      human-selected product scope (never drop required tests or UATs). For batch
-      slices requiring unapproved external dependencies, return BLOCKED explaining the
-      dependency conflict. If contract gaps block correctness judgment, return
-      CONTRACT_CONFLICT without altering uat.md expectations.
+      codebase, existing automated tests with the project's standard test entry, and
+      current-build test results for {{ inputs.spec }}, inventory satisfied, missing,
+      conflicting, and preserved behaviors. Derive every objective verification
+      condition in the human-selected product scope (functional requirements, success
+      criteria, prototype anchors, and each UAT pass criterion) together with its
+      responsible layer: unit, automated integration across real collaboration
+      boundaries, or deliverable. Separate the UAT subjective judgments reserved for
+      human Accept. Never drop a required condition and never hand an objective
+      condition to the human. Return ALREADY_SATISFIED only when the existing
+      implementation and automated test assets cover every objective condition;
+      the current build's actual passing results are still checked before handoff.
+      For batch slices requiring unapproved external dependencies, return BLOCKED
+      explaining the dependency conflict. If contract gaps block correctness judgment,
+      return CONTRACT_CONFLICT without altering uat.md expectations.
 
   - id: check-inventory
     type: switch
@@ -229,25 +236,31 @@ steps:
         cases:
           COMPLETE: []
 
-  - id: rehearse-uat
+  - id: verify-deliverable
     type: prompt
     require_evidence: true
-    outcomes: [REHEARSED, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
+    outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
     prompt: >-
-      Run the real built product in the agreed acceptance environment for {{ inputs.spec }}
-      using safe reproducible sample data, execute all objective UAT and regression
-      scenarios in authorized scope, and emit version-bound EVD-### UAT_EXECUTION
-      and REGRESSION_CHECK records. Keep uat.md byte-for-byte unchanged and never
-      substitute prototypes or mock screenshots for live product runs. Return BLOCKED if
-      the runtime environment or required sample data is unavailable, DEVIATIONS_FOUND on
-      failures, or CONTRACT_CONFLICT if the approved contract itself is contradictory.
+      Verify the actual deliverable for {{ inputs.spec }} without re-running UAT
+      scenarios. Start the target build in the declared acceptance environment by
+      following its handoff instructions, and confirm that required resources,
+      configuration, roles, and safe reproducible sample data are available and that
+      the agreed business entry is reachable. Reuse current-build automated
+      integration results that already exercise the same build, environment, and
+      entry; check only what they do not cover and never rerun a suite that is still
+      valid for this build. Never substitute prototypes or mock screenshots for the
+      real build, and keep uat.md byte-for-byte unchanged. Return DEVIATIONS_FOUND
+      with the cause when the deliverable is not usable as documented, BLOCKED when
+      the runtime environment or required sample data is unavailable (the deliverable
+      stays unverified), or CONTRACT_CONFLICT if the approved contract itself is
+      contradictory.
 
-  - id: check-rehearsal
+  - id: check-deliverable
     type: switch
-    expression: "{{ steps.rehearse-uat.output.result.outcome }}"
+    expression: "{{ steps.verify-deliverable.output.result.outcome }}"
     on_unmatched: fail
     cases:
-      REHEARSED: []
+      DELIVERABLE_READY: []
       DEVIATIONS_FOUND: []
 
   - id: converge
@@ -256,11 +269,19 @@ steps:
     outcomes: [CONVERGED, TASKS_APPENDED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, BLOCKED]
     input:
       args: >-
-        Backcheck the implemented codebase and current-version EVD-### records
-        {{ steps.rehearse-uat.output.evidence | join(', ') }} against the frozen
+        Backcheck the implemented codebase, its automated test assets, and their
+        current-build results from the project's standard test entry (native test
+        or CI output), together with the deliverable evidence
+        {{ steps.verify-deliverable.output.evidence | join(', ') }}, against the frozen
         spec.md, applicable prototype.html, expectation-only uat.md, and Constitution
-        for {{ inputs.spec }}. Independently check all applicable locked choices
-        against actual implementation (even when UAT passes).
+        for {{ inputs.spec }}. For each objective condition audit the responsible
+        BUILD, verification layer, concrete cases, real collaboration boundaries,
+        business and side-effect assertions, standard-entry discovery, and actual
+        passing results on this build. Treat any required test that is agent-dependent,
+        missing, skipped, filtered, failing, stale, or not executed as remaining work.
+        Reuse results that are still valid and do not rerun unchanged suites.
+        Independently check all applicable locked choices against actual
+        implementation (even when the tests pass).
         Initial engineering governance: {{ steps.engineering-governance.output.data | to_json }}.
 
   - id: remediate-loop
@@ -306,21 +327,25 @@ steps:
         on_unmatched: fail
         cases:
           COMPLETE:
-            - id: remediate-rehearse
+            - id: remediate-verify-deliverable
               type: prompt
               require_evidence: true
-              outcomes: [REHEARSED, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
+              outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, BLOCKED]
               prompt: >-
-                Re-run affected live product UATs and regressions after remediation for
-                {{ inputs.spec }}, emitting fresh current-version EVD-### records while
-                keeping expectation-only uat.md unchanged.
+                Re-verify only the deliverable aspects affected by remediation for
+                {{ inputs.spec }} (build, packaging, configuration, environment, entry,
+                sample data) and reuse the previous deliverable result when they are
+                unaffected. Rerun only missing, invalidated, or failed automated tests
+                and their downstream checks through the project's standard test entry,
+                keeping every result that is still valid for the current build.
+                Keep expectation-only uat.md unchanged.
 
-            - id: check-remediate-rehearsal
+            - id: check-remediate-deliverable
               type: switch
-              expression: "{{ steps.remediate-rehearse.output.result.outcome }}"
+              expression: "{{ steps.remediate-verify-deliverable.output.result.outcome }}"
               on_unmatched: fail
               cases:
-                REHEARSED: []
+                DELIVERABLE_READY: []
                 DEVIATIONS_FOUND: []
 
             - id: recheck-converge
@@ -330,7 +355,9 @@ steps:
               input:
                 args: >-
                   Re-assess convergence after remediation for {{ inputs.spec }} using
-                  fresh evidence {{ steps.remediate-rehearse.output.evidence | join(', ') }}.
+                  the current-build test results and deliverable evidence
+                  {{ steps.remediate-verify-deliverable.output.evidence | join(', ') }}.
+                  Recheck only the affected layers and their downstream results.
           NEEDS_DECISION:
             - id: remediate-decision
               type: gate
@@ -402,14 +429,22 @@ steps:
     require_evidence: true
     outcomes: [READY_FOR_ACCEPTANCE, BLOCKED]
     prompt: >-
-      Verify via .sdd/scripts/python/contract_check.py check-evidence and check-state
-      that all authorized scope items have zero unresolved deviations, including
-      each applicable ratified engineering decision and its project verification evidence,
-      every objective
-      UAT has current-version PASSED EVD-### evidence, expectation-only uat.md is unchanged,
-      the runnable product version, entrypoint, and safe sample data are documented, and
-      subjective judgments remain marked for human acceptance with human_decision_state=PENDING.
-      Return READY_FOR_ACCEPTANCE without signing off, merging, releasing, or starting Accept.
+      Assemble the READY_FOR_ACCEPTANCE state for {{ inputs.spec }} and verify it with
+      .sdd/scripts/python/contract_check.py check-state (plus check-evidence for each
+      cited EVD-###). The state binds the target build product_version, the contract
+      revision, and the authorized scope. Every objective condition in scope lists its
+      required unit, integration, and deliverable verifications in
+      required_verifications, citing the native test_reports (JUnit XML from the
+      project's standard test entry) or EVD-### records that actually passed on this
+      build. Nothing may be missing, failed, skipped, stale, or agent-dependent. Each
+      applicable ratified engineering decision has its project verification, and all
+      authorized scope items have zero unresolved deviations. Reuse existing results
+      and do not rerun suites. Expectation-only uat.md is unchanged. Document the
+      runnable product version, entrypoint, environment, roles, safe sample data, the
+      frozen contract, and the subjective judgments left for human acceptance with
+      human_decision_state=PENDING. Return READY_FOR_ACCEPTANCE only when check-state
+      passes, without signing off, merging, releasing, or starting Accept; otherwise
+      return BLOCKED listing each gap.
 
   - id: verify-handoff
     type: switch

@@ -50,7 +50,7 @@ class FakeHarness:
             "inventory-gaps": "GAPS_INVENTORIED",
             "tasks": "TASKS_READY",
             "implement": "COMPLETE",
-            "rehearse-uat": "REHEARSED",
+            "verify-deliverable": "DELIVERABLE_READY",
             "converge": "CONVERGED",
             "handoff-acceptance": "READY_FOR_ACCEPTANCE",
         }
@@ -121,7 +121,7 @@ def test_deliver_workflow_completes_without_integration(project_dir):
         "inventory-gaps",
         "sdd-tasks",
         "sdd-implement",
-        "rehearse-uat",
+        "verify-deliverable",
         "sdd-converge",
         "handoff-acceptance",
     ]

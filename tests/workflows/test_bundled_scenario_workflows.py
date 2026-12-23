@@ -39,6 +39,27 @@ def test_bundled_workflows_are_strictly_five_scenarios_with_used_inputs() -> Non
             assert "speckit.specify" not in text, wf_id
 
 
+def test_deliver_verifies_layered_results_instead_of_rehearsing_uat() -> None:
+    """Deliver has no independent UAT rehearsal; its exit is the strict check-state result."""
+    text = (WORKFLOWS_DIR / "deliver" / "workflow.yml").read_text(encoding="utf-8")
+    assert "rehears" not in text.lower()
+    assert "UAT_EXECUTION" not in text
+    definition = WorkflowDefinition.from_string(text)
+    assert validate_workflow(definition) == []
+    prompts = {
+        step["id"]: step.get("prompt", "")
+        for step in yaml.safe_load(text)["steps"]
+        if step.get("type") == "prompt"
+    }
+    assert {"inventory-gaps", "verify-deliverable", "handoff-acceptance"} <= set(prompts)
+    handoff = " ".join(prompts["handoff-acceptance"].split())
+    assert "contract_check.py check-state" in handoff
+    assert "test_reports" in handoff and "required_verifications" in handoff
+    assert "Return READY_FOR_ACCEPTANCE only when check-state passes" in handoff
+    assert "human_decision_state=PENDING" in handoff
+    assert "never drop a required condition" in " ".join(prompts["inventory-gaps"].split()).lower()
+
+
 def test_deliver_authorization_gate_preserves_scope_and_blocks_without_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -50,7 +71,7 @@ def test_deliver_authorization_gate_preserves_scope_and_blocks_without_approval(
     core_install(tmp_path, source="test-pin")
     engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
     definition = engine.load_workflow("deliver")
-    assert definition.version == "2.0.0"
+    assert definition.version == "3.0.0"
 
     state = engine.execute(definition, {"spec": "wrong-char-retry@v1 slice"})
     assert state.status is RunStatus.PAUSED

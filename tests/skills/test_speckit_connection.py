@@ -74,9 +74,9 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    rehearse = complete(implement, "--result", '{"outcome":"COMPLETE"}')["request"]
-    assert rehearse["step_id"] == "rehearse-uat"
-    converge = complete(rehearse, "--result", '{"outcome":"REHEARSED"}')["request"]
+    verify = complete(implement, "--result", '{"outcome":"COMPLETE"}')["request"]
+    assert verify["step_id"] == "verify-deliverable"
+    converge = complete(verify, "--result", '{"outcome":"DELIVERABLE_READY"}')["request"]
     assert converge["skill"] == "sdd-converge"
     handoff = complete(converge, "--result", '{"outcome":"CONVERGED"}')["request"]
     assert handoff["step_id"] == "handoff-acceptance"

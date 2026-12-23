@@ -313,9 +313,13 @@ Task guarantees that at least one package maps to every:
 - prototype `data-spec-ref`
 - `UAT-*` acceptance scenario
 
-Delivery obligations are `[BUILD]` work packages. Every `UAT-*` also has
-exactly one `[UAT]` execution package that depends on the build packages needed
-to make the scenario observable.
+Delivery obligations are `[BUILD]` work packages. Verification is mandatory:
+each package's `Done when` names the automated tests that must pass from the
+project's standard test entry without an Agent session, and a `## Verification
+Coverage` section lists every objective condition with its layer (unit,
+integration, deliverable) and responsible package. Subjective judgments stay
+reserved for human acceptance. Task no longer generates `[UAT]` execution
+packages; older `tasks.md` files that contain them remain valid.
 
 When the frozen contract contains a conflict or cannot supply one of those
 mappings, Task blocks. It reports the problem and returns it to
@@ -348,8 +352,9 @@ coverage, dependency, independence, or technology-neutrality problems to
 
 Makes the technical decisions Task intentionally leaves open, including the
 stack, architecture, libraries, file structure, interfaces, and implementation
-paths. It executes `tasks.md` in dependency order and runs the UAT scenarios
-mapped to those work packages.
+paths. It executes `tasks.md` in dependency order. It owns the automated tests:
+it writes them first, wires them into the project's standard test entry, and
+makes them run without an Agent session.
 
 Before executing tasks, it reads checklist checkbox state as a gate. Checklist markers are read-only for this command: `sdd-implement` counts checked and unchecked items and asks before proceeding when any are unchecked, but it must not change checklist markers. For custom checklists, checked items mean reviewer approval of requirements quality, not completed implementation work.
 
@@ -362,17 +367,17 @@ sdd-implement
 For a large feature, work in stages to avoid overwhelming the agent's context — scope each run with an argument, validate the result, then continue:
 
 ```text
-sdd-implement Implement work packages T001-T005, including their mapped UAT scenarios, and stop.
+sdd-implement Implement work packages T001-T005, with their automated tests, and stop.
 ```
 
-For every UAT scenario it executes, Implement leaves expectation-only
-`uat.md` byte-for-byte unchanged and emits a separate version-bound `EVD-###`
-`UAT_EXECUTION` record recording `product_version`, `contract_ref` digests,
-`execution_status` (`PASSED` / `FAILED` / `NOT_RUN` / `UNVERIFIABLE`), and
-`actual_result` summary/artifacts. It preserves all `User / Role`,
+A work package is complete only when its covering tests were discovered and
+passed on the current build from the standard test entry. The native test
+output is the record, and Implement leaves expectation-only `uat.md`
+byte-for-byte unchanged. Implement preserves all `User / Role`,
 `Preconditions`, `User Actions`, `Expected Result`, requirement and prototype
-references, and UAT identifiers untouched. Mark its `[UAT]` task complete only
-for a verified `PASSED` live execution. Do not use implementation discoveries
+references, and UAT identifiers untouched. A legacy `[UAT]` task is checked off
+only when every objective condition it covers has a passing current-build
+result. Do not use implementation discoveries
 to silently rewrite the frozen contract. If the implementation shows that the
 intended behavior must change, return cleanly to Specify or Clarify and then
 regenerate dependent tasks.
@@ -398,10 +403,14 @@ An unchecked task whose completion condition already covers the gap is reused;
 the command leaves `tasks.md` unchanged and reports that task ID. A checked task
 that is contradicted by current evidence does require a new corrective task.
 
-UAT remains a separate execution concern. Every `UAT-*` keeps exactly one
-`[UAT]` task. For a `PENDING`, `FAIL`, or `BLOCKED` result, Converge may append
-the `[BUILD]` remediation needed by the underlying implementation defect, but it
-must reuse and rerun the original `[UAT]` task rather than create another one.
+Verification is audited per objective condition. Converge treats a missing case
+at the required layer, a missing boundary or side-effect assertion, an
+Agent-dependent test, a test the standard entry did not discover or that was
+skipped, a failed or stale result, and a failed deliverable check as remaining
+work. It never appends a `[UAT]` task: a verification gap becomes a
+verification-enabling `[BUILD]` remediation, and a legacy `[UAT]` task may be
+reused. Valid results are reused; only affected layers and their downstream
+results are rechecked.
 
 ```text
 sdd-converge
@@ -410,7 +419,7 @@ sdd-converge
 The possible outcomes are:
 
 - `tasks_appended`: new corrective `[BUILD]` tasks were appended; return them to
-  Implement and rerun the mapped UAT tasks afterward.
+  Implement and rerun the affected verification afterward.
 - `existing_tasks_pending`: current tasks already cover the gaps; no file was
   changed, and Implement should execute or rerun the reported task IDs.
 - `converged`: implementation satisfies the frozen contract, Constitution

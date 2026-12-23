@@ -60,7 +60,7 @@ The following capability set is part of Core and must be preserved:
 | `checklist` | Generate requirements-quality review checks. |
 | `tasks` | Derive traceable work packages from the frozen contract. |
 | `analyze` | Check contract, task, and project consistency. |
-| `implement` | Execute work packages and UAT, recording evidence. |
+| `implement` | Execute work packages, own the automated tests, and record verification results. |
 | `converge` | Detect and resolve remaining contract-aligned work. |
 
 The implementation must also preserve everything required by these
@@ -206,6 +206,54 @@ the clean state, the effective phase, broken Markdown links and remaining
 references to retired items. Cleanup excludes the Align-only DSL corpus
 `.sdd/memory/domain.md` before reading files but scans other project memory.
 
+## Layered verification and delivery exit contract
+
+This Skill-level and workflow amendment applies to Constitution, Tasks, Analyze,
+Implement, Converge, the constitution and tasks templates, the Deliver workflow,
+`scenario-state.schema.json` and `check-state`. It supersedes "Tests are OPTIONAL
+except for UAT", the one-`[UAT]`-task-per-`UAT-*` rule, Implement's execution of
+UAT scenarios, and the Deliver steps `rehearse-uat` and `remediate-rehearse`.
+Deliver stops at `READY_FOR_ACCEPTANCE`; the independent Accept scenario owns the
+human UAT.
+
+Agents develop and maintain the automated tests. The test program executes and
+judges them. Every required unit and automated integration test runs from the
+project's standard test entry without an Agent session. An Agent may launch runs,
+analyze reports and diagnose failures, but a test that needs an Agent to operate,
+decide the next step or judge the result is unfinished and blocks the exit.
+
+| Layer | Must cover | Exit condition |
+| --- | --- | --- |
+| Unit | Module business rules, state changes, normal and error branches, boundary input, recovery, affected existing behavior | Every applicable case of the owning BUILD passes. UI BUILDs also pass real rendered verification against the prototype |
+| Automated integration | Cross-module, cross-process and real-resource chains, success plus applicable failure and recovery paths, results, related state, persistence and forbidden side effects | Participating BUILDs exit first, then every applicable case passes with its key results and side effects asserted |
+| Deliverable | The actual build starts in the declared acceptance environment with its resources, configuration, roles and safe samples and reaches the agreed entry | Usable as documented. Valid integration results for the same build, environment and entry are reused |
+| Deliver | Converge compares the frozen contract, implementation, cases and actual results | Objective conditions covered, current build passes every applicable test, deliverable runs, deviations are zero |
+
+Rules:
+
+- Constitution carries the verification obligations. Tasks turns them into
+  `Done when` conditions and `## Verification Coverage` rows (condition, source,
+  OBJECTIVE or HUMAN kind, layer, responsible BUILD). One UAT may contain both
+  kinds; objective conditions are never handed to the human, and passing tests
+  never replace a human decision. No test task type exists and new lists contain
+  no `[UAT]` task. Legacy `[UAT]` tasks stay valid and are satisfied by passing
+  results rather than manual rehearsal.
+- Implement writes tests first, owns test data and standard-entry wiring, covers the
+  real collaboration boundaries a BUILD names, and verifies UI on the real product.
+  Converge audits boundary coverage, business and side-effect assertions,
+  discovery by the standard entry, agent-independence and the actual results on
+  the current build. Analyze checks that obligations exist.
+- Results are bound to the target build and reused. After a change only missing,
+  invalidated or failed tests and their downstream checks rerun. A blocked
+  environment leaves the verification unverified.
+- The evidence is the native output of the test program or CI. No separate proof
+  document is required. `check-state` accepts `READY_FOR_ACCEPTANCE` only when the
+  state binds `product_version`, the contract revision and scope, lists the
+  `required_verifications` per condition and layer, and cites passing JUnit XML
+  `test_reports` (digest-checked, no DOCTYPE) or reproducible `EVD-###` records
+  for that build. It rejects missing, failed, skipped, conflicting, stale, wrong
+  version or unrelated results and a human decision other than `PENDING`.
+
 ## Acceptance triage contract
 
 Human acceptance can surface observations that do not match the reviewer's
@@ -230,7 +278,7 @@ The root cause names its origin: specification gap, task planning gap,
 implementation error or false UAT evidence. One human gate reviews the
 classification, root causes and proposed fixes together. After approval,
 Converge appends corrective `[BUILD]` work that cites each finding and reuses
-existing `[UAT]` tasks. Implement executes it within the analyzed scope and
+existing verification obligations (legacy `[UAT]` tasks stay valid). Implement executes it within the analyzed scope and
 stops when the root cause proves wrong. Verification exercises each original
 reproduction. It reports `verified` only when that reproduction now passes,
 and the existing regression checks still pass.
@@ -390,7 +438,8 @@ Frozen:
   gap resolution activating only when `implement` reports an incomplete domain
   outcome;
 - every domain obligation in the eight command templates, subject to the
-  research task, prototype delivery, delivery phase and cleanup, and
+  research task, prototype delivery, delivery phase and cleanup, layered
+  verification, and
   centralized orchestration contracts above and the removable blocks listed
   below;
 - the `spec.md`, `prototype.html`, `quickstart.md`, `tasks.md`, constitution,

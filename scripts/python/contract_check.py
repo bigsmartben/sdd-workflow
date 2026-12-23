@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
@@ -133,6 +134,10 @@ TEST_LIFECYCLE_STATES = frozenset(
     {"EXPERIMENTAL", "PROMOTED", "DEPRECATED", "RETIRED", "DISCARDED"}
 )
 CI_TIERS = frozenset({"routine_ci", "nightly_ci", "manual_release"})
+OBJECTIVE_LAYERS = frozenset({"UNIT", "INTEGRATION", "DELIVERABLE"})
+VERIFICATION_LAYERS = OBJECTIVE_LAYERS | {"HUMAN_JUDGMENT"}
+JUNIT_MAX_BYTES = 20 * 1024 * 1024
+_COVERAGE_REQUIRED_REF_RE = re.compile(r"^(?:FR-[0-9]{3,}|UAT-[0-9]{3,}|proto:\S+)$")
 
 _MARKDOWN_UAT_HEADING_RE = re.compile(r"^###\s+(UAT-[0-9]{3,})\b")
 _MARKDOWN_FIELD_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<name>[^*]+)\*\*\s*:\s*(?P<value>.*?)\s*$")
@@ -1550,6 +1555,269 @@ def _has_bound_refactor_evidence(
     return {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} <= passed_kinds
 
 
+class UnsafeTestReport(ContractIOError):
+    """Raised for a test report that must never be parsed (entity declarations, oversize)."""
+
+
+def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
+    """Return the statuses (PASSED/FAILED/SKIPPED) found per test id in a JUnit XML report."""
+    if len(raw) > JUNIT_MAX_BYTES:
+        raise UnsafeTestReport(f"Test report exceeds {JUNIT_MAX_BYTES} bytes.")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ContractIOError(f"Test report is not UTF-8: {exc}") from exc
+    lowered = text.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        raise UnsafeTestReport("Test report must not declare a DOCTYPE or entities.")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ContractIOError(f"Test report is not well-formed XML: {exc}") from exc
+    results: dict[str, set[str]] = {}
+    for case in root.iter("testcase"):
+        name = case.get("name")
+        if not name:
+            continue
+        classname = case.get("classname") or ""
+        test_id = f"{classname}::{name}" if classname else name
+        tags = {child.tag for child in case}
+        if tags & {"failure", "error"}:
+            status = "FAILED"
+        elif "skipped" in tags:
+            status = "SKIPPED"
+        else:
+            status = "PASSED"
+        results.setdefault(test_id, set()).add(status)
+    return results
+
+
+def _load_test_reports(
+    project_root: Path,
+    reports: Any,
+    product_version: str | None,
+    revision: str | None,
+    violations: list[dict[str, str]],
+) -> dict[str, set[str]]:
+    """Validate recorded standard-entry test reports and merge their per-test statuses."""
+    results: dict[str, set[str]] = {}
+    if reports is None:
+        return results
+    if not isinstance(reports, list):
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "test_reports", "test_reports must be a list."))
+        return results
+    seen: set[str] = set()
+    for idx, report in enumerate(reports):
+        prefix = f"test_reports[{idx}]"
+        before = len(violations)
+        if not isinstance(report, dict):
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", prefix, "Test report entry must be an object."))
+            continue
+        report_id = report.get("report_id")
+        if not isinstance(report_id, str) or not report_id.strip() or report_id in seen:
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{prefix}.report_id", "report_id must be a unique non-empty string."))
+        else:
+            seen.add(report_id)
+        if report.get("format") != "junit-xml":
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{prefix}.format", "format must be 'junit-xml'."))
+        digest = report.get("digest")
+        if not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{prefix}.digest", "digest must be 'sha256:<64 lowercase hex>'."))
+        entrypoint = report.get("entrypoint")
+        if not isinstance(entrypoint, str) or not entrypoint.strip():
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", f"{prefix}.entrypoint", "entrypoint must name the project's standard test entry."))
+        if product_version is not None and report.get("product_version") != product_version:
+            violations.append(
+                _violation("VERSION_MISMATCH", f"{prefix}.product_version", f"Report is bound to {report.get('product_version')!r}, not target build {product_version!r}.")
+            )
+        if revision is not None and report.get("contract_revision") != revision:
+            violations.append(
+                _violation("WRONG_VERSION_REFERENCE", f"{prefix}.contract_revision", f"Report is bound to {report.get('contract_revision')!r}, not contract revision {revision!r}.")
+            )
+        if len(violations) > before:
+            continue
+        try:
+            target = checked_regular_file(project_root, report.get("path"))
+            raw = target.read_bytes()
+        except (ContractIOError, OSError) as exc:
+            violations.append(_violation("INVALID_TEST_REPORT", f"{prefix}.path", f"Cannot read test report: {exc}"))
+            continue
+        if "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+            violations.append(_violation("STALE_TEST_REPORT", f"{prefix}.digest", f"Test report {report.get('path')!r} no longer matches its recorded digest."))
+            continue
+        try:
+            parsed = _parse_junit_report(raw)
+        except UnsafeTestReport as exc:
+            violations.append(_violation("UNSAFE_TEST_REPORT", f"{prefix}.path", str(exc)))
+            continue
+        except ContractIOError as exc:
+            violations.append(_violation("INVALID_TEST_REPORT", f"{prefix}.path", str(exc)))
+            continue
+        for test_id, statuses in parsed.items():
+            results.setdefault(test_id, set()).update(statuses)
+    return results
+
+
+def _check_ready_for_acceptance(
+    project_root: Path,
+    state_data: dict[str, Any],
+    domain_result: Any,
+    human_state: Any,
+    records_by_id: dict[str, dict[str, Any]],
+    violations: list[dict[str, str]],
+) -> None:
+    """Require every objective condition in scope to be verified by a passing result for this build."""
+
+    def bad(code: str, path: str, message: str) -> None:
+        violations.append(_violation(code, path, message))
+
+    if not isinstance(domain_result, dict):
+        return
+    product_version = state_data.get("product_version")
+    if not isinstance(product_version, str) or not product_version.strip():
+        bad("INVALID_VERIFICATION_SCHEMA", "product_version", "READY_FOR_ACCEPTANCE requires the target build product_version.")
+        product_version = None
+    scope = domain_result.get("scope")
+    contract_id = revision = None
+    included: list[str] = []
+    if (
+        isinstance(scope, dict)
+        and isinstance(scope.get("object_id"), str) and scope["object_id"].strip()
+        and isinstance(scope.get("contract_revision"), str) and REVISION_RE.fullmatch(scope["contract_revision"])
+        and isinstance(scope.get("included"), list) and scope["included"]
+        and all(isinstance(ref, str) and ref.strip() for ref in scope["included"])
+    ):
+        contract_id, revision, included = scope["object_id"], scope["contract_revision"], scope["included"]
+    else:
+        bad(
+            "INVALID_VERIFICATION_SCHEMA",
+            "domain_result.scope",
+            "READY_FOR_ACCEPTANCE requires scope.object_id, scope.contract_revision and a non-empty scope.included list.",
+        )
+    if human_state != "PENDING":
+        bad("HUMAN_DECISION_NOT_PENDING", "human_decision_state", "Deliver must leave the human decision PENDING.")
+
+    results = _load_test_reports(project_root, state_data.get("test_reports"), product_version, revision, violations)
+
+    items = domain_result.get("required_verifications")
+    if not isinstance(items, list) or not items:
+        bad("INVALID_VERIFICATION_SCHEMA", "domain_result.required_verifications", "required_verifications must be a non-empty list.")
+        return
+
+    passing: dict[str, set[str]] = {}
+    human_refs: set[str] = set()
+    for idx, item in enumerate(items):
+        prefix = f"domain_result.required_verifications[{idx}]"
+        if not isinstance(item, dict):
+            bad("INVALID_VERIFICATION_SCHEMA", prefix, "Verification item must be an object.")
+            continue
+        ref, layer = item.get("condition_ref"), item.get("layer")
+        tests, evidence_refs = item.get("tests", []), item.get("evidence_refs", [])
+        reason = item.get("not_applicable_reason")
+        shape_ok = (
+            isinstance(ref, str) and ref.strip()
+            and layer in VERIFICATION_LAYERS
+            and isinstance(tests, list) and all(isinstance(t, str) and t.strip() for t in tests)
+            and isinstance(evidence_refs, list) and all(isinstance(e, str) and EVIDENCE_RE.fullmatch(e) for e in evidence_refs)
+            and (reason is None or (isinstance(reason, str) and reason.strip()))
+        )
+        if not shape_ok:
+            bad("INVALID_VERIFICATION_SCHEMA", prefix, "Verification item needs condition_ref, a known layer, and well-formed tests/evidence_refs.")
+            continue
+        base = ref.split("/", 1)[0]
+        if layer == "HUMAN_JUDGMENT":
+            if tests or evidence_refs or reason is not None:
+                bad("INVALID_VERIFICATION_SCHEMA", prefix, "HUMAN_JUDGMENT items cannot carry automated verification.")
+            else:
+                human_refs.add(base)
+            continue
+        if reason is not None:
+            if layer != "INTEGRATION" or tests or evidence_refs:
+                bad("INVALID_VERIFICATION_SCHEMA", prefix, "not_applicable_reason is allowed only for an INTEGRATION item without tests or evidence.")
+            continue
+        if not tests and not evidence_refs:
+            bad("MISSING_REQUIRED_VERIFICATION", prefix, f"{layer} verification for {ref!r} names no test or result.")
+            continue
+
+        item_ok = True
+        for test_id in tests:
+            statuses = results.get(test_id)
+            if not statuses:
+                item_ok = False
+                bad("MISSING_REQUIRED_VERIFICATION", prefix, f"Test {test_id!r} for {ref!r} was not discovered or executed by the standard entry.")
+            elif {"PASSED", "FAILED"} <= statuses:
+                item_ok = False
+                bad("CONFLICTING_VERIFICATION_RESULTS", prefix, f"Test {test_id!r} both passed and failed in the recorded runs.")
+            elif "FAILED" in statuses:
+                item_ok = False
+                bad("REQUIRED_VERIFICATION_FAILED", prefix, f"Test {test_id!r} for {ref!r} failed.")
+            elif "PASSED" not in statuses:
+                item_ok = False
+                bad("REQUIRED_VERIFICATION_SKIPPED", prefix, f"Test {test_id!r} for {ref!r} was skipped and has no passing result.")
+        allowed_kinds = {"automated_test", "live_product_run"} if layer == "DELIVERABLE" else {"automated_test"}
+        for evidence_id in evidence_refs:
+            record = records_by_id.get(evidence_id)
+            if record is None:
+                item_ok = False
+                bad("MISSING_REQUIRED_VERIFICATION", prefix, f"Evidence {evidence_id!r} is not a valid record in this state.")
+                continue
+            if record.get("execution_status") != "PASSED":
+                item_ok = False
+                bad("REQUIRED_VERIFICATION_FAILED", prefix, f"Evidence {evidence_id!r} has status {record.get('execution_status')!r}.")
+                continue
+            subject = record.get("subject") if isinstance(record.get("subject"), dict) else {}
+            if base not in (subject.get("target_refs") or []):
+                item_ok = False
+                bad("MISSING_REQUIRED_VERIFICATION", prefix, f"Evidence {evidence_id!r} does not cover condition {base!r}.")
+                continue
+            binding = record.get("version_binding") if isinstance(record.get("version_binding"), dict) else {}
+            pv = binding.get("product_version")
+            cref = binding.get("contract_ref")
+            if product_version is not None and not (isinstance(pv, dict) and pv.get("version_id") == product_version):
+                item_ok = False
+                bad("VERSION_MISMATCH", prefix, f"Evidence {evidence_id!r} is not bound to target build {product_version!r}.")
+            if contract_id is not None and not (isinstance(cref, dict) and cref.get("contract_id") == contract_id):
+                item_ok = False
+                bad("CONTRACT_MISMATCH", prefix, f"Evidence {evidence_id!r} is not bound to contract {contract_id!r}.")
+            if revision is not None and not (isinstance(cref, dict) and cref.get("revision") == revision):
+                item_ok = False
+                bad("WRONG_VERSION_REFERENCE", prefix, f"Evidence {evidence_id!r} is not bound to contract revision {revision!r}.")
+            method = record.get("method") if isinstance(record.get("method"), dict) else {}
+            if method.get("reproducible") is not True or method.get("kind") not in allowed_kinds:
+                item_ok = False
+                bad(
+                    "AGENT_DEPENDENT_VERIFICATION",
+                    prefix,
+                    f"Evidence {evidence_id!r} is not an independently reproducible {'/'.join(sorted(allowed_kinds))} result.",
+                )
+        for record_id, record in records_by_id.items():
+            if record_id in evidence_refs or record.get("execution_status") != "FAILED":
+                continue
+            subject = record.get("subject") if isinstance(record.get("subject"), dict) else {}
+            binding = record.get("version_binding") if isinstance(record.get("version_binding"), dict) else {}
+            pv = binding.get("product_version")
+            if base in (subject.get("target_refs") or []) and isinstance(pv, dict) and pv.get("version_id") == product_version:
+                item_ok = False
+                bad("CONFLICTING_VERIFICATION_RESULTS", prefix, f"Evidence {record_id!r} failed for {base!r} on the same build.")
+        if item_ok:
+            passing.setdefault(base, set()).add(layer)
+
+    for idx, ref in enumerate(included):
+        covered = ref in passing
+        if _COVERAGE_REQUIRED_REF_RE.fullmatch(ref):
+            needs_objective = True
+        elif SC_RE.fullmatch(ref):
+            needs_objective = False
+            covered = covered or ref in human_refs
+        else:
+            continue
+        if not covered:
+            kind = "objective verification" if needs_objective else "verification"
+            bad("MISSING_REQUIRED_VERIFICATION", f"domain_result.scope.included[{idx}]", f"Scope item {ref!r} has no passing {kind}.")
+    if not any("DELIVERABLE" in layers for layers in passing.values()):
+        bad("MISSING_DELIVERABLE_VERIFICATION", "domain_result.required_verifications", "No passing DELIVERABLE verification shows the actual build runs in the acceptance environment.")
+
+
 def check_state(project_root: Path, state_data: Any, *, verify_files: bool = True) -> dict[str, Any]:
     violations: list[dict[str, str]] = []
     if not isinstance(state_data, dict):
@@ -1594,6 +1862,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
 
     falsified_experiments = 0
     passed_by_id: dict[str, dict[str, Any]] = {}
+    valid_by_id: dict[str, dict[str, Any]] = {}
     for idx, ev in enumerate(evidence_records):
         ev_res = check_evidence(project_root, ev, verify_files=verify_files)
         ev_status = ev.get("execution_status") if isinstance(ev, dict) else None
@@ -1602,6 +1871,7 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
             for v in ev_res["violations"]:
                 violations.append(_violation(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"]))
         else:
+            valid_by_id[ev["evidence_id"]] = ev
             if ev_status == "PASSED":
                 passed_by_id[ev["evidence_id"]] = ev
             elif ev_status == "FALSIFIED" and ev_kind == "EXPERIMENT_RUN":
@@ -1612,10 +1882,13 @@ def check_state(project_root: Path, state_data: Any, *, verify_files: bool = Tru
             _violation("UNEXECUTED_MASKED_AS_FALSIFIED", "domain_result.outcome", "INFEASIBLE requires executed falsification or verified constraint evidence, not NOT_RUN/UNVERIFIABLE.")
         )
 
-    if outcome in {"READY_FOR_ACCEPTANCE", "VERIFIED"} and not passed_by_id:
+    if outcome == "VERIFIED" and not passed_by_id:
         violations.append(
             _violation("INSUFFICIENT_VERIFICATION_EVIDENCE", "domain_result.outcome", f"{outcome!r} requires at least one passing, non-stale evidence record.")
         )
+
+    if outcome == "READY_FOR_ACCEPTANCE":
+        _check_ready_for_acceptance(project_root, state_data, domain_result, human_state, valid_by_id, violations)
 
     human_decision = state_data.get("human_decision")
     if outcome == "ACCEPTED":
@@ -2062,7 +2335,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--check-promotion", action="store_true")
     p_ev.add_argument("--no-verify-files", action="store_true")
 
-    p_state = subparsers.add_parser("check-state", help="Validate 3D state combinations, findings, and unknown side effects.")
+    p_state = subparsers.add_parser("check-state", help="Validate 3D state combinations, findings, unknown side effects, and the READY_FOR_ACCEPTANCE verification exit.")
     add_common(p_state)
     p_state.add_argument("--state", required=True, help="State payload JSON path")
     p_state.add_argument("--verify-files", action="store_true", default=True, help="Verify live evidence and decision digests (enabled by default)")

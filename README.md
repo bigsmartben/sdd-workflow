@@ -35,7 +35,7 @@ expectation-only uat.md for review without starting development yet.
 
 During review, approve (`CONTRACT_APPROVED`) or request changes. Once approved,
 invoke `sdd-wf-deliver` to authorize delivery and execute `sdd-tasks`,
-`sdd-implement`, live UAT rehearsal, and `sdd-converge`.
+`sdd-implement`, the deliverable check, and `sdd-converge`.
 
 ## Pick a Skill by situation
 

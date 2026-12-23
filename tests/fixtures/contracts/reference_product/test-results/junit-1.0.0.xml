@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="5" errors="0" failures="0" skipped="0">
+    <testcase classname="tests.unit.test_retry" name="test_retry_presents_only_wrong_items" time="0.001"/>
+    <testcase classname="tests.unit.test_retry" name="test_original_score_unchanged" time="0.001"/>
+    <testcase classname="tests.unit.test_retry" name="test_retry_entry_hidden_when_all_correct" time="0.001"/>
+    <testcase classname="tests.integration.test_retry_flow" name="test_retry_flow_end_to_end" time="0.010"/>
+    <testcase classname="tests.integration.test_retry_flow" name="test_retry_resubmit_after_lost_response_is_idempotent" time="0.010"/>
+  </testsuite>
+</testsuites>

@@ -263,7 +263,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert "Proceed despite unchecked checklist items?" in final_approval["request"]["args"]
     assert "Use the alternate boundary?" in final_approval["request"]["args"]
     complete_req("sdd-implement", "--evidence", evidence.name, "--result", '{"outcome":"COMPLETE"}')
-    complete_req("rehearse-uat", "--evidence", evidence.name, "--result", '{"outcome":"REHEARSED"}')
+    complete_req("verify-deliverable", "--evidence", evidence.name, "--result", '{"outcome":"DELIVERABLE_READY"}')
     complete_req("sdd-converge", "--evidence", evidence.name, "--result", '{"outcome":"CONVERGED"}')
     assert complete_req(
         "handoff-acceptance", "--evidence", evidence.name,

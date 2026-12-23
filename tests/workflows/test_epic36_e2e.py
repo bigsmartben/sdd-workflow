@@ -115,10 +115,10 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     deliver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     deliver.reply("tasks", result={"outcome": "TASKS_READY"})
     deliver.reply("implement", result={"outcome": "COMPLETE"})
-    deliver.reply("rehearse-uat", result={"outcome": "DEVIATIONS_FOUND"})
+    deliver.reply("verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     deliver.reply("converge", result={"outcome": "TASKS_APPENDED", "gap_fingerprint": "missing:全对时隐藏入口"})
     deliver.reply("remediate-implement", result={"outcome": "COMPLETE"})
-    deliver.reply("remediate-rehearse", result={"outcome": "REHEARSED"})
+    deliver.reply("remediate-verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
     deliver.reply("recheck-converge", result={"outcome": "CONVERGED"})
     assert deliver.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
     assert "sdd-specify" not in deliver.dispatched_skills()

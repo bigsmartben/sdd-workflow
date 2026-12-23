@@ -1,5 +1,5 @@
 ---
-description: Implement the task work package, own the technical approach, and execute UAT
+description: Implement the task work package, own the technical approach and the automated tests, and verify delivery
 script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks
 ---
 
@@ -20,11 +20,14 @@ Select the invocation scope from `$ARGUMENTS` before executing any task:
   session-recovery pointers in `tasks.md`. Announce and
   include only its necessary transitive `[RESEARCH]` prerequisites, including
   incremental additions. Never override explicit exclusions or permissions.
-  Within this expansion never auto-select a BUILD or UAT. An incomplete
+  Within this expansion never auto-select a BUILD or UAT (including a legacy
+  `[UAT]` task). An incomplete
   excluded prerequisite blocks its dependents, as does any unfinished
   BUILD or UAT outside the original selection.
-- A user-selected build scope does not implicitly execute its mapped UAT unless
-  the user includes that UAT or requests the mapped acceptance scenarios.
+- A selected BUILD carries its own verification: the covering automated tests,
+  and the Verification Coverage rows it is responsible for, are part of that
+  BUILD. A legacy `[UAT]` task is executed only when the user includes it or
+  requests the mapped acceptance scenarios.
 - Leave out-of-scope tasks and their UAT entries unchanged.
 
 ## Approved Refactor Work Package
@@ -225,40 +228,63 @@ or `COMPLETE` for the completed selection once its checks pass.
    - **Diagnose defects**: Before changing production code, reproduce the
      failure when feasible and use observations to test the suspected cause.
      Distinguish confirmed causes from hypotheses in the reported evidence.
-   - **Tests before code**: When the task requests deterministic evidence or
-     the selected approach requires it, create the test first and observe the
-     expected failure for new or corrected behavior. For a defect, add or
-     reuse a regression test, confirm it fails for the reported reason, then
-     rerun it after the fix and verify it passes. If reproduction or automation
-     is infeasible, report the limitation and available alternative evidence.
-     Keep work unchecked when required evidence is missing.
+   - **Tests before code (mandatory)**: Verification is required even when the
+     task does not ask for tests. For new or changed deterministic behavior,
+     write the test first and observe it fail because the target behavior is
+     missing, then implement, refactor, and keep it passing. For a defect, add
+     or reuse a regression test at the lowest layer that stably captures the root
+     cause, confirm it fails for the reported reason, then rerun it after the fix
+     and verify it passes. A pure refactor proves behavior is unchanged before and
+     after. If automation is infeasible, keep the work unchecked and report the
+     gap and available alternative; never hand an objective condition to the
+     human.
+   - **Own the automated test assets**: Design, reuse, and maintain the tests and
+     the data preparation they need. Wire them into the project's standard test
+     discovery and entry, and into CI or delivery checks per project policy.
+     Tests prepare their own data, drive the product, assert results, related
+     state, persistence, and forbidden side effects, clean up, and report a
+     machine-readable pass or fail without an Agent session. You may launch runs,
+     analyze reports and diagnose failures. Repeat runs from the same initial
+     conditions must give the same verdict without polluting each other. Choose
+     the means; the standard entry's output is the record.
+   - **Cover real collaboration boundaries**: Cover the boundaries each BUILD
+     names in its `Done when`, including actual failure and recovery risks
+     (concurrency, retry after a lost response, duplicate submission, permission
+     denial, partial failure, restart). A test double or a driver that bypasses a
+     boundary proves only the parts that actually run.
+   - **UI**: Verify a UI BUILD on the real rendered product against the prototype
+     anchors (layout, styling, interaction states) and fix deviations before
+     completion. Non-UI work needs no screenshots.
+   - **Reuse results**: Results are bound to the target build. Keep those still
+     valid. After a change rerun only missing, invalidated, or failed tests and
+     their downstream checks. Never pick one passing run to hide a failure. A
+     blocked environment leaves the verification unverified until it actually
+     passes.
    - **Preserve behavior during refactoring**: Establish a baseline for
      affected observable contracts before editing. Add characterization tests
      where needed. Run the same checks afterward and investigate differences
      against the frozen contract. Checks for unchanged behavior should pass
      both before and after the refactor.
    - **Deliver `[BUILD]` tasks**: Implement the exact requirement/prototype/SC
-     contract and preserve source identifiers in progress/evidence.
-   - **Execute `[UAT]` tasks**:
+     contract and preserve source identifiers in progress and results. Mark a
+     `[BUILD]` complete only when its `Done when` holds, its covering automated
+     tests exist, were discovered by the standard entry, and passed on the current
+     build, and its UI verification (if any) shows no deviation.
+   - **Legacy `[UAT]` tasks** (present only in older `tasks.md` files):
      - Locate the exact `UAT-*` in `uat.md` and treat `uat.md` as strictly read-only.
-     - Execute its preconditions, ordered actions, and observable checks
-       against the real built product in the target environment (never
-       substitute prototypes or mock screenshots).
-     - Record execution outcomes in a separate version-bound `EVD-###`
-       (`UAT_EXECUTION`) evidence record bound to contract revision, product
-       version, environment, sample inputs, `execution_status` (`PASSED`,
-       `FAILED`, `NOT_RUN`, or `UNVERIFIABLE`), `actual_result`, and deviations.
+     - Satisfy its objective Pass Criteria through automated tests plus the
+       deliverable check; do not rehearse the scenario by hand. Subjective-judgment
+       cues stay for human acceptance.
      - Never write `Status`, `Actual Result`, `Evidence`, `Deviation`, or
        human signoffs into `uat.md`, and leave every baseline field verbatim.
      - Never change a frozen expectation to make a failing implementation pass.
      - Do not treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE` (blocked
-       environment/data) as task completion.
-     - Mark the `[UAT]` task complete only when a current-version `EVD-###`
-       record establishes conclusive `PASSED` status; leave failed/blocked work
-       unchecked and report the exact blocker or missing environment/data.
-     - Leave any subjective-judgment cues flagged for human acceptance rather
-       than claiming human signoff.
-     - When the evidence indicates a defect or conflict in the frozen
+       environment/data) as task completion. Leave failed/blocked work unchecked
+       and report the exact blocker or missing environment/data.
+     - Check the task off only when every objective condition it covers has a
+       passing current-build result. A separate `EVD-###` record is optional and
+       only for what native test output cannot show.
+     - When the results indicate a defect or conflict in the frozen
        requirement, prototype, or UAT expectation rather than in the
        implementation, stop the affected work and report the contract conflict
        to `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__` before
@@ -271,7 +297,7 @@ or `COMPLETE` for the completed selection once its checks pass.
      transitively depend on it (leaving them unchecked and reporting the
      upstream blocker), and continue executing remaining selected tasks whose
      dependencies are satisfied
-   - Do not convert a selected task's failure, UAT `FAILED`, or
+   - Do not convert a selected task's failure, a failed required test, or a
      `NOT_RUN`/`UNVERIFIABLE` block into completion or a checked task
    - Provide clear error messages with context for debugging
    - Explain missing prerequisites, missing environment/data, or evidence gaps
@@ -284,8 +310,9 @@ or `COMPLETE` for the completed selection once its checks pass.
      evidence and unrelated edits. Correct in-scope issues, rerun affected
      checks and report unresolved findings or verification limits.
    - A scoped run is complete only when every selected task satisfies its
-     `Done when` condition; every selected `[UAT]` task must have a conclusive
-     current-version `EVD-###` `PASSED` record.
+     `Done when` condition; every required automated test it names was
+     discovered and passed from the project's standard test entry on the current
+     build.
    - If selected work is incomplete, failed, or blocked, report the invocation
      as `PARTIAL` or `BLOCKED` (or `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, or
      `NEEDS_DECISION` when paused on an explicit prerequisite, research task,
@@ -294,9 +321,10 @@ or `COMPLETE` for the completed selection once its checks pass.
      unchanged.
    - Check that implemented features match `spec.md`, the required UI contract
      (if applicable), and the frozen UAT expectations in `uat.md`.
-   - Validate that tests pass and coverage meets requirements.
-   - Confirm every executed UAT has a current-version `EVD-###` outcome record
-     without mutating `uat.md`.
+   - Run the affected tests through the project's standard entry, confirm every
+     required test was discovered, executed, and passed (not filtered, skipped, or
+     zero executed), and record the entry, target build, and native report paths.
+   - Confirm no required test depends on an Agent for operation or judgment.
 
 Note: This command assumes a complete task breakdown exists in `tasks.md`
 (owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.md` is missing or
@@ -364,7 +392,7 @@ selection from `$ARGUMENTS`, revalidate `tasks.md`, and recheck saved snapshots.
    instead of repeating the same gap.
 5. **Preserve delivery truth**: Report added research IDs separately from the
    original scope, reused evidence, decisions, and blockers. Do not claim
-   delivery or UAT success from research alone.
+   delivery or verification success from research alone.
 
 ## Domain Result Contract
 
@@ -373,8 +401,9 @@ regardless of caller; never branch on caller identity, start or advance a
 workflow run, or emit routing fields (`next_skill`, `next_command`,
 `next_step`, `dispatch`, `invoke`, `target_skill`):
 
-- `COMPLETE`: every selected task satisfies its `Done when` condition and every
-  selected `[UAT]` task recorded `PASS`.
+- `COMPLETE`: every selected task satisfies its `Done when` condition and its
+  required automated tests passed on the current build (`test_results`: the
+  standard entry, target build, and native report paths).
 - `NEEDS_PREREQUISITES`: one or more selected tasks require incremental
   `[RESEARCH]` task additions or `Depends:` edge updates in `tasks.md`
   (`original_selection`, `completed_tasks`, `affected_tasks`, `questions`,
@@ -404,7 +433,7 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
 Report the selected scope and final domain outcome (`COMPLETE`,
 `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `SCOPE_EXCEEDED`,
 `PHASE_COMPLETED`, `PARTIAL`, or `BLOCKED`), completed and remaining selected tasks, untouched out-of-scope
-work, UAT results, evidence, deviations, and any required contract revision in
+work, test results, evidence, deviations, and any required contract revision in
 `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
 
 ## Done When
@@ -413,7 +442,8 @@ work, UAT results, evidence, deviations, and any required contract revision in
 - [ ] Every completed selected task marked `[X]`; failed or blocked selected
       tasks remain unchecked; out-of-scope task state remains unchanged
 - [ ] A scoped run is reported `COMPLETE` only when every selected task satisfies
-      its completion condition and every selected UAT passes
+      its completion condition and every required automated test passes on the
+      current build
 - [ ] Implementation validated against the frozen Specify contract and task completion conditions
-- [ ] Every executed UAT has a recorded result; only passing UAT tasks are marked complete
+- [ ] Every required test runs from the standard entry without an Agent session
 - [ ] Structured domain outcome and completion summary reported without cross-Skill routing directives
