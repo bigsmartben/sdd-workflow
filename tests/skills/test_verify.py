@@ -21,6 +21,8 @@ spec.loader.exec_module(verify)
 def lab(tmp_path):
     with FileHelper(tmp_path) as files:
         files.mkdir(".sdd/workflows/runs/r1", parents=True)
+        files.mkdir(".sdd/contracts", parents=True)
+        files.write_bytes(".sdd/contracts/roles.json", (ROOT / "contracts" / "roles.json").read_bytes())
         files.write_text(".sdd/core.json", '{"source":"pin"}')
         files.write_text("config", "reviewed")
         yield files
@@ -225,3 +227,9 @@ def test_unsupported_and_corrupt_trace_do_not_pass(lab):
     assert report["capabilities"]["HC-001"]["status"] == "failed"
     assert report["capabilities"]["HC-005"]["status"] == "unsupported"
     assert not report["enabled"]
+
+
+def test_missing_project_roles_json_fails_explicitly(lab):
+    (lab.root / ".sdd/contracts/roles.json").unlink()
+    with pytest.raises(ValueError, match="roles\\.json"):
+        verify._expected_operation_and_role(lab, "specify")

@@ -68,7 +68,7 @@
           "delivery_acceptance_records.refactor_packages",
           "delivery_acceptance_records.bug_packages",
           "delivery_acceptance_records.acceptance_findings",
-          "delivery_acceptance_records.evidence_records"
+          "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
         ]
       },
       "boundaries": [
@@ -106,7 +106,7 @@
         ],
         "writes": [
           "governance.constitution",
-          "governance.agents_entrypoint",
+          "governance.agents_entrypoint.governance_content",
           "governance.architecture_assets"
         ]
       },
@@ -144,7 +144,7 @@
         ],
         "writes": [
           "delivery_acceptance_records.tasks.task_graph",
-          "delivery_acceptance_records.tasks.research_evidence_table"
+          "delivery_acceptance_records.tasks.research_evidence_planning"
         ]
       },
       "boundaries": [
@@ -184,8 +184,8 @@
           "test_assets.formal_tests",
           "test_assets.explore_experiments",
           "delivery_acceptance_records.tasks.checkboxes",
-          "delivery_acceptance_records.tasks.research_evidence_table",
-          "delivery_acceptance_records.evidence_records",
+          "delivery_acceptance_records.tasks.research_evidence_verified",
+          "delivery_acceptance_records.evidence_records.implement_self_check",
           "delivery_acceptance_records.acceptance_findings.repair_verification_links"
         ]
       },
@@ -250,7 +250,7 @@
       ],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
+          "governance.constitution.delivery_phase",
           "governance.agents_entrypoint",
           "governance.architecture_assets",
           "governance.core_contracts",
@@ -297,7 +297,24 @@
             "delivery_acceptance_records.evidence_records",
             "delivery_acceptance_records.human_decision"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "SPECIFY",
+            "ARCHITECTURE",
+            "RESEARCH",
+            "REFACTOR",
+            "DELIVER",
+            "ACCEPT",
+            "BUG",
+            "AUDIT",
+            "ALIGN",
+            "CLEANUP",
+            "NEEDS_CLARIFICATION",
+            "VERSION_MISMATCH",
+            "DEFERRED",
+            "PAUSED",
+            "BLOCKED"
+          ]
         },
         "AUTHOR": {
           "description": "Create, revise, or baseline unified requirement specification drafts, applicable interactive prototypes, expectation-only UAT, and built-in author self-checks.",
@@ -316,6 +333,11 @@
             "requirement_contract.prototype",
             "requirement_contract.uat_expectation",
             "requirement_contract.checklists.author_self_check"
+          ],
+          "outcomes": [
+            "DRAFT_READY",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         }
       }
@@ -337,6 +359,11 @@
           ],
           "writes": [
             "governance.domain_corpus"
+          ],
+          "outcomes": [
+            "ALIGNED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         }
       }
@@ -361,6 +388,11 @@
           "writes": [
             "requirement_contract.spec",
             "requirement_contract.checklists.author_self_check"
+          ],
+          "outcomes": [
+            "CLARIFIED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         }
       }
@@ -385,6 +417,16 @@
           "writes": [
             "test_assets.research_evidence",
             "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "UNRESOLVED",
+            "BLOCKED"
           ]
         },
         "EVALUATE": {
@@ -399,6 +441,15 @@
           ],
           "writes": [
             "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "BLOCKED"
           ]
         },
         "ARCHIVE": {
@@ -412,6 +463,13 @@
           ],
           "writes": [
             "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "BLOCKED"
           ]
         }
       }
@@ -438,7 +496,13 @@
           "writes": [
             "delivery_acceptance_records.acceptance_findings",
             "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records"
+            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+          ],
+          "outcomes": [
+            "FIX_REQUIRED",
+            "NO_FIX_REQUIRED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         }
       }
@@ -463,7 +527,14 @@
           ],
           "writes": [
             "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.evidence_records"
+            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+          ],
+          "outcomes": [
+            "WORK_PACKAGE_READY",
+            "ALREADY_SATISFIED",
+            "NEEDS_CLARIFICATION",
+            "BASELINE_INSUFFICIENT",
+            "BLOCKED"
           ]
         }
       }
@@ -473,7 +544,7 @@
       "role": "sdd-architect",
       "command_path": ".sdd/commands/constitution.md",
       "explicit_only": false,
-      "default_mode": "APPLY",
+      "default_mode": "PROPOSE",
       "modes": {
         "PROPOSE": {
           "description": "Read-only candidate governance impact analysis and proposed principle/boundary/phase amendment without writing constitution.md.",
@@ -484,7 +555,15 @@
             "test_assets.research_evidence",
             "requirement_contract"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "PROPOSAL_READY",
+            "UNCHANGED",
+            "NEEDS_EVIDENCE",
+            "NEEDS_CLARIFICATION",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
         },
         "APPLY": {
           "description": "Apply ratified principles, system boundaries, delivery phase, and quality constraints to .sdd/memory/constitution.md bound to human GOVERNANCE_DECISION.",
@@ -498,7 +577,13 @@
           "writes": [
             "governance.constitution"
           ],
-          "requires_human_decision": "GOVERNANCE_DECISION"
+          "requires_human_decision": "GOVERNANCE_DECISION",
+          "outcomes": [
+            "RATIFIED",
+            "UNCHANGED",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
         }
       }
     },
@@ -520,7 +605,15 @@
             "test_assets",
             "delivery_acceptance_records.refactor_packages"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "PROPOSAL_READY",
+            "NO_ARCHITECTURAL_CHANGE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_CLARIFICATION",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
         },
         "APPLY": {
           "description": "Post-approval synchronization of authoritative governance content in AGENTS.md, user-case.md, blueprint.md, and linked models.",
@@ -532,10 +625,16 @@
             "delivery_acceptance_records.human_decision"
           ],
           "writes": [
-            "governance.agents_entrypoint",
+            "governance.agents_entrypoint.governance_content",
             "governance.architecture_assets"
           ],
-          "requires_human_decision": "GOVERNANCE_DECISION"
+          "requires_human_decision": "GOVERNANCE_DECISION",
+          "outcomes": [
+            "APPLIED",
+            "UNCHANGED",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
         }
       }
     },
@@ -561,7 +660,14 @@
           ],
           "writes": [
             "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_table"
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         },
         "REMEDIATE": {
@@ -576,7 +682,14 @@
           ],
           "writes": [
             "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_table"
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         },
         "PREREQUISITES": {
@@ -590,7 +703,14 @@
           ],
           "writes": [
             "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_table"
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
           ]
         }
       }
@@ -627,11 +747,22 @@
             "test_assets.formal_tests",
             "test_assets.explore_experiments",
             "delivery_acceptance_records.tasks.checkboxes",
-            "delivery_acceptance_records.tasks.research_evidence_table",
-            "delivery_acceptance_records.evidence_records",
+            "delivery_acceptance_records.tasks.research_evidence_verified",
+            "delivery_acceptance_records.evidence_records.implement_self_check",
             "delivery_acceptance_records.acceptance_findings.repair_verification_links"
           ],
-          "requires_non_empty_assignment": true
+          "requires_non_empty_assignment": true,
+          "outcomes": [
+            "COMPLETE",
+            "PHASE_COMPLETED",
+            "NEEDS_PREREQUISITES",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "SCOPE_EXCEEDED",
+            "CONTRACT_CONFLICT",
+            "PARTIAL",
+            "BLOCKED"
+          ]
         }
       }
     },
@@ -651,6 +782,10 @@
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"
+          ],
+          "outcomes": [
+            "CHECKLIST_READY",
+            "BLOCKED"
           ]
         },
         "RECORD_REVIEW": {
@@ -661,6 +796,10 @@
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"
+          ],
+          "outcomes": [
+            "REVIEW_RECORDED",
+            "BLOCKED"
           ]
         }
       }
@@ -682,7 +821,14 @@
             "delivery_acceptance_records.bug_packages",
             "test_assets.research_evidence"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "PASS",
+            "ISSUES_FOUND",
+            "CRITICAL_ISSUES",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
         },
         "TASK_REVIEW": {
           "description": "Strictly read-only post-planning audit of obligation traceability, task dependencies, gaps, and verification layers.",
@@ -697,7 +843,14 @@
             "test_assets",
             "product_implementation"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "PASS",
+            "ISSUES_FOUND",
+            "CRITICAL_ISSUES",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
         }
       }
     },
@@ -724,10 +877,21 @@
           ],
           "writes": [
             "delivery_acceptance_records.evidence_records.qa_verification"
+          ],
+          "outcomes": [
+            "DELIVERABLE_READY",
+            "REFACTOR_VERIFIED",
+            "PHASE_COMPLETED",
+            "DEVIATIONS_FOUND",
+            "REGRESSION_DETECTED",
+            "TARGET_NOT_MET",
+            "CONTRACT_CONFLICT",
+            "NEEDS_EVIDENCE",
+            "BLOCKED"
           ]
         },
         "AUDIT": {
-          "description": "Strictly read-only convergence audit and pre-task gap inventory (supports pre-delivery gap inventory without tasks.md); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, or CONTRACT_CONFLICT with zero writes.",
+          "description": "Strictly read-only convergence audit and pre-task gap inventory (supports pre-delivery gap inventory without tasks.md); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -740,7 +904,16 @@
             "product_implementation",
             "test_assets"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "CONVERGED",
+            "ALREADY_SATISFIED",
+            "GAPS_INVENTORIED",
+            "REMEDIATION_SPEC_READY",
+            "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
+            "BLOCKED"
+          ]
         }
       }
     },
@@ -754,22 +927,29 @@
         "PLAN": {
           "description": "Strictly read-only audit of clean Git state, committed HEAD, delivery phase, retired scope, and protected paths to produce a concrete deletion plan.",
           "reads": [
-            "governance.constitution",
+            "governance.constitution.delivery_phase",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "governance.core_contracts",
             "product_implementation",
             "requirement_contract",
             "test_assets",
             "delivery_acceptance_records"
           ],
-          "writes": []
+          "writes": [],
+          "outcomes": [
+            "PLAN_READY",
+            "NOTHING_TO_CLEAN",
+            "BLOCKED"
+          ]
         },
         "APPLY": {
-          "description": "Re-verify base_commit, clean tree, and human-confirmed deletion plan, delete only approved wholly retired items, and verify residue/references/regressions.",
+          "description": "Re-verify base_commit, clean tree, and human-confirmed deletion plan, delete only approved wholly retired items, and verify residue/references/regressions; returns CLEAN, PLAN_DRIFTED, or BLOCKED.",
           "reads": [
-            "governance.constitution",
+            "governance.constitution.delivery_phase",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "governance.core_contracts",
             "product_implementation",
             "requirement_contract",
             "test_assets",
@@ -780,7 +960,12 @@
             "requirement_contract",
             "test_assets"
           ],
-          "requires_human_decision": "CLEANUP_CONFIRMATION"
+          "requires_human_decision": "CLEANUP_CONFIRMATION",
+          "outcomes": [
+            "CLEAN",
+            "PLAN_DRIFTED",
+            "BLOCKED"
+          ]
         }
       }
     }

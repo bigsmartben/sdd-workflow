@@ -62,7 +62,7 @@ Owned exclusively by Role `sdd-architect`. Every invocation executes in one expl
 #### Mode `APPLY` (Post-Approval Synchronization)
 
 1. Verify that `$ARGUMENTS` binds an explicit human approval / `GOVERNANCE_DECISION` matching the approved candidate design, target scope, and live digests. If missing, mismatched, or stale, **STOP** without writing and return `NEEDS_DECISION` or `BLOCKED`.
-2. Apply only the approved changes across the affected authoritative assets (`AGENTS.md` governance content, `user-case.md`, `blueprint.md`, and linked models), keeping all four upper-tier assets (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) mutually consistent without contradicting ratified Constitution boundaries.
+2. Apply only the approved changes across the affected authoritative assets (`AGENTS.md` `governance_content` only — never `agents_managed_index` — plus `user-case.md`, `blueprint.md`, and linked models), keeping all four upper-tier assets (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) mutually consistent without contradicting ratified Constitution boundaries.
    - Leave `.sdd/memory/constitution.md` writes to `__SPECKIT_COMMAND_CONSTITUTION__` (`APPLY`).
    - Preserve unrelated human edits and `sdd-init` managed entry/index pointers in `AGENTS.md`.
 3. Verify consistency across the four upper-tier assets and re-run `{SCRIPT}` to report the updated governance baseline and modified asset digests.

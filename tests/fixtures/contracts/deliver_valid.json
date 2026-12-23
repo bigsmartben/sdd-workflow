@@ -19,7 +19,8 @@
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",
-      "field": "checkboxes"
+      "field": "checkboxes",
+      "has_assignment": true
     },
     {
       "actor": "speckit.implement",
@@ -27,7 +28,8 @@
       "mode": "EXECUTE",
       "path": "src/hanzi_practice/retry.py",
       "operation": "write",
-      "asset_category": "product_implementation"
+      "asset_category": "product_implementation",
+      "has_assignment": true
     }
   ],
   "state_ready_for_acceptance": {

@@ -31,7 +31,7 @@ steps:
     input:
       nested:
         items: ["a"]
-    outcomes: [DONE]
+    outcomes: [DRAFT_READY]
   - id: review
     type: gate
     message: "Approve?"
@@ -95,7 +95,7 @@ def test_record_mutation_does_not_corrupt_cached_yaml_source(tmp_path: Path) -> 
     first_after_cmd = engine.resume(
         first.run_id,
         outcome=handoff.build_outcome(
-            first_req["request_id"], "completed", result={"outcome": "DONE"}
+            first_req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
         ),
     )
     assert first_after_cmd.status is RunStatus.PAUSED
@@ -103,13 +103,13 @@ def test_record_mutation_does_not_corrupt_cached_yaml_source(tmp_path: Path) -> 
 
     second = engine.execute(defn, {"goal": "second"})
     assert second.step_results["ask"]["input"]["nested"]["items"] == ["a"]
-    assert second.step_results["ask"]["output"]["allowed_outcomes"] == ["DONE"]
+    assert second.step_results["ask"]["output"]["allowed_outcomes"] == ["DRAFT_READY"]
     second_req = handoff.pending_request(second)
     assert second_req is not None
     second_after_cmd = engine.resume(
         second.run_id,
         outcome=handoff.build_outcome(
-            second_req["request_id"], "completed", result={"outcome": "DONE"}
+            second_req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
         ),
     )
     assert second_after_cmd.step_results["review"]["output"]["options"] == [
@@ -237,7 +237,7 @@ def test_resume_validates_execution_tree_once(
     resumed = engine.resume(
         state.run_id,
         outcome=handoff.build_outcome(
-            req["request_id"], "completed", result={"outcome": "DONE"}
+            req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
         ),
     )
     assert resumed.status is RunStatus.PAUSED
@@ -274,7 +274,7 @@ def test_check_outcome_completed_walks_active_step_once(
     req = handoff.pending_request(state)
     assert req is not None
     outcome = handoff.build_outcome(
-        req["request_id"], "completed", result={"outcome": "DONE"}
+        req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
     )
 
     active_calls = 0

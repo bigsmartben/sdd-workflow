@@ -1415,6 +1415,7 @@ class WorkflowEngine:
                 allow_orphaned_running=(
                     assessment is not None and assessment.kind == "pending_request"
                 ),
+                project_root=self.project_root,
             )
         if state.status not in (RunStatus.PAUSED, RunStatus.FAILED, RunStatus.RUNNING):
             msg = f"Cannot resume run {run_id!r} with status {state.status.value!r}."

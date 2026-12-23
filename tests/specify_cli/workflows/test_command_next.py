@@ -48,7 +48,7 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         role_args.extend(["--role", request["role"]])
         if request.get("mode"):
             role_args.extend(["--mode", request["mode"]])
-        role_args.extend(["--role-evidence", f"harness:{request['role']}:{request['request_id']}"])
+        role_args.extend(["--role-evidence", f"harness:codex:{request['role']}:{request['request_id']}:sess-1"])
     result = _invoke(
         project_dir,
         [
@@ -84,6 +84,7 @@ def test_interrupted_harness_continues_from_next(project_dir):
             assert action["gate"]["options"] == [
                 "approve",
                 "approve-and-authorize",
+                "approve-partial",
                 "request-changes",
                 "defer",
                 "abandon",
@@ -115,13 +116,15 @@ def test_failed_run_reports_resume(project_dir):
             ["workflow", "run", str(SDD_WORKFLOW), "--input", "goal=x", "--json"],
         ).stdout
     )
-    _invoke(
+    res = _invoke(
         project_dir,
         [
             "workflow", "complete", run["run_id"], "--request",
-            run["request"]["request_id"], "--status", "failed", "--error", "nope",
+            run["request"]["request_id"], "--status", "failed",
+            "--role", "sdd-analyst", "--mode", "CLASSIFY", "--error", "nope",
         ],
     )
+    assert res.exit_code == 1 and "Status: failed" in res.output and "Error: nope" in res.output, res.output
     action = _next(project_dir, run["run_id"])
     assert action["type"] == "resume"
     assert "nope" in action["error"]

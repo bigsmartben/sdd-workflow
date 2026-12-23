@@ -89,7 +89,7 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
 2. **Treat checklists as read-only upstream context** (if `FEATURE_DIR/checklists/` exists):
    - Requirement quality checklists (`checklists/requirements.md` author self-check and QA review checklists from `__SPECKIT_COMMAND_CHECKLIST__`) are resolved and confirmed before engineering authorization in Stages 03–04.
    - Implementer (`sdd-implement`) reads checklists strictly read-only and **never** modifies checklist markers or interrupts the authorized engineering loop to ask humans for business decisions.
-   - If execution uncovers a genuine frozen contract contradiction, governance drift, or scope expansion beyond active authorization, save real progress, stop affected work, and report `CONTRACT_CONFLICT`, `SCOPE_EXCEEDED`, or `NEEDS_DECISION` so the Workflow Engine exits the engineering loop cleanly to upstream review.
+   - If execution uncovers a genuine frozen contract contradiction, governance drift, or scope expansion beyond active authorization, save real progress, stop affected work, and report `CONTRACT_CONFLICT`, `SCOPE_EXCEEDED`, or `NEEDS_DECISION` with conflicts/evidence and affected tasks.
 
 3. **Load shared context & on-demand guides**:
    - **REQUIRED**: Read `tasks.md` and validate all task types and edges.
@@ -111,8 +111,10 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
      authority. Task owns work decomposition; Implement owns the technical
      design and repository structures required by the assigned tasks.
    - Never write protected paths: `spec.md`, `prototype.html`, `uat.md`,
-     `decisions/`, `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, or
-     `.sdd/workflows/runs/`.
+     `decisions/`, `evidence/qa/`, `.sdd/memory/constitution.md`,
+     `.sdd/memory/domain.md`, or `.sdd/workflows/runs/`.
+   - Record Implementer self-check outputs strictly under `evidence/implement/`
+     (never under `evidence/qa/` or `evidence/analyst/`).
 
 4. **Prepare the selected invocation**:
    - Parse `tasks.md` for task phases, explicit `Depends:` edges, task type
@@ -263,13 +265,12 @@ evaluated):
 - `NEEDS_EVIDENCE`: one or more ready `[RESEARCH]` tasks in `tasks.md` lack
   valid current snapshot evidence.
 - `NEEDS_DECISION`: an explicit human approval or governance/boundary choice
-  is required (triggering clean engineering-loop exit to upstream review), with
-  `question`, `options` including `reject`, `affected_tasks`, and `summary`.
+  is required, with `question`, `options` including `reject`, `affected_tasks`,
+  and `summary`.
 - `CONTRACT_CONFLICT`: frozen contract artifacts or Constitution boundaries
-  contradict each other (triggering clean engineering-loop exit), with
-  `conflicts`, `affected_tasks`, and `summary`.
-- `SCOPE_EXCEEDED`: work would exceed authorized findings, refs, or files
-  (triggering clean engineering-loop exit to upstream authorization).
+  contradict each other, with `conflicts`, `affected_tasks`, and `summary`.
+- `SCOPE_EXCEEDED`: work would exceed authorized findings, refs, or files,
+  with `affected_tasks`, `exceeded_refs`, and `summary`.
 - `PARTIAL`: some assigned tasks completed while remaining assigned tasks
   failed or remain blocked by unresolved/infeasible upstream dependencies.
 - `BLOCKED`: invalid/missing/retired task type, missing guide, empty selection,
@@ -283,9 +284,11 @@ evaluated):
 - [ ] Only the matching `.sdd/commands/implement/guides/<type>.md` files loaded
       on demand; zero unused guides or unauthorized permissions escalated
 - [ ] Every completed task marked `[X]` only with type-appropriate current-build
-      evidence; wrong-type evidence rejected; failed/blocked/infeasible-dependent
-      tasks remain unchecked
-- [ ] `uat.md` and protected governance/contract/decision/engine-state paths
-      untouched; exploratory work isolated inside `tests/explore/`
+      evidence (`research_evidence_verified` updated under `## Research evidence`
+      for verified `[RESEARCH]` tasks; self-check outputs under
+      `evidence/implement/`); wrong-type evidence rejected;
+      failed/blocked/infeasible-dependent tasks remain unchecked
+- [ ] `uat.md`, `evidence/qa/`, and protected governance/contract/decision/engine-state
+      paths untouched; exploratory work isolated inside `tests/explore/`
 - [ ] Structured domain outcome and evidence summary reported without
       cross-Skill routing directives

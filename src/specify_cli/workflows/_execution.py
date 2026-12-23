@@ -61,6 +61,43 @@ def _evaluate_loop_progress(
     return digest, None
 
 
+def _summarize_remaining_state(
+    step_results: dict[str, Any], next_step_id: str
+) -> dict[str, Any]:
+    """Build a concise JSON-safe summary of unfinished work when budget expires."""
+    summary: dict[str, Any] = {"next_step": next_step_id}
+    eval_data = ((step_results.get("evaluate-cycle") or {}).get("output") or {}).get("data")
+    if isinstance(eval_data, dict):
+        if eval_data.get("outcome"):
+            summary["last_cycle_outcome"] = eval_data["outcome"]
+        if eval_data.get("remaining_obligations"):
+            summary["remaining_obligations"] = list(eval_data["remaining_obligations"])
+        if eval_data.get("completed_tasks"):
+            summary["completed_tasks"] = list(eval_data["completed_tasks"])
+    assign_data = ((step_results.get("assign-tasks") or {}).get("output") or {}).get("data")
+    if isinstance(assign_data, dict):
+        if assign_data.get("assigned_tasks"):
+            summary["assigned_tasks"] = list(assign_data["assigned_tasks"])
+        if assign_data.get("deferred_tasks"):
+            summary["deferred_tasks"] = list(assign_data["deferred_tasks"])
+    for conv_key in ("converge", "converge-refactor", "converge-experiment"):
+        conv_res = ((step_results.get(conv_key) or {}).get("output") or {}).get("result")
+        if isinstance(conv_res, dict) and isinstance(conv_res.get("findings"), list):
+            summary["open_findings_count"] = len(conv_res["findings"])
+            break
+    evidence_refs: list[str] = []
+    for rec in step_results.values():
+        if isinstance(rec, dict):
+            ev = (rec.get("output") or {}).get("evidence")
+            if isinstance(ev, list):
+                for item in ev:
+                    if isinstance(item, str) and item not in evidence_refs:
+                        evidence_refs.append(item)
+    if evidence_refs:
+        summary["evidence_refs"] = evidence_refs[-10:]
+    return summary
+
+
 class CheckpointError(RuntimeError):
     """Persistence failed; reload the authoritative disk checkpoint before retrying."""
 
@@ -769,6 +806,7 @@ class Execution:
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
             budget = getattr(self.state, "budget", None)
+            substantive_step_types = frozenset({"command", "prompt", "validate", "gate"})
             is_settling_handoff = (
                 kind in HANDOFF_STEP_TYPES
                 and self.handoff is not None
@@ -783,10 +821,40 @@ class Execution:
                 and (node.get("result") or {}).get("output", {}).get("gate_id")
                 == self.gate_response.gate_id
             )
-            if isinstance(budget, dict) and not is_settling_handoff and not is_settling_gate:
+            is_repoll_paused = (
+                node["phase"] == "blocked"
+                and (node.get("result") or {}).get("status") == "paused"
+            )
+            if (
+                isinstance(budget, dict)
+                and kind in substantive_step_types
+                and not is_settling_handoff
+                and not is_settling_gate
+                and not is_repoll_paused
+            ):
                 max_steps = budget.get("max_steps")
                 used_steps = int(budget.get("steps_executed", 0))
                 if max_steps is not None and used_steps >= max_steps:
+                    remaining_state = _summarize_remaining_state(
+                        self.state.step_results, qualified
+                    )
+                    summary_parts = [f"next_step={qualified}"]
+                    if remaining_state.get("remaining_obligations"):
+                        summary_parts.append(
+                            f"remaining_obligations={remaining_state['remaining_obligations']}"
+                        )
+                    if remaining_state.get("assigned_tasks"):
+                        summary_parts.append(
+                            f"assigned_tasks={remaining_state['assigned_tasks']}"
+                        )
+                    if remaining_state.get("open_findings_count"):
+                        summary_parts.append(
+                            f"open_findings={remaining_state['open_findings_count']}"
+                        )
+                    with self.state._lock:
+                        budget["exhausted"] = True
+                        budget["remaining_state"] = remaining_state
+                        self.state.save()
                     return StepResult(
                         StepStatus.FAILED,
                         output={
@@ -794,11 +862,13 @@ class Execution:
                                 "steps_executed": used_steps,
                                 "max_steps": max_steps,
                                 "exhausted": True,
-                            }
+                            },
+                            "remaining_state": remaining_state,
                         },
                         error=(
                             f"Whole-run step budget exhausted before step {qualified!r} "
-                            f"(steps_executed={used_steps}, max_steps={max_steps})."
+                            f"(steps_executed={used_steps}, max_steps={max_steps}; "
+                            f"{', '.join(summary_parts)})."
                         ),
                     )
                 with self.state._lock:

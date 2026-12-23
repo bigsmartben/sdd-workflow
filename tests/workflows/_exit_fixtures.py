@@ -220,10 +220,118 @@ def stage_accept_exit(
     }
 
 
+def _sha256_path(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def stage_human_decision(
+    project: Path,
+    *,
+    decision_id: str,
+    decision_kind: str,
+    object_kind: str,
+    object_id: str,
+    version: str,
+    target_files: list[str] | tuple[str, ...],
+    included: list[str] | tuple[str, ...],
+    excluded: list[str] | tuple[str, ...] = (),
+    prerequisites: list[str] | tuple[str, ...] = (),
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    rel_path: str | None = None,
+    create_missing: bool = False,
+) -> str:
+    """Write a schema-valid, live-digest-bound human DEC-### JSON record and return its relative path."""
+    digests: dict[str, str] = {}
+    for rel in target_files:
+        fp = project / rel
+        if not fp.exists() and create_missing:
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_text(f"# Placeholder for {rel}\n", encoding="utf-8")
+        digests[rel] = _sha256_path(fp)
+    target: dict = {
+        "object_kind": object_kind,
+        "object_id": object_id,
+        "version": version,
+        "content_digests": digests,
+    }
+    if contract_id is not None:
+        target["contract_id"] = contract_id
+    if contract_revision is not None:
+        target["contract_revision"] = contract_revision
+    record: dict = {
+        "schema_version": "1.0",
+        "decision_id": decision_id,
+        "decision_kind": decision_kind,
+        "verdict": "APPROVE",
+        "actor": {"actor_id": "owner-fixture", "actor_kind": "human", "role": "owner"},
+        "source": {
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": f"fixture:{decision_id}:{decision_kind}",
+        },
+        "target": target,
+        "scope": {"included": list(included), "excluded": list(excluded)},
+        "decided_at": "2026-12-23T00:00:00Z",
+    }
+    if prerequisites:
+        record["prerequisites"] = list(prerequisites)
+    out_rel = rel_path or f"decisions/{decision_id}-{decision_kind.lower()}.json"
+    out_path = project / out_rel
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return out_rel
+
+
+def stage_research_auth_pair(
+    project: Path,
+    *,
+    review_id: str,
+    auth_id: str,
+    object_id: str,
+    version: str = "v1",
+    target_files: list[str] | tuple[str, ...],
+    included: list[str] | tuple[str, ...],
+    excluded: list[str] | tuple[str, ...] = (),
+    object_kind: str = "acceptance_batch",
+    review_rel_path: str | None = None,
+    auth_rel_path: str | None = None,
+) -> tuple[str, str]:
+    """Stage matching REVIEW_APPROVAL and DELIVERY_AUTHORIZATION records for research/experiment auth."""
+    review_rel = stage_human_decision(
+        project,
+        decision_id=review_id,
+        decision_kind="REVIEW_APPROVAL",
+        object_kind=object_kind,
+        object_id=object_id,
+        version=version,
+        target_files=target_files,
+        included=included,
+        excluded=excluded,
+        rel_path=review_rel_path,
+    )
+    auth_rel = stage_human_decision(
+        project,
+        decision_id=auth_id,
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind=object_kind,
+        object_id=object_id,
+        version=version,
+        target_files=target_files,
+        included=included,
+        excluded=excluded,
+        prerequisites=[review_id],
+        rel_path=auth_rel_path,
+    )
+    return review_rel, auth_rel
+
+
 def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json") -> dict:
     """Copy reference contract + passing JUnit report into *project* and write a valid exit state.
 
-    Returns a dict with ``auth``, ``deliverable``, ``converge``, ``handoff``, and ``state_path``.
+    Also writes live-digest-bound ``contract.json``, ``REVIEW_APPROVAL``, and
+    ``DELIVERY_AUTHORIZATION`` DEC records so deterministic ``verify_authorization``
+    checks pass against real files on disk.
     """
     ref_root = FIXTURES_DIR / "reference_product"
     for rel in (
@@ -246,13 +354,66 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
     )
     (project / state_name).write_text(json.dumps(state), encoding="utf-8")
 
+    spec_rel = "specs/001-wrong-char-retry/v1/spec.md"
+    proto_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    uat_rel = "specs/001-wrong-char-retry/v1/uat.md"
+    contract_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    contract_doc = deepcopy(
+        json.loads((FIXTURES_DIR / "minimal_cross_session.json").read_text(encoding="utf-8"))["contract_v1"]
+    )
+    contract_doc["content_digests"] = {
+        spec_rel: _sha256_path(project / spec_rel),
+        proto_rel: _sha256_path(project / proto_rel),
+        uat_rel: _sha256_path(project / uat_rel),
+    }
+    (project / contract_rel).write_text(json.dumps(contract_doc, indent=2) + "\n", encoding="utf-8")
+
     scope = state["domain_result"]["scope"]
+    review_rel = stage_human_decision(
+        project,
+        decision_id="DEC-001",
+        decision_kind="REVIEW_APPROVAL",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version=scope["contract_revision"],
+        contract_id=scope["object_id"],
+        contract_revision=scope["contract_revision"],
+        target_files=[spec_rel, proto_rel, uat_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        rel_path="decisions/DEC-001-review.json",
+    )
+    auth_rel = stage_human_decision(
+        project,
+        decision_id="DEC-002",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version=scope["contract_revision"],
+        contract_id=scope["object_id"],
+        contract_revision=scope["contract_revision"],
+        target_files=[spec_rel, proto_rel, uat_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        prerequisites=["DEC-001"],
+        rel_path="decisions/DEC-002-delivery.json",
+    )
+
     required_conditions = [
         {"condition_ref": item["condition_ref"], "layer": item["layer"]}
         for item in state["domain_result"]["required_verifications"]
     ]
     return {
-        "auth": {"outcome": "AUTHORIZED", "scope": deepcopy(scope)},
+        "auth": {
+            "outcome": "AUTHORIZED",
+            "scope": deepcopy(scope),
+            "contract_path": contract_rel,
+            "review_approval_path": review_rel,
+            "authorization_path": auth_rel,
+        },
+        "contract_path": contract_rel,
+        "review_approval_path": review_rel,
+        "authorization_path": auth_rel,
         "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": state["product_version"]},
         "converge": {"outcome": "CONVERGED", "required_conditions": required_conditions},
         "handoff": {

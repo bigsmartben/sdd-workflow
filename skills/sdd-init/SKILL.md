@@ -84,27 +84,32 @@ runs before upgrading.
 4. **Expose ONLY `sdd-workflow` Skill and configure the 6 native Roles.**
    - **Single runtime Skill**: Expose **only** `.sdd/skills/sdd-workflow/` to
      this Harness (via native search path, supported link, or unchanged copy).
-     Do **not** expose any of the 13 retired vertical Skills (`sdd-align`,
-     `sdd-analyze`, `sdd-bug`, `sdd-checklist`, `sdd-clarify`, `sdd-cleanup`,
-     `sdd-constitution`, `sdd-converge`, `sdd-implement`, `sdd-refactor`,
-     `sdd-research`, `sdd-specify`, `sdd-tasks`) or `sdd-triage` / `sdd-wf-*`.
+     Do **not** expose any retired vertical Skill listed under
+     `retired_vertical_skills` in `.sdd/contracts/roles.json`.
    - **Native Roles from `.sdd/contracts/roles.json`**: Run the bundled helper
      `<python> <skill-dir>/adapt_roles.py apply --harness <codex|agy|codebuddy|copilot>`
      (using `uv run --no-project --python ">=3.11" --with "<approved-pin>" python -I -X utf8`)
      to generate or refresh project-level native Role configurations idempotently
-     and retire unmodified Harness-side copies of the 13 old vertical Skills:
-     - **Codex**: `.codex/agents/sdd-*.toml` (model and optional supported `model_reasoning_effort`)
-     - **AGY**: `.agents/agents/sdd-*.md` (optional model tier only — NEVER fabricate unsupported reasoning effort fields)
+     (tracked in git-friendly `.sdd/harness-roles.manifest.json`), sync any
+     Harness-side `sdd-workflow/SKILL.md` copy against `.sdd/skills/sdd-workflow/SKILL.md`,
+     and safely retire only hash-verified unmodified copies of retired vertical Skills
+     across all applicable Harness skill directories (preserving user edits, extra files,
+     and symlinks as conflicts):
+     - **Codex**: `.codex/agents/sdd-*.toml` (model and optional supported `model_reasoning_effort`; checks `.codex/skills` and `.agents/skills`)
+     - **AGY**: `.agents/agents/sdd-*.md` (optional model tier only — NEVER fabricate unsupported reasoning effort fields; emits a warning if `--effort` is passed)
      - **CodeBuddy**: `.codebuddy/agents/sdd-*.md` (optional model / effort)
-     - **GitHub Copilot CLI**: `.github/agents/sdd-*.md` (optional model / `reasoningEffort` with repository instruction inheritance enabled)
+     - **GitHub Copilot CLI**: `.github/agents/sdd-*.md` (optional model / `reasoningEffort`, `include-custom-instructions: true`, and `user-invocable: true` — retired `infer:` is never emitted; checks `.github/skills` and `.agents/skills`)
+   - Pass per-role overrides with repeatable `--role-model <role>=<model>` and
+     `--role-effort <role>=<effort>` when supported by this Harness; never silently
+     downgrade critical capability.
    - Every native Role file keeps ONLY identity, boundaries, and the operation
      index pointing to `.sdd/roles/<role>.md` and `.sdd/commands/<cmd>.md`
-     (never concatenating Command or Guide bodies). Pass model/effort flags only
-     when supported by this Harness; never silently downgrade critical capability.
+     (never concatenating Command or Guide bodies).
    - **Preserve user assets & report conflicts**: Never delete or overwrite
      user-modified managed files, custom YAML workflows, custom Skills, or custom
      Roles. If `adapt_roles.py` reports `conflicts` (including modified retired
-     Skill copies that could still be mis-invoked), stop, show exact paths, and
+     Skill copies, symlinks, extra files, stale `.sdd/skills/` entries, or
+     user-edited Harness `sdd-workflow` copies), stop, show exact paths, and
      require explicit user resolution before claiming upgrade completion.
    - Keep `AGENTS.md` as the single top-level instruction source; add a minimal
      Harness bridge pointing to `AGENTS.md` only if this Harness does not
@@ -114,11 +119,10 @@ runs before upgrading.
    pin change. A missing or untrusted Hook leaves the manual protocol usable.
 6. **Verify and report.**
    - Run `<python> <skill-dir>/adapt_roles.py check --harness <harness>` and
-     confirm all 6 native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
-     `sdd-implement`, `sdd-qa`, `sdd-cleanup`; zero `sdd-tasks`), all 14 Command
-     modules under `.sdd/commands/`, all 5 Implement Guides under
-     `.sdd/commands/implement/guides/`, and strictly the single Skill
-     `sdd-workflow` are present with zero retired vertical Skills remaining.
+     confirm all native Roles declared in `.sdd/contracts/roles.json`, all Command
+     modules under `.sdd/commands/`, all Implement Guides declared in `roles.json`,
+     and strictly the single up-to-date Skill `sdd-workflow` are present with zero
+     retired vertical Skills remaining.
    - Confirm `ENGINE workflow list` and `ENGINE workflow info sdd` load the
      installed workflow and `AGENTS.md` is valid (no leftover placeholders,
      indexes `.sdd/core.json`, `.sdd/contracts/roles.json`,

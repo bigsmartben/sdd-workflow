@@ -53,8 +53,10 @@ NOT:
 
 Its only writes are `acceptance.md` (Feature-backed) or
 `bugs/<BUG-or-batch-id>/bug.md` (+ `bug-package.json` metadata when scoped),
-and isolated reproduction artifacts (scripts, logs, screenshots) under the
-matching `acceptance/` or `bugs/<BUG-or-batch-id>/repro/` directory.
+and isolated reproduction baseline evidence strictly under `evidence/analyst/`
+(never `evidence/qa/` or `evidence/implement/`). `.sdd/memory/domain.md`
+belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or
+delete it.
 
 **Append-only history**: append new sessions, rounds, and UAT progress rows by
 product version, contract revision, round, and `UAT-###`. Never rewrite or

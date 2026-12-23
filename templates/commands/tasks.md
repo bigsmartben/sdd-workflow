@@ -44,7 +44,7 @@ code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
 
 ### Role, Mode & Remediation Contract
 
-Owned exclusively by Role `sdd-planner` (operation `speckit.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph in `tasks.md` and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `[X]` checkboxes, or edits contracts/code.
+Owned exclusively by Role `sdd-planner` (operation `speckit.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph and planning-stage citations (`research_evidence_planning`) in `tasks.md`, and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `[X]` checkboxes, overwrites Implementer-verified evidence (`research_evidence_verified`), or edits contracts/code.
 
 When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKIT_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.md` first**:
 - Reuse an existing unchecked task whose type, refs, and observable `Done when`
@@ -137,8 +137,9 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKI
    - Do not generate new `[UAT]` tasks: each `UAT-*` becomes verification
      obligations (see Verification obligations below), and its subjective
      judgments stay reserved for human acceptance.
-   - State requirement-level outcomes, source references, dependencies, and
-     observable completion conditions.
+   - State requirement-level outcomes, source references (including `OBL-###`
+     delivery obligations when declared in the unified specification),
+     dependencies, and observable completion conditions.
    - Never choose or imply a language, framework, library, database, protocol,
      architecture, class/component boundary, API shape, test framework, or
      repository file path.
@@ -273,7 +274,6 @@ Output path to generated tasks.md, domain outcome (`TASKS_READY`,
 - Task count per user story and cross-story work
 - Dependency overview (independent root tasks with `Depends: none` and cross-phase dependencies)
 - Coverage totals for FR, SC, prototype anchors, and UAT conditions
-- Suggested MVP scope (typically just User Story 1)
 - Blockers: state "none" only after preflight and coverage validation pass
 - Format validation: confirm every task has a checkbox, ID, type, source
   references, dependencies, and an observable completion condition
@@ -449,4 +449,4 @@ Tasks defines the layer obligation and Implement chooses cases, tools and files.
       was introduced by Task
 - [ ] Every missing/conflicting/unresolvable contract condition blocked
       generation instead of being designed around
-- [ ] Completion reported with counts, coverage, blockers, and MVP scope
+- [ ] Completion reported with counts, coverage, and blockers

@@ -9,6 +9,7 @@ deterministic Command -> Role table embedded in ``sdd-workflow``.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,7 @@ REQUIRED_ROLES = (
     "sdd-cleanup",
 )
 FORBIDDEN_ROLE_NAMES = frozenset({"sdd-tasks", "sdd-triage"})
+_DOMAIN_OUTCOME_RE = re.compile(r"^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$")
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class ModeSpec:
     description: str
     reads: tuple[str, ...]
     writes: tuple[str, ...]
+    outcomes: tuple[str, ...] = ()
     requires_human_decision: str | None = None
     requires_non_empty_assignment: bool = False
 
@@ -152,7 +155,7 @@ def load_role_registry(contracts_dir: Path | None = None) -> RoleRegistry:
     forbidden_found = sorted(FORBIDDEN_ROLE_NAMES.intersection(raw_roles))
     if forbidden_found:
         raise ValueError(f"Forbidden legacy Role name(s) in roles.json: {', '.join(forbidden_found)}")
-    if tuple(raw_roles.keys()) != REQUIRED_ROLES and set(raw_roles.keys()) != set(REQUIRED_ROLES):
+    if set(raw_roles.keys()) != set(REQUIRED_ROLES):
         raise ValueError(
             f"roles.json must declare exactly the 6 native Roles {list(REQUIRED_ROLES)}, "
             f"got {sorted(raw_roles.keys())}"
@@ -207,6 +210,21 @@ def load_role_registry(contracts_dir: Path | None = None) -> RoleRegistry:
                 raise ValueError(f"Command {operation!r} mode {mode_name!r} must be a mapping")
             m_reads = tuple(mode_entry.get("reads") or ())
             m_writes = tuple(mode_entry.get("writes") or ())
+            raw_outcomes = mode_entry.get("outcomes")
+            if raw_outcomes is None:
+                raise ValueError(
+                    f"Command {operation!r} mode {mode_name!r} must declare a non-empty 'outcomes' list"
+                )
+            if (
+                not isinstance(raw_outcomes, list)
+                or not raw_outcomes
+                or not all(isinstance(o, str) and _DOMAIN_OUTCOME_RE.fullmatch(o) for o in raw_outcomes)
+                or len(set(raw_outcomes)) != len(raw_outcomes)
+            ):
+                raise ValueError(
+                    f"Command {operation!r} mode {mode_name!r} has invalid 'outcomes': {raw_outcomes!r}"
+                )
+            m_outcomes = tuple(raw_outcomes)
             for item in m_reads:
                 if not _covered_by_ceiling(item, role_spec.ceiling_reads):
                     raise ValueError(
@@ -224,6 +242,7 @@ def load_role_registry(contracts_dir: Path | None = None) -> RoleRegistry:
                 description=str(mode_entry.get("description") or "").strip(),
                 reads=m_reads,
                 writes=m_writes,
+                outcomes=m_outcomes,
                 requires_human_decision=mode_entry.get("requires_human_decision"),
                 requires_non_empty_assignment=bool(
                     mode_entry.get("requires_non_empty_assignment", False)
@@ -356,5 +375,35 @@ def render_command_role_table(registry: RoleRegistry) -> str:
         modes = ", ".join(f"`{m}`" for m in cmd.modes)
         lines.append(
             f"| `{op}` | `{cmd.role}` | `{cmd.command_path}` | {modes} |"
+        )
+    return "\n".join(lines)
+
+
+def render_role_summary_bullets(registry: RoleRegistry) -> str:
+    """Render the concise 6-Role / 14-Command / Mode bullet list for ``AGENTS.md``."""
+    lines: list[str] = []
+    for role_id, role in registry.roles.items():
+        cmd_parts: list[str] = []
+        for op in role.commands:
+            cmd = registry.commands[op]
+            modes = " / ".join(f"`{m}`" for m in cmd.modes)
+            tags: list[str] = []
+            if cmd.explicit_only:
+                tags.append("explicit-only")
+            if modes:
+                tags.append(modes)
+            suffix = f" ({', '.join(tags)})" if tags else ""
+            if cmd.guides:
+                suffix += " (loads only matching `.sdd/commands/implement/guides/<type>.md` on demand)"
+            cmd_parts.append(f"`{op}`{suffix}")
+        qualifiers: list[str] = [role.display_name]
+        if role.isolation == "isolated_from_analyst_and_implementer":
+            qualifiers.append("context-isolated from Analyst and Implementer")
+        elif role.explicit_only:
+            qualifiers.append("explicit-only")
+        lines.append(
+            f"  - `{role_id}` ({', '.join(qualifiers)}): "
+            + ", ".join(cmd_parts)
+            + f" — {role.summary}"
         )
     return "\n".join(lines)

@@ -17,14 +17,20 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
 
 
-def _load_get_repo_root():
+def _import_common():
     sys.dont_write_bytecode = True
     try:
-        from common import get_repo_root
-    except ImportError:  # pragma: no cover - direct execution from unusual cwd
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from common import get_repo_root
-    return get_repo_root
+        import common
+    except ImportError:  # pragma: no cover - direct import via ValidateStep/unusual cwd
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import common
+    return common
+
+
+def _load_get_repo_root():
+    return _import_common().get_repo_root
 
 CONTRACT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REVISION_RE = re.compile(r"^v[1-9][0-9]*$")
@@ -361,7 +367,7 @@ def _check_markdown_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
-    from common import uat_execution_fields
+    uat_execution_fields = _import_common().uat_execution_fields
 
     for line_no, field in uat_execution_fields(text):
         violations.append(
@@ -445,7 +451,7 @@ def _check_json_uat(
     proto_applicable: bool,
     violations: list[dict[str, str]],
 ) -> set[str]:
-    from common import FORBIDDEN_UAT_EXECUTION_FIELDS
+    FORBIDDEN_UAT_EXECUTION_FIELDS = _import_common().FORBIDDEN_UAT_EXECUTION_FIELDS
 
     seen_uats: set[str] = set()
     if not isinstance(uat_data, dict):
@@ -954,7 +960,29 @@ def verify_authorization(
     )
 
 
-def check_engineering_governance(project_root: Path, *, expected: str | None = None) -> dict[str, Any]:
+def load_roles_raw(project_root: Path | None = None) -> dict[str, Any] | None:
+    """Load ``contracts/roles.json`` from the project or packaged repository contracts."""
+    if project_root is not None:
+        installed = project_root / ".sdd" / "contracts" / "roles.json"
+        if installed.exists() or installed.is_symlink():
+            path = checked_regular_file(project_root, ".sdd/contracts/roles.json")
+            data = load_strict_json(path)
+            return data if isinstance(data, dict) else None
+    repo_contracts = Path(__file__).resolve().parents[2] / "contracts"
+    candidate = repo_contracts / "roles.json"
+    if candidate.exists() or candidate.is_symlink():
+        data = load_strict_json(checked_regular_file(repo_contracts, "roles.json"))
+        return data if isinstance(data, dict) else None
+    return None
+
+
+def check_engineering_governance(
+    project_root: Path,
+    *,
+    expected: str | None = None,
+    approved_decision_path: str | None = None,
+    require_approved_decision: bool = False,
+) -> dict[str, Any]:
     """Validate explicit Constitution-governed engineering decisions."""
     violations: list[dict[str, str]] = []
     constitution = ".sdd/memory/constitution.md"
@@ -1003,6 +1031,43 @@ def check_engineering_governance(project_root: Path, *, expected: str | None = N
                     records.append({"decision": decision["decision_id"], "record": ref, "target": target, "scope": decision["scope"]})
                 except (OSError, ValueError, KeyError, TypeError) as exc:
                     violations.append(_violation("INVALID_GOVERNANCE_DECISION", ref, str(exc)))
+    if require_approved_decision and not (isinstance(approved_decision_path, str) and approved_decision_path.strip()):
+        violations.append(
+            _violation(
+                "MISSING_GOVERNANCE_DECISION",
+                constitution,
+                "Rebaselining governance requires an explicit verified GOVERNANCE_DECISION record.",
+            )
+        )
+    elif approved_decision_path:
+        try:
+            dec_rel = validate_rel_path(approved_decision_path)
+            dec_file = checked_regular_file(project_root, dec_rel)
+            dec_doc = load_strict_json(dec_file)
+            dec_check = verify_authorization(project_root, dec_doc, required_kind="GOVERNANCE_DECISION")
+            if not dec_check["valid"]:
+                violations.extend(dec_check["violations"])
+            else:
+                target = dec_doc.get("target") or {}
+                obj_kind = target.get("object_kind") if isinstance(target, dict) else None
+                allowed_kinds = {
+                    "constitution",
+                    "governance",
+                    "architecture",
+                    "architecture_assets",
+                    "requirement_contract",
+                }
+                if obj_kind not in allowed_kinds:
+                    violations.append(
+                        _violation(
+                            "INVALID_GOVERNANCE_DECISION",
+                            dec_rel,
+                            f"GOVERNANCE_DECISION target.object_kind {obj_kind!r} must be one of {sorted(allowed_kinds)}.",
+                        )
+                    )
+        except (OSError, ValueError, KeyError, TypeError, ContractIOError) as exc:
+            violations.append(_violation("INVALID_GOVERNANCE_DECISION", str(approved_decision_path), str(exc)))
+    # Snapshot formula must stay identical across start, rebaseline, and compare calls.
     fingerprint = "sha256:" + hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode("utf-8")).hexdigest()
     if expected is not None and fingerprint != expected:
         violations.append(_violation("GOVERNANCE_BASELINE_CHANGED", constitution, "Engineering authority changed since Deliver started; reauthorize current scope."))
@@ -1033,17 +1098,42 @@ def check_ownership(
     mode: str | None = None,
     human_approved: bool | None = None,
     has_assignment: bool | None = None,
+    approved_paths: Sequence[str] | None = None,
+    roles_registry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     violations: list[dict[str, str]] = []
     if operation not in {"read", "write", "append", "delete"}:
         raise ContractIOError(f"Unsupported operation {operation!r}; expected read, write, append, or delete.")
     norm_path = validate_rel_path(path) if path != "project-layout" else path
     capabilities = matrix.get("capabilities", {})
-    if actor not in capabilities:
+    if roles_registry is None and actor.startswith("speckit."):
+        roles_registry = load_roles_raw()
+    role_cmds = (roles_registry or {}).get("commands") if isinstance(roles_registry, dict) else None
+    reg_cmd = role_cmds.get(actor) if isinstance(role_cmds, dict) else None
+
+    if actor not in capabilities and reg_cmd is None:
         violations.append(_violation("UNKNOWN_ACTOR", norm_path, f"Unknown or retired actor {actor!r} not in asset-ownership capabilities."))
         return _result(violations, actor=actor, path=norm_path, operation=operation, role=role, mode=mode)
 
-    cap = capabilities[actor]
+    cap = dict(capabilities.get(actor) or {})
+    if isinstance(reg_cmd, dict):
+        # Authoritative single source of truth from contracts/roles.json for speckit.* commands
+        cap["role"] = reg_cmd.get("role")
+        cap["default_mode"] = reg_cmd.get("default_mode")
+        cap["modes"] = reg_cmd.get("modes")
+        mode_reads: list[str] = []
+        mode_writes_union: list[str] = []
+        for m_val in (reg_cmd.get("modes") or {}).values():
+            if isinstance(m_val, dict):
+                for item in m_val.get("reads") or []:
+                    if item not in mode_reads:
+                        mode_reads.append(item)
+                for item in m_val.get("writes") or []:
+                    if item not in mode_writes_union:
+                        mode_writes_union.append(item)
+        cap["reads"] = mode_reads
+        cap["writes"] = mode_writes_union
+
     expected_role = cap.get("role")
     if role is not None and role != expected_role:
         violations.append(
@@ -1059,12 +1149,9 @@ def check_ownership(
     mode_spec: dict[str, Any] | None = None
     if isinstance(cap_modes, dict) and cap_modes:
         if effective_mode is None:
-            if actor == "speckit.converge":
-                effective_mode = "AUDIT"
-            elif actor == "speckit.cleanup":
-                effective_mode = "PLAN"
-            elif actor == "speckit.architect":
-                effective_mode = "PROPOSE"
+            default_mode = cap.get("default_mode")
+            if isinstance(default_mode, str) and default_mode in cap_modes:
+                effective_mode = default_mode
             elif len(cap_modes) == 1:
                 effective_mode = next(iter(cap_modes))
         if effective_mode is not None:
@@ -1090,7 +1177,7 @@ def check_ownership(
                 )
             )
         required_decision = mode_spec.get("requires_human_decision")
-        if required_decision and human_approved is False:
+        if required_decision and human_approved is not True:
             violations.append(
                 _violation(
                     "MISSING_HUMAN_APPROVAL",
@@ -1098,7 +1185,7 @@ def check_ownership(
                     f"Operation {actor!r} in mode {effective_mode!r} requires verified {required_decision} before {operation} on {norm_path!r}.",
                 )
             )
-        if mode_spec.get("requires_non_empty_assignment") and has_assignment is False:
+        if mode_spec.get("requires_non_empty_assignment") and has_assignment is not True:
             violations.append(
                 _violation(
                     "EMPTY_TASK_ASSIGNMENT",
@@ -1199,6 +1286,12 @@ def check_ownership(
             artifact_kind = "architecture_assets"
         elif norm_path.startswith("tests/explore/"):
             artifact_kind = "explore_experiments"
+        elif norm_path.startswith("evidence/qa/"):
+            artifact_kind = "qa_verification"
+        elif norm_path.startswith("evidence/implement/"):
+            artifact_kind = "implement_self_check"
+        elif norm_path.startswith("evidence/analyst/"):
+            artifact_kind = "analyst_repro_baseline"
         elif norm_path.startswith("evidence/"):
             artifact_kind = "evidence_records"
 
@@ -1277,6 +1370,14 @@ def check_ownership(
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; speckit.converge never writes tasks.md and speckit.tasks owns the task graph.")
             )
+        elif field == "research_evidence_planning" and actor != "speckit.tasks":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may write research_evidence_planning in tasks.md, not {actor!r}.")
+            )
+        elif field == "research_evidence_verified" and actor != "speckit.implement":
+            violations.append(
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may write research_evidence_verified in tasks.md, not {actor!r}.")
+            )
         elif field == "research_evidence_table" and actor not in {"speckit.tasks", "speckit.implement"}:
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence_table in tasks.md.")
@@ -1285,6 +1386,72 @@ def check_ownership(
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.md.")
             )
+
+    if operation != "read":
+        is_qa_evd = (
+            policy_path.startswith("evidence/qa/")
+            or field == "qa_verification"
+            or artifact_kind == "qa_verification"
+        )
+        is_impl_evd = (
+            policy_path.startswith("evidence/implement/")
+            or field == "implement_self_check"
+            or artifact_kind == "implement_self_check"
+        )
+        is_analyst_evd = (
+            policy_path.startswith("evidence/analyst/")
+            or field == "analyst_repro_baseline"
+            or artifact_kind == "analyst_repro_baseline"
+        )
+        if is_qa_evd and not (actor == "speckit.converge" and effective_mode == "VERIFY"):
+            violations.append(
+                _violation(
+                    "EVIDENCE_ISOLATION_VIOLATION",
+                    norm_path,
+                    f"Only 'speckit.converge' in VERIFY mode may write isolated QA evidence ({norm_path!r}), not {actor!r}.",
+                )
+            )
+        elif is_impl_evd and actor not in {"speckit.implement", "explore-experiment"}:
+            violations.append(
+                _violation(
+                    "EVIDENCE_ISOLATION_VIOLATION",
+                    norm_path,
+                    f"Only 'speckit.implement' or 'explore-experiment' may write implement self-check evidence ({norm_path!r}), not {actor!r}.",
+                )
+            )
+        elif is_analyst_evd and actor not in {"speckit.bug", "speckit.refactor"}:
+            violations.append(
+                _violation(
+                    "EVIDENCE_ISOLATION_VIOLATION",
+                    norm_path,
+                    f"Only 'speckit.bug' or 'speckit.refactor' may write analyst repro/baseline evidence ({norm_path!r}), not {actor!r}.",
+                )
+            )
+        elif (
+            actor == "speckit.converge"
+            and effective_mode == "VERIFY"
+            and policy_path.startswith("evidence/")
+            and not policy_path.startswith("evidence/qa/")
+        ):
+            violations.append(
+                _violation(
+                    "EVIDENCE_ISOLATION_VIOLATION",
+                    norm_path,
+                    f"QA VERIFY must write strictly inside isolated 'evidence/qa/', not {norm_path!r}.",
+                )
+            )
+        elif actor == "speckit.cleanup" and approved_paths is not None:
+            norm_approved = {
+                validate_rel_path(p) for p in approved_paths if isinstance(p, str) and p.strip()
+            }
+            if norm_path not in norm_approved:
+                violations.append(
+                    _violation(
+                        "OUT_OF_APPROVED_CLEANUP_PLAN",
+                        norm_path,
+                        f"Cleanup target {norm_path!r} is outside the human-confirmed approved_paths plan.",
+                    )
+                )
 
     if artifact_kind == "acceptance_findings" and operation != "read":
         if operation == "delete":
@@ -1358,7 +1525,15 @@ def check_ownership(
         )
 
     if artifact_kind in {"agents_entrypoint", "architecture_assets"} and operation != "read":
-        if actor not in {"speckit.architect", "human"}:
+        if artifact_kind == "agents_entrypoint" and field == "agents_managed_index" and actor != "human":
+            violations.append(
+                _violation(
+                    "FIELD_OWNERSHIP_VIOLATION",
+                    norm_path,
+                    f"AGENTS.md managed entry/index sections belong to mechanical onboarding, not {actor!r}.",
+                )
+            )
+        elif actor not in {"speckit.architect", "human"}:
             violations.append(
                 _violation(
                     "OWNERSHIP_VIOLATION",
@@ -1380,7 +1555,9 @@ def check_ownership(
                 candidate_targets.append(f"{asset_category}.{artifact_kind}")
             if asset_category:
                 candidate_targets.append(asset_category)
-            if artifact_kind:
+            if artifact_kind in {"qa_verification", "implement_self_check", "analyst_repro_baseline"}:
+                candidate_targets.append(f"delivery_acceptance_records.evidence_records.{artifact_kind}")
+            elif artifact_kind:
                 for cat_name, cat_body in asset_categories.items():
                     if artifact_kind in (cat_body.get("artifacts") or {}):
                         candidate_targets.append(f"{cat_name}.{artifact_kind}")
@@ -2971,13 +3148,11 @@ def _effective_accept_findings(
 ) -> list[str]:
     if not isinstance(fix_auth, dict):
         return []
-    if (
-        isinstance(expanded_auth, dict)
-        and fix_auth_request_id
-        and expanded_auth.get("base_authorization_request") == fix_auth_request_id
-        and isinstance(expanded_auth.get("included"), list)
-    ):
-        return [str(x) for x in expanded_auth["included"] if isinstance(x, str) and FINDING_RE.fullmatch(x)]
+    if isinstance(expanded_auth, dict) and isinstance(expanded_auth.get("included"), list):
+        matches_base = bool(fix_auth_request_id) and expanded_auth.get("base_authorization_request") == fix_auth_request_id
+        verified_dec = expanded_auth.get("outcome") == "AUTHORIZED" and bool(expanded_auth.get("authorization_ref"))
+        if matches_base or verified_dec:
+            return [str(x) for x in expanded_auth["included"] if isinstance(x, str) and FINDING_RE.fullmatch(x)]
     raw_included = fix_auth.get("included")
     if isinstance(raw_included, list):
         return [str(x) for x in raw_included if isinstance(x, str) and FINDING_RE.fullmatch(x)]
@@ -3314,7 +3489,7 @@ _VALID_TASK_TYPES = _ACTIVE_TASK_TYPES | _LEGACY_TASK_TYPES
 _VALID_RESEARCH_MODES = frozenset({"SYS", "SUB", "CMP", "MOD", "TECH"})
 _RESEARCH_BLOCKING_CONCLUSIONS = frozenset({"INFEASIBLE", "UNRESOLVED", "INCONCLUSIVE"})
 _RESEARCH_ALLOWED_CONCLUSIONS = (
-    frozenset({"FEASIBLE", "CONDITIONALLY_FEASIBLE"}) | _RESEARCH_BLOCKING_CONCLUSIONS
+    frozenset({"FEASIBLE", "CONDITIONALLY_FEASIBLE", "CONDITIONALLY_FEASIBLE_VERIFIED"}) | _RESEARCH_BLOCKING_CONCLUSIONS
 )
 _WORK_KIND_ALLOWED_TASK_TYPES: dict[str, frozenset[str]] = {
     "EXPERIMENT": frozenset({"RESEARCH", "DEMO"}),
@@ -4505,20 +4680,22 @@ def check_remediation_exit(
     violations.extend(state_res["violations"])
 
     if primary_outcome == "BUG":
-        if not isinstance(fix_auth, dict) or fix_auth.get("outcome") != "FIX_AUTHORIZED":
+        if not isinstance(fix_auth, dict) or fix_auth.get("outcome") not in {"FIX_AUTHORIZED", "AUTHORIZED"}:
             violations.append(_violation("UNAUTHORIZED_FIX", "fix_auth", "Standalone BUG exit requires FIX_AUTHORIZED human scope."))
 
     effective_findings = _effective_accept_findings(fix_auth, fix_auth_request_id, expanded_auth)
     active_expanded = (
         isinstance(expanded_auth, dict)
-        and bool(fix_auth_request_id)
-        and expanded_auth.get("base_authorization_request") == fix_auth_request_id
         and isinstance(expanded_auth.get("excluded"), list)
+        and (
+            (bool(fix_auth_request_id) and expanded_auth.get("base_authorization_request") == fix_auth_request_id)
+            or (expanded_auth.get("outcome") == "AUTHORIZED" and bool(expanded_auth.get("authorization_ref")))
+        )
     )
     raw_excluded = expanded_auth.get("excluded") if active_expanded else (fix_auth.get("excluded") if isinstance(fix_auth, dict) else None)
     excluded_findings = [str(x) for x in raw_excluded if isinstance(x, str) and x.strip()] if isinstance(raw_excluded, list) else []
 
-    if primary_outcome == "BUG" and isinstance(fix_auth, dict) and fix_auth.get("outcome") == "FIX_AUTHORIZED" and not effective_findings:
+    if primary_outcome == "BUG" and isinstance(fix_auth, dict) and fix_auth.get("outcome") in {"FIX_AUTHORIZED", "AUTHORIZED"} and not effective_findings:
         violations.append(_violation("MISSING_REQUIRED_VERIFICATION", "fix_auth.included", "FIX_AUTHORIZED must name at least one authorized F-### finding."))
 
     scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
@@ -5079,6 +5256,74 @@ def check_traceability(
     )
 
 
+def _coerce_str_list(value: Any, field: str) -> list[str]:
+    """Validate and normalize a list of strings (never iterates a bare string)."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        raise ValueError(f"{field!r} must be a list of strings, not a bare string.")
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{field!r} must be a list of strings.")
+    return [str(item).strip() for item in value if isinstance(item, str) and item.strip()]
+
+
+def _coerce_bool_strict(value: Any, default: bool = False) -> bool:
+    """Strictly coerce boolean values, treating 'false'/'0'/'no'/'' as False."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in {"true", "1", "yes"}:
+            return True
+        if low in {"false", "0", "no", ""}:
+            return False
+        raise ValueError(f"Invalid boolean string: {value!r}")
+    return bool(value)
+
+
+_TASK_ID_SPLIT_RE = re.compile(r"^([A-Za-z_-]+?)(\d+)(.*)$")
+
+
+def _task_sort_key(tid: str) -> tuple[str, int, str]:
+    match = _TASK_ID_SPLIT_RE.match(tid)
+    if match:
+        return (match.group(1), int(match.group(2)), match.group(3))
+    return (tid, 0, "")
+
+
+def _canonical_findings_fingerprint(findings: Any) -> str:
+    """Compute a deterministic fingerprint over structured QA findings, ignoring mutable IDs."""
+    if not isinstance(findings, list) or not findings:
+        return ""
+    rows: list[dict[str, Any]] = []
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        raw_sources = item.get("source_refs") or item.get("refs") or []
+        sources = (
+            sorted(str(s).strip() for s in raw_sources if isinstance(s, str) and s.strip())
+            if isinstance(raw_sources, list)
+            else ([str(raw_sources).strip()] if isinstance(raw_sources, str) and raw_sources.strip() else [])
+        )
+        rows.append(
+            {
+                "gap_type": str(item.get("gap_type") or "").strip().lower(),
+                "severity": str(item.get("severity") or "").strip().upper(),
+                "source_refs": sources,
+                "correction_target": str(item.get("correction_target") or "").strip(),
+                "impact_scope": str(item.get("impact_scope") or "").strip(),
+            }
+        )
+    if not rows:
+        return ""
+    rows.sort(key=lambda r: json.dumps(r, sort_keys=True, ensure_ascii=True))
+    return "sha256:" + hashlib.sha256(
+        json.dumps(rows, sort_keys=True, ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+
+
 _ASSIGNMENT_ALLOWED_TYPES: dict[str, frozenset[str]] = {
     "EXPERIMENT": frozenset({"RESEARCH", "DEMO"}),
     "BUG_FIX": frozenset({"BUGFIX", "RESEARCH"}),
@@ -5087,7 +5332,14 @@ _ASSIGNMENT_ALLOWED_TYPES: dict[str, frozenset[str]] = {
     "REMEDIATION": frozenset({"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"}),
 }
 _FEASIBILITY_BLOCKING_CONCLUSIONS = frozenset(
-    {"INFEASIBLE", "FALSIFIED", "INCONCLUSIVE", "UNRESOLVED", "CONDITIONALLY_FEASIBLE_UNVERIFIED"}
+    {
+        "INFEASIBLE",
+        "FALSIFIED",
+        "INCONCLUSIVE",
+        "UNRESOLVED",
+        "CONDITIONALLY_FEASIBLE",
+        "CONDITIONALLY_FEASIBLE_UNVERIFIED",
+    }
 )
 
 
@@ -5100,16 +5352,17 @@ def compute_task_assignment(
     excluded_refs: list[str] | None = None,
     excluded_tasks: list[str] | None = None,
     research_conclusions: Mapping[str, str] | None = None,
+    verified_research_conditions: Mapping[str, bool] | None = None,
     explore_dir: str | None = None,
     max_batch: int | None = None,
 ) -> dict[str, Any]:
     """Deterministically compute the next non-empty, dependency-ordered task batch.
 
     Replaces model-owned task selection: verifies task DAG integrity first,
-    enforces work_kind type bounds, authorized_refs/excluded_refs (never
-    pulling in excluded or unauthorized incomplete prerequisites), and research
-    feasibility gating (blocking only tasks dependent on falsified/unresolved
-    research while keeping independent DEMO or authorized work assignable).
+    fails closed on unknown ``work_kind`` or empty ``authorized_refs``, enforces
+    research feasibility gating (including ``CONDITIONALLY_FEASIBLE`` unless
+    verified and checked RESEARCH deps lacking a recorded conclusion), and
+    tracks batch deferrals separately from authorization exclusions.
     Never mutates any file and never returns an empty ``TASKS_ASSIGNED``.
     """
     graph_check = check_tasks(project_root, tasks_path, mode="graph")
@@ -5129,7 +5382,7 @@ def compute_task_assignment(
     parsed, _ = parse_tasks_markdown(text)
     by_id: dict[str, dict[str, Any]] = {t["task_id"]: t for t in parsed}
 
-    # Deterministic topological order (Kahn's algorithm, stable tie-break by task_id)
+    # Deterministic topological order (Kahn's algorithm, natural numeric tie-break)
     in_degree: dict[str, int] = {tid: 0 for tid in by_id}
     dependents: dict[str, list[str]] = {tid: [] for tid in by_id}
     for tid, task in by_id.items():
@@ -5137,7 +5390,7 @@ def compute_task_assignment(
             if dep in by_id:
                 in_degree[tid] += 1
                 dependents[dep].append(tid)
-    ready = sorted(tid for tid, deg in in_degree.items() if deg == 0)
+    ready = sorted((tid for tid, deg in in_degree.items() if deg == 0), key=_task_sort_key)
     topo_order: list[str] = []
     while ready:
         cur = ready.pop(0)
@@ -5146,20 +5399,39 @@ def compute_task_assignment(
             in_degree[nxt] -= 1
             if in_degree[nxt] == 0:
                 ready.append(nxt)
-                ready.sort()
+                ready.sort(key=_task_sort_key)
 
-    norm_work_kind = (work_kind or "DELIVER").strip().upper()
-    allowed_types = _ASSIGNMENT_ALLOWED_TYPES.get(
-        norm_work_kind, _ASSIGNMENT_ALLOWED_TYPES["DELIVER"]
-    )
-    auth_ref_set = {r for r in (authorized_refs or []) if isinstance(r, str) and r.strip()}
-    enforce_auth_refs = bool(auth_ref_set) and "ALL" not in auth_ref_set
-    excl_ref_set = {r for r in (excluded_refs or []) if isinstance(r, str) and r.strip()}
-    excl_task_set = {t for t in (excluded_tasks or []) if isinstance(t, str) and t.strip()}
+    norm_work_kind = (work_kind or "").strip().upper()
+    if norm_work_kind not in _ASSIGNMENT_ALLOWED_TYPES:
+        return _result(
+            [
+                _violation(
+                    "UNKNOWN_WORK_KIND",
+                    rel,
+                    f"Unknown work_kind {work_kind!r}; allowed: {', '.join(sorted(_ASSIGNMENT_ALLOWED_TYPES))}.",
+                )
+            ],
+            outcome="BLOCKED",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+        )
+    allowed_types = _ASSIGNMENT_ALLOWED_TYPES[norm_work_kind]
+    auth_ref_set = set(_coerce_str_list(authorized_refs, "authorized_refs"))
+    enforce_auth_refs = "ALL" not in auth_ref_set
+    excl_ref_set = set(_coerce_str_list(excluded_refs, "excluded_refs"))
+    excl_task_set = set(_coerce_str_list(excluded_tasks, "excluded_tasks"))
     conclusions = {
         str(k): str(v).strip().upper()
         for k, v in (research_conclusions or {}).items()
         if isinstance(k, str) and isinstance(v, str)
+    }
+    verified_conds = {
+        str(k): _coerce_bool_strict(v, False)
+        for k, v in (verified_research_conditions or {}).items()
+        if isinstance(k, str)
     }
 
     completed_tasks = [tid for tid in topo_order if by_id[tid]["checked"]]
@@ -5183,10 +5455,49 @@ def compute_task_assignment(
             research_conclusions=conclusions,
         )
 
+    # Fail closed: empty authorized_refs MUST never fall back to select-all.
+    if not auth_ref_set:
+        missing_auth_reasons = [
+            {"task_id": tid, "reason": "MISSING_AUTHORIZATION_SCOPE"}
+            for tid in unchecked_ids
+        ]
+        return _result(
+            [],
+            outcome="NO_ASSIGNABLE_TASKS",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            explore_dir=explore_dir or "",
+            assigned_tasks=[],
+            excluded_tasks=list(unchecked_ids),
+            exclusion_reasons=missing_auth_reasons,
+            assigned_task_types=[],
+            required_guides=[],
+            completed_tasks=completed_tasks,
+            remaining_unchecked_count=len(unchecked_ids),
+            authorized_refs=[],
+            excluded_refs=sorted(excl_ref_set),
+            research_conclusions=conclusions,
+        )
+
+    def _research_block_reason(dep_id: str) -> str | None:
+        dep_conc = conclusions.get(dep_id)
+        if dep_conc is None:
+            return f"AWAITING_RESEARCH_CONCLUSION:{dep_id}"
+        if dep_conc == "CONDITIONALLY_FEASIBLE":
+            if verified_conds.get(dep_id) is True:
+                return None
+            return f"RESEARCH_BLOCKED:{dep_id}:{dep_conc}"
+        if dep_conc == "CONDITIONALLY_FEASIBLE_VERIFIED":
+            return None
+        if dep_conc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
+            return f"RESEARCH_BLOCKED:{dep_id}:{dep_conc}"
+        return None
+
     assigned: list[str] = []
     assigned_set: set[str] = set()
     exclusion_reasons: list[dict[str, str]] = []
     excluded_ids: set[str] = set()
+    deferred_ids: set[str] = set()
 
     for tid in unchecked_ids:
         task = by_id[tid]
@@ -5209,6 +5520,9 @@ def compute_task_assignment(
                     reason = "MISSING_PREREQUISITE"
                     break
                 dep_task = by_id[dep]
+                if dep in deferred_ids:
+                    reason = "DEFERRED_BY_BATCH_PREREQUISITE"
+                    break
                 if dep in excluded_ids:
                     reason = "EXCLUDED_OR_UNAUTHORIZED_PREREQUISITE"
                     break
@@ -5216,27 +5530,24 @@ def compute_task_assignment(
                     reason = "UNSATISFIED_PREREQUISITE"
                     break
                 if dep_task["task_type"] == "RESEARCH" and ttype != "RESEARCH":
-                    dep_conc = conclusions.get(dep)
-                    if dep_conc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
-                        reason = f"RESEARCH_BLOCKED:{dep}:{dep_conc}"
-                        break
-                    if not dep_task["checked"] and dep_conc is None:
-                        # Dependent non-RESEARCH task waits until research concludes & is verified
-                        reason = f"AWAITING_RESEARCH_CONCLUSION:{dep}"
+                    reason = _research_block_reason(dep)
+                    if reason is not None:
                         break
             if reason is None and ttype != "RESEARCH":
-                for rdep in sorted(_collect_direct_research_prereqs(tid, by_id)):
-                    rconc = conclusions.get(rdep)
-                    if rconc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
-                        reason = f"RESEARCH_BLOCKED:{rdep}:{rconc}"
+                for rdep in sorted(_collect_direct_research_prereqs(tid, by_id), key=_task_sort_key):
+                    reason = _research_block_reason(rdep)
+                    if reason is not None:
                         break
 
         if reason is not None:
-            excluded_ids.add(tid)
+            if reason == "DEFERRED_BY_BATCH_PREREQUISITE":
+                deferred_ids.add(tid)
+            else:
+                excluded_ids.add(tid)
             exclusion_reasons.append({"task_id": tid, "reason": reason})
             continue
         if max_batch is not None and max_batch >= 1 and len(assigned) >= max_batch:
-            excluded_ids.add(tid)
+            deferred_ids.add(tid)
             exclusion_reasons.append({"task_id": tid, "reason": "DEFERRED_TO_NEXT_BATCH"})
             continue
         assigned.append(tid)
@@ -5314,14 +5625,16 @@ def verify_authorization_check(
     *,
     inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Deterministic Stage 01/05 authorization and baseline check.
+    """Deterministic Stage 01/04/05 authorization and baseline check.
 
-    Replaces the baseline model prompt ``verify-authorization``. Returns
-    ``valid=True`` with a deterministic routing ``outcome`` (``AUTHORIZED``,
+    Replaces the baseline model prompt ``verify-authorization`` and validates
+    every Main-Agent-recorded ``DEC-###`` file on disk. Returns ``valid=True``
+    with a deterministic routing ``outcome`` (``AUTHORIZED``,
     ``NEEDS_AUTHORIZATION``, ``NEEDS_SPEC_REVIEW``, ``NEEDS_SPEC``, or
     ``GOVERNANCE_DRIFT``) so the workflow switches deterministically.
     """
     required_kind = str(inputs.get("required_kind") or "DELIVERY_AUTHORIZATION").strip()
+    require_contract = _coerce_bool_strict(inputs.get("require_contract"), True)
     expected_gov = inputs.get("expected_governance_fingerprint")
     if isinstance(expected_gov, str) and expected_gov.strip():
         gov = check_engineering_governance(project_root, expected=expected_gov.strip())
@@ -5336,8 +5649,7 @@ def verify_authorization_check(
     contract_path = str(inputs.get("contract_path") or "").strip()
     review_path = str(inputs.get("review_approval_path") or "").strip()
     auth_path = str(inputs.get("authorization_path") or "").strip()
-    raw_scope = inputs.get("requested_scope") or []
-    requested_scope = tuple(s for s in raw_scope if isinstance(s, str) and s.strip())
+    requested_scope = tuple(_coerce_str_list(inputs.get("requested_scope"), "requested_scope"))
 
     contract_doc: dict[str, Any] | None = None
     if contract_path:
@@ -5405,6 +5717,21 @@ def verify_authorization_check(
             summary=f"Authorization record {auth_path!r} is missing or unreadable.",
         )
 
+    target_obj = auth_doc.get("target") or {}
+    if (
+        required_kind == "DELIVERY_AUTHORIZATION"
+        and require_contract
+        and not contract_path
+        and isinstance(target_obj, dict)
+        and target_obj.get("object_kind") == "requirement_contract"
+    ):
+        return _result(
+            [],
+            outcome="NEEDS_SPEC",
+            details=[_violation("MISSING_CONTRACT", auth_path, "DELIVERY_AUTHORIZATION targeting requirement_contract requires contract_path binding.")],
+            summary="Requirement contract path is required to bind DELIVERY_AUTHORIZATION.",
+        )
+
     ac = verify_authorization(
         project_root,
         auth_doc,
@@ -5423,7 +5750,6 @@ def verify_authorization_check(
         )
 
     scope_obj = auth_doc.get("scope") or {}
-    target_obj = auth_doc.get("target") or {}
     return _result(
         [],
         outcome="AUTHORIZED",
@@ -5450,25 +5776,61 @@ def evaluate_cycle_state(
 
     Replaces the baseline model prompt ``evaluate-cycle``. Computes the exact
     next cycle outcome and a progress fingerprint derived strictly from factual
-    completed tasks, open gap fingerprints, remaining obligations, versions,
-    and settled outcomes — explicitly excluding round counters, timestamps,
-    request IDs, or reworded prose so no-progress loops terminate reliably.
+    completed tasks (parsed from ``tasks.md`` when present), canonical finding
+    fingerprints (ignoring mutable IDs/timestamps/round counters/prose), live
+    governance drift checks, remaining obligations, versions, and settled outcomes.
     """
     primary = str(inputs.get("primary_outcome") or "").strip()
     work_kind = str(inputs.get("work_kind") or "").strip().upper()
-    engineering_ran = inputs.get("engineering_ran", True) is not False
-    stage06_ran = inputs.get("stage06_ran", True) is not False
-    stage07_ran = inputs.get("stage07_ran", True) is not False
-    accept_ran = inputs.get("accept_ran", True) is not False
-    bug_ran = inputs.get("bug_ran", True) is not False
+    engineering_ran = _coerce_bool_strict(inputs.get("engineering_ran"), True)
+    stage06_ran = _coerce_bool_strict(inputs.get("stage06_ran"), True)
+    stage07_ran = _coerce_bool_strict(inputs.get("stage07_ran"), True)
+    accept_ran = _coerce_bool_strict(inputs.get("accept_ran"), True)
+    bug_ran = _coerce_bool_strict(inputs.get("bug_ran"), True)
 
-    planning_outcome = str(inputs.get("planning_outcome") or "").strip() if engineering_ran else ""
+    tasks_outcome = str(inputs.get("tasks_outcome") or "").strip() if engineering_ran else ""
+    qa_task_review_outcome = str(inputs.get("qa_task_review_outcome") or "").strip() if engineering_ran else ""
+    qa_defect_source = str(inputs.get("qa_task_review_defect_source") or "").strip().upper() if engineering_ran else ""
+    raw_planning_outcome = str(inputs.get("planning_outcome") or "").strip() if engineering_ran else ""
+    if tasks_outcome == "NEEDS_CLARIFICATION":
+        planning_outcome = "NEEDS_CLARIFICATION"
+    elif qa_task_review_outcome:
+        planning_outcome = qa_task_review_outcome
+    else:
+        planning_outcome = raw_planning_outcome
+
     assignment_outcome = str(inputs.get("assignment_outcome") or "").strip() if engineering_ran else ""
-    implement_outcome = str(inputs.get("implement_outcome") or "").strip() if (engineering_ran and stage06_ran) else ""
+
+    # Stale loop-output protection: accept resumed implement ONLY when current implement entered gap-loop (NEEDS_PREREQUISITES/NEEDS_EVIDENCE) and parent_request_id matches current implement request_id
+    raw_impl = str(inputs.get("implement_outcome") or "").strip()
+    impl_req_id = str(inputs.get("implement_request_id") or "").strip()
+    resumed_impl_outcome = str(inputs.get("resumed_implement_outcome") or "").strip()
+    resumed_parent_id = str(inputs.get("resumed_implement_parent_request_id") or "").strip()
+    use_resumed_impl = bool(
+        raw_impl in {"NEEDS_PREREQUISITES", "NEEDS_EVIDENCE"}
+        and impl_req_id
+        and resumed_parent_id
+        and resumed_parent_id == impl_req_id
+        and resumed_impl_outcome
+    )
+    if engineering_ran and stage06_ran:
+        implement_outcome = resumed_impl_outcome if use_resumed_impl else raw_impl
+    else:
+        implement_outcome = ""
+
     verify_outcome = str(inputs.get("verify_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
     converge_outcome = str(inputs.get("converge_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
     handoff_outcome = str(inputs.get("handoff_outcome") or "").strip() if (engineering_ran and stage07_ran) else ""
-    gap_fp = str(inputs.get("converge_gap_fingerprint") or "").strip() if (engineering_ran and stage07_ran) else ""
+
+    # Compute deterministic gap fingerprint from structured findings (strips mutable IDs/prose);
+    # fall back to caller-supplied fingerprint only when structured findings are absent.
+    canonical_fp = _canonical_findings_fingerprint(inputs.get("converge_findings"))
+    gap_fp = (
+        (canonical_fp or str(inputs.get("converge_gap_fingerprint") or "").strip())
+        if (engineering_ran and stage07_ran)
+        else ""
+    )
+
     research_outcome = str(inputs.get("research_outcome") or "").strip()
     refactor_outcome = str(inputs.get("refactor_outcome") or "").strip()
     accept_prepare = str(inputs.get("accept_prepare_outcome") or "").strip() if accept_ran else ""
@@ -5483,16 +5845,43 @@ def evaluate_cycle_state(
         else str(inputs.get("product_version") or "").strip()
     )
     new_version_exit_path = str(inputs.get("new_version_exit_path") or "").strip() if (engineering_ran and stage07_ran) else ""
-    completed_tasks = sorted(
-        str(t) for t in (inputs.get("completed_tasks") or []) if isinstance(t, str) and t.strip()
+
+    completed_input = (
+        inputs.get("resumed_completed_tasks")
+        if use_resumed_impl and inputs.get("resumed_completed_tasks") is not None
+        else inputs.get("completed_tasks")
     )
-    remaining_obligations = sorted(
-        str(o) for o in (inputs.get("remaining_obligations") or []) if isinstance(o, str) and o.strip()
-    )
-    governance_valid = inputs.get("governance_valid", True) is not False
-    governance_applied = (inputs.get("governance_applied", False) is True) if engineering_ran else False
-    requires_engineering = inputs.get("requires_engineering", True) is not False
-    has_new_version_exit = (inputs.get("has_new_version_exit", False) is True) if (engineering_ran and stage07_ran) else False
+    completed_tasks = sorted(_coerce_str_list(completed_input, "completed_tasks"), key=_task_sort_key)
+    remaining_unchecked_count: int | None = None
+    tasks_path_raw = str(inputs.get("tasks_path") or "").strip()
+    if tasks_path_raw:
+        try:
+            t_rel = validate_rel_path(tasks_path_raw)
+            t_file = checked_regular_file(project_root, t_rel)
+            parsed_tasks, _ = parse_tasks_markdown(t_file.read_text(encoding="utf-8"))
+            completed_tasks = sorted(
+                (t["task_id"] for t in parsed_tasks if t["checked"]),
+                key=_task_sort_key,
+            )
+            remaining_unchecked_count = sum(1 for t in parsed_tasks if not t["checked"])
+        except (OSError, ValueError, ContractIOError):
+            pass
+
+    remaining_obligations = sorted(_coerce_str_list(inputs.get("remaining_obligations"), "remaining_obligations"))
+
+    # Live governance baseline check (never rely solely on hardcoded governance_valid=true)
+    governance_valid = _coerce_bool_strict(inputs.get("governance_valid"), True)
+    gov_violations: list[dict[str, str]] = []
+    expected_gov = str(inputs.get("expected_governance_fingerprint") or "").strip()
+    if expected_gov:
+        gov_check = check_engineering_governance(project_root, expected=expected_gov)
+        if not gov_check["valid"]:
+            governance_valid = False
+            gov_violations = list(gov_check["violations"])
+
+    governance_applied = _coerce_bool_strict(inputs.get("governance_applied"), False) if engineering_ran else False
+    requires_engineering = _coerce_bool_strict(inputs.get("requires_engineering"), True)
+    has_new_version_exit = _coerce_bool_strict(inputs.get("has_new_version_exit"), False) if (engineering_ran and stage07_ran) else False
     bug_outcome = str(inputs.get("bug_outcome") or "").strip() if bug_ran else ""
     bug_auth_outcome = str(inputs.get("bug_auth_outcome") or "").strip() if bug_ran else ""
 
@@ -5500,6 +5889,7 @@ def evaluate_cycle_state(
         outcome = "GOVERNANCE_DRIFT"
     elif (
         planning_outcome in {"NEEDS_CLARIFICATION", "SPEC_ISSUES", "CONTRACT_CONFLICT"}
+        or (qa_task_review_outcome == "CRITICAL_ISSUES" and qa_defect_source in {"SPEC", "ARCHITECTURE"})
         or implement_outcome in {"NEEDS_DECISION", "SCOPE_EXCEEDED", "CONTRACT_CONFLICT"}
         or converge_outcome in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}
         or verify_outcome == "CONTRACT_CONFLICT"
@@ -5509,7 +5899,7 @@ def evaluate_cycle_state(
     elif governance_applied and not requires_engineering:
         outcome = "GOVERNANCE_APPLIED"
     elif assignment_outcome == "NO_ASSIGNABLE_TASKS":
-        outcome = "PARTIAL" if completed_tasks else "BLOCKED"
+        outcome = "PARTIAL" if completed_tasks else "NO_ASSIGNABLE_TASKS"
     elif converge_outcome == "REMEDIATION_SPEC_READY":
         outcome = "REMEDIATION_REQUIRED"
     elif verify_outcome in {"DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"} and converge_outcome != "CONVERGED":
@@ -5527,7 +5917,7 @@ def evaluate_cycle_state(
             outcome = "NO_FIX_REQUIRED"
         elif bug_auth_outcome == "NO_FIX_AUTHORIZED":
             outcome = "PAUSED"
-        elif bug_outcome == "NEEDS_CLARIFICATION" and bug_auth_outcome != "FIX_AUTHORIZED":
+        elif bug_outcome == "NEEDS_CLARIFICATION" and bug_auth_outcome not in {"FIX_AUTHORIZED", "AUTHORIZED"}:
             outcome = "NEEDS_CLARIFICATION"
         elif converge_outcome == "CONVERGED" or handoff_outcome in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
             version_fresh = (
@@ -5551,7 +5941,8 @@ def evaluate_cycle_state(
             else:
                 outcome = "REPAIR_VERIFIED_NEEDS_EXIT"
         elif implement_outcome == "PARTIAL":
-            outcome = "PARTIAL"
+            has_more = (remaining_unchecked_count is not None and remaining_unchecked_count > 0) or bool(remaining_obligations)
+            outcome = "MORE_TASKS_REMAINING" if has_more else "PARTIAL"
         else:
             outcome = "PAUSED"
     elif work_kind == "EXPERIMENT" and research_outcome in {
@@ -5576,7 +5967,10 @@ def evaluate_cycle_state(
         else:
             outcome = "REFACTOR_VERIFIED"
     elif primary == "REFACTOR" and refactor_outcome == "ALREADY_SATISFIED":
-        outcome = "ALREADY_SATISFIED"
+        if stage07_ran and (converge_outcome == "CONVERGED" or verify_outcome == "REFACTOR_VERIFIED"):
+            outcome = "ALREADY_SATISFIED"
+        else:
+            outcome = "MORE_TASKS_REMAINING"
     elif converge_outcome == "CONVERGED":
         if remaining_obligations:
             outcome = "MORE_TASKS_REMAINING"
@@ -5587,7 +5981,8 @@ def evaluate_cycle_state(
     elif implement_outcome == "PHASE_COMPLETED":
         outcome = "MORE_TASKS_REMAINING" if remaining_obligations else "PHASE_COMPLETED"
     elif implement_outcome == "PARTIAL":
-        outcome = "PARTIAL"
+        has_more = (remaining_unchecked_count is not None and remaining_unchecked_count > 0) or bool(remaining_obligations)
+        outcome = "MORE_TASKS_REMAINING" if has_more else "PARTIAL"
     elif research_outcome in {"FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE"}:
         outcome = research_outcome
     elif bug_outcome == "NO_FIX_REQUIRED":
@@ -5612,6 +6007,7 @@ def evaluate_cycle_state(
         "accept_feedback": accept_feedback,
         "accept_signoff": accept_signoff,
         "governance_applied": governance_applied,
+        "governance_valid": governance_valid,
     }
     progress_fingerprint = (
         "sha256:"
@@ -5619,6 +6015,11 @@ def evaluate_cycle_state(
             json.dumps(progress_material, sort_keys=True, ensure_ascii=True).encode("utf-8")
         ).hexdigest()
     )
+    extra: dict[str, Any] = {}
+    if gov_violations:
+        extra["governance_violations"] = gov_violations
+    if remaining_unchecked_count is not None:
+        extra["remaining_unchecked_count"] = remaining_unchecked_count
     return _result(
         [],
         outcome=outcome,
@@ -5628,6 +6029,7 @@ def evaluate_cycle_state(
         remaining_obligations=remaining_obligations,
         gap_fingerprint=gap_fp,
         progress_fingerprint=progress_fingerprint,
+        **extra,
     )
 
 
@@ -5680,13 +6082,59 @@ def validate_contract_check(
     )
 
 
+_CLEANUP_PROTECTED_PREFIXES = (
+    ".sdd/memory/domain.md",
+    ".sdd/contracts/",
+    ".sdd/workflows/runs/",
+)
+
+
+def _is_cleanup_protected(rel_path: str) -> bool:
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    return any(norm == p.rstrip("/") or norm.startswith(p) for p in _CLEANUP_PROTECTED_PREFIXES)
+
+
+def _git_status_paths(project_root: Path) -> tuple[bool, list[str], str]:
+    import subprocess
+
+    status = subprocess.run(
+        ["git", "-C", str(project_root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        capture_output=True,
+        check=False,
+    )
+    if status.returncode != 0:
+        return False, [], "Git working tree status check failed."
+    dirty: list[str] = []
+    raw_entries = iter(status.stdout.decode("utf-8", errors="replace").split("\0"))
+    for entry in raw_entries:
+        if len(entry) < 4:
+            continue
+        code = entry[:2]
+        rel_path = entry[3:]
+        if code[0] in "RC" or code[1] in "RC":
+            next(raw_entries, "")
+        # Ignore only untracked workflow-engine runtime checkpoints created by this run.
+        if code == "??" and rel_path.startswith(".sdd/workflows/runs/"):
+            continue
+        dirty.append(rel_path.replace("\\", "/"))
+    return True, sorted(set(dirty)), ""
+
+
 def cleanup_plan_check(
     project_root: Path,
     *,
     inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Deterministic read-only check that Git HEAD and clean tree still match a Cleanup plan."""
+    """Deterministic read-only check for Cleanup pre_apply drift and post_apply scope."""
     import subprocess
+
+    phase = str(inputs.get("phase") or "pre_apply").strip().lower()
+    if phase not in {"pre_apply", "post_apply"}:
+        return _result(
+            [_violation("INVALID_CLEANUP_PHASE", "phase", f"Unknown cleanup check phase {phase!r}.")],
+            outcome="PLAN_DRIFTED",
+            reason=f"Unknown cleanup check phase {phase!r}.",
+        )
 
     expected_commit = str(inputs.get("expected_base_commit") or "").strip()
     if not expected_commit:
@@ -5695,6 +6143,28 @@ def cleanup_plan_check(
             outcome="PLAN_DRIFTED",
             reason="Missing expected_base_commit from Cleanup PLAN.",
         )
+
+    planned_list = [
+        validate_rel_path(p)
+        for p in _coerce_str_list(inputs.get("planned_paths"), "planned_paths")
+    ]
+    protected_in_plan = sorted(p for p in planned_list if _is_cleanup_protected(p))
+    if protected_in_plan:
+        return _result(
+            [
+                _violation(
+                    "CLEANUP_PROTECTED_PATH",
+                    p,
+                    f"Cleanup plan cannot target protected path {p!r}.",
+                )
+                for p in protected_in_plan
+            ],
+            outcome="PLAN_DRIFTED",
+            expected_base_commit=expected_commit,
+            protected_paths=protected_in_plan,
+            reason=f"Cleanup plan targets protected path(s): {', '.join(protected_in_plan)}.",
+        )
+
     try:
         head = subprocess.run(
             ["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet", "HEAD"],
@@ -5712,49 +6182,72 @@ def cleanup_plan_check(
                 current_base_commit=current_commit,
                 reason=f"HEAD moved from {expected_commit} to {current_commit}; confirmation invalidated.",
             )
-        status = subprocess.run(
-            ["git", "-C", str(project_root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            capture_output=True,
-            check=False,
+        ok, dirty, err_msg = _git_status_paths(project_root)
+        if not ok:
+            return _result(
+                [],
+                outcome="PLAN_DRIFTED",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                reason=err_msg,
+            )
+        if phase == "pre_apply":
+            if dirty:
+                return _result(
+                    [],
+                    outcome="PLAN_DRIFTED",
+                    expected_base_commit=expected_commit,
+                    current_base_commit=current_commit,
+                    dirty=dirty,
+                    reason="Git working tree is no longer clean; re-run Cleanup PLAN.",
+                )
+            return _result(
+                [],
+                outcome="PLAN_VALID",
+                expected_base_commit=expected_commit,
+                current_base_commit=expected_commit,
+                planned_paths=planned_list,
+            )
+
+        # post_apply: verify every modified/deleted path is inside the confirmed planned_paths
+        if not planned_list:
+            return _result(
+                [_violation("MISSING_PLANNED_PATHS", "planned_paths", "Cleanup post_apply requires non-empty planned_paths.")],
+                outcome="SCOPE_VIOLATION",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                unexpected_paths=dirty,
+                reason="Missing planned_paths for post-apply Cleanup verification.",
+            )
+        planned_set = set(planned_list)
+        unexpected = sorted(p for p in dirty if p not in planned_set or _is_cleanup_protected(p))
+        if unexpected:
+            return _result(
+                [
+                    _violation(
+                        "CLEANUP_SCOPE_VIOLATION",
+                        p,
+                        f"Modified/deleted path {p!r} is outside the approved Cleanup plan or protected.",
+                    )
+                    for p in unexpected
+                ],
+                outcome="SCOPE_VIOLATION",
+                expected_base_commit=expected_commit,
+                current_base_commit=current_commit,
+                planned_paths=planned_list,
+                unexpected_paths=unexpected,
+                reason=f"Cleanup modified out-of-plan path(s): {', '.join(unexpected)}.",
+            )
+        return _result(
+            [],
+            outcome="CLEAN_SCOPE_VERIFIED",
+            expected_base_commit=expected_commit,
+            current_base_commit=current_commit,
+            planned_paths=planned_list,
+            touched_paths=dirty,
         )
-        if status.returncode != 0:
-            return _result(
-                [],
-                outcome="PLAN_DRIFTED",
-                expected_base_commit=expected_commit,
-                current_base_commit=current_commit,
-                reason="Git working tree status check failed; re-run Cleanup PLAN.",
-            )
-        dirty: list[str] = []
-        raw_entries = iter(status.stdout.decode("utf-8", errors="replace").split("\0"))
-        for entry in raw_entries:
-            if len(entry) < 4:
-                continue
-            code = entry[:2]
-            rel_path = entry[3:]
-            if code[0] in "RC" or code[1] in "RC":
-                next(raw_entries, "")
-            # Ignore only untracked workflow-engine runtime checkpoints created by this run.
-            if code == "??" and rel_path.startswith(".sdd/workflows/runs/"):
-                continue
-            dirty.append(rel_path)
-        if dirty:
-            return _result(
-                [],
-                outcome="PLAN_DRIFTED",
-                expected_base_commit=expected_commit,
-                current_base_commit=current_commit,
-                dirty=sorted(dirty),
-                reason="Git working tree is no longer clean; re-run Cleanup PLAN.",
-            )
     except OSError as exc:
         return _result([], outcome="PLAN_DRIFTED", reason=f"Git check failed: {exc}")
-    return _result(
-        [],
-        outcome="PLAN_VALID",
-        expected_base_commit=expected_commit,
-        current_base_commit=expected_commit,
-    )
 
 
 def _emit_json(payload: dict[str, Any]) -> None:
@@ -5793,6 +6286,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_governance = subparsers.add_parser("check-engineering-governance", help="Validate Constitution-governed locked engineering decisions.")
     add_common(p_governance)
     p_governance.add_argument("--compare", action="store_true", help="Require SDD_EXPECTED_ENGINEERING_GOVERNANCE to match the initial run fingerprint")
+    p_governance.add_argument("--approved-decision", help="Path to verified GOVERNANCE_DECISION JSON to bind when rebaselining after Architect APPLY")
+    p_governance.add_argument("--require-approved-decision", action="store_true", help="Fail if --approved-decision is not supplied")
 
     p_find = subparsers.add_parser("find-experiment-evidence", help="Find scoped Explore evidence candidates in tests/explore.")
     add_common(p_find)
@@ -5811,7 +6306,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_own.add_argument("--contract-state")
     p_own.add_argument("--human-approved", dest="human_approved", action="store_true", default=None)
     p_own.add_argument("--no-human-approved", dest="human_approved", action="store_false")
-    p_own.add_argument("--no-assignment", dest="has_assignment", action="store_false", default=None)
+    p_own.add_argument("--has-assignment", dest="has_assignment", action="store_true", default=None)
+    p_own.add_argument("--no-assignment", dest="has_assignment", action="store_false")
+    p_own.add_argument("--approved-path", action="append", default=None, help="Approved Cleanup target path (repeatable)")
 
     p_ev = subparsers.add_parser("check-evidence", help="Validate evidence freshness, binding, promotion, and producer neutrality.")
     add_common(p_ev)
@@ -5935,7 +6432,12 @@ def main(argv: list[str] | None = None) -> int:
             expected = os.getenv("SDD_EXPECTED_ENGINEERING_GOVERNANCE") if args.compare else None
             if args.compare and not (expected and DIGEST_RE.fullmatch(expected)):
                 raise ContractIOError("Missing or invalid initial engineering governance fingerprint.")
-            payload = check_engineering_governance(root, expected=expected)
+            payload = check_engineering_governance(
+                root,
+                expected=expected,
+                approved_decision_path=args.approved_decision,
+                require_approved_decision=args.require_approved_decision,
+            )
         elif args.command == "find-experiment-evidence":
             payload = find_experiment_evidence(root, target_refs=tuple(args.target_ref))
         elif args.command == "check-ownership":
@@ -5953,6 +6455,8 @@ def main(argv: list[str] | None = None) -> int:
                 mode=args.mode,
                 human_approved=args.human_approved,
                 has_assignment=args.has_assignment,
+                approved_paths=args.approved_path,
+                roles_registry=load_roles_raw(root),
             )
         elif args.command == "check-evidence":
             evidence_data = load_strict_json(checked_cli_file(root, args.evidence))

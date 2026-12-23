@@ -3,111 +3,128 @@
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/asset-ownership.json",
   "schema_version": "2.0",
   "title": "SDD Workflow Six-Role, Fourteen-Command Capability & Six-Category Asset Ownership Matrix",
-  "description": "Normative single source of truth for the six native Roles, fourteen Command modules and their modes, six asset categories, field-level write rules, isolation boundaries, versioning, validity, and invalidation handling. Effective permissions equal the intersection of Role ceiling, Command+Mode scope, verified authorization, request scope, and Harness permissions.",
+  "description": "Normative asset ownership matrix derived from contracts/roles.json for Role/Command/Mode definitions, six asset categories, field-level write rules, isolation boundaries, versioning, validity, and invalidation handling. Effective permissions equal the intersection of Role ceiling, Command+Mode scope, verified authorization, request scope, and Harness permissions.",
   "roles": {
     "sdd-analyst": {
-      "commands": ["speckit.specify", "speckit.align", "speckit.clarify", "speckit.research", "speckit.bug", "speckit.refactor"]
+      "commands": [
+        "speckit.specify",
+        "speckit.align",
+        "speckit.clarify",
+        "speckit.research",
+        "speckit.bug",
+        "speckit.refactor"
+      ]
     },
     "sdd-architect": {
-      "commands": ["speckit.constitution", "speckit.architect"]
+      "commands": [
+        "speckit.constitution",
+        "speckit.architect"
+      ]
     },
     "sdd-planner": {
-      "commands": ["speckit.tasks"]
+      "commands": [
+        "speckit.tasks"
+      ]
     },
     "sdd-implement": {
-      "commands": ["speckit.implement"]
+      "commands": [
+        "speckit.implement"
+      ]
     },
     "sdd-qa": {
-      "commands": ["speckit.checklist", "speckit.analyze", "speckit.converge"]
+      "commands": [
+        "speckit.checklist",
+        "speckit.analyze",
+        "speckit.converge"
+      ]
     },
     "sdd-cleanup": {
-      "commands": ["speckit.cleanup"]
+      "commands": [
+        "speckit.cleanup"
+      ]
     }
   },
   "capabilities": {
-    "speckit.constitution": {
-      "kind": "command_module",
-      "role": "sdd-architect",
-      "reads": ["governance.constitution", "governance.agents_entrypoint", "governance.architecture_assets", "test_assets.research_evidence", "requirement_contract"],
-      "writes": ["governance.constitution"],
-      "modes": {
-        "PROPOSE": {"writes": []},
-        "APPLY": {"writes": ["governance.constitution"], "requires_human_decision": "GOVERNANCE_DECISION"}
-      },
-      "restrictions": [
-        "Does not read or write .sdd/memory/domain.md.",
-        "Does not write .sdd/workflows/runs/.",
-        "PROPOSE mode is strictly read-only with zero governance authority.",
-        "APPLY mode requires human GOVERNANCE_DECISION for delivery phase or major amendments."
-      ]
-    },
-    "speckit.architect": {
-      "kind": "command_module",
-      "role": "sdd-architect",
-      "reads": ["governance.constitution", "governance.agents_entrypoint", "governance.architecture_assets", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages"],
-      "writes": ["governance.agents_entrypoint", "governance.architecture_assets"],
-      "modes": {
-        "PROPOSE": {"writes": []},
-        "APPLY": {"writes": ["governance.agents_entrypoint", "governance.architecture_assets"], "requires_human_decision": "GOVERNANCE_DECISION"}
-      },
-      "restrictions": [
-        "Does not read or write .sdd/memory/domain.md.",
-        "PROPOSE mode is strictly read-only candidate product/system design with zero governance authority.",
-        "APPLY mode updates AGENTS.md governance content, user-case.md, blueprint.md, and linked models only after matching human approval / GOVERNANCE_DECISION.",
-        "Never replaces Analyst in authoring requirement specs or per-feature business expectations."
-      ]
-    },
-    "speckit.align": {
-      "kind": "command_module",
-      "role": "sdd-analyst",
-      "reads": ["governance.constitution", "governance.domain_corpus", "test_assets.research_evidence", "requirement_contract"],
-      "writes": ["governance.domain_corpus"],
-      "modes": {
-        "ALIGN": {"writes": ["governance.domain_corpus"]}
-      },
-      "restrictions": [
-        "Runs only when explicitly invoked; never added as an automatic workflow step.",
-        "Only operation allowed to read or write .sdd/memory/domain.md."
-      ]
-    },
-    "speckit.research": {
-      "kind": "command_module",
-      "role": "sdd-analyst",
-      "reads": ["governance.constitution", "governance.architecture_assets", "test_assets.research_evidence", "product_implementation", "test_assets", "requirement_contract", "delivery_acceptance_records.evidence_records"],
-      "writes": ["test_assets.research_evidence", "test_assets.explore_notes"],
-      "modes": {
-        "INVESTIGATE": {"writes": ["test_assets.research_evidence", "test_assets.explore_notes"]},
-        "EVALUATE": {"writes": ["test_assets.explore_notes"]},
-        "ARCHIVE": {"writes": ["test_assets.explore_notes"]}
-      },
-      "restrictions": [
-        "Non-authoritative snapshots and experiment specs/evaluations/archives only; never modifies product_implementation, requirement_contract, tasks.md, or experiment source code.",
-        "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/.",
-        "Never reads or writes .sdd/memory/domain.md."
-      ]
-    },
-    "speckit.refactor": {
-      "kind": "command_module",
-      "role": "sdd-analyst",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"],
-      "writes": ["delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"],
-      "modes": {
-        "SPECIFY": {"writes": ["delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"]}
-      },
-      "restrictions": [
-        "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.md, or human_decision.",
-        "Supports 0/1/N approved contracts without fabricating a Feature contract.",
-        "Never reads or writes .sdd/memory/domain.md."
-      ]
-    },
     "speckit.specify": {
       "kind": "command_module",
       "role": "sdd-analyst",
-      "reads": ["governance.constitution", "governance.agents_entrypoint", "governance.architecture_assets", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.evidence_records"],
-      "writes": ["requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation", "requirement_contract.checklists.author_self_check"],
+      "default_mode": "AUTHOR",
+      "reads": [
+        "governance.constitution",
+        "governance.agents_entrypoint",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "delivery_acceptance_records.acceptance_findings",
+        "delivery_acceptance_records.evidence_records",
+        "delivery_acceptance_records.human_decision"
+      ],
+      "writes": [
+        "requirement_contract.spec",
+        "requirement_contract.prototype",
+        "requirement_contract.uat_expectation",
+        "requirement_contract.checklists.author_self_check"
+      ],
       "modes": {
-        "CLASSIFY": {"writes": []},
-        "AUTHOR": {"writes": ["requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation", "requirement_contract.checklists.author_self_check"]}
+        "CLASSIFY": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "product_implementation",
+            "test_assets",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.evidence_records",
+            "delivery_acceptance_records.human_decision"
+          ],
+          "writes": [],
+          "outcomes": [
+            "SPECIFY",
+            "ARCHITECTURE",
+            "RESEARCH",
+            "REFACTOR",
+            "DELIVER",
+            "ACCEPT",
+            "BUG",
+            "AUDIT",
+            "ALIGN",
+            "CLEANUP",
+            "NEEDS_CLARIFICATION",
+            "VERSION_MISMATCH",
+            "DEFERRED",
+            "PAUSED",
+            "BLOCKED"
+          ]
+        },
+        "AUTHOR": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "product_implementation",
+            "test_assets",
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.evidence_records"
+          ],
+          "writes": [
+            "requirement_contract.spec",
+            "requirement_contract.prototype",
+            "requirement_contract.uat_expectation",
+            "requirement_contract.checklists.author_self_check"
+          ],
+          "outcomes": [
+            "DRAFT_READY",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
       },
       "restrictions": [
         "CLASSIFY mode is strictly read-only and never creates a Feature or edits .sdd/feature.json.",
@@ -117,13 +134,78 @@
         "Never generates tasks.md, modifies product_implementation, or reads .sdd/memory/domain.md."
       ]
     },
+    "speckit.align": {
+      "kind": "command_module",
+      "role": "sdd-analyst",
+      "default_mode": "ALIGN",
+      "reads": [
+        "governance.constitution",
+        "governance.domain_corpus",
+        "test_assets.research_evidence",
+        "requirement_contract"
+      ],
+      "writes": [
+        "governance.domain_corpus"
+      ],
+      "modes": {
+        "ALIGN": {
+          "reads": [
+            "governance.constitution",
+            "governance.domain_corpus",
+            "test_assets.research_evidence",
+            "requirement_contract"
+          ],
+          "writes": [
+            "governance.domain_corpus"
+          ],
+          "outcomes": [
+            "ALIGNED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
+      },
+      "restrictions": [
+        "Runs only when explicitly invoked; never added as an automatic workflow step.",
+        "Only operation allowed to read or write .sdd/memory/domain.md."
+      ]
+    },
     "speckit.clarify": {
       "kind": "command_module",
       "role": "sdd-analyst",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation", "requirement_contract.checklists"],
-      "writes": ["requirement_contract.spec", "requirement_contract.checklists.author_self_check"],
+      "default_mode": "CLARIFY",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract.spec",
+        "requirement_contract.prototype",
+        "requirement_contract.uat_expectation",
+        "requirement_contract.checklists"
+      ],
+      "writes": [
+        "requirement_contract.spec",
+        "requirement_contract.checklists.author_self_check"
+      ],
       "modes": {
-        "CLARIFY": {"writes": ["requirement_contract.spec", "requirement_contract.checklists.author_self_check"]}
+        "CLARIFY": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract.spec",
+            "requirement_contract.prototype",
+            "requirement_contract.uat_expectation",
+            "requirement_contract.checklists"
+          ],
+          "writes": [
+            "requirement_contract.spec",
+            "requirement_contract.checklists.author_self_check"
+          ],
+          "outcomes": [
+            "CLARIFIED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
       },
       "restrictions": [
         "May clarify only DRAFT or IN_REVIEW revisions; never mutates APPROVED revisions.",
@@ -131,29 +213,409 @@
         "Never alters accepted phase boundaries, creates tasks, or reads .sdd/memory/domain.md."
       ]
     },
-    "speckit.checklist": {
+    "speckit.research": {
       "kind": "command_module",
-      "role": "sdd-qa",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract"],
-      "writes": ["requirement_contract.checklists.qa_review"],
+      "role": "sdd-analyst",
+      "default_mode": "INVESTIGATE",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "test_assets.research_evidence",
+        "product_implementation",
+        "test_assets",
+        "requirement_contract",
+        "test_assets.explore_experiments",
+        "test_assets.explore_notes",
+        "delivery_acceptance_records.evidence_records",
+        "delivery_acceptance_records.human_decision"
+      ],
+      "writes": [
+        "test_assets.research_evidence",
+        "test_assets.explore_notes"
+      ],
       "modes": {
-        "DESIGN": {"writes": ["requirement_contract.checklists.qa_review"]},
-        "RECORD_REVIEW": {"writes": ["requirement_contract.checklists.qa_review"]}
+        "INVESTIGATE": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "test_assets.research_evidence",
+            "product_implementation",
+            "test_assets",
+            "requirement_contract"
+          ],
+          "writes": [
+            "test_assets.research_evidence",
+            "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "UNRESOLVED",
+            "BLOCKED"
+          ]
+        },
+        "EVALUATE": {
+          "reads": [
+            "governance.constitution",
+            "test_assets.research_evidence",
+            "test_assets.explore_experiments",
+            "test_assets.explore_notes",
+            "delivery_acceptance_records.evidence_records",
+            "requirement_contract"
+          ],
+          "writes": [
+            "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
+        },
+        "ARCHIVE": {
+          "reads": [
+            "governance.constitution",
+            "test_assets.explore_experiments",
+            "test_assets.explore_notes",
+            "delivery_acceptance_records.evidence_records",
+            "delivery_acceptance_records.human_decision"
+          ],
+          "writes": [
+            "test_assets.explore_notes"
+          ],
+          "outcomes": [
+            "FEASIBLE",
+            "CONDITIONALLY_FEASIBLE",
+            "INFEASIBLE",
+            "INCONCLUSIVE",
+            "BLOCKED"
+          ]
+        }
       },
       "restrictions": [
-        "Independent QA requirements-quality review checks and version-bound review records only; never modifies spec.md, prototype.html, uat.md, tasks.md, product code, or test code.",
-        "DESIGN mode generates unchecked items only; generating a checklist never equals passing review."
+        "Non-authoritative snapshots and experiment specs/evaluations/archives only; never modifies product_implementation, requirement_contract, tasks.md, or experiment source code.",
+        "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/.",
+        "Never reads or writes .sdd/memory/domain.md."
+      ]
+    },
+    "speckit.bug": {
+      "kind": "command_module",
+      "role": "sdd-analyst",
+      "default_mode": "TRIAGE",
+      "reads": [
+        "governance.constitution",
+        "requirement_contract",
+        "delivery_acceptance_records.tasks",
+        "delivery_acceptance_records.acceptance_findings",
+        "delivery_acceptance_records.bug_packages",
+        "delivery_acceptance_records.evidence_records",
+        "product_implementation",
+        "test_assets"
+      ],
+      "writes": [
+        "delivery_acceptance_records.acceptance_findings",
+        "delivery_acceptance_records.bug_packages",
+        "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+      ],
+      "modes": {
+        "TRIAGE": {
+          "reads": [
+            "governance.constitution",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records",
+            "product_implementation",
+            "test_assets"
+          ],
+          "writes": [
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+          ],
+          "outcomes": [
+            "FIX_REQUIRED",
+            "NO_FIX_REQUIRED",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
+      },
+      "restrictions": [
+        "Append-only F-### finding registration, reproduction, contract comparison, root/escape cause, fix boundary, and re-verification drafts.",
+        "Appends UAT scenario progress and deviation records to acceptance.md (or bugs/<id>/bug.md for standalone bugs without touching .sdd/feature.json) without rewriting earlier rounds, builds, or contract revisions.",
+        "Never records workflow run cursors, product_implementation, requirement_contract, tasks.md, human authorization, or acceptance signoff."
+      ]
+    },
+    "speckit.refactor": {
+      "kind": "command_module",
+      "role": "sdd-analyst",
+      "default_mode": "SPECIFY",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.evidence_records"
+      ],
+      "writes": [
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+      ],
+      "modes": {
+        "SPECIFY": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "product_implementation",
+            "test_assets",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.evidence_records"
+          ],
+          "writes": [
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+          ],
+          "outcomes": [
+            "WORK_PACKAGE_READY",
+            "ALREADY_SATISFIED",
+            "NEEDS_CLARIFICATION",
+            "BASELINE_INSUFFICIENT",
+            "BLOCKED"
+          ]
+        }
+      },
+      "restrictions": [
+        "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.md, or human_decision.",
+        "Supports 0/1/N approved contracts without fabricating a Feature contract.",
+        "Never reads or writes .sdd/memory/domain.md."
+      ]
+    },
+    "speckit.constitution": {
+      "kind": "command_module",
+      "role": "sdd-architect",
+      "default_mode": "PROPOSE",
+      "reads": [
+        "governance.constitution",
+        "governance.agents_entrypoint",
+        "governance.architecture_assets",
+        "test_assets.research_evidence",
+        "requirement_contract",
+        "delivery_acceptance_records.human_decision"
+      ],
+      "writes": [
+        "governance.constitution"
+      ],
+      "modes": {
+        "PROPOSE": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "test_assets.research_evidence",
+            "requirement_contract"
+          ],
+          "writes": [],
+          "outcomes": [
+            "PROPOSAL_READY",
+            "UNCHANGED",
+            "NEEDS_EVIDENCE",
+            "NEEDS_CLARIFICATION",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
+        },
+        "APPLY": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "test_assets.research_evidence",
+            "delivery_acceptance_records.human_decision"
+          ],
+          "writes": [
+            "governance.constitution"
+          ],
+          "outcomes": [
+            "RATIFIED",
+            "UNCHANGED",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ],
+          "requires_human_decision": "GOVERNANCE_DECISION"
+        }
+      },
+      "restrictions": [
+        "Does not read or write .sdd/memory/domain.md.",
+        "Does not write .sdd/workflows/runs/.",
+        "PROPOSE mode is strictly read-only with zero governance authority.",
+        "APPLY mode requires human GOVERNANCE_DECISION for any ratified constitution write; default mode is read-only PROPOSE."
+      ]
+    },
+    "speckit.architect": {
+      "kind": "command_module",
+      "role": "sdd-architect",
+      "default_mode": "PROPOSE",
+      "reads": [
+        "governance.constitution",
+        "governance.agents_entrypoint",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.human_decision"
+      ],
+      "writes": [
+        "governance.agents_entrypoint.governance_content",
+        "governance.architecture_assets"
+      ],
+      "modes": {
+        "PROPOSE": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "product_implementation",
+            "test_assets",
+            "delivery_acceptance_records.refactor_packages"
+          ],
+          "writes": [],
+          "outcomes": [
+            "PROPOSAL_READY",
+            "NO_ARCHITECTURAL_CHANGE",
+            "NEEDS_EVIDENCE",
+            "NEEDS_CLARIFICATION",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ]
+        },
+        "APPLY": {
+          "reads": [
+            "governance.constitution",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.human_decision"
+          ],
+          "writes": [
+            "governance.agents_entrypoint.governance_content",
+            "governance.architecture_assets"
+          ],
+          "outcomes": [
+            "APPLIED",
+            "UNCHANGED",
+            "NEEDS_DECISION",
+            "BLOCKED"
+          ],
+          "requires_human_decision": "GOVERNANCE_DECISION"
+        }
+      },
+      "restrictions": [
+        "Does not read or write .sdd/memory/domain.md.",
+        "PROPOSE mode is strictly read-only candidate product/system design with zero governance authority.",
+        "APPLY mode updates AGENTS.md governance content, user-case.md, blueprint.md, and linked models only after matching human approval / GOVERNANCE_DECISION.",
+        "Never replaces Analyst in authoring requirement specs or per-feature business expectations."
       ]
     },
     "speckit.tasks": {
       "kind": "command_module",
       "role": "sdd-planner",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract", "test_assets.research_evidence", "test_assets.explore_experiments", "delivery_acceptance_records.tasks", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records"],
-      "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"],
+      "default_mode": "PLAN",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "test_assets.research_evidence",
+        "test_assets.explore_experiments",
+        "delivery_acceptance_records.tasks",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "delivery_acceptance_records.evidence_records"
+      ],
+      "writes": [
+        "delivery_acceptance_records.tasks.task_graph",
+        "delivery_acceptance_records.tasks.research_evidence_planning"
+      ],
       "modes": {
-        "PLAN": {"writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"]},
-        "REMEDIATE": {"writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"]},
-        "PREREQUISITES": {"writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_table"]}
+        "PLAN": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "test_assets.research_evidence",
+            "test_assets.explore_experiments",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records"
+          ],
+          "writes": [
+            "delivery_acceptance_records.tasks.task_graph",
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        },
+        "REMEDIATE": {
+          "reads": [
+            "governance.constitution",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records"
+          ],
+          "writes": [
+            "delivery_acceptance_records.tasks.task_graph",
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        },
+        "PREREQUISITES": {
+          "reads": [
+            "governance.constitution",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "test_assets.research_evidence",
+            "delivery_acceptance_records.evidence_records"
+          ],
+          "writes": [
+            "delivery_acceptance_records.tasks.task_graph",
+            "delivery_acceptance_records.tasks.research_evidence_planning"
+          ],
+          "outcomes": [
+            "TASKS_READY",
+            "EVIDENCE_REUSED",
+            "EXISTING_TASKS_PENDING",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
       },
       "restrictions": [
         "Owned exclusively by sdd-planner; sole writer of the typed task DAG using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR (BUILD is retired; zero new UAT tasks).",
@@ -161,28 +623,63 @@
         "Never toggles checkboxes in tasks.md, selects the execution batch, or writes runtime continuation pointers."
       ]
     },
-    "speckit.analyze": {
-      "kind": "command_module",
-      "role": "sdd-qa",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "test_assets.research_evidence", "test_assets", "product_implementation"],
-      "writes": [],
-      "modes": {
-        "SPEC_REVIEW": {"writes": []},
-        "TASK_REVIEW": {"writes": []}
-      },
-      "restrictions": [
-        "Strictly read-only QA review and cross-artifact consistency analyzer (zero file writes).",
-        "SPEC_REVIEW runs pre-freeze without requiring tasks.md; TASK_REVIEW audits traceability and coverage after planning."
-      ]
-    },
     "speckit.implement": {
       "kind": "command_module",
       "role": "sdd-implement",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.human_decision", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "product_implementation", "test_assets"],
-      "writes": ["product_implementation", "test_assets.formal_tests", "test_assets.explore_experiments", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.acceptance_findings.repair_verification_links"],
+      "default_mode": "EXECUTE",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "delivery_acceptance_records.tasks",
+        "delivery_acceptance_records.human_decision",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "product_implementation",
+        "test_assets"
+      ],
+      "writes": [
+        "product_implementation",
+        "test_assets.formal_tests",
+        "test_assets.explore_experiments",
+        "delivery_acceptance_records.tasks.checkboxes",
+        "delivery_acceptance_records.tasks.research_evidence_verified",
+        "delivery_acceptance_records.evidence_records.implement_self_check",
+        "delivery_acceptance_records.acceptance_findings.repair_verification_links"
+      ],
       "modes": {
         "EXECUTE": {
-          "writes": ["product_implementation", "test_assets.formal_tests", "test_assets.explore_experiments", "delivery_acceptance_records.tasks.checkboxes", "delivery_acceptance_records.tasks.research_evidence_table", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.acceptance_findings.repair_verification_links"],
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.human_decision",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "product_implementation",
+            "test_assets"
+          ],
+          "writes": [
+            "product_implementation",
+            "test_assets.formal_tests",
+            "test_assets.explore_experiments",
+            "delivery_acceptance_records.tasks.checkboxes",
+            "delivery_acceptance_records.tasks.research_evidence_verified",
+            "delivery_acceptance_records.evidence_records.implement_self_check",
+            "delivery_acceptance_records.acceptance_findings.repair_verification_links"
+          ],
+          "outcomes": [
+            "COMPLETE",
+            "PHASE_COMPLETED",
+            "NEEDS_PREREQUISITES",
+            "NEEDS_EVIDENCE",
+            "NEEDS_DECISION",
+            "SCOPE_EXCEEDED",
+            "CONTRACT_CONFLICT",
+            "PARTIAL",
+            "BLOCKED"
+          ],
           "requires_non_empty_assignment": true
         }
       },
@@ -193,42 +690,253 @@
         "Exploratory RESEARCH and DEMO tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
       ]
     },
+    "speckit.checklist": {
+      "kind": "command_module",
+      "role": "sdd-qa",
+      "default_mode": "DESIGN",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract"
+      ],
+      "writes": [
+        "requirement_contract.checklists.qa_review"
+      ],
+      "modes": {
+        "DESIGN": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract"
+          ],
+          "writes": [
+            "requirement_contract.checklists.qa_review"
+          ],
+          "outcomes": [
+            "CHECKLIST_READY",
+            "BLOCKED"
+          ]
+        },
+        "RECORD_REVIEW": {
+          "reads": [
+            "governance.constitution",
+            "requirement_contract"
+          ],
+          "writes": [
+            "requirement_contract.checklists.qa_review"
+          ],
+          "outcomes": [
+            "REVIEW_RECORDED",
+            "BLOCKED"
+          ]
+        }
+      },
+      "restrictions": [
+        "Independent QA requirements-quality review checks and version-bound review records only; never modifies spec.md, prototype.html, uat.md, tasks.md, product code, or test code.",
+        "DESIGN mode generates unchecked items only; generating a checklist never equals passing review."
+      ]
+    },
+    "speckit.analyze": {
+      "kind": "command_module",
+      "role": "sdd-qa",
+      "default_mode": "TASK_REVIEW",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "test_assets.research_evidence",
+        "delivery_acceptance_records.tasks",
+        "test_assets",
+        "product_implementation"
+      ],
+      "writes": [],
+      "modes": {
+        "SPEC_REVIEW": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.research_evidence"
+          ],
+          "writes": [],
+          "outcomes": [
+            "PASS",
+            "ISSUES_FOUND",
+            "CRITICAL_ISSUES",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        },
+        "TASK_REVIEW": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.research_evidence",
+            "test_assets",
+            "product_implementation"
+          ],
+          "writes": [],
+          "outcomes": [
+            "PASS",
+            "ISSUES_FOUND",
+            "CRITICAL_ISSUES",
+            "NEEDS_CLARIFICATION",
+            "BLOCKED"
+          ]
+        }
+      },
+      "restrictions": [
+        "Strictly read-only QA review and cross-artifact consistency analyzer (zero file writes).",
+        "SPEC_REVIEW runs pre-freeze without requiring tasks.md; TASK_REVIEW audits traceability and coverage after planning."
+      ]
+    },
     "speckit.converge": {
       "kind": "command_module",
       "role": "sdd-qa",
-      "reads": ["governance.constitution", "governance.architecture_assets", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
-      "writes": ["delivery_acceptance_records.evidence_records.qa_verification"],
+      "default_mode": "AUDIT",
+      "reads": [
+        "governance.constitution",
+        "governance.architecture_assets",
+        "requirement_contract",
+        "delivery_acceptance_records.tasks",
+        "delivery_acceptance_records.acceptance_findings",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "delivery_acceptance_records.evidence_records",
+        "product_implementation",
+        "test_assets"
+      ],
+      "writes": [
+        "delivery_acceptance_records.evidence_records.qa_verification"
+      ],
       "modes": {
-        "VERIFY": {"writes": ["delivery_acceptance_records.evidence_records.qa_verification"]},
-        "AUDIT": {"writes": []}
+        "VERIFY": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records",
+            "product_implementation",
+            "test_assets"
+          ],
+          "writes": [
+            "delivery_acceptance_records.evidence_records.qa_verification"
+          ],
+          "outcomes": [
+            "DELIVERABLE_READY",
+            "REFACTOR_VERIFIED",
+            "PHASE_COMPLETED",
+            "DEVIATIONS_FOUND",
+            "REGRESSION_DETECTED",
+            "TARGET_NOT_MET",
+            "CONTRACT_CONFLICT",
+            "NEEDS_EVIDENCE",
+            "BLOCKED"
+          ]
+        },
+        "AUDIT": {
+          "reads": [
+            "governance.constitution",
+            "governance.architecture_assets",
+            "requirement_contract",
+            "delivery_acceptance_records.tasks",
+            "delivery_acceptance_records.acceptance_findings",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "delivery_acceptance_records.evidence_records",
+            "product_implementation",
+            "test_assets"
+          ],
+          "writes": [],
+          "outcomes": [
+            "CONVERGED",
+            "ALREADY_SATISFIED",
+            "GAPS_INVENTORIED",
+            "REMEDIATION_SPEC_READY",
+            "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
+            "BLOCKED"
+          ]
+        }
       },
       "restrictions": [
         "VERIFY mode runs standard test suites or re-verifies valid same-version results and writes ONLY isolated QA verification evidence records; never edits product_implementation, formal_tests, tasks.md, or requirement_contract.",
-        "AUDIT mode is strictly read-only with zero file writes; supports pre-task gap inventory without tasks.md and emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, or CONTRACT_CONFLICT."
-      ]
-    },
-    "speckit.bug": {
-      "kind": "command_module",
-      "role": "sdd-analyst",
-      "reads": ["governance.constitution", "requirement_contract", "delivery_acceptance_records.tasks", "delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records", "product_implementation", "test_assets"],
-      "writes": ["delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records"],
-      "modes": {
-        "TRIAGE": {"writes": ["delivery_acceptance_records.acceptance_findings", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.evidence_records"]}
-      },
-      "restrictions": [
-        "Append-only F-### finding registration, reproduction, contract comparison, root/escape cause, fix boundary, and re-verification drafts.",
-        "Appends UAT scenario progress and deviation records to acceptance.md (or bugs/<id>/bug.md for standalone bugs without touching .sdd/feature.json) without rewriting earlier rounds, builds, or contract revisions.",
-        "Never records workflow run cursors, product_implementation, requirement_contract, tasks.md, human authorization, or acceptance signoff."
+        "AUDIT mode is strictly read-only with zero file writes; supports pre-task gap inventory without tasks.md and emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED."
       ]
     },
     "speckit.cleanup": {
       "kind": "command_module",
       "role": "sdd-cleanup",
-      "reads": ["governance.constitution.delivery_phase", "governance.agents_entrypoint", "governance.architecture_assets", "product_implementation", "requirement_contract", "test_assets", "governance"],
-      "writes": ["product_implementation", "requirement_contract", "test_assets"],
+      "default_mode": "PLAN",
+      "reads": [
+        "governance.constitution.delivery_phase",
+        "governance.agents_entrypoint",
+        "governance.architecture_assets",
+        "governance.core_contracts",
+        "product_implementation",
+        "requirement_contract",
+        "test_assets",
+        "delivery_acceptance_records"
+      ],
+      "writes": [
+        "product_implementation",
+        "requirement_contract",
+        "test_assets"
+      ],
       "modes": {
-        "PLAN": {"writes": []},
-        "APPLY": {"writes": ["product_implementation", "requirement_contract", "test_assets"], "requires_human_decision": "CLEANUP_CONFIRMATION"}
+        "PLAN": {
+          "reads": [
+            "governance.constitution.delivery_phase",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "governance.core_contracts",
+            "product_implementation",
+            "requirement_contract",
+            "test_assets",
+            "delivery_acceptance_records"
+          ],
+          "writes": [],
+          "outcomes": [
+            "PLAN_READY",
+            "NOTHING_TO_CLEAN",
+            "BLOCKED"
+          ]
+        },
+        "APPLY": {
+          "reads": [
+            "governance.constitution.delivery_phase",
+            "governance.agents_entrypoint",
+            "governance.architecture_assets",
+            "governance.core_contracts",
+            "product_implementation",
+            "requirement_contract",
+            "test_assets",
+            "delivery_acceptance_records"
+          ],
+          "writes": [
+            "product_implementation",
+            "requirement_contract",
+            "test_assets"
+          ],
+          "outcomes": [
+            "CLEAN",
+            "PLAN_DRIFTED",
+            "BLOCKED"
+          ],
+          "requires_human_decision": "CLEANUP_CONFIRMATION"
+        }
       },
       "restrictions": [
         "Explicit invocation only; never automatically triggered.",
@@ -239,8 +947,15 @@
     },
     "workflow-engine": {
       "kind": "orchestration_engine",
-      "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "engine_runtime_state"],
-      "writes": ["engine_runtime_state"],
+      "reads": [
+        "governance",
+        "requirement_contract",
+        "delivery_acceptance_records",
+        "engine_runtime_state"
+      ],
+      "writes": [
+        "engine_runtime_state"
+      ],
       "restrictions": [
         "Exclusively owns .sdd/workflows/runs/ checkpoints and lock files.",
         "Never writes domain artifacts or fabricates human decisions."
@@ -248,16 +963,36 @@
     },
     "human": {
       "kind": "human_authority",
-      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
-      "writes": ["delivery_acceptance_records.human_decision", "delivery_acceptance_records.acceptance_findings.human_authorization", "governance.constitution.delivery_phase", "governance.agents_entrypoint", "governance.architecture_assets"],
+      "reads": [
+        "governance",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records"
+      ],
+      "writes": [
+        "delivery_acceptance_records.human_decision",
+        "delivery_acceptance_records.acceptance_findings.human_authorization",
+        "governance.constitution.delivery_phase",
+        "governance.agents_entrypoint",
+        "governance.architecture_assets"
+      ],
       "restrictions": [
         "Must be recorded with trust_level='verified_human'; silence, automation, or machine validation never substitutes for human approval."
       ]
     },
     "explore-experiment": {
       "kind": "isolated_experiment_actor",
-      "reads": ["governance.constitution", "product_implementation", "test_assets", "requirement_contract"],
-      "writes": ["test_assets.explore_experiments", "delivery_acceptance_records.evidence_records"],
+      "reads": [
+        "governance.constitution",
+        "product_implementation",
+        "test_assets",
+        "requirement_contract"
+      ],
+      "writes": [
+        "test_assets.explore_experiments",
+        "delivery_acceptance_records.evidence_records"
+      ],
       "restrictions": [
         "Must write experiment code, demos, samples, and reports exclusively inside isolated test-asset experimental paths.",
         "Never writes product_implementation, requirement_contract, governance, or routine CI suites."
@@ -265,8 +1000,18 @@
     },
     "external-producer": {
       "kind": "external_verified_producer",
-      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
-      "writes": ["requirement_contract", "test_assets", "delivery_acceptance_records.evidence_records"],
+      "reads": [
+        "governance",
+        "requirement_contract",
+        "product_implementation",
+        "test_assets",
+        "delivery_acceptance_records"
+      ],
+      "writes": [
+        "requirement_contract",
+        "test_assets",
+        "delivery_acceptance_records.evidence_records"
+      ],
       "restrictions": [
         "Consumers validate contract, authorization, and evidence structure regardless of producer identity."
       ]
@@ -281,30 +1026,78 @@
       "validity_and_invalidation": "Approved governance decisions invalidate when bound content digests drift; Align corpus is never auto-loaded by other operations.",
       "artifacts": {
         "constitution": {
-          "paths": [".sdd/memory/constitution.md"],
-          "writers": ["speckit.constitution"],
-          "readers": ["speckit.constitution", "speckit.architect", "speckit.align", "speckit.research", "speckit.specify", "speckit.clarify", "speckit.checklist", "speckit.tasks", "speckit.analyze", "speckit.implement", "speckit.converge", "speckit.bug", "speckit.refactor", "speckit.cleanup", "explore-experiment"]
+          "paths": [
+            ".sdd/memory/constitution.md"
+          ],
+          "writers": [
+            "speckit.constitution"
+          ],
+          "readers": [
+            "speckit.constitution",
+            "speckit.architect",
+            "speckit.align",
+            "speckit.research",
+            "speckit.specify",
+            "speckit.clarify",
+            "speckit.checklist",
+            "speckit.tasks",
+            "speckit.analyze",
+            "speckit.implement",
+            "speckit.converge",
+            "speckit.bug",
+            "speckit.refactor",
+            "speckit.cleanup",
+            "explore-experiment"
+          ]
         },
         "agents_entrypoint": {
-          "paths": ["AGENTS.md"],
-          "writers": ["human", "speckit.architect"],
-          "readers": ["all"]
+          "paths": [
+            "AGENTS.md"
+          ],
+          "writers": [
+            "human",
+            "speckit.architect"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "architecture_assets": {
-          "paths": ["user-case.md", "blueprint.md", "docs/user-case.md", "docs/blueprint.md", "design/blueprint.md"],
-          "writers": ["human", "speckit.architect"],
-          "readers": ["all"]
+          "paths": [
+            "user-case.md",
+            "blueprint.md",
+            "docs/user-case.md",
+            "docs/blueprint.md",
+            "design/blueprint.md"
+          ],
+          "writers": [
+            "human",
+            "speckit.architect"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "domain_corpus": {
-          "paths": [".sdd/memory/domain.md"],
-          "writers": ["speckit.align"],
-          "readers": ["speckit.align"],
+          "paths": [
+            ".sdd/memory/domain.md"
+          ],
+          "writers": [
+            "speckit.align"
+          ],
+          "readers": [
+            "speckit.align"
+          ],
           "isolated": true
         },
         "core_contracts": {
-          "paths": [".sdd/contracts/"],
+          "paths": [
+            ".sdd/contracts/"
+          ],
           "writers": [],
-          "readers": ["all"]
+          "readers": [
+            "all"
+          ]
         }
       }
     },
@@ -316,24 +1109,51 @@
       "validity_and_invalidation": "Any byte change to bound spec.md, prototype.html, or uat.md invalidates existing REVIEW_APPROVAL and downstream DELIVERY_AUTHORIZATION.",
       "artifacts": {
         "spec": {
-          "paths": ["specs/<feature>/spec.md"],
-          "writers": ["speckit.specify", "speckit.clarify"],
-          "readers": ["all"]
+          "paths": [
+            "specs/<feature>/spec.md"
+          ],
+          "writers": [
+            "speckit.specify",
+            "speckit.clarify"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "prototype": {
-          "paths": ["specs/<feature>/prototype.html"],
-          "writers": ["speckit.specify"],
-          "readers": ["all"]
+          "paths": [
+            "specs/<feature>/prototype.html"
+          ],
+          "writers": [
+            "speckit.specify"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "uat_expectation": {
-          "paths": ["specs/<feature>/uat.md"],
-          "writers": ["speckit.specify"],
-          "readers": ["all"]
+          "paths": [
+            "specs/<feature>/uat.md"
+          ],
+          "writers": [
+            "speckit.specify"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "checklists": {
-          "paths": ["specs/<feature>/checklists/"],
-          "writers": ["speckit.specify", "speckit.clarify", "speckit.checklist"],
-          "readers": ["all"]
+          "paths": [
+            "specs/<feature>/checklists/"
+          ],
+          "writers": [
+            "speckit.specify",
+            "speckit.clarify",
+            "speckit.checklist"
+          ],
+          "readers": [
+            "all"
+          ]
         }
       }
     },
@@ -345,9 +1165,16 @@
       "validity_and_invalidation": "Code edits invalidate prior UAT, baseline, and regression evidence covering the affected modules.",
       "artifacts": {
         "source_and_config": {
-          "paths": ["project-layout"],
-          "writers": ["speckit.implement", "speckit.cleanup"],
-          "readers": ["all"]
+          "paths": [
+            "project-layout"
+          ],
+          "writers": [
+            "speckit.implement",
+            "speckit.cleanup"
+          ],
+          "readers": [
+            "all"
+          ]
         }
       }
     },
@@ -359,25 +1186,57 @@
       "validity_and_invalidation": "Production source must never import research or experimental assets; source inspection evidence invalidates on SHA-256, anchor or dependency drift. Experiments promote only with desensitized data, reproducible methods, and explicit promotion records.",
       "artifacts": {
         "research_evidence": {
-          "paths": ["tests/research/"],
-          "writers": ["speckit.research"],
-          "readers": ["speckit.constitution", "speckit.architect", "speckit.align", "speckit.research", "speckit.tasks", "speckit.analyze", "speckit.implement", "speckit.converge"]
+          "paths": [
+            "tests/research/"
+          ],
+          "writers": [
+            "speckit.research"
+          ],
+          "readers": [
+            "speckit.constitution",
+            "speckit.architect",
+            "speckit.align",
+            "speckit.research",
+            "speckit.tasks",
+            "speckit.analyze",
+            "speckit.implement",
+            "speckit.converge"
+          ]
         },
         "formal_tests": {
-          "paths": ["project-test-layout"],
-          "writers": ["speckit.implement"],
-          "readers": ["all"]
+          "paths": [
+            "project-test-layout"
+          ],
+          "writers": [
+            "speckit.implement"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "explore_experiments": {
-          "paths": ["tests/explore/"],
-          "writers": ["speckit.implement", "explore-experiment"],
-          "readers": ["all"],
+          "paths": [
+            "tests/explore/"
+          ],
+          "writers": [
+            "speckit.implement",
+            "explore-experiment"
+          ],
+          "readers": [
+            "all"
+          ],
           "ci_discovery": "excluded"
         },
         "explore_notes": {
-          "paths": ["tests/explore/"],
-          "writers": ["speckit.research"],
-          "readers": ["all"],
+          "paths": [
+            "tests/explore/"
+          ],
+          "writers": [
+            "speckit.research"
+          ],
+          "readers": [
+            "all"
+          ],
           "ci_discovery": "excluded"
         }
       }
@@ -390,35 +1249,119 @@
       "validity_and_invalidation": "Evidence invalidates on code, contract digest, environment, or scope mismatch; human decisions bind exact content digests and scope.",
       "artifacts": {
         "tasks": {
-          "paths": ["specs/<feature>/tasks.md", "refactors/<refactor>/<revision>/tasks.md", "bugs/<bug>/tasks.md", "tests/explore/<experiment>/tasks.md"],
-          "writers": ["speckit.tasks", "speckit.implement"],
-          "readers": ["all"]
+          "paths": [
+            "specs/<feature>/tasks.md",
+            "refactors/<refactor>/<revision>/tasks.md",
+            "bugs/<bug>/tasks.md",
+            "tests/explore/<experiment>/tasks.md"
+          ],
+          "writers": [
+            "speckit.tasks",
+            "speckit.implement"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "refactor_packages": {
-          "paths": ["refactors/"],
-          "writers": ["speckit.refactor"],
-          "readers": ["all"]
+          "paths": [
+            "refactors/"
+          ],
+          "writers": [
+            "speckit.refactor"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "bug_packages": {
-          "paths": ["bugs/"],
-          "writers": ["speckit.bug"],
-          "readers": ["all"]
+          "paths": [
+            "bugs/"
+          ],
+          "writers": [
+            "speckit.bug"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "human_decision": {
-          "paths": ["decisions/"],
-          "writers": ["human"],
-          "readers": ["all"]
+          "paths": [
+            "decisions/"
+          ],
+          "writers": [
+            "human"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "evidence_records": {
-          "paths": ["evidence/"],
-          "writers": ["speckit.implement", "speckit.bug", "speckit.refactor", "speckit.converge", "explore-experiment", "external-producer"],
-          "readers": ["all"]
+          "paths": [
+            "evidence/"
+          ],
+          "writers": [
+            "speckit.implement",
+            "speckit.bug",
+            "speckit.refactor",
+            "speckit.converge",
+            "explore-experiment",
+            "external-producer"
+          ],
+          "readers": [
+            "all"
+          ]
         },
         "acceptance_findings": {
-          "paths": ["specs/<feature>/acceptance.md", "bugs/<bug>/bug.md"],
-          "writers": ["speckit.bug", "speckit.implement", "human"],
-          "readers": ["all"],
+          "paths": [
+            "specs/<feature>/acceptance.md",
+            "bugs/<bug>/bug.md"
+          ],
+          "writers": [
+            "speckit.bug",
+            "speckit.implement",
+            "human"
+          ],
+          "readers": [
+            "all"
+          ],
           "history_policy": "append_only_preserve_prior_versions_and_rounds"
+        },
+        "qa_verification": {
+          "paths": [
+            "evidence/qa/"
+          ],
+          "writers": [
+            "speckit.converge"
+          ],
+          "readers": [
+            "all"
+          ],
+          "isolated": true
+        },
+        "implement_self_check": {
+          "paths": [
+            "evidence/implement/"
+          ],
+          "writers": [
+            "speckit.implement",
+            "explore-experiment"
+          ],
+          "readers": [
+            "all"
+          ]
+        },
+        "analyst_repro_baseline": {
+          "paths": [
+            "evidence/analyst/"
+          ],
+          "writers": [
+            "speckit.bug",
+            "speckit.refactor"
+          ],
+          "readers": [
+            "all"
+          ]
         }
       }
     },
@@ -430,9 +1373,15 @@
       "validity_and_invalidation": "Unrecognized legacy state never grants authorization; unknown external side effects must be verified before replay.",
       "artifacts": {
         "run_checkpoints": {
-          "paths": [".sdd/workflows/runs/"],
-          "writers": ["workflow-engine"],
-          "readers": ["workflow-engine"],
+          "paths": [
+            ".sdd/workflows/runs/"
+          ],
+          "writers": [
+            "workflow-engine"
+          ],
+          "readers": [
+            "workflow-engine"
+          ],
           "isolated": true
         }
       }
@@ -441,14 +1390,24 @@
   "isolation_rules": {
     "align_corpus": {
       "path": ".sdd/memory/domain.md",
-      "allowed_readers": ["speckit.align"],
-      "allowed_writers": ["speckit.align"],
-      "allowed_roles": ["sdd-analyst"]
+      "allowed_readers": [
+        "speckit.align"
+      ],
+      "allowed_writers": [
+        "speckit.align"
+      ],
+      "allowed_roles": [
+        "sdd-analyst"
+      ]
     },
     "engine_runtime_state": {
-      "path_prefixes": [".sdd/workflows/runs/"],
+      "path_prefixes": [
+        ".sdd/workflows/runs/"
+      ],
       "lock_pattern": ".sdd/workflows/.*.lock",
-      "allowed_writers": ["workflow-engine"],
+      "allowed_writers": [
+        "workflow-engine"
+      ],
       "forbidden_actors": [
         "speckit.constitution",
         "speckit.architect",
@@ -474,7 +1433,9 @@
       ]
     },
     "explore_experiment": {
-      "allowed_write_prefixes": ["tests/explore/"],
+      "allowed_write_prefixes": [
+        "tests/explore/"
+      ],
       "forbidden_categories": [
         "product_implementation",
         "requirement_contract",
@@ -487,28 +1448,57 @@
   },
   "field_ownership": {
     "requirement_contract": {
-      "editable_states": ["DRAFT", "IN_REVIEW"],
-      "immutable_states": ["APPROVED", "SUPERSEDED", "ABANDONED"],
+      "editable_states": [
+        "DRAFT",
+        "IN_REVIEW"
+      ],
+      "immutable_states": [
+        "APPROVED",
+        "SUPERSEDED",
+        "ABANDONED"
+      ],
       "fields": {
         "spec_content": {
-          "write": ["speckit.specify", "speckit.clarify"],
-          "read": ["all"]
+          "write": [
+            "speckit.specify",
+            "speckit.clarify"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "prototype_html": {
-          "write": ["speckit.specify"],
-          "read": ["all"]
+          "write": [
+            "speckit.specify"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "uat_expectations": {
-          "write": ["speckit.specify"],
-          "read": ["all"]
+          "write": [
+            "speckit.specify"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "author_self_check": {
-          "write": ["speckit.specify", "speckit.clarify"],
-          "read": ["all"]
+          "write": [
+            "speckit.specify",
+            "speckit.clarify"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "qa_review_checklist": {
-          "write": ["speckit.checklist"],
-          "read": ["all"]
+          "write": [
+            "speckit.checklist"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "uat_execution_fields": {
           "write": [],
@@ -529,46 +1519,102 @@
     "tasks.md": {
       "fields": {
         "task_graph": {
-          "write": ["speckit.tasks"],
-          "read": ["all"]
+          "write": [
+            "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "checkboxes": {
-          "write": ["speckit.implement"],
-          "read": ["all"]
+          "write": [
+            "speckit.implement"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "research_evidence_table": {
-          "write": ["speckit.tasks", "speckit.implement"],
-          "read": ["all"]
+          "write": [
+            "speckit.tasks",
+            "speckit.implement"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "runtime_continuation_pointers": {
           "write": []
+        },
+        "research_evidence_planning": {
+          "write": [
+            "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "research_evidence_verified": {
+          "write": [
+            "speckit.implement"
+          ],
+          "read": [
+            "all"
+          ]
         }
       }
     },
     "constitution.md": {
       "fields": {
         "principles_and_boundaries": {
-          "write": ["speckit.constitution"],
-          "read": ["all"]
+          "write": [
+            "speckit.constitution"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "delivery_phase": {
-          "write": ["speckit.constitution"],
+          "write": [
+            "speckit.constitution"
+          ],
           "requires_human_decision": "GOVERNANCE_DECISION",
-          "read": ["all"]
+          "read": [
+            "all"
+          ]
         }
       }
     },
     "architecture_assets": {
       "fields": {
         "blueprint_and_user_case": {
-          "write": ["speckit.architect", "human"],
+          "write": [
+            "speckit.architect",
+            "human"
+          ],
           "requires_human_decision": "GOVERNANCE_DECISION",
-          "read": ["all"]
+          "read": [
+            "all"
+          ]
         },
         "agents_governance_content": {
-          "write": ["speckit.architect", "human"],
+          "write": [
+            "speckit.architect",
+            "human"
+          ],
           "requires_human_decision": "GOVERNANCE_DECISION",
-          "read": ["all"]
+          "read": [
+            "all"
+          ]
+        },
+        "agents_managed_index": {
+          "write": [
+            "human"
+          ],
+          "read": [
+            "all"
+          ],
+          "note": "Mechanically initialized/maintained by sdd-init onboarding only; never overwritten by sdd-architect."
         }
       }
     },
@@ -576,55 +1622,141 @@
       "history_policy": "append_only_preserve_prior_versions_and_rounds",
       "fields": {
         "scenario_progress": {
-          "append": ["speckit.bug", "human"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug",
+            "human"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "repair_verification_links": {
-          "append": ["speckit.implement", "speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.implement",
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "runtime_continuation_pointers": {
           "write": []
         },
         "finding_registration": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "reproduction": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "contract_comparison": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "root_cause": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "proposed_fix": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "handoff_drafts": {
-          "append": ["speckit.bug"],
-          "read": ["all"]
+          "append": [
+            "speckit.bug"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "fix_authorization": {
-          "write": ["human"],
-          "read": ["all"]
+          "write": [
+            "human"
+          ],
+          "read": [
+            "all"
+          ]
         },
         "acceptance_signoff": {
-          "write": ["human"],
-          "read": ["all"]
+          "write": [
+            "human"
+          ],
+          "read": [
+            "all"
+          ]
         }
       }
     },
     "human_decision": {
       "fields": {
         "decision_record": {
-          "write": ["human"],
-          "read": ["all"]
+          "write": [
+            "human"
+          ],
+          "read": [
+            "all"
+          ]
+        }
+      }
+    },
+    "evidence_records": {
+      "fields": {
+        "qa_verification": {
+          "write": [
+            "speckit.converge"
+          ],
+          "paths": [
+            "evidence/qa/"
+          ],
+          "read": [
+            "all"
+          ],
+          "isolated": true
+        },
+        "implement_self_check": {
+          "write": [
+            "speckit.implement",
+            "explore-experiment"
+          ],
+          "paths": [
+            "evidence/implement/"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "analyst_repro_baseline": {
+          "write": [
+            "speckit.bug",
+            "speckit.refactor"
+          ],
+          "paths": [
+            "evidence/analyst/"
+          ],
+          "read": [
+            "all"
+          ]
         }
       }
     }

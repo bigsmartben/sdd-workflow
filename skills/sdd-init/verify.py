@@ -77,8 +77,14 @@ def consumed_tasks(files, facts, output):
 
 def _expected_operation_and_role(files, step):
     """Resolve canonical (operation, role) from the lab's .sdd/contracts/roles.json."""
+    if not files.directory_exists(".sdd/contracts"):
+        raise ValueError("Missing .sdd/contracts directory in lab project")
     contracts_dir = files.canonical_root / ".sdd" / "contracts"
-    registry = load_role_registry(contracts_dir if contracts_dir.is_dir() else None)
+    try:
+        files.stat(".sdd/contracts/roles.json")
+    except FileNotFoundError as exc:
+        raise ValueError("Missing .sdd/contracts/roles.json in lab project") from exc
+    registry = load_role_registry(contracts_dir)
     operation = step if step.startswith("speckit.") else f"speckit.{step}"
     role = registry.role_for_operation(operation)
     require(role is not None)

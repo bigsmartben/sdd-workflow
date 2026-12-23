@@ -21,7 +21,9 @@ from specify_cli.workflows.expressions import evaluate_expression
 
 #: Static allowlist mapping check name -> allowed input keys.
 ALLOWED_CHECKS: dict[str, frozenset[str]] = {
-    "engineering_governance": frozenset({"compare", "expected_fingerprint"}),
+    "engineering_governance": frozenset(
+        {"compare", "expected_fingerprint", "approved_decision_path", "require_approved_decision"}
+    ),
     "deliver_exit": frozenset(
         {"authorization", "deliverable", "converge", "handoff", "handoff_evidence"}
     ),
@@ -118,6 +120,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "excluded_refs",
             "excluded_tasks",
             "research_conclusions",
+            "verified_research_conditions",
             "explore_dir",
             "max_batch",
         }
@@ -125,6 +128,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     "verify_authorization": frozenset(
         {
             "required_kind",
+            "require_contract",
             "contract_path",
             "review_approval_path",
             "authorization_path",
@@ -136,11 +140,20 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         {
             "primary_outcome",
             "work_kind",
+            "tasks_path",
+            "tasks_outcome",
+            "qa_task_review_outcome",
+            "qa_task_review_defect_source",
             "planning_outcome",
             "implement_outcome",
+            "implement_request_id",
+            "resumed_implement_outcome",
+            "resumed_implement_parent_request_id",
+            "resumed_completed_tasks",
             "verify_outcome",
             "converge_outcome",
             "handoff_outcome",
+            "converge_findings",
             "converge_gap_fingerprint",
             "assignment_outcome",
             "research_outcome",
@@ -159,6 +172,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "new_version_exit_path",
             "has_new_version_exit",
             "governance_valid",
+            "expected_governance_fingerprint",
             "governance_applied",
             "requires_engineering",
             "engineering_ran",
@@ -171,7 +185,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     "validate_contract": frozenset(
         {"contract_path", "uat_path", "previous_contract_path", "strict"}
     ),
-    "cleanup_plan_check": frozenset({"expected_base_commit"}),
+    "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
 }
 
 #: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
@@ -266,6 +280,9 @@ def _dispatch_check(
     project_root: Path,
     resolved_inputs: dict[str, Any],
 ) -> dict[str, Any]:
+    def _opt_str(val: Any) -> str | None:
+        return val if isinstance(val, str) and val.strip() else None
+
     if check_name == "engineering_governance":
         compare = resolved_inputs.get("compare", False)
         if not isinstance(compare, bool):
@@ -278,7 +295,14 @@ def _dispatch_check(
                     "Missing or invalid initial engineering governance fingerprint."
                 )
             expected = raw_expected
-        return module.check_engineering_governance(project_root, expected=expected)
+        return module.check_engineering_governance(
+            project_root,
+            expected=expected,
+            approved_decision_path=_opt_str(resolved_inputs.get("approved_decision_path")),
+            require_approved_decision=_coerce_bool(
+                resolved_inputs.get("require_approved_decision"), False
+            ),
+        )
     if check_name == "deliver_exit":
         return module.check_deliver_exit(project_root, inputs=resolved_inputs)
     if check_name == "accept_repair_exit":
@@ -289,9 +313,6 @@ def _dispatch_check(
         return module.check_accept_exit(project_root, inputs=resolved_inputs)
     if check_name in {"task_assignment", "task_completion"}:
         mode = "assignment" if check_name == "task_assignment" else "completion"
-        def _opt_str(val: Any) -> str | None:
-            return val if isinstance(val, str) and val.strip() else None
-
         return module.check_tasks(
             project_root,
             resolved_inputs.get("tasks_path", ""),
@@ -318,9 +339,6 @@ def _dispatch_check(
             ),
         )
     if check_name == "compute_task_assignment":
-        def _opt_str(val: Any) -> str | None:
-            return val if isinstance(val, str) and val.strip() else None
-
         raw_batch = resolved_inputs.get("max_batch")
         max_batch: int | None = None
         if raw_batch not in (None, ""):
@@ -337,6 +355,9 @@ def _dispatch_check(
             research_conclusions=_coerce_dict(
                 resolved_inputs.get("research_conclusions"), "research_conclusions"
             ),
+            verified_research_conditions=_coerce_dict(
+                resolved_inputs.get("verified_research_conditions"), "verified_research_conditions"
+            ),
             explore_dir=_opt_str(resolved_inputs.get("explore_dir")),
             max_batch=max_batch,
         )
@@ -346,10 +367,17 @@ def _dispatch_check(
             auth_inputs["requested_scope"] = _coerce_list(
                 auth_inputs["requested_scope"], "requested_scope"
             )
+        if "require_contract" in auth_inputs:
+            auth_inputs["require_contract"] = _coerce_bool(auth_inputs["require_contract"], True)
         return module.verify_authorization_check(project_root, inputs=auth_inputs)
     if check_name == "evaluate_cycle":
         eval_inputs = dict(resolved_inputs)
-        for list_key in ("completed_tasks", "remaining_obligations"):
+        for list_key in (
+            "completed_tasks",
+            "resumed_completed_tasks",
+            "remaining_obligations",
+            "converge_findings",
+        ):
             if list_key in eval_inputs:
                 eval_inputs[list_key] = _coerce_list(eval_inputs[list_key], list_key)
         for bool_key in (
@@ -373,7 +401,10 @@ def _dispatch_check(
             vc_inputs["strict"] = _coerce_bool(vc_inputs["strict"], False)
         return module.validate_contract_check(project_root, inputs=vc_inputs)
     if check_name == "cleanup_plan_check":
-        return module.cleanup_plan_check(project_root, inputs=resolved_inputs)
+        cp_inputs = dict(resolved_inputs)
+        if "planned_paths" in cp_inputs:
+            cp_inputs["planned_paths"] = _coerce_list(cp_inputs["planned_paths"], "planned_paths")
+        return module.cleanup_plan_check(project_root, inputs=cp_inputs)
     if check_name == "experiment_exit":
         exp_inputs = dict(resolved_inputs)
         for key in ("written_paths", "evidence_paths"):

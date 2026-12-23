@@ -130,6 +130,17 @@ with stable typed symbol IDs:
    - Briefly identify what DSL IDs were added, updated, or deprecated. Report
      write failures without claiming that the corpus was synchronized.
 
+## Domain Result Contract
+
+Produce identical domain results for identical inputs and repository state
+regardless of caller; never invoke another Role/Command, start or advance a
+workflow run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
+`dispatch`, `invoke`, `target_skill`):
+
+- `ALIGNED`: structured DSL alignment contract confirmed and `.sdd/memory/domain.md` updated with confirmed reusable DSL entries (or confirmed unchanged).
+- `NEEDS_CLARIFICATION`: unresolved terminology, scope, or alias conflicts remain open before writing to `.sdd/memory/domain.md`.
+- `BLOCKED`: `.sdd/memory/domain.md` is unreadable/unwritable or template resolution failed (`blockers`, `summary`).
+
 ## Done When
 
 The user has confirmed the structured DSL alignment contract (or candidate DSL

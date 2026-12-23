@@ -65,13 +65,16 @@ class FakeHarness:
             "qa-task-review": {"outcome": "PASS"},
         }
         evidence = f"specs/{safe_id}.md"
+        ev_path = self.project_dir / evidence
+        ev_path.parent.mkdir(parents=True, exist_ok=True)
+        ev_path.write_text(f"evidence for {safe_id}", encoding="utf-8")
         result_args: list[str] = []
         role_args: list[str] = []
         if request.get("kind") == "command":
             role_args.extend(["--role", request["role"]])
             if request.get("mode"):
                 role_args.extend(["--mode", request["mode"]])
-            role_args.extend(["--role-evidence", f"harness-subagent:{request['role']}:{request['request_id']}"])
+            role_args.extend(["--role-evidence", f"harness:codex:{request['role']}:{request['request_id']}:sess-1"])
         if status == "completed":
             if step_base in exit_steps:
                 exit_fx = self._deliver_exit_fx()
@@ -286,7 +289,7 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
         result={"outcome": "DELIVER", "context_kind": "feature"},
         invoked_role="sdd-analyst",
         invoked_mode="CLASSIFY",
-        role_evidence="harness:sdd-analyst:race",
+        role_evidence=f"harness:codex:sdd-analyst:{first['request']['request_id']}:race",
     )
     rendezvous = Barrier(2)
     original = RunState.load
@@ -326,7 +329,7 @@ workflow:
 steps:
   - id: check
     command: speckit.tasks
-    outcomes: [PLANNED, BLOCKED]
+    outcomes: [TASKS_READY, BLOCKED]
     input:
       args: "plan"
   - id: echo
@@ -340,7 +343,7 @@ steps:
     raw_tasks.write_text("- [ ] T001 [FEATURE] Demo\n", encoding="utf-8")
     result_file = project_dir / "result.json"
     result_file.write_text(
-        json.dumps({"outcome": "PLANNED", "count": 1}), encoding="utf-8"
+        json.dumps({"outcome": "TASKS_READY", "count": 1}), encoding="utf-8"
     )
 
     res = _invoke(
@@ -362,11 +365,11 @@ steps:
     )
     assert res.exit_code == 0, res.output
     continued = _json(res)
-    assert continued["request"]["prompt"] == "Outcome=PLANNED Tasks=1"
+    assert continued["request"]["prompt"] == "Outcome=TASKS_READY Tasks=1"
     saved = json.loads(_state_file(project_dir, started["run_id"]).read_text("utf-8"))
     check_out = saved["step_results"]["check"]["output"]
     assert check_out["output"] == "- [ ] T001 [FEATURE] Demo\n"
-    assert check_out["result"] == {"outcome": "PLANNED", "count": 1}
+    assert check_out["result"] == {"outcome": "TASKS_READY", "count": 1}
 
 
 def test_complete_rejects_routing_directives_and_undeclared_outcomes_without_state_change(

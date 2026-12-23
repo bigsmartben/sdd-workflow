@@ -55,18 +55,22 @@ arguments, never evaluate a string as a shell command.
      - **Submit real outcome**: Verify actual outcomes and artifacts. Supply
        requested text via UTF-8 `--output-file <file>`, structured JSON domain
        results (`{"outcome": ...}`) via `--result-file <file>` or
-       `--result '<json>'`, and repeat `--evidence <path>` for artifacts (only
-       omit required evidence when the outcome appears in
+       `--result '<json>'`, and repeat `--evidence <path>` for existing
+       project-relative artifacts (only omit required evidence when
+       `require_evidence` is false or the outcome appears in
        `evidence_optional_for`). For command requests, ALWAYS pass real
-       `--role <invoked_role>`, `--mode <invoked_mode>`, and
-       `--role-evidence <harness-invocation-ref>` captured from the actual
-       Harness Role invocation (never fabricated or self-asserted). Run
+       `--role <invoked_role>`, `--mode <invoked_mode>`, and structured
+       `--role-evidence` captured from the actual Harness Role invocation
+       (`harness:<codex|agy|codebuddy|copilot>:<role>:<request_id>:<session_id>`
+       or a project-relative JSON receipt file containing `run_id`,
+       `request_id`, `role`, `mode`, `harness`, and `session_id`/`invocation_id`;
+       never free-form or self-asserted text). Run
        `ENGINE workflow complete <run_id> --request <request_id> --status completed --role <invoked_role> --mode <invoked_mode> --role-evidence <ref> --json`
        when the Role executed within its boundaries (including domain outcomes
        like `NEEDS_EVIDENCE`, `INFEASIBLE`, or `REMEDIATION_SPEC_READY`). On
        execution, tool, or protocol failure report
-       `--status failed --error "<reason>"`. Read `next` even after nonzero exit
-       or lost reply.
+       `--status failed --role <invoked_role> --mode <invoked_mode> --error "<reason>"`.
+       Read `next` even after nonzero exit or lost reply.
    - **gate** — Present the message, evidence, scope, exclusions, and all
      options. Wait for a real human reply. When `allow_text: true`, collect the
      requested text or named rejection on one line without newlines or control

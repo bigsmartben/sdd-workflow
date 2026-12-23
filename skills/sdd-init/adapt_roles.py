@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import stat
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +21,11 @@ import yaml
 
 from specify_cli.core.roles import (
     FORBIDDEN_ROLE_NAMES,
-    REQUIRED_ROLES,
     RoleRegistry,
     RoleSpec,
     load_role_registry,
 )
-from specify_cli.file_helper import FileHelper, FileHelperError
+from specify_cli.file_helper import FileHelper, FileHelperError, SymlinkDeniedError
 
 HARNESS_ROLE_DIRS: dict[str, tuple[str, str]] = {
     "codex": (".codex/agents", ".toml"),
@@ -34,22 +34,38 @@ HARNESS_ROLE_DIRS: dict[str, tuple[str, str]] = {
     "copilot": (".github/agents", ".md"),
 }
 
-HARNESS_SKILL_DIRS: dict[str, str] = {
-    "codex": ".codex/skills",
-    "agy": ".agents/skills",
-    "codebuddy": ".codebuddy/skills",
-    "copilot": ".github/skills",
+HARNESS_SKILL_DIRS: dict[str, tuple[str, ...]] = {
+    "codex": (".codex/skills", ".agents/skills"),
+    "agy": (".agents/skills",),
+    "codebuddy": (".codebuddy/skills",),
+    "copilot": (".github/skills", ".agents/skills"),
 }
 
-MANIFEST_PATH = ".sdd/connection/harness-roles.manifest.json"
+MANIFEST_PATH = ".sdd/harness-roles.manifest.json"
+LEGACY_MANIFEST_PATH = ".sdd/connection/harness-roles.manifest.json"
+CORE_ENTRY_SKILL_PATH = ".sdd/skills/sdd-workflow/SKILL.md"
+_STALE_PROTOCOL_MARKER = "invoke the named Skill"
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _rel_posix(files: FileHelper, path: Path) -> str:
+    if path.is_absolute():
+        return path.relative_to(files.canonical_root).as_posix()
+    return path.as_posix()
+
+
+def _is_safe_rel_path(raw: str) -> bool:
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    p = Path(raw)
+    return not p.is_absolute() and ".." not in p.parts
+
+
 def _toml_quote(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value, ensure_ascii=False).replace("\u007f", "\\u007f")
 
 
 def _toml_multiline(value: str) -> str:
@@ -63,6 +79,7 @@ def _yaml_quote(value: str) -> str:
 
 def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
     """Thin role instruction body: identity, boundaries, and operation index only."""
+    has_guides = any(bool(registry.commands[op].guides) for op in role.commands)
     lines = [
         f"You are the SDD native Role `{role.role_id}` ({role.display_name} — {role.title}).",
         "",
@@ -82,14 +99,19 @@ def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
             guides = ", ".join(f"{k}=`{v}`" for k, v in cmd.guides.items())
             line += f" | on-demand guides: {guides}"
         lines.append(line)
+    load_rule = (
+        "- Load ONLY the requested Command module and, for `speckit.implement`, ONLY the Guide(s) matching explicitly assigned Task Types."
+        if has_guides
+        else "- Load ONLY the requested Command module on demand."
+    )
     lines.extend(
         [
             "",
             "## Strict Boundaries",
             f"- Isolation: `{role.isolation}`.",
-            "- Load ONLY the requested Command module and, for `speckit.implement`, ONLY the Guide(s) matching explicitly assigned Task Types.",
+            load_rule,
             "- Effective permissions are the intersection of this Role ceiling, active Command+Mode scope, verified authorization, request scope, and Harness permissions.",
-            "- Never read or touch `.sdd/memory/domain.md` outside explicit `speckit.align`.",
+            "- Never touch or read `.sdd/memory/domain.md` outside explicit `speckit.align`.",
             "- Never invoke other Roles, start/advance workflows, or emit routing keys.",
         ]
     )
@@ -149,20 +171,55 @@ def render_native_role(
             fm_lines.append(f"model: {_yaml_quote(model)}")
         if effort:
             fm_lines.append(f"reasoningEffort: {_yaml_quote(effort)}")
-        fm_lines.append("infer: true")
+        # Official GitHub Copilot CLI custom agent keys (`infer: true` is retired).
+        fm_lines.append("include-custom-instructions: true")
+        fm_lines.append("user-invocable: true")
 
     content = "---\n" + "\n".join(fm_lines) + "\n---\n\n" + body + "\n"
     return rel_path, content.encode("utf-8")
 
 
 def _load_manifest(files: FileHelper) -> dict[str, Any]:
+    raw_text: str | None = None
+    for candidate in (MANIFEST_PATH, LEGACY_MANIFEST_PATH):
+        try:
+            raw_text = files.read_text(candidate)
+            break
+        except (FileNotFoundError, FileHelperError):
+            continue
+    if raw_text is None:
+        return {"schema": 1, "harnesses": {}}
     try:
-        data = json.loads(files.read_text(MANIFEST_PATH))
-    except FileNotFoundError:
+        data = json.loads(raw_text)
+    except ValueError:
         return {"schema": 1, "harnesses": {}}
     if not isinstance(data, dict) or not isinstance(data.get("harnesses"), dict):
         return {"schema": 1, "harnesses": {}}
-    return data
+    sanitized_harnesses: dict[str, Any] = {}
+    for h_name, h_data in data["harnesses"].items():
+        if not isinstance(h_name, str) or not isinstance(h_data, dict):
+            continue
+        raw_files = h_data.get("files") if isinstance(h_data.get("files"), dict) else {}
+        safe_files = {
+            k: v
+            for k, v in raw_files.items()
+            if _is_safe_rel_path(k) and isinstance(v, str)
+        }
+        raw_retired = (
+            h_data.get("retired_skill_hashes")
+            if isinstance(h_data.get("retired_skill_hashes"), dict)
+            else {}
+        )
+        safe_retired = {
+            k: v
+            for k, v in raw_retired.items()
+            if _is_safe_rel_path(k) and isinstance(v, str)
+        }
+        entry: dict[str, Any] = {"files": safe_files}
+        if safe_retired:
+            entry["retired_skill_hashes"] = safe_retired
+        sanitized_harnesses[h_name] = entry
+    return {"schema": 1, "harnesses": sanitized_harnesses}
 
 
 def _save_manifest(files: FileHelper, data: dict[str, Any]) -> None:
@@ -170,81 +227,287 @@ def _save_manifest(files: FileHelper, data: dict[str, Any]) -> None:
     files.write_text(MANIFEST_PATH, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
+def _load_core_manifest_data(files: FileHelper) -> tuple[dict[str, str], dict[str, str], dict[str, list[str]]]:
+    try:
+        cm = json.loads(files.read_text(".sdd/core.manifest.json"))
+    except (FileNotFoundError, ValueError, FileHelperError):
+        return {}, {}, {}
+    if not isinstance(cm, dict):
+        return {}, {}, {}
+    cur_files = cm.get("files") if isinstance(cm.get("files"), dict) else {}
+    retired = cm.get("retired_hashes") if isinstance(cm.get("retired_hashes"), dict) else {}
+    previous = cm.get("previous_hashes") if isinstance(cm.get("previous_hashes"), dict) else {}
+    return (
+        {k: v for k, v in cur_files.items() if isinstance(k, str) and isinstance(v, str)},
+        {k: v for k, v in retired.items() if isinstance(k, str) and isinstance(v, str)},
+        {
+            k: [item for item in v if isinstance(item, str)]
+            for k, v in previous.items()
+            if isinstance(k, str) and isinstance(v, list)
+        },
+    )
+
+
+def _target_skill_dirs(
+    harness: str,
+    *,
+    skill_dir: str | None = None,
+    skill_dirs: Sequence[str] | None = None,
+) -> list[str]:
+    ordered: list[str] = []
+    if skill_dirs:
+        ordered.extend(skill_dirs)
+    elif skill_dir:
+        ordered.append(skill_dir)
+    else:
+        ordered.extend(HARNESS_SKILL_DIRS[harness])
+    deduped: list[str] = []
+    for item in ordered:
+        norm = Path(item).as_posix()
+        if norm not in deduped:
+            deduped.append(norm)
+    return deduped
+
+
+def _known_hashes_for_retired_file(
+    rel_inside_skill: str,
+    retired_name: str,
+    *,
+    core_files: dict[str, str],
+    core_retired: dict[str, str],
+    harness_retired: dict[str, str],
+    target_rel: str,
+) -> set[str]:
+    known: set[str] = set()
+    sdd_key = f".sdd/skills/{retired_name}/{rel_inside_skill}"
+    for mapping in (core_files, core_retired, harness_retired):
+        val = mapping.get(sdd_key)
+        if val:
+            known.add(val)
+    if target_rel in harness_retired:
+        known.add(harness_retired[target_rel])
+    return known
+
+
+def _unlink_symlink_safely(project_root: Path, rel_path: str) -> None:
+    """Unlink a leaf symlink without following it using a scoped FileHelper."""
+    with FileHelper(project_root, allow_symlinks=True) as sym_files:
+        sym_files.delete(rel_path, directory=False)
+
+
 def _retire_legacy_harness_skills(
+    project_root: Path,
     files: FileHelper,
     harness: str,
     registry: RoleRegistry,
     *,
-    skill_dir: str | None = None,
+    target_dirs: Sequence[str],
+    core_files: dict[str, str],
+    core_retired: dict[str, str],
+    harness_retired: dict[str, str],
     force: bool = False,
-) -> tuple[list[str], list[str]]:
-    """Retire unmodified Harness-side copies of retired vertical Skills, preserving user edits."""
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Retire strictly hash-verified unmodified Harness-side copies of retired vertical Skills."""
     removed: list[str] = []
     conflicts: list[str] = []
-    base = Path(skill_dir or HARNESS_SKILL_DIRS[harness])
-    if not files.directory_exists(base):
-        return removed, conflicts
+    recorded_hashes = dict(harness_retired)
 
-    core_manifest_hashes: dict[str, str] = {}
+    for raw_dir in target_dirs:
+        base = Path(raw_dir)
+        if not files.directory_exists(base):
+            continue
+        for retired_name in sorted(registry.retired_vertical_skills):
+            entry = base / retired_name
+            entry_rel = entry.as_posix()
+            try:
+                st = files.stat(entry)
+            except FileNotFoundError:
+                continue
+            except SymlinkDeniedError:
+                if force:
+                    _unlink_symlink_safely(project_root, entry_rel)
+                    removed.append(entry_rel)
+                else:
+                    conflicts.append(entry_rel)
+                continue
+            except (FileHelperError, NotADirectoryError):
+                conflicts.append(entry_rel)
+                continue
+
+            if stat.S_ISLNK(st.st_mode):
+                if force:
+                    _unlink_symlink_safely(project_root, entry_rel)
+                    removed.append(entry_rel)
+                else:
+                    conflicts.append(entry_rel)
+                continue
+
+            if stat.S_ISREG(st.st_mode):
+                conflicts.append(entry_rel)
+                continue
+
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+
+            # Walk every entry inside the retired skill directory first before deleting anything.
+            stack: list[Path] = [entry]
+            dirs: list[Path] = []
+            file_entries: list[tuple[str, str]] = []
+            symlink_entries: list[str] = []
+            has_conflict = False
+            while stack:
+                cur = stack.pop()
+                dirs.append(cur)
+                try:
+                    children = list(files.iterdir(cur))
+                except SymlinkDeniedError:
+                    symlink_entries.append(_rel_posix(files, cur))
+                    has_conflict = True
+                    continue
+                except (FileHelperError, OSError):
+                    has_conflict = True
+                    continue
+                for child in children:
+                    child_rel = _rel_posix(files, child)
+                    try:
+                        cst = files.stat(child)
+                    except SymlinkDeniedError:
+                        symlink_entries.append(child_rel)
+                        if not force:
+                            has_conflict = True
+                        continue
+                    except (FileHelperError, OSError):
+                        has_conflict = True
+                        continue
+                    if stat.S_ISLNK(cst.st_mode):
+                        symlink_entries.append(child_rel)
+                        if not force:
+                            has_conflict = True
+                    elif stat.S_ISDIR(cst.st_mode):
+                        stack.append(Path(child_rel))
+                    elif stat.S_ISREG(cst.st_mode):
+                        try:
+                            raw = files.read_bytes(child_rel)
+                        except (FileHelperError, OSError):
+                            has_conflict = True
+                            continue
+                        digest = _sha256(raw)
+                        rel_inside = Path(child_rel).relative_to(entry).as_posix()
+                        known = _known_hashes_for_retired_file(
+                            rel_inside,
+                            retired_name,
+                            core_files=core_files,
+                            core_retired=core_retired,
+                            harness_retired=harness_retired,
+                            target_rel=child_rel,
+                        )
+                        if not force and digest not in known:
+                            conflicts.append(child_rel)
+                            has_conflict = True
+                        else:
+                            file_entries.append((child_rel, digest))
+                    else:
+                        has_conflict = True
+
+            if has_conflict and not force:
+                if entry_rel not in conflicts and not any(
+                    c.startswith(entry_rel + "/") for c in conflicts
+                ):
+                    conflicts.append(entry_rel)
+                conflicts.extend(symlink_entries)
+                continue
+
+            if not file_entries and not symlink_entries and not force:
+                conflicts.append(entry_rel)
+                continue
+
+            for sym_rel in symlink_entries:
+                _unlink_symlink_safely(project_root, sym_rel)
+                removed.append(sym_rel)
+            for child_rel, digest in file_entries:
+                files.delete(child_rel, directory=False)
+                removed.append(child_rel)
+                recorded_hashes[child_rel] = digest
+            for directory in reversed(dirs):
+                try:
+                    files.delete(_rel_posix(files, directory), directory=True)
+                except (OSError, FileHelperError):
+                    pass
+
+    return sorted(set(removed)), sorted(set(conflicts)), recorded_hashes
+
+
+def _sync_entry_skill_copies(
+    files: FileHelper,
+    *,
+    target_dirs: Sequence[str],
+    prior_files: dict[str, str],
+    new_tracked: dict[str, str],
+    core_previous: dict[str, list[str]],
+    force: bool,
+) -> tuple[list[str], list[str], list[str]]:
+    """Keep existing Harness copies of sdd-workflow/SKILL.md synchronized with Core."""
+    written: list[str] = []
+    unchanged: list[str] = []
+    conflicts: list[str] = []
     try:
-        cm = json.loads(files.read_text(".sdd/core.manifest.json"))
-        if isinstance(cm, dict) and isinstance(cm.get("files"), dict):
-            core_manifest_hashes = cm["files"]
-    except (FileNotFoundError, ValueError, FileHelperError):
-        pass
+        core_bytes = files.read_bytes(CORE_ENTRY_SKILL_PATH)
+    except (FileNotFoundError, FileHelperError):
+        return written, unchanged, conflicts
 
-    for retired_name in sorted(registry.retired_vertical_skills):
-        entry = base / retired_name
+    core_digest = _sha256(core_bytes)
+    known_previous = set(core_previous.get(CORE_ENTRY_SKILL_PATH, ()))
+
+    for raw_dir in target_dirs:
+        copy_rel = f"{Path(raw_dir).as_posix()}/sdd-workflow/SKILL.md"
         try:
-            st = files.stat(entry)
+            st = files.stat(copy_rel)
         except FileNotFoundError:
+            continue
+        except SymlinkDeniedError:
+            conflicts.append(copy_rel)
             continue
         except (FileHelperError, NotADirectoryError):
+            conflicts.append(copy_rel)
             continue
-        if stat.S_ISLNK(st.st_mode):
-            if force:
-                files.delete(entry, directory=False)
-                removed.append(entry.as_posix())
-            else:
-                conflicts.append(entry.as_posix())
+        if not stat.S_ISREG(st.st_mode):
+            conflicts.append(copy_rel)
             continue
-        if not stat.S_ISDIR(st.st_mode):
+        existing = files.read_bytes(copy_rel)
+        cur_digest = _sha256(existing)
+        if cur_digest == core_digest:
+            unchanged.append(copy_rel)
+            new_tracked[copy_rel] = core_digest
             continue
-        skill_md = entry / "SKILL.md"
-        try:
-            raw = files.read_bytes(skill_md)
-        except FileNotFoundError:
-            conflicts.append(entry.as_posix())
-            continue
-        text = raw.decode("utf-8", errors="replace")
-        is_managed_copy = (
-            'author: "github-spec-kit"' in text
-            and "source: \"templates/commands/" in text
-        ) or (
-            core_manifest_hashes.get(f".sdd/skills/{retired_name}/SKILL.md") == _sha256(raw)
+        prior_hash = prior_files.get(copy_rel)
+        is_unmodified_core_copy = (
+            cur_digest in known_previous
+            or (prior_hash is not None and cur_digest == prior_hash)
         )
-        if not force and not is_managed_copy:
-            conflicts.append(skill_md.as_posix())
+        if not force and not is_unmodified_core_copy:
+            conflicts.append(copy_rel)
+            if prior_hash is not None:
+                new_tracked[copy_rel] = prior_hash
             continue
-        # Remove files inside the retired skill directory safely (bottom-up)
-        stack: list[Path] = [entry]
-        dirs: list[Path] = []
-        while stack:
-            cur = stack.pop()
-            dirs.append(cur)
-            for child in files.iterdir(cur):
-                cst = files.stat(child)
-                if stat.S_ISDIR(cst.st_mode):
-                    stack.append(child)
-                else:
-                    files.delete(child, directory=False)
-                    removed.append(child.as_posix())
-        for directory in reversed(dirs):
-            try:
-                files.delete(directory, directory=True)
-            except (OSError, FileHelperError):
-                pass
-    return sorted(removed), sorted(conflicts)
+        files.mkdir(Path(copy_rel).parent, parents=True, exist_ok=True)
+        files.write_bytes(copy_rel, core_bytes, respect_umask=True)
+        written.append(copy_rel)
+        new_tracked[copy_rel] = core_digest
+
+    return written, unchanged, conflicts
+
+
+def _parse_kv_overrides(items: Sequence[str] | None, flag_name: str) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for item in items or ():
+        if "=" not in item:
+            raise ValueError(f"Invalid {flag_name} value {item!r}; expected '<role>=<value>'.")
+        k, v = item.split("=", 1)
+        role_id, val = k.strip(), v.strip()
+        if not role_id or not val:
+            raise ValueError(f"Invalid {flag_name} value {item!r}; expected non-empty '<role>=<value>'.")
+        parsed[role_id] = val
+    return parsed
 
 
 def apply_harness_roles(
@@ -253,31 +516,49 @@ def apply_harness_roles(
     *,
     model: str | None = None,
     effort: str | None = None,
+    role_models: dict[str, str] | None = None,
+    role_efforts: dict[str, str] | None = None,
     skill_dir: str | None = None,
+    skill_dirs: Sequence[str] | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """Generate or refresh native Role files for *harness* idempotently."""
+    warnings: list[str] = []
+    if harness == "agy" and (effort or role_efforts):
+        warnings.append(
+            "AGY does not support reasoning effort configuration; ignoring --effort/--role-effort without fabricating unsupported frontmatter."
+        )
+
     with FileHelper(project_root) as files:
         registry = load_role_registry(files.canonical_root / ".sdd" / "contracts")
         manifest = _load_manifest(files)
-        prior_files: dict[str, str] = dict(
-            (manifest["harnesses"].get(harness) or {}).get("files") or {}
-        )
+        prior_entry = manifest["harnesses"].get(harness) or {}
+        prior_files: dict[str, str] = dict(prior_entry.get("files") or {})
+        prior_retired: dict[str, str] = dict(prior_entry.get("retired_skill_hashes") or {})
+        core_files, core_retired, core_previous = _load_core_manifest_data(files)
+        target_dirs = _target_skill_dirs(harness, skill_dir=skill_dir, skill_dirs=skill_dirs)
+
         written: list[str] = []
         unchanged: list[str] = []
         conflicts: list[str] = []
         new_tracked: dict[str, str] = {}
+        role_ids = list(registry.roles.keys())
 
-        for role_id in REQUIRED_ROLES:
+        for role_id in role_ids:
             role = registry.roles[role_id]
+            eff_model = (role_models or {}).get(role_id, model)
+            eff_effort = (role_efforts or {}).get(role_id, effort)
             rel_path, content = render_native_role(
-                harness, role, registry, model=model, effort=effort
+                harness, role, registry, model=eff_model, effort=eff_effort
             )
             digest = _sha256(content)
             try:
                 existing = files.read_bytes(rel_path)
             except FileNotFoundError:
                 existing = None
+            except SymlinkDeniedError:
+                conflicts.append(rel_path)
+                continue
             if existing is not None:
                 cur_digest = _sha256(existing)
                 if cur_digest == digest:
@@ -294,14 +575,32 @@ def apply_harness_roles(
             written.append(rel_path)
             new_tracked[rel_path] = digest
 
+        # Sync existing Harness copies of sdd-workflow/SKILL.md against Core.
+        sync_written, sync_unchanged, sync_conflicts = _sync_entry_skill_copies(
+            files,
+            target_dirs=target_dirs,
+            prior_files=prior_files,
+            new_tracked=new_tracked,
+            core_previous=core_previous,
+            force=force,
+        )
+        written.extend(sync_written)
+        unchanged.extend(sync_unchanged)
+        conflicts.extend(sync_conflicts)
+
         # Remove stale managed legacy role files (e.g., if sdd-tasks ever existed)
         stale_removed: list[str] = []
         for old_rel, old_hash in sorted(prior_files.items()):
             if old_rel in new_tracked:
                 continue
+            if not _is_safe_rel_path(old_rel):
+                continue
             try:
                 cur_bytes = files.read_bytes(old_rel)
             except FileNotFoundError:
+                continue
+            except SymlinkDeniedError:
+                conflicts.append(old_rel)
                 continue
             if force or _sha256(cur_bytes) == old_hash:
                 files.delete(old_rel, directory=False)
@@ -309,24 +608,44 @@ def apply_harness_roles(
             else:
                 conflicts.append(old_rel)
 
-        retired_removed, retired_conflicts = _retire_legacy_harness_skills(
-            files, harness, registry, skill_dir=skill_dir, force=force
+        retired_removed, retired_conflicts, updated_retired_hashes = _retire_legacy_harness_skills(
+            files.canonical_root,
+            files,
+            harness,
+            registry,
+            target_dirs=target_dirs,
+            core_files=core_files,
+            core_retired=core_retired,
+            harness_retired=prior_retired,
+            force=force,
         )
         conflicts.extend(retired_conflicts)
 
-        manifest["harnesses"][harness] = {"files": new_tracked}
+        # Surface any leftover retired skills preserved in .sdd/skills/
+        if files.directory_exists(".sdd/skills"):
+            for entry in sorted(files.iterdir(".sdd/skills"), key=lambda p: p.name):
+                if entry.name != "sdd-workflow":
+                    conflicts.append(f".sdd/skills/{entry.name}")
+
+        manifest_entry: dict[str, Any] = {"files": new_tracked}
+        if updated_retired_hashes:
+            manifest_entry["retired_skill_hashes"] = dict(sorted(updated_retired_hashes.items()))
+        manifest["harnesses"][harness] = manifest_entry
         _save_manifest(files, manifest)
 
-        return {
+        payload: dict[str, Any] = {
             "ok": not conflicts,
             "harness": harness,
-            "roles": list(REQUIRED_ROLES),
-            "written": sorted(written),
-            "unchanged": sorted(unchanged),
-            "stale_removed": sorted(stale_removed),
+            "roles": role_ids,
+            "written": sorted(set(written)),
+            "unchanged": sorted(set(unchanged)),
+            "stale_removed": sorted(set(stale_removed)),
             "retired_skills_removed": retired_removed,
             "conflicts": sorted(set(conflicts)),
         }
+        if warnings:
+            payload["warnings"] = warnings
+        return payload
 
 
 def check_harness_roles(
@@ -334,13 +653,15 @@ def check_harness_roles(
     harness: str,
     *,
     skill_dir: str | None = None,
+    skill_dirs: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Verify native Role configs, operation indices, and absence of retired vertical Skills."""
+    """Verify native Role configs, operation indices, sdd-workflow sync, and retired Skill cleanup."""
     errors: list[str] = []
     checked_roles: list[str] = []
     with FileHelper(project_root) as files:
         registry = load_role_registry(files.canonical_root / ".sdd" / "contracts")
         base_dir, ext = HARNESS_ROLE_DIRS[harness]
+        target_dirs = _target_skill_dirs(harness, skill_dir=skill_dir, skill_dirs=skill_dirs)
 
         for forbidden in sorted(FORBIDDEN_ROLE_NAMES):
             forbidden_path = f"{base_dir}/{forbidden}{ext}"
@@ -349,14 +670,19 @@ def check_harness_roles(
                 errors.append(f"Forbidden legacy Role config exists: {forbidden_path}")
             except FileNotFoundError:
                 pass
+            except SymlinkDeniedError:
+                errors.append(f"Forbidden legacy Role symlink exists: {forbidden_path}")
 
-        for role_id in REQUIRED_ROLES:
+        for role_id in registry.roles:
             role = registry.roles[role_id]
             rel_path = f"{base_dir}/{role_id}{ext}"
             try:
                 text = files.read_text(rel_path)
             except FileNotFoundError:
                 errors.append(f"Missing native Role config: {rel_path}")
+                continue
+            except SymlinkDeniedError:
+                errors.append(f"Native Role config must not be a symlink: {rel_path}")
                 continue
             checked_roles.append(rel_path)
             for op in role.commands:
@@ -369,20 +695,61 @@ def check_harness_roles(
                 errors.append(
                     f"AGY Role config {rel_path} must not fabricate unsupported reasoning effort fields"
                 )
+            if harness == "copilot":
+                if "include-custom-instructions: true" not in text:
+                    errors.append(
+                        f"Copilot Role config {rel_path} must set 'include-custom-instructions: true'"
+                    )
+                if "\ninfer:" in text:
+                    errors.append(
+                        f"Copilot Role config {rel_path} must not use retired 'infer:' key"
+                    )
             if "## Execution Steps" in text or "## Scope Guard" in text:
                 errors.append(
                     f"Role config {rel_path} must reference Command modules by index, not paste Command bodies"
                 )
 
-        s_dir = Path(skill_dir or HARNESS_SKILL_DIRS[harness])
-        if files.directory_exists(s_dir):
+        core_entry_bytes: bytes | None = None
+        try:
+            core_entry_bytes = files.read_bytes(CORE_ENTRY_SKILL_PATH)
+        except (FileNotFoundError, FileHelperError):
+            pass
+
+        for raw_dir in target_dirs:
+            s_dir = Path(raw_dir)
+            if not files.directory_exists(s_dir):
+                continue
             for retired in sorted(registry.retired_vertical_skills):
                 candidate = s_dir / retired
                 try:
                     files.stat(candidate)
-                    errors.append(f"Retired vertical Skill still present in Harness dir: {candidate.as_posix()}")
+                    errors.append(
+                        f"Retired vertical Skill still present in Harness dir: {candidate.as_posix()}"
+                    )
                 except FileNotFoundError:
                     pass
+                except SymlinkDeniedError:
+                    errors.append(
+                        f"Retired vertical Skill symlink still present in Harness dir: {candidate.as_posix()}"
+                    )
+
+            copy_rel = f"{s_dir.as_posix()}/sdd-workflow/SKILL.md"
+            try:
+                copy_bytes = files.read_bytes(copy_rel)
+            except FileNotFoundError:
+                pass
+            except SymlinkDeniedError:
+                errors.append(f"Harness sdd-workflow copy must not be a symlink: {copy_rel}")
+            else:
+                copy_text = copy_bytes.decode("utf-8", errors="replace")
+                if _STALE_PROTOCOL_MARKER in copy_text:
+                    errors.append(
+                        f"Harness sdd-workflow copy uses stale protocol ({_STALE_PROTOCOL_MARKER!r}): {copy_rel}"
+                    )
+                elif core_entry_bytes is not None and _sha256(copy_bytes) != _sha256(core_entry_bytes):
+                    errors.append(
+                        f"Harness sdd-workflow copy is out of sync with {CORE_ENTRY_SKILL_PATH}: {copy_rel}"
+                    )
 
         sdd_skills = Path(".sdd/skills")
         if files.directory_exists(sdd_skills):
@@ -406,28 +773,34 @@ def main(argv: list[str] | None = None) -> int:
     p_apply.add_argument("--harness", required=True, choices=sorted(HARNESS_ROLE_DIRS))
     p_apply.add_argument("--model")
     p_apply.add_argument("--effort")
-    p_apply.add_argument("--skill-dir")
+    p_apply.add_argument("--role-model", action="append", default=[], help="Per-role model override '<role>=<model>'")
+    p_apply.add_argument("--role-effort", action="append", default=[], help="Per-role effort override '<role>=<effort>'")
+    p_apply.add_argument("--skill-dir", action="append", default=[], help="Harness skill directory to scan (repeatable)")
     p_apply.add_argument("--force", action="store_true")
 
     p_check = sub.add_parser("check", help="Verify native Harness Role configs and retired Skill cleanup.")
     p_check.add_argument("--harness", required=True, choices=sorted(HARNESS_ROLE_DIRS))
-    p_check.add_argument("--skill-dir")
+    p_check.add_argument("--skill-dir", action="append", default=[], help="Harness skill directory to check (repeatable)")
 
     args = parser.parse_args(argv)
     if args.action == "apply":
+        role_models = _parse_kv_overrides(args.role_model, "--role-model")
+        role_efforts = _parse_kv_overrides(args.role_effort, "--role-effort")
         payload = apply_harness_roles(
             Path.cwd(),
             args.harness,
             model=args.model,
             effort=args.effort,
-            skill_dir=args.skill_dir,
+            role_models=role_models or None,
+            role_efforts=role_efforts or None,
+            skill_dirs=args.skill_dir or None,
             force=args.force,
         )
     else:
         payload = check_harness_roles(
             Path.cwd(),
             args.harness,
-            skill_dir=args.skill_dir,
+            skill_dirs=args.skill_dir or None,
         )
     print(json.dumps(payload, indent=2))
     return 0 if payload["ok"] else 1

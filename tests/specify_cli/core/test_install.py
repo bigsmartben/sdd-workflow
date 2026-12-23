@@ -770,3 +770,46 @@ def test_implement_guides_upgrade_status_uninstall_and_fail_closed(tmp_path: Pat
     )
     with pytest.raises(CoreInstallError, match="missing required guide.*guides/demo.md"):
         plan_core_files(assets=broken_assets, version="1.0.0")
+
+
+def test_upgrade_persists_previous_and_retired_hashes_in_manifest(tmp_path: Path) -> None:
+    import hashlib
+
+    _install(tmp_path)
+    manifest_path = tmp_path / ".sdd" / "core.manifest.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    entry_rel = ".sdd/skills/sdd-workflow/SKILL.md"
+    old_entry_bytes = b"old sdd-workflow content\n"
+    old_entry_hash = hashlib.sha256(old_entry_bytes).hexdigest()
+    (tmp_path / entry_rel).write_bytes(old_entry_bytes)
+    data["files"][entry_rel] = old_entry_hash
+
+    legacy_rel = ".sdd/skills/sdd-tasks/SKILL.md"
+    legacy_bytes = b"old retired sdd-tasks\n"
+    legacy_hash = hashlib.sha256(legacy_bytes).hexdigest()
+    legacy_path = tmp_path / legacy_rel
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    legacy_path.write_bytes(legacy_bytes)
+    data["files"][legacy_rel] = legacy_hash
+    data.setdefault("ownership_modes", {})[legacy_rel] = "whole"
+    manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    res = _install(tmp_path)
+    assert legacy_rel in res.removed
+    assert entry_rel in res.written
+
+    updated = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert updated.get("retired_hashes", {}).get(legacy_rel) == legacy_hash
+    assert old_entry_hash in updated.get("previous_hashes", {}).get(entry_rel, [])
+
+
+def test_agents_template_renders_role_command_index_without_unresolved_tokens() -> None:
+    plan = plan_core_files(version="1.0.0")
+    agents_file = next((p for p in plan if p.rel == "templates/agents-template.md"), None)
+    if agents_file is None:
+        agents_file = next(p for p in plan if p.rel.endswith("agents-template.md"))
+    text = agents_file.content.decode("utf-8")
+    assert "{{ROLE_COMMAND_INDEX}}" not in text
+    assert "__SPECKIT_COMMAND_" not in text
+    for cmd in ("speckit.specify", "speckit.tasks", "speckit.implement", "speckit.converge", "speckit.cleanup"):
+        assert cmd in text

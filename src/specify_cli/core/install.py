@@ -34,7 +34,12 @@ from .render import (
     render_workflow_entry,
     resolve_command_refs,
 )
-from .roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
+from .roles import (
+    FORBIDDEN_ROLE_NAMES,
+    REQUIRED_ROLES,
+    load_role_registry,
+    render_role_summary_bullets,
+)
 from .source import engine_command, validate_source
 
 CORE_STATE_FILE = ".sdd/core.json"
@@ -57,40 +62,8 @@ workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
-RETIRED_SKILL_NAMES = frozenset(
-    {
-        "sdd-align",
-        "sdd-analyze",
-        "sdd-bug",
-        "sdd-checklist",
-        "sdd-clarify",
-        "sdd-cleanup",
-        "sdd-constitution",
-        "sdd-converge",
-        "sdd-implement",
-        "sdd-refactor",
-        "sdd-research",
-        "sdd-specify",
-        "sdd-tasks",
-        "sdd-triage",
-        "sdd-wf-accept",
-        "sdd-wf-deliver",
-        "sdd-wf-explore",
-        "sdd-wf-refactor",
-        "sdd-wf-specify",
-    }
-)
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
-REQUIRED_IMPLEMENT_GUIDES = frozenset(
-    {
-        "guides/bugfix.md",
-        "guides/demo.md",
-        "guides/feature.md",
-        "guides/refactor.md",
-        "guides/research.md",
-    }
-)
 _CURRENT_CHECKPOINT_SCHEMA = 3
 
 
@@ -190,7 +163,13 @@ def plan_core_files(
             ):
                 if not stat.S_ISREG(templates.stat(src).st_mode):
                     continue
-                text = resolve_command_refs(read_template_text(templates, src))
+                raw_text = read_template_text(templates, src)
+                if src.name == "agents-template.md":
+                    raw_text = raw_text.replace(
+                        "{{ROLE_COMMAND_INDEX}}",
+                        render_role_summary_bullets(role_registry),
+                    )
+                text = resolve_command_refs(raw_text)
                 planned.append(PlannedFile(f".sdd/templates/{src.name}", text.encode("utf-8")))
 
         with FileHelper(assets.scripts) as scripts:
@@ -229,10 +208,15 @@ def plan_core_files(
             if extra_ops:
                 parts.append(f"unexpected command(s): {', '.join(extra_ops)}")
             raise ValueError(f"Command templates do not match roles.json ({'; '.join(parts)})")
+        expected_implement_guides = {
+            guide_path.split("/implement/", 1)[1]
+            for guide_path in role_registry.commands["speckit.implement"].guides.values()
+            if "/implement/" in guide_path
+        }
         for cmd in commands:
             if cmd.operation == "speckit.implement":
                 present_guides = {rel for rel, _ in cmd.supporting_files}
-                missing_guides = sorted(REQUIRED_IMPLEMENT_GUIDES - present_guides)
+                missing_guides = sorted(expected_implement_guides - present_guides)
                 if missing_guides:
                     raise ValueError(
                         f"speckit.implement is missing required guide(s): {', '.join(missing_guides)}"
@@ -285,7 +269,7 @@ def plan_core_files(
                 found_workflows.add(wf_id)
                 skills.append(entry)
                 planned.append(PlannedFile(f".sdd/workflows/{workflow}", data))
-            retired_skills = sorted(RETIRED_SKILL_NAMES & names)
+            retired_skills = sorted(set(role_registry.retired_vertical_skills) & names)
             if retired_skills:
                 raise ValueError(
                     f"Retired Skill(s) must not be shipped: {', '.join(retired_skills)}"
@@ -517,6 +501,8 @@ def _install_files(
         except (FileHelperError, IsADirectoryError, NotADirectoryError):
             result.skipped.append(item.rel)
             continue
+        if mode is not None and item.rel in prior and current is not None and current != digest:
+            manifest.record_previous_hash(item.rel, prior[item.rel])
         manifest.record_installed_file(item.rel, digest, written=True)
         result.written.append(item.rel)
 
@@ -530,11 +516,14 @@ def _install_files(
             elif not force and _current_hash(files, path) != prior[rel]:
                 result.stale_preserved.append(rel)
             else:
+                if rel.startswith(".sdd/skills/"):
+                    manifest.record_retired_hash(rel, prior[rel])
                 files.delete(path, directory=False)
                 result.removed.append(rel)
                 _prune_empty_parents(files, path.parent, Path(".sdd"))
         except FileNotFoundError:
-            pass
+            if rel.startswith(".sdd/skills/"):
+                manifest.record_retired_hash(rel, prior[rel])
         except (OSError, FileHelperError):
             result.stale_preserved.append(rel)
         manifest.remove(rel)

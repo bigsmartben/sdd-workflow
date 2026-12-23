@@ -18,7 +18,12 @@ from specify_cli.workflows.command_next import next_action
 from specify_cli.workflows.engine import RunState, WorkflowEngine
 from specify_cli.workflows.handoff import HandoffError, build_outcome
 from specify_cli.workflows.step.gate import GateResponse
-from tests.workflows._exit_fixtures import stage_accept_exit, stage_deliver_exit
+from tests.workflows._exit_fixtures import (
+    stage_accept_exit,
+    stage_deliver_exit,
+    stage_human_decision,
+    stage_research_auth_pair,
+)
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
@@ -199,11 +204,35 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore = _E2ERunner(proj, "Verify offline speech fallback vs local wrong-char retry store")
     explore.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
     explore.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
+    explore.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    explore.reply("qa-research-spec-review", result={"outcome": "PASS"})
+    explore.reply("qa-research-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    explore.gate("approve")
+    exp_review, exp_dec = stage_research_auth_pair(
+        proj,
+        review_id="DEC-100",
+        auth_id="DEC-101",
+        object_id="EXP-001",
+        version="v1",
+        target_files=[f"{exp_dir}/tasks.md"],
+        included=["EXP-001"],
+        review_rel_path="decisions/DEC-100-research-review.json",
+        auth_rel_path="decisions/DEC-101-research.json",
+    )
+    explore.reply(
+        "record-research-auth",
+        result={
+            "outcome": "AUTHORIZED",
+            "review_approval_path": exp_review,
+            "authorization_path": exp_dec,
+        },
+    )
     explore.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": exp_tasks, "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
     explore.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, exp_tasks, checked=True, task_type="DEMO", refs="EXP-001")
     explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd], "evidence_records": [exp_evd]})
     explore.reply("verify-experiment", result={"outcome": "DELIVERABLE_READY"})
+    explore.reply("converge-experiment", result={"outcome": "CONVERGED"})
     explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])
     assert explore.reply("archive-experiment", result={"outcome": "FEASIBLE"})["type"] == "done"
 
@@ -246,6 +275,17 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         "engineering_exit_path": deliver_exit["state_path"],
     }
     bug_tasks = _write_tasks(proj, "bugs/BUG-E2E/tasks.md", checked=False, task_type="BUGFIX", refs="F-001")
+    bug_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-102",
+        decision_kind="FIX_AUTHORIZATION",
+        object_kind="acceptance_batch",
+        object_id="BUG-E2E",
+        version="v1",
+        target_files=[bug_tasks],
+        included=["F-001"],
+        rel_path="decisions/DEC-102-fix.json",
+    )
     accept = _E2ERunner(proj, "Accept wrong-char-retry@v1")
     accept.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature"})
     accept.reply("prepare-acceptance", result=prepare_100)
@@ -254,8 +294,11 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     accept.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
     assert accept.next()["request"]["operation"] == "speckit.bug"
     accept.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
+    accept.reply("qa-bug-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    accept.reply("qa-bug-spec-review", result={"outcome": "PASS"})
+    accept.reply("qa-bug-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     accept.gate("approve-all")
-    accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
+    accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})
     accept.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": bug_tasks, "work_kind": "BUG_FIX"})
     accept.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, bug_tasks, checked=True, task_type="BUGFIX", refs="F-001")
@@ -293,12 +336,26 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         "domain_result": {"outcome": "REFACTOR_VERIFIED", "scope": {"object_id": "REF-001", "contract_revision": "v1", "included": ["src/hanzi_practice/retry.py"], "excluded": []}, "evidence_refs": ["EVD-504", "EVD-505"], "human_decision_state": "PENDING"},
     }), encoding="utf-8")
     ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.md", checked=False, task_type="REFACTOR", refs="REF-001")
+    ref_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-103",
+        decision_kind="REFACTOR_AUTHORIZATION",
+        object_kind="refactor_proposal",
+        object_id="REF-001",
+        version="v1",
+        target_files=[ref_tasks],
+        included=["REF-001"],
+        rel_path="decisions/DEC-103-refactor.json",
+    )
     refactor = _E2ERunner(proj, "REF-001 align wrong-char retry scoring responsibility")
     refactor.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
+    refactor.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
     refactor.reply("qa-refactor-review", result={"outcome": "PASS"})
+    refactor.reply("qa-refactor-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     refactor.gate("approve")
-    refactor.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "refactor_id": "REF-001"})
+    refactor.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "authorization_path": ref_dec})
+    refactor.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     refactor.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": ref_tasks, "work_kind": "REFACTOR"})
     refactor.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
@@ -458,10 +515,11 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     not_run_state.write_text(json.dumps(explore_invalid["unexecuted_masked_as_infeasible"]), encoding="utf-8")
     assert _run_validator(proj, "check-state", "--state", str(not_run_state)).returncode == 1
 
+    dlv_fx = stage_deliver_exit(proj, state_name="neg-dlv-state.json")
     dlv = _E2ERunner(proj, "Conflicting contract spec")
     dlv.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
     dlv.gate("approve")
-    dlv.reply("record-authorization", result={"outcome": "AUTHORIZED"})
+    dlv.reply("record-authorization", result=dlv_fx["auth"])
     # CONTRACT_CONFLICT exits engineering loop cleanly to outside upstream-reentry-gate!
     conflict = dlv.reply("inventory-gaps", result={"outcome": "CONTRACT_CONFLICT"})
     assert conflict["type"] == "gate" and conflict["gate"]["step_id"] == "upstream-reentry-gate"
@@ -471,7 +529,7 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
 
 
 def test_deliver_governance_drift(tmp_path: Path) -> None:
-    """The built-in validate step blocks a changed engineering governance baseline."""
+    """The built-in validate step blocks a changed engineering governance baseline and exits cleanly."""
     proj = tmp_path / "p"
     shutil.copytree(FIXTURES_DIR / "reference_product", proj)
     core_install(proj, source="e2e-pin")
@@ -491,14 +549,16 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     }
     (proj / "DEC-001.json").write_text(json.dumps(record), encoding="utf-8")
     constitution.write_text("# Constitution\n## Approved Engineering Decisions\n- Decision: `DEC-001.json`\n", encoding="utf-8")
+    dlv_fx = stage_deliver_exit(proj, state_name="gov-dlv-state.json")
     tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.md", checked=False)
     e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/spec.md")
     e2e.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
     e2e.gate("approve")
-    e2e.reply("record-authorization", result={"outcome": "AUTHORIZED"})
+    e2e.reply("record-authorization", result=dlv_fx["auth"])
     e2e.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     baseline.write_text("Engine B", encoding="utf-8")
-    e2e.reply("qa-task-review", result={"outcome": "PASS"})
-    assert RunState.load(e2e.run_id, proj).status is RunStatus.FAILED
+    gate = e2e.reply("qa-task-review", result={"outcome": "PASS"})
     assert "sdd-implement" not in e2e.dispatched_roles()
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
+    assert "GOVERNANCE_DRIFT" in gate["gate"]["message"]

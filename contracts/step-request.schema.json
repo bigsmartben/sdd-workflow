@@ -44,6 +44,23 @@
       "type": "integer",
       "minimum": 1,
       "description": "Optional finite retry ceiling for this step."
+    },
+    "input_versions": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1},
+      "description": "Project-relative input artifact paths mapped to live sha256 digests when the request was issued."
+    },
+    "authorization": {
+      "type": ["object", "string", "null"],
+      "description": "Structured reference to verified human authorization binding this request."
+    },
+    "scope": {
+      "type": ["object", "string", "array", "null"],
+      "description": "Structured authorized scope and exclusions binding this request."
+    },
+    "assignment": {
+      "type": ["object", "array", "null"],
+      "description": "Deterministic Engine task assignment binding this request."
     }
   },
   "allOf": [

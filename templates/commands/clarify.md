@@ -224,14 +224,13 @@ Execution steps:
 
 Behavior rules:
 
-- If no meaningful ambiguities found (or all potential questions would be low-impact), respond: "No critical ambiguities detected worth formal clarification." and suggest proceeding.
-- If any frozen contract file is missing, instruct the user to run
-  `__SPECKIT_COMMAND_SPECIFY__` first (do not create a replacement artifact
-  here).
+- If no meaningful ambiguities found (or all potential questions would be low-impact), respond: "No critical ambiguities detected worth formal clarification." and return `CLARIFIED`.
+- In Stage 01 pre-draft clarification (when no active draft contract exists yet), emit targeted clarification questions read-only without mutating files and return `NEEDS_CLARIFICATION` (or `CLARIFIED` once resolved).
+- If a draft contract is required by the caller and missing, report `BLOCKED` (do not create a replacement artifact here).
 - Never exceed 5 total asked questions (clarification retries for a single question do not count as new questions).
 - Avoid speculative tech stack questions unless the absence blocks functional clarity.
 - Respect user early termination signals ("stop", "done", "proceed").
-- If no questions asked due to full coverage, output a compact coverage summary (all categories Clear) then suggest advancing.
+- If no questions asked due to full coverage, output a compact coverage summary (all categories Clear) and return `CLARIFIED`.
 - If quota reached with unresolved high-impact categories remaining, explicitly flag them under Deferred with rationale.
 
 Context for prioritization: {ARGS}
@@ -240,16 +239,15 @@ Context for prioritization: {ARGS}
 
 Report completion (after questioning loop ends or early termination):
 - Number of questions asked & answered.
-- Paths to all updated contract artifacts.
+- Paths to all updated contract artifacts (or `none` in Stage 01 read-only mode).
 - Sections touched (list names).
 - Spec quality checklist status (if `FEATURE_DIR/checklists/requirements.md` was re-validated): show before/after pass counts (e.g., "Spec Quality Checklist: 12/16 → 15/16 items passing") and list any items that changed state — both newly checked (unchecked → checked) and any regressions (checked → unchecked). If any items remain unchecked, list them as areas needing attention.
 - Coverage summary table listing each taxonomy category with Status: Resolved (was Partial/Missing and addressed), Deferred (exceeds question quota, or remaining item is specifically implementation method, tech-stack comparison, or task breakdown), Clear (already sufficient), Outstanding (still Partial/Missing but low impact).
-- Contract readiness state (`CLARIFIED`, `OUTSTANDING_AMBIGUITIES`, or `BLOCKED`), indicating whether `spec.md`, applicable `prototype.html`, and `uat.md` are ready for human contract approval or still hold open questions owned by `__SPECKIT_COMMAND_CLARIFY__` (never invoke another Skill or emit routing directives).
+- Contract readiness state (`CLARIFIED`, `NEEDS_CLARIFICATION`, or `BLOCKED`), indicating whether draft specifications or Stage 01 intent are ready or still hold open questions (never invoke another Skill or emit routing directives).
 
 ## Done When
 
-- [ ] Contract ambiguities integrated consistently into all affected
-      `spec.md`, `prototype.html`, and `uat.md` artifacts
-- [ ] Requirement, prototype-anchor, and UAT mappings re-validate without gaps
+- [ ] Contract ambiguities integrated consistently into all affected editable draft artifacts (or Stage 01 questions emitted read-only)
+- [ ] Requirement, prototype-anchor, and UAT mappings re-validate without gaps (when a draft exists)
 - [ ] Spec quality checklist re-validated against updated spec (if `FEATURE_DIR/checklists/requirements.md` exists)
-- [ ] Completion reported to user with questions answered, sections touched, checklist status, and coverage summary
+- [ ] Completion reported with domain outcome (`CLARIFIED`, `NEEDS_CLARIFICATION`, or `BLOCKED`), questions answered, sections touched, checklist status, and coverage summary

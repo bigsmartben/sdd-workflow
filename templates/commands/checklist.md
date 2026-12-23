@@ -222,7 +222,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - ✅ "Are [edge cases/scenarios] addressed in requirements?"
    - ✅ "Does the spec define [missing aspect]?"
 
-7. **Structure Reference**: Generate the checklist following the canonical template in `templates/checklist-template.md` for title, meta section, category headings, ownership note, notes section, and ID formatting. If template is unavailable, use: H1 title, purpose/created meta lines, an ownership note explaining that `[x]` means reviewer approval of requirements quality, `##` category sections containing `- [ ] CHK### <requirement item>` lines with globally incrementing IDs starting at CHK001, and notes that `__SPECKIT_COMMAND_IMPLEMENT__` reads checklist state but does not modify markers.
+7. **Structure Reference**: Generate the checklist following the resolved canonical template (`checklist-template.md`) for title, meta section, category headings, ownership note, notes section, and ID formatting. If template resolution fails or the template is unavailable, **stop immediately without inventing a substitute from memory** and return `BLOCKED` with the exact resolution error.
 
 8. **Report**: Output full path to checklist file, item count, and summarize whether the run created a new file or appended to an existing one. Summarize:
    - Focus areas selected
@@ -311,3 +311,16 @@ Sample items:
 - Correct: Validation of requirement quality
 - Wrong: "Does it do X?"
 - Correct: "Is X clearly specified?"
+
+## Domain Result Contract
+
+Produce identical domain results for identical inputs and repository state
+regardless of caller; never modify specs, prototypes, UAT expectations, tasks,
+product code, or tests, and never emit routing directives:
+
+- **`DESIGN` mode**:
+  - `CHECKLIST_READY`: unchecked QA checklist generated from the resolved template (`checklist_path`, `item_count`, `summary`).
+  - `BLOCKED`: template resolution failed or required source artifacts are missing/unreadable (`blockers`, `summary`).
+- **`RECORD_REVIEW` mode**:
+  - `REVIEW_RECORDED`: version-bound QA review conclusion recorded into the QA checklist based on `analyze(SPEC_REVIEW)` output (`checklist_path`, `review_outcome`, `summary`).
+  - `BLOCKED`: missing checklist/review input or invalid state prevented recording (`blockers`, `summary`).

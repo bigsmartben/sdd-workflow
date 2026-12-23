@@ -16,11 +16,66 @@ Implementation baseline: `main @ 78be0c10cbef25f7f69d8856423901a6da741192` on br
 `feat/84-unified-role-based-sdd` (`checkpoint_schema: 3`, 6 native Roles, 14 Command modules,
 5 on-demand `implement` guides, sole runtime project Skill `sdd-workflow`).
 
+Per `AGENTS.md` and Issue #84 §12.4, routine PR validation runs in hosted CI, targeted local
+tests run in this checkout's `.venv`, and the 15-job cross-platform matrix is reserved for
+releases. Automated workflow tests below drive `WorkflowEngine` with scripted receipts
+(**Engine-simulated**); they do **not** constitute live native Harness CLI invocations.
+
 | Category | Status | Evidence & Notes |
 | --- | --- | --- |
-| Automated Core / Contract / Workflow / Adapter / Wheel / Lint Verification | **VERIFIED (Local `.venv`)** | Full `pytest` suite, `SPECKIT_TEST_WHEEL=1` wheel packaging check, `ruff`, `check_file_helper_migration.py`, `tests/workflows/test_issue84_role_based_sdd.py` (Sections 9, 10 E2E-01..08 via WorkflowEngine driver, and Section 11 NFRs), and `adapt_roles.py` checks across all four Harness targets (`codex`, `agy`, `codebuddy`, `copilot`). |
-| Native Harness CLI Live Invocation (`codex`, `agy`, `codebuddy`, `copilot`) | **UNVERIFIED (Blocked in Linux Devbox VM)** | None of `codex`, `agy`, `codebuddy`, or `copilot` CLIs are installed in this execution VM (`which` returned exit 1 for all four). Config generation and `adapt_roles.py` checks do **not** count as live Harness invocation evidence; real CLI discovery, named Role invocation, governance-instruction inheritance, and `request_id` correlation remain required on an environment with those CLIs installed and authenticated. |
-| Section 11.2 Token Cost & Caching Comparison (E2E-01 / E2E-03 vs Baseline) | **UNMEASURED (Blocked by Missing Live Harness CLIs)** | Per NFR-06 and Section 11.2, no simulated or zeroed token figures are fabricated. Actual deduplicated input/output/cached token counts, session creation vs. reuse counts, and percentage deltas (`<=20%` E2E-03 / `<=30%` E2E-01 targets) must be collected during live native Harness acceptance. |
+| Targeted Automated Verification (Local `.venv`) | **VERIFIED (Local `.venv`)** | Workflow YAML `validate_workflow`: `0` errors; `.github/scripts/check_file_helper_migration.py`: exit `0`; Workflow E2E suite (`test_issue84_role_based_sdd.py`, `test_unified_sdd_workflow.py`, `test_epic36_e2e.py`): `65 passed` (`42 passed` final re-run of `test_issue84_role_based_sdd.py` plus the `23 passed` remaining tests in `test_unified_sdd_workflow.py` and `test_epic36_e2e.py`); Unit/core/skills/contract suite (16 files including `test_adapt_roles.py`, `test_verify.py`, `test_install.py`, `test_render.py`, `test_handoff.py`, `test_command_complete.py`, `test_command_next.py`, `test_yaml_and_resume_perf.py`, `test_scenario_contracts.py`, `test_align_contract.py`, `test_core_invariants.py`, `test_orchestration_primitives.py`, `test_legacy_checkpoint_rejection.py`, `test_validate_step.py`, `test_core_wheel.py`, `test_file_helper_migration_guard.py`): `457 passed, 6 skipped`; Engine & CLI workflow suite (`tests/specify_cli/workflows/`, `test_orchestration_primitives.py`, `test_legacy_checkpoint_rejection.py`, `test_validate_step.py`): `336 passed, 1 skipped`; Wheel packaging (`SPECKIT_TEST_WHEEL=1 tests/contract/test_core_wheel.py`): `2 passed`; `/tmp` CLI & 4-harness `adapt_roles.py` smoke check: exit `0`. Hosted CI runs full routine checks on PR; `ruff` is not installed in `.venv`; 15-job cross-platform matrix is reserved for releases. |
+| Native Harness CLI Live Invocation (`codex`, `agy`, `codebuddy`, `copilot`) | **UNVERIFIED (Blocked in Linux Devbox VM)** | None of `codex`, `agy`, `codebuddy`, or `copilot` CLIs are installed in this execution VM. Config generation and `adapt_roles.py` checks do **not** count as live Harness invocation evidence; real CLI discovery, named Role invocation, governance-instruction inheritance, `request_id` correlation, and #85 consolidated native acceptance remain required where those CLIs are installed and authenticated. |
+| Section 11.2 Token Cost & Caching Comparison (E2E-01 / E2E-03 vs Baseline) | **UNMEASURED (Blocked by Missing Live Harness CLIs)** | Per NFR-06 and §11.2, no simulated or zeroed token figures are fabricated. Actual deduplicated input/output/cached token counts, session creation vs. reuse counts, and percentage deltas (`<=20%` E2E-03 / `<=30%` E2E-01 targets) must be collected during live native Harness acceptance. |
+
+### E2E Matrix (`E2E-01`..`E2E-08`)
+
+| ID | Automated (Engine-simulated / `.venv`) | Live Native 4 CLIs |
+| --- | --- | --- |
+| `E2E-01` | Targeted test in `tests/workflows/test_issue84_role_based_sdd.py` (with real `DEC-###` verification) | **UNVERIFIED** |
+| `E2E-02` | Targeted test (`requires_engineering=false`, `review-spec-only`, zero Planner/Implementer calls) | **UNVERIFIED** |
+| `E2E-03` | Targeted test (partial/minimal `BUG_FIX` authorization with `F-###` scope) | **UNVERIFIED** |
+| `E2E-04` | Targeted test (`RESEARCH` `NEEDS_EVIDENCE` → QA → Gate → verified auth → `EXPERIMENT` → `converge-experiment` + read-only `RESEARCH` QA review) | **UNVERIFIED** |
+| `E2E-05` | Targeted test (`AUDIT` read-only, asserting assets & `tasks.md` stay byte-identical and zero auth prompts) | **UNVERIFIED** |
+| `E2E-06` | Targeted test (in-scope QA remediation auto-loop with 0 gates vs scope expansion exiting `engineering-loop`) | **UNVERIFIED** |
+| `E2E-07` | Targeted test (interruption/recovery, receipt reconciliation, idempotent completion) | **UNVERIFIED** |
+| `E2E-08` | Targeted tests (`test_adapt_roles.py`, `test_legacy_checkpoint_rejection.py`, `test_issue84_role_based_sdd.py`) | **UNVERIFIED** |
+
+### NFR Matrix (`NFR-01`..`NFR-15`)
+
+| ID | Status & Evidence Boundary |
+| --- | --- |
+| `NFR-01` In-place upgrade | Automated in `test_install.py`, `test_adapt_roles.py`, `test_legacy_checkpoint_rejection.py` (live CLI discovery **UNVERIFIED**) |
+| `NFR-02` UX (no Role/Step picker) | Partial: `sdd-workflow` entry + `agents-template.md` dynamic index verified statically; live UX **UNVERIFIED** |
+| `NFR-03` On-demand orchestration | Partial: Engine deterministic `assign-tasks` / `evaluate-cycle` / `verify_*` tested; live model call counts **UNMEASURED** |
+| `NFR-04` Minimum context | Partial: `binding.input_files` / on-demand Guide loading contract tested; live read-volume sampling **UNMEASURED** |
+| `NFR-05` Context reuse & isolation | Partial: `sdd-qa` isolation & `domain.md` prohibition enforced by contracts/tests; live Harness session reuse **UNVERIFIED** |
+| `NFR-06` Measurable cost | **UNMEASURED** (§11.2 requires live Harness usage metrics) |
+| `NFR-07` Determinism | Automated replay test in `test_issue84_role_based_sdd.py` (Engine scheduling determinism only) |
+| `NFR-08` Bounded execution | Automated budget/no-progress/canonical-finding-fingerprint tests (bare `resume` charges 0 steps; `remaining_state` populated) |
+| `NFR-09` Authorization reuse | Automated `verify_authorization_check` & re-entry tests (Engine-simulated) |
+| `NFR-10` Idempotent recovery | Automated in `test_handoff.py`, `test_command_complete.py`, `test_issue84_role_based_sdd.py` |
+| `NFR-11` Independent verification | Automated `evidence/qa/` isolation & coverage-gap blocking tests (Engine-simulated) |
+| `NFR-12` Permission isolation | Automated fail-closed `check_ownership`, structured `--role-evidence` / receipt validation, `failed` role/mode check (OS/Harness sandbox **UNVERIFIED**) |
+| `NFR-13` Observability | Automated `remaining_state`, `print_pending_request`, and checkpoint fields tested; live presentation **UNVERIFIED** |
+| `NFR-14` Engineering autonomy | Automated zero `type: gate` steps inside `engineering-loop` (Stages 05–07) |
+| `NFR-15` Delivery completeness | Automated `PARTIAL` / `BLOCKED` / `NO_ASSIGNABLE_TASKS` / `PLAN_DRIFTED` routing and non-conflation tests |
+
+### Upgrade Conflict Handling
+
+- **Retired vertical Skills**: `adapt_roles.py` deletes a legacy Harness Skill copy only when its file hash matches `retired_hashes` in `.sdd/core.manifest.json`. User-modified files and extra files inside retired directories are preserved and surfaced as explicit conflicts.
+- **Symlinked legacy entries**: Detected via `FileHelper(project_root, allow_symlinks=True)` without traceback in `check`, reported as conflicts, and safely unlinked (never recursively traversed) only with `--force`.
+- **Harness `sdd-workflow/SKILL.md` copies**: Refreshed and checked against the project copy; user-modified Harness copies are preserved and reported as conflicts.
+- **Leftover `.sdd/skills/` entries**: Any entry beyond `sdd-workflow` is surfaced as a conflict rather than silently deleted.
+- **Git-tracked role manifest**: Stored at `.sdd/harness-roles.manifest.json` (read-only legacy fallback `.sdd/connection/harness-roles.manifest.json`) so model/effort updates across fresh clones do not raise false conflicts.
+- **Pre-v3 checkpoints**: Read-only rejected with zero in-place conversion or mutation.
+
+### Untested Boundaries
+
+- Live native discovery, invocation, governance-instruction inheritance, and `request_id` correlation on `codex`, `agy`, `codebuddy`, and `copilot` CLIs (including #85 consolidated native acceptance).
+- Real §11.2 token, cache-hit, session-reuse, and latency measurements.
+- Cross-platform OS × Python matrix (Windows, macOS, Linux 15-job matrix is reserved for releases).
+- OS-level Harness permission sandboxing and interactive user authentication/takeover flows.
+- Cryptographic attestation from external Harness binaries (structured `--role-evidence` tokens and project-relative JSON receipts validate format and field binding against `run_id`/`request_id`/`role`/`mode`, not vendor signatures).
 
 ## Directory layout
 

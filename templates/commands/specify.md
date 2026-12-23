@@ -387,17 +387,19 @@ regardless of caller; never invoke another Role/Command, start or advance a work
 run, write `tasks.md` or product code, or emit routing fields (`next_skill`,
 `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
 
+- **Domain corpus boundary**: `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
 - **`CLASSIFY` mode (read-only)**:
   - One primary entry outcome: `SPECIFY`, `ARCHITECTURE`, `RESEARCH`, `REFACTOR`,
     `BUG`, `DELIVER`, `AUDIT`, `ACCEPT`, `ALIGN`, `CLEANUP`, `NEEDS_CLARIFICATION`,
     `VERSION_MISMATCH`, `DEFERRED`, `PAUSED`, or `BLOCKED`.
-  - Include `requirement_types`, `obligations` (list of `{id, kind, conditionality, preconditions}`),
+  - Include `requirement_types`, `obligations` (list of `{id, kind, summary, preconditions, verification_layer, authorization_scope, requires_engineering, target_refs}`),
     `context_kind`, `requires_engineering`, `audit_fix_requested`,
-    `requires_architect_proposal`, and `summary`.
+    `requires_architect_proposal`, `requires_constitution_amendment`, and `summary`.
 - **`AUTHOR` mode**:
   - `DRAFT_READY`: draft `spec.md`, applicable `prototype.html` (or justified
-    `NOT_APPLICABLE`), expectation-only `uat.md`, and author self-check are
-    internally consistent and ready for QA review (`requires_architect_proposal`,
+    `NOT_APPLICABLE`), expectation-only `uat.md` (or justified `NOT_APPLICABLE`
+    for non-feature work), and author self-check are internally consistent and
+    ready for QA review (`requires_architect_proposal`, `requires_engineering`,
     `architecture_impact`, `obligations`, `summary`).
   - `NEEDS_CLARIFICATION`: unresolved critical business ambiguities remain
     (`question`, `summary`, and `progress` identifying open items).

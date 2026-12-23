@@ -71,7 +71,10 @@ def resume_run(
         )
         try:
             check_outcome(
-                pre_state, outcome, allow_orphaned_running=allow_orphaned_running
+                pre_state,
+                outcome,
+                allow_orphaned_running=allow_orphaned_running,
+                project_root=project_root,
             )
         except HandoffError as exc:
             err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")
@@ -154,6 +157,10 @@ def print_pending_request(state: Any, request: dict[str, Any] | None = None) -> 
         role_flags = f" --role {cli._escape_markup(str(role))}"
         if mode:
             role_flags += f" --mode {cli._escape_markup(str(mode))}"
+        role_flags += (
+            f' --role-evidence "harness:<client>:{cli._escape_markup(str(role))}:'
+            f'{cli._escape_markup(str(request["request_id"]))}:<session_id>"'
+        )
     else:
         work = "prompt"
         role_flags = ""

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 import uuid
 from copy import deepcopy
 from io import StringIO
@@ -19,6 +20,11 @@ from typing import Any
 from ..file_helper import FileHelper, FileHelperError
 from .base import StepContext, StepResult, StepStatus
 from .composition import require_json
+
+#: Structured inline token accepted for Harness native Role invocation provenance.
+ROLE_EVIDENCE_TOKEN_RE = re.compile(
+    r"^(?:harness:(?:codex|agy|codebuddy|copilot)|native):(?P<role>[a-z0-9-]+):(?P<request_id>[^:\s]+)(?::(?P<session>[^:\s]+))?$"
+)
 
 #: Private config key the executor uses to hand a step its handoff state.
 HANDOFF_KEY = "__handoff__"
@@ -343,6 +349,10 @@ def handoff_step(
     mode: str | None = None,
     args: str | None = None,
     prompt: str | None = None,
+    input_versions: dict[str, str] | None = None,
+    authorization: Any = None,
+    scope: Any = None,
+    assignment: Any = None,
 ) -> StepResult:
     """Issue, reissue, or settle this step's request.
 
@@ -422,12 +432,37 @@ def handoff_step(
         request["prompt"] = prompt or ""
     else:
         resolved_op = operation or ""
-        resolved_role = role or resolved_op.replace(".", "-")
+        if resolved_op.startswith("speckit.") and not (isinstance(role, str) and role.strip()):
+            return StepResult(
+                status=StepStatus.FAILED,
+                output={**base_output, "dispatched": False},
+                error=(
+                    f"Step {step_id!r}: operation {resolved_op!r} is missing its authoritative mapped Role."
+                ),
+            )
+        resolved_role = role.strip() if isinstance(role, str) and role.strip() else resolved_op.replace(".", "-")
         request["operation"] = resolved_op
         request["role"] = resolved_role
         if mode is not None:
             request["mode"] = mode
         request["args"] = args or ""
+
+    for field_name, field_value in (
+        ("input_versions", input_versions),
+        ("authorization", authorization),
+        ("scope", scope),
+        ("assignment", assignment),
+    ):
+        if field_value is not None and field_value != {} and field_value != "" and field_value != []:
+            try:
+                require_json(field_value)
+            except ValueError as exc:
+                return StepResult(
+                    status=StepStatus.FAILED,
+                    output={**base_output, "dispatched": False},
+                    error=f"Step {step_id!r}: binding field {field_name!r} must be JSON-safe: {exc}",
+                )
+            request[field_name] = deepcopy(field_value)
 
     max_attempts = config.get("max_attempts")
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
@@ -475,7 +510,20 @@ def handoff_step(
 
 
 def _same_work(previous: dict[str, Any], request: dict[str, Any]) -> bool:
-    for key in ("run_id", "step_id", "kind", "operation", "role", "mode", "args", "prompt"):
+    for key in (
+        "run_id",
+        "step_id",
+        "kind",
+        "operation",
+        "role",
+        "mode",
+        "args",
+        "prompt",
+        "input_versions",
+        "authorization",
+        "scope",
+        "assignment",
+    ):
         if previous.get(key) != request.get(key):
             return False
     return True
@@ -624,8 +672,123 @@ def read_output_file(path: Path) -> str:
         raise HandoffError(f"Cannot read output file {path}: {exc}") from exc
 
 
+def _validate_role_evidence(
+    role_evidence: str,
+    *,
+    expected_role: str,
+    expected_mode: str | None,
+    request: dict[str, Any],
+    project_root: Path | None,
+) -> None:
+    """Validate structured Harness native Role invocation provenance."""
+    token = role_evidence.strip()
+    if token.endswith(".json"):
+        if project_root is None:
+            raise HandoffError(
+                f"Cannot verify JSON --role-evidence receipt {token!r} without a project root."
+            )
+        rel = Path(token)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise HandoffError(
+                f"Role evidence receipt path {token!r} must be a canonical project-relative path."
+            )
+        try:
+            with FileHelper(project_root) as files:
+                st = files.stat(rel)
+                if not stat.S_ISREG(st.st_mode):
+                    raise HandoffError(f"Role evidence receipt {token!r} is not a regular file.")
+                receipt_raw = files.read_bytes(rel).decode("utf-8")
+        except HandoffError:
+            raise
+        except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError) as exc:
+            raise HandoffError(f"Cannot read role evidence receipt {token!r}: {exc}") from exc
+        try:
+            receipt = json.loads(receipt_raw)
+        except json.JSONDecodeError as exc:
+            raise HandoffError(f"Role evidence receipt {token!r} is not valid JSON: {exc}") from exc
+        if not isinstance(receipt, dict):
+            raise HandoffError(f"Role evidence receipt {token!r} must be a JSON object.")
+        if receipt.get("run_id") != request.get("run_id"):
+            raise HandoffError(
+                f"Role evidence receipt {token!r} run_id mismatch: got {receipt.get('run_id')!r}, "
+                f"expected {request.get('run_id')!r}."
+            )
+        if receipt.get("request_id") != request.get("request_id"):
+            raise HandoffError(
+                f"Role evidence receipt {token!r} request_id mismatch: got {receipt.get('request_id')!r}, "
+                f"expected {request.get('request_id')!r}."
+            )
+        if receipt.get("role") != expected_role:
+            raise HandoffError(
+                f"Role evidence receipt {token!r} role mismatch: got {receipt.get('role')!r}, "
+                f"expected {expected_role!r}."
+            )
+        if expected_mode is not None and receipt.get("mode") != expected_mode:
+            raise HandoffError(
+                f"Role evidence receipt {token!r} mode mismatch: got {receipt.get('mode')!r}, "
+                f"expected {expected_mode!r}."
+            )
+        harness = receipt.get("harness")
+        if not isinstance(harness, str) or not harness.strip():
+            raise HandoffError(
+                f"Role evidence receipt {token!r} must declare a non-empty 'harness' string."
+            )
+        session = receipt.get("session_id") or receipt.get("invocation_id")
+        if not isinstance(session, str) or not session.strip():
+            raise HandoffError(
+                f"Role evidence receipt {token!r} must declare a non-empty 'session_id' or 'invocation_id'."
+            )
+        return
+
+    match = ROLE_EVIDENCE_TOKEN_RE.fullmatch(token)
+    if match is None:
+        raise HandoffError(
+            f"Invalid --role-evidence {token!r}: expected "
+            "'harness:<codex|agy|codebuddy|copilot>:<role>:<request_id>:<session_id>' "
+            "(or 'native:<role>:<request_id>[:<session_id>]') or a project-relative JSON receipt path."
+        )
+    if match.group("role") != expected_role:
+        raise HandoffError(
+            f"--role-evidence {token!r} references role {match.group('role')!r}, "
+            f"expected {expected_role!r}."
+        )
+    if match.group("request_id") != request.get("request_id"):
+        raise HandoffError(
+            f"--role-evidence {token!r} is bound to request_id {match.group('request_id')!r}, "
+            f"expected {request.get('request_id')!r}."
+        )
+
+
+def _verify_evidence_files(project_root: Path, evidence_paths: list[str]) -> None:
+    """Verify every required evidence path exists as a regular file inside project_root."""
+    try:
+        with FileHelper(project_root) as files:
+            for item in evidence_paths:
+                rel = Path(item)
+                if rel.is_absolute() or ".." in rel.parts:
+                    raise HandoffError(
+                        f"Evidence path {item!r} must be a canonical project-relative file path."
+                    )
+                try:
+                    st = files.stat(rel)
+                except FileNotFoundError as exc:
+                    raise HandoffError(f"Evidence file does not exist: {item!r}.") from exc
+                except FileHelperError as exc:
+                    raise HandoffError(f"Invalid evidence file {item!r}: {exc}") from exc
+                if not stat.S_ISREG(st.st_mode):
+                    raise HandoffError(f"Evidence path {item!r} is not a regular file.")
+    except HandoffError:
+        raise
+    except (OSError, FileHelperError) as exc:
+        raise HandoffError(f"Cannot verify evidence files under {project_root}: {exc}") from exc
+
+
 def check_outcome(
-    state: Any, outcome: dict[str, Any], *, allow_orphaned_running: bool = False
+    state: Any,
+    outcome: dict[str, Any],
+    *,
+    allow_orphaned_running: bool = False,
+    project_root: Path | None = None,
 ) -> dict[str, Any]:
     """Return the pending request *outcome* settles, or raise ``HandoffError``."""
     status = getattr(state.status, "value", state.status)
@@ -649,6 +812,7 @@ def check_outcome(
     expected_mode = request.get("mode")
     invoked_role = outcome.get("invoked_role")
     invoked_mode = outcome.get("invoked_mode")
+    step_output = node["result"]["output"]
 
     if request.get("kind") == "command":
         if invoked_role is not None and invoked_role != expected_role:
@@ -662,10 +826,7 @@ def check_outcome(
                     f"Mode mismatch for step {request['step_id']!r}: received --mode {invoked_mode!r}, "
                     f"expected {expected_mode!r} for operation {request.get('operation')!r}."
                 )
-
-    if outcome["status"] == "completed":
-        step_output = node["result"]["output"]
-        if request.get("kind") == "command" and step_output.get("require_role_evidence"):
+        if step_output.get("require_role_evidence"):
             if invoked_role != expected_role:
                 raise HandoffError(
                     f"Step {request['step_id']!r} requires --role {expected_role!r} matching the mapped native Role."
@@ -674,10 +835,21 @@ def check_outcome(
                 raise HandoffError(
                     f"Step {request['step_id']!r} requires --mode {expected_mode!r} matching the requested operation mode."
                 )
-            if not outcome.get("role_evidence"):
+            role_ev = outcome.get("role_evidence")
+            if outcome["status"] == "completed" and not role_ev:
                 raise HandoffError(
                     f"Step {request['step_id']!r} requires --role-evidence from the Harness native Role invocation."
                 )
+            if role_ev:
+                _validate_role_evidence(
+                    str(role_ev),
+                    expected_role=str(expected_role),
+                    expected_mode=None if expected_mode is None else str(expected_mode),
+                    request=request,
+                    project_root=project_root,
+                )
+
+    if outcome["status"] == "completed":
         allowed = step_output.get("allowed_outcomes")
         code = None
         if isinstance(allowed, list) and allowed:
@@ -696,6 +868,10 @@ def check_outcome(
                     f"{request['step_id']!r}; expected one of {', '.join(allowed)}."
                 )
         exemptions = step_output.get("evidence_optional_for", ())
-        if step_output.get("require_evidence") and not outcome.get("evidence") and code not in exemptions:
-            raise HandoffError("This request requires --evidence for successful completion.")
+        evidence_list = list(outcome.get("evidence") or ())
+        if step_output.get("require_evidence"):
+            if not evidence_list and code not in exemptions:
+                raise HandoffError("This request requires --evidence for successful completion.")
+            if evidence_list and project_root is not None:
+                _verify_evidence_files(project_root, evidence_list)
     return request

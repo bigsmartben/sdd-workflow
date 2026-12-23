@@ -63,7 +63,15 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
   inside `tests/explore/`, zero reverse imports, `ci_discovery: excluded`),
   desensitized samples, and evidence completeness. Never touch `.sdd/feature.json`.
 
-## Execution Steps
+## Mode `VERIFY` Execution Steps (Isolated QA Evidence Only)
+
+1. Run `{SCRIPT}` from repo root (with any matching `--refactor-package`, `--bug-package`, or `--explore-dir` flag) and locate the governing authority, `tasks.md`, target `product_version`, and Constitution `## Verification Obligations`.
+2. Evaluate existing `EVD-###` and `test_reports` records for reuse validity: reuse ONLY when `product_version`, runtime environment, contract/package revision, and covered `source_digests` all match the live target build with zero failures or skipped mandatory checks.
+3. For missing or stale verification layers (`UNIT`, `INTEGRATION`, `DELIVERABLE`, dual refactor baselines, or isolated experiment/demo runs), execute the project's standard verification entry in the authorized environment. Never edit product source code, formal tests, specs, prototypes, UAT expectations, `tasks.md`, or checkboxes to achieve a pass.
+4. Write isolated QA verification evidence records **strictly under `evidence/qa/`** (never overwrite `evidence/implement/` or `evidence/analyst/`). Include exact command, exit code, `product_version`, environment metadata, covered refs, and raw artifact digests.
+5. On environment blocks or missing runtime tools, write nothing fabricated and return `BLOCKED` (never `DELIVERABLE_READY`, `PASS`, or `INFEASIBLE`). When required evidence is absent without a tooling block, return `NEEDS_EVIDENCE`. Otherwise report `DELIVERABLE_READY` / `REFACTOR_VERIFIED` / `PHASE_COMPLETED` or `DEVIATIONS_FOUND` / `REGRESSION_DETECTED` / `TARGET_NOT_MET` / `CONTRACT_CONFLICT`.
+
+## Mode `AUDIT` Execution Steps (Strictly Read-Only — Zero Writes)
 
 ### 1. Initialize Review Context
 

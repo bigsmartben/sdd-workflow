@@ -732,6 +732,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
         "specs/001-wrong-char-retry/v1/uat.md",
         "--operation",
         "write",
+        "--has-assignment",
     )
     assert bad_own.returncode == 1
     assert json.loads(bad_own.stdout)["violations"][0]["code"] == "UAT_EXPECTATION_WRITE_VIOLATION"
@@ -1911,6 +1912,7 @@ def test_acceptance_record_is_append_only_with_field_level_owners(
     result = contract_check.check_ownership(
         matrix, actor=actor, path="specs/001/acceptance.md", operation=operation, field=field,
         asset_category="delivery_acceptance_records", artifact_kind="acceptance_findings",
+        has_assignment=(actor == "speckit.implement"),
     )
     assert result["valid"] is valid, result
     if code:
