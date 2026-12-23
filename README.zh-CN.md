@@ -11,7 +11,7 @@
 | `sdd-wf-explore` | 比较方案、用独立 Demo 验证技术可行性并记录结论，不改业务代码或正式规格 |
 | `sdd-wf-specify` | 创建或修订 `spec.md`、适用 `prototype.html` 与只含预期的 `uat.md` 并冻结契约，不启动开发 |
 | `sdd-wf-deliver` | 验证人工批准契约与交付授权后自主拆解任务、实现、真机实测与收敛，交出可验收版本 |
-| `sdd-wf-accept` | 按三维模型分诊混合反馈（无须依赖 `tasks.md`），逐项授权修复并生成前后回归证据 |
+| `sdd-wf-accept` | 按冻结契约组织人类 UAT（可分批验收、暂停恢复），仅对偏差按三维模型分诊（无须依赖 `tasks.md`），逐项授权修复，复用原生测试结果验证后提交修复版本复验，由人类明确签署 |
 | `sdd-wf-refactor` | 按指定范围、四大类型与可验证目标建立双基线后分阶段重构，双基线均通过才完成 |
 
 在 Codex CLI 输入 `$sdd-wf-deliver`，在 Claude Code 输入 `/sdd-wf-deliver`，后面写上需求。

@@ -9,8 +9,9 @@ Run a complete [Spec-Driven Development](spec-driven.md) workflow from a feature
 Use `sdd-wf-explore` to investigate options and build isolated demos,
 `sdd-wf-specify` to draft and review requirements (`spec.md`, applicable
 `prototype.html`, and expectation-only `uat.md`), `sdd-wf-deliver` to deliver
-an approved contract, `sdd-wf-accept` to triage human acceptance findings across
-3 dimensions and authorize targeted fixes, or `sdd-wf-refactor` to migrate with
+an approved contract, `sdd-wf-accept` to run human UAT by journey, with pause and resume, triage
+only the deviations across 3 dimensions, authorize targeted fixes, and return
+the fixed version for re-acceptance, or `sdd-wf-refactor` to migrate with
 explicit types and dual baselines. All twelve atomic Skills remain available on
 their own (including `sdd-constitution` for principles and delivery phase). See
 [client setup, review and recovery](docs/workflows/scenarios.md).

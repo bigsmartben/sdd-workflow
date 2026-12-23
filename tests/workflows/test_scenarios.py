@@ -899,7 +899,8 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
 
     batch = "重练出现全部题目；全对仍有入口；手机按钮遮挡；想看七天错题；成绩规则不明；偶尔无声"
     driver = Driver(project, "accept", {"spec": batch})
-    request = driver.next()["request"]
+    assert driver.next()["request"]["step_id"] == "prepare-acceptance"
+    request = driver.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})["request"]
     assert request["skill"] == "sdd-triage"
     assert not (project / "specs/001-demo/tasks.md").exists()
     before = driver.state.read_bytes()
@@ -916,7 +917,9 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
         assert gate["allow_text"] is True
         rec = driver.answer("review_triage", "defer")["request"]
         assert rec["step_id"].endswith("record-fix-authorization")
-        closeout = driver.reply("record-fix-authorization", result={"outcome": "NO_FIX_AUTHORIZED"})["request"]
+        evaluate = driver.reply("record-fix-authorization", result={"outcome": "NO_FIX_AUTHORIZED"})["request"]
+        assert evaluate["step_id"] == "evaluate-round"
+        closeout = driver.reply("evaluate-round", result={"outcome": "NO_FIX_REQUIRED"})["request"]
         assert closeout["step_id"] == "closeout"
         assert "sdd-wf-specify" in closeout["prompt"]
         assert driver.reply("closeout", result={"outcome": "NO_FIX_REQUIRED"})["type"] == "done"
@@ -932,13 +935,14 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
 
     if decision == "retriage_then_approve":
         retriage_req = driver.answer("review_triage", "retriage")["request"]
-        assert _base_step(retriage_req["step_id"]).endswith("retriage")
+        assert _base_step(retriage_req["step_id"]).endswith("triage")
+        assert retriage_req["step_id"] != request["step_id"]
         assert retriage_req["skill"] == "sdd-triage"
-        second_gate = driver.reply("retriage", result={"outcome": "FIX_REQUIRED"})
+        second_gate = driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
         assert second_gate["type"] == "gate"
         rec_req = driver.answer("review_triage", "approve-all")["request"]
         assert "record-fix-authorization" in rec_req["step_id"]
-        assert "retriage.txt" in rec_req["prompt"]
+        assert "review-triage-loop_triage_1.txt" in rec_req["prompt"]
         converge = driver.reply(
             "record-fix-authorization",
             result={"outcome": "FIX_AUTHORIZED", "repair_mode": "USE_TASKS"},
@@ -947,6 +951,9 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
         return
 
     # Partial authorization on the 6-item batch: fix F-001 & F-002 only, defer F-003, via DIRECT_FIX (no tasks.md)
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001", "F-002"), prefix="six")
     rec = driver.answer("review_triage", "approve F-001, F-002; defer F-003")["request"]
     assert _base_step(rec["step_id"]).endswith("record-fix-authorization")
     assert "approve F-001, F-002; defer F-003" in rec["prompt"]
@@ -974,10 +981,12 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
     verify = driver.reply("resume-direct-scope", result={"outcome": "PARTIAL"})["request"]
     assert verify["step_id"] == "verify"
     assert "REGRESSION_CHECK" in verify["prompt"]
-    closeout = driver.reply("verify", result={"outcome": "PARTIAL"})["request"]
+    evaluate = driver.reply("verify", result={"outcome": "PARTIAL"})["request"]
+    assert evaluate["step_id"] == "evaluate-round"
+    closeout = driver.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"})["request"]
     assert closeout["step_id"] == "closeout"
     assert "ACCEPTED" in closeout["prompt"] and "sdd-wf-specify" in closeout["prompt"]
-    done = driver.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})
+    done = driver.reply("closeout", result=acc_fx["reaccept"], evidence=[acc_fx["reaccept_path"]])
     assert done["type"] == "done"
 
     dispatched = [
@@ -988,9 +997,15 @@ def test_accept_mixed_six_item_batch_partial_authorization_and_direct_fix_withou
     assert "sdd-converge" not in dispatched and "sdd-implement" not in dispatched
 
 
-@pytest.mark.parametrize("stop_at", ["triage", "review", "converge", "implement", "verify", "closeout"])
+@pytest.mark.parametrize(
+    "stop_at", ["prepare", "triage", "review", "converge", "implement", "verify", "evaluate-round", "closeout"]
+)
 def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
     driver = Driver(project, "accept")
+    if stop_at == "prepare":
+        assert driver.reply("prepare-acceptance", status="failed")["type"] == "resume"
+        return
+    driver.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     if stop_at == "triage":
         assert driver.reply("triage", status="failed")["type"] == "resume"
         return
@@ -1000,17 +1015,21 @@ def test_accept_does_not_cross_failed_prerequisites(project, stop_at):
         assert outcome["status"] == "aborted" and outcome["type"] == "none"
         return
     driver.answer("review_triage", "approve-all")
-    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "USE_TASKS"})
-    for step, result in (
-        ("converge", {"outcome": "TASKS_APPENDED"}),
-        ("implement", {"outcome": "COMPLETE"}),
-        ("verify", {"outcome": "VERIFIED"}),
-        ("closeout", {"outcome": "READY_FOR_REACCEPTANCE"}),
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001",), prefix="prereq")
+    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "repair_mode": "USE_TASKS"})
+    for step, result, ev in (
+        ("converge", {"outcome": "TASKS_APPENDED"}, None),
+        ("implement", {"outcome": "COMPLETE"}, None),
+        ("verify", acc_fx["verified"], [acc_fx["verified_path"]]),
+        ("evaluate-round", {"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"}, None),
+        ("closeout", acc_fx["reaccept"], [acc_fx["reaccept_path"]]),
     ):
         if step == stop_at:
             assert driver.reply(step, status="failed")["type"] == "resume"
             return
-        driver.reply(step, result=result)
+        driver.reply(step, result=result, evidence=ev)
 
 
 def test_entries_install_upgrade_and_repair(project):
@@ -1276,6 +1295,7 @@ def _prepare_refactor_package(driver, reference="refactors/REF-001/v1/work-packa
 def awaiting_implementation(project, workflow):
     driver = Driver(project, workflow, {"spec": "Only T007"})
     if workflow == "accept":
+        driver.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
         driver.reply("triage", result={"outcome": "FIX_REQUIRED"})
         driver.answer("review_triage", "approve-all")
         driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "USE_TASKS"})
@@ -1402,6 +1422,7 @@ def test_accept_supports_tasks_repair_scope_expansion_and_reanalyze_loop(project
         return re.sub(r":\d+$", "", step_id)
 
     accept = Driver(project, "accept", {"spec": "UAT-002 regression + F-006 intermittent resume"})
+    accept.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     accept.reply("triage", result={"outcome": "FIX_REQUIRED"})
     accept.answer("review_triage", "approve F-001")
     accept.reply(
@@ -1453,11 +1474,16 @@ def test_accept_supports_tasks_repair_scope_expansion_and_reanalyze_loop(project
     assert reauth_gate["type"] == "gate" and reauth_gate["gate"]["options"] == ["approve", "defer", "reject"]
     remed = accept.answer("reauth", "approve")["request"]
     assert _base_step(remed["step_id"]).endswith("remediate-fix")
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    acc_fx = stage_accept_exit(project, findings=("F-001",), prefix="reana")
     reverify = accept.reply("remediate-fix", result={"outcome": "COMPLETE"})["request"]
     assert _base_step(reverify["step_id"]).endswith("reverify")
-    closeout = accept.reply("reverify", result={"outcome": "VERIFIED"})["request"]
+    evaluate = accept.reply("reverify", result=acc_fx["verified"], evidence=[acc_fx["verified_path"]])["request"]
+    assert evaluate["step_id"] == "evaluate-round"
+    closeout = accept.reply("evaluate-round", result={"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"})["request"]
     assert closeout["step_id"] == "closeout"
-    assert accept.reply("closeout", result={"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING"})["type"] == "done"
+    assert accept.reply("closeout", result=acc_fx["reaccept"], evidence=[acc_fx["reaccept_path"]])["type"] == "done"
 
 
 def test_accept_reanalyze_defer_and_no_progress_halt_cleanly(project):
@@ -1468,6 +1494,7 @@ def test_accept_reanalyze_defer_and_no_progress_halt_cleanly(project):
 
     # Human deferring at reauthorize-fix exits loop cleanly as PARTIAL
     deferred = Driver(project, "accept", {"spec": "Defer reanalyzed finding"})
+    deferred.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     deferred.reply("triage", result={"outcome": "FIX_REQUIRED"})
     deferred.answer("review_triage", "approve-all")
     deferred.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "DIRECT_FIX"})
@@ -1477,12 +1504,15 @@ def test_accept_reanalyze_defer_and_no_progress_halt_cleanly(project):
     paused = deferred.answer("reauth", "defer")
     assert _base_step(paused["request"]["step_id"]).endswith("pause-after-defer")
     deferred.reply("pause-after-defer", result={"outcome": "PARTIAL"})
-    to_closeout = deferred.reply("defer-to-reverify", result={"outcome": "PARTIAL"})
+    to_evaluate = deferred.reply("defer-to-reverify", result={"outcome": "PARTIAL"})
+    assert to_evaluate["request"]["step_id"] == "evaluate-round"
+    to_closeout = deferred.reply("evaluate-round", result={"outcome": "PARTIAL"})
     assert to_closeout["request"]["step_id"] == "closeout"
     assert deferred.reply("closeout", result={"outcome": "PARTIAL"})["type"] == "done"
 
     # Repeated unchanged REANALYZE_ROOT_CAUSE halts cleanly on no progress
     stalled = Driver(project, "accept", {"spec": "Stalled reanalysis"})
+    stalled.reply("prepare-acceptance", result={"outcome": "DIRECT_FEEDBACK"})
     stalled.reply("triage", result={"outcome": "FIX_REQUIRED"})
     stalled.answer("review_triage", "approve-all")
     stalled.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "repair_mode": "DIRECT_FIX"})

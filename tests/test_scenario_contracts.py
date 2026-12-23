@@ -34,7 +34,6 @@ def _load_fixture(name: str) -> dict:
 
 def _mixed_accept_state() -> dict:
     state = _load_fixture("accept_valid.json")["state_verified_pending_human"]
-    state["domain_result"]["scope"] = ["F-001"]
     state["findings"] = state["findings"][:3]
     state["findings"][1]["disposition"] = "DEFER"
     state["findings"][2].update(
@@ -1254,6 +1253,285 @@ def test_ready_state_matches_the_scenario_state_schema() -> None:
         jsonschema.validate(approved, schema)
 
 
+# --- #76 Accept: structured UAT, shared repair verification and strict signoff -------------------
+
+_ACC_UNIT = "tests.unit.test_retry"
+_ACC_INTEG = "tests.integration.test_retry_flow"
+_ACC_F1 = f"{_ACC_UNIT}::test_f001_retry_lists_only_wrong_items"
+_ACC_F2 = f"{_ACC_UNIT}::test_f002_all_correct_hides_retry_entry"
+_ACC_FLOW = f"{_ACC_INTEG}::test_retry_flow_end_to_end"
+_ACC_AFTER = [
+    (_ACC_UNIT, "test_f001_retry_lists_only_wrong_items", "PASSED"),
+    (_ACC_UNIT, "test_f002_all_correct_hides_retry_entry", "PASSED"),
+    (_ACC_INTEG, "test_retry_flow_end_to_end", "PASSED"),
+]
+_ACC_BEFORE = [
+    (_ACC_UNIT, "test_f001_retry_lists_only_wrong_items", "FAILED"),
+    (_ACC_UNIT, "test_f002_all_correct_hides_retry_entry", "FAILED"),
+    (_ACC_INTEG, "test_retry_flow_end_to_end", "PASSED"),
+]
+_ACC_UAT = "specs/001-wrong-char-retry/v1/uat.md"
+
+
+def _install_accept_report(
+    project: Path,
+    cases: list[tuple[str, str, str]],
+    *,
+    filename: str,
+    report_id: str,
+    product_version: str,
+    phase: str = "AFTER_FIX",
+    raw: str | None = None,
+    revision: str = "v1",
+) -> dict:
+    import hashlib
+
+    path = project / "test-results" / filename
+    path.parent.mkdir(exist_ok=True)
+    data = (raw if raw is not None else _junit_xml(cases)).encode("utf-8")
+    path.write_bytes(data)
+    return {
+        "report_id": report_id,
+        "path": f"test-results/{filename}",
+        "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+        "product_version": product_version,
+        "contract_revision": revision,
+        "entrypoint": "python -m pytest tests -q --junitxml=test-results/" + filename,
+        "phase": phase,
+    }
+
+
+def _before_fix(report_id: str = "RUN-B1", version: str = "1.0.0") -> dict:
+    return {"report_id": report_id, "product_version": version, "comparable_conditions": True}
+
+
+def _repair_state(project: Path, outcome: str = "VERIFIED") -> dict:
+    """Two findings fixed on 1.0.1; ONE post-fix run and ONE pre-fix run cover both, with no EVD records."""
+    reports = [
+        _install_accept_report(project, _ACC_BEFORE, filename="before-1.0.0.xml", report_id="RUN-B1",
+                               product_version="1.0.0", phase="BEFORE_FIX"),
+        _install_accept_report(project, _ACC_AFTER, filename="after-1.0.1.xml", report_id="RUN-A1",
+                               product_version="1.0.1"),
+    ]
+    return {
+        "scenario": "accept",
+        "execution_status": "completed",
+        "product_version": "1.0.1",
+        "human_decision_state": "PENDING",
+        "test_reports": reports,
+        "evidence_records": [],
+        "domain_result": {
+            "outcome": outcome,
+            "scope": {
+                "object_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "included": ["F-001", "F-002"],
+                "excluded": ["F-003"],
+            },
+            "required_verifications": [
+                {"condition_ref": "F-001", "layer": "UNIT", "finding_refs": ["F-001"],
+                 "tests": [_ACC_F1], "before_fix": _before_fix()},
+                {"condition_ref": "F-002", "layer": "UNIT", "finding_refs": ["F-002"],
+                 "tests": [_ACC_F2], "before_fix": _before_fix()},
+            ],
+            "human_decision_state": "PENDING",
+        },
+    }
+
+
+def _items(state: dict) -> list[dict]:
+    return state["domain_result"]["required_verifications"]
+
+
+def _live_evidence(version: str = "1.0.1", **updates) -> dict:
+    record = deepcopy(_ready_state()["evidence_records"][0])
+    record["version_binding"]["product_version"] = {"version_id": version}
+    record["subject"]["target_refs"] = ["UAT-001"]
+    record.update(updates)
+    return record
+
+
+@pytest.mark.parametrize("outcome", ["VERIFIED", "READY_FOR_REACCEPTANCE"])
+def test_accept_repair_accepts_one_shared_native_run_for_several_findings(tmp_path: Path, outcome: str) -> None:
+    project = _copy_ref_product(tmp_path)
+    uat_before = (project / _ACC_UAT).read_bytes()
+    state = _repair_state(project, outcome)
+    # No EVD, screenshot or separate report: the native output of one run covers both findings.
+    assert contract_check.check_state(project, state)["valid"]
+
+    # A real-boundary check may add an affected integration test and a live deliverable check.
+    state["domain_result"]["scope"]["included"].append("UAT-001")
+    _items(state).append({"condition_ref": "UAT-001", "layer": "INTEGRATION", "tests": [_ACC_FLOW]})
+    _items(state).append({"condition_ref": "UAT-001", "layer": "DELIVERABLE", "evidence_refs": ["EVD-010"]})
+    state["evidence_records"] = [_live_evidence()]
+    result = contract_check.check_state(project, state)
+    assert result["valid"], result
+    assert (project / _ACC_UAT).read_bytes() == uat_before
+
+
+def test_accept_repair_accepts_a_reproducible_automated_regression_record(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _load_fixture("accept_valid.json")["state_verified_pending_human"]
+    assert contract_check.check_state(project, state)["valid"]
+    state["domain_result"]["outcome"] = "READY_FOR_REACCEPTANCE"
+    assert contract_check.check_state(project, state)["valid"]
+
+
+def _no_reports(project: Path, state: dict) -> None:
+    state["test_reports"] = []
+
+
+def _no_required(project: Path, state: dict) -> None:
+    del state["domain_result"]["required_verifications"]
+
+
+def _no_version(project: Path, state: dict) -> None:
+    del state["product_version"]
+
+
+def _human_decided(project: Path, state: dict) -> None:
+    state["human_decision_state"] = "APPROVED"
+
+
+def _manual_only(project: Path, state: dict) -> None:
+    record = deepcopy(_load_fixture("accept_valid.json")["state_verified_pending_human"]["evidence_records"][0])
+    record["method"] = {"kind": "manual_observation", "command_or_steps": "looked at the screen", "reproducible": False}
+    state["evidence_records"] = [record]
+    _items(state)[0] = {"condition_ref": "F-001", "layer": "UNIT", "finding_refs": ["F-001"], "evidence_refs": ["EVD-020"]}
+
+
+def _no_before_fix(project: Path, state: dict) -> None:
+    del _items(state)[0]["before_fix"]
+
+
+def _before_passed(project: Path, state: dict) -> None:
+    cases = [(c, n, "PASSED") for c, n, _ in _ACC_BEFORE]
+    state["test_reports"][0] = _install_accept_report(
+        project, cases, filename="before-1.0.0.xml", report_id="RUN-B1", product_version="1.0.0", phase="BEFORE_FIX")
+
+
+def _not_comparable(project: Path, state: dict) -> None:
+    _items(state)[0]["before_fix"]["comparable_conditions"] = False
+
+
+def _before_is_fixed_build(project: Path, state: dict) -> None:
+    _items(state)[0]["before_fix"]["product_version"] = "1.0.1"
+    state["test_reports"][0]["product_version"] = "1.0.1"
+
+
+def _one_fails(project: Path, state: dict) -> None:
+    cases = [(c, n, "FAILED" if n == "test_f002_all_correct_hides_retry_entry" else s) for c, n, s in _ACC_AFTER]
+    state["test_reports"][1] = _install_accept_report(
+        project, cases, filename="after-1.0.1.xml", report_id="RUN-A1", product_version="1.0.1")
+
+
+def _one_unverified(project: Path, state: dict) -> None:
+    del _items(state)[1]
+
+
+def _unrelated_test(project: Path, state: dict) -> None:
+    _items(state)[1]["tests"] = [f"{_ACC_UNIT}::test_unrelated"]
+    del _items(state)[1]["before_fix"]
+
+
+def _skipped(project: Path, state: dict) -> None:
+    cases = [(c, n, "SKIPPED" if n == "test_f001_retry_lists_only_wrong_items" else s) for c, n, s in _ACC_AFTER]
+    state["test_reports"][1] = _install_accept_report(
+        project, cases, filename="after-1.0.1.xml", report_id="RUN-A1", product_version="1.0.1")
+
+
+def _conflicting(project: Path, state: dict) -> None:
+    cases = [*_ACC_AFTER, (_ACC_UNIT, "test_f001_retry_lists_only_wrong_items", "FAILED")]
+    state["test_reports"][1] = _install_accept_report(
+        project, cases, filename="after-1.0.1.xml", report_id="RUN-A1", product_version="1.0.1")
+
+
+def _wrong_build_report(project: Path, state: dict) -> None:
+    state["test_reports"][1]["product_version"] = "1.0.0"
+
+
+def _wrong_revision_report(project: Path, state: dict) -> None:
+    state["test_reports"][1]["contract_revision"] = "v2"
+
+
+def _stale_report(project: Path, state: dict) -> None:
+    (project / state["test_reports"][1]["path"]).write_text(_junit_xml(_ACC_AFTER[:1]), encoding="utf-8")
+
+
+def _unsafe_report(project: Path, state: dict) -> None:
+    raw = '<?xml version="1.0"?>\n<!DOCTYPE r [<!ENTITY x "y">]>\n<testsuites/>\n'
+    state["test_reports"][1] = _install_accept_report(
+        project, [], filename="after-1.0.1.xml", report_id="RUN-A1", product_version="1.0.1", raw=raw)
+
+
+def _failed_evidence(project: Path, state: dict) -> None:
+    state["evidence_records"] = [_live_evidence(
+        evidence_id="EVD-050", execution_status="FAILED",
+        subject={"object_kind": "finding", "object_id": "F-002", "target_refs": ["F-002"]})]
+
+
+def _execution_failed(project: Path, state: dict) -> None:
+    state["execution_status"] = "failed"
+
+
+def _before_report_hidden_as_after(project: Path, state: dict) -> None:
+    state["test_reports"][0]["phase"] = "AFTER_FIX"
+
+
+@pytest.mark.parametrize("outcome", ["VERIFIED", "READY_FOR_REACCEPTANCE"])
+@pytest.mark.parametrize(
+    ("mutate", "code"),
+    [
+        (_no_reports, "MISSING_REQUIRED_VERIFICATION"),
+        (_no_required, "INVALID_VERIFICATION_SCHEMA"),
+        (_no_version, "INVALID_VERIFICATION_SCHEMA"),
+        (_human_decided, "HUMAN_DECISION_NOT_PENDING"),
+        (_manual_only, "AGENT_DEPENDENT_VERIFICATION"),
+        (_no_before_fix, "INVALID_BEFORE_AFTER_EVIDENCE"),
+        (_before_passed, "INVALID_BEFORE_AFTER_EVIDENCE"),
+        (_not_comparable, "INVALID_BEFORE_AFTER_EVIDENCE"),
+        (_before_is_fixed_build, "INVALID_BEFORE_AFTER_EVIDENCE"),
+        (_one_fails, "REQUIRED_VERIFICATION_FAILED"),
+        (_one_unverified, "MISSING_REQUIRED_VERIFICATION"),
+        (_unrelated_test, "MISSING_REQUIRED_VERIFICATION"),
+        (_skipped, "REQUIRED_VERIFICATION_SKIPPED"),
+        (_conflicting, "CONFLICTING_VERIFICATION_RESULTS"),
+        (_wrong_build_report, "VERSION_MISMATCH"),
+        (_wrong_revision_report, "WRONG_VERSION_REFERENCE"),
+        (_stale_report, "STALE_TEST_REPORT"),
+        (_unsafe_report, "UNSAFE_TEST_REPORT"),
+        (_failed_evidence, "CONFLICTING_VERIFICATION_RESULTS"),
+        (_execution_failed, "EXECUTION_FAILURE_MASKED_AS_CONCLUSION"),
+        (_before_report_hidden_as_after, "VERSION_MISMATCH"),
+    ],
+)
+def test_accept_repair_rejects_unproven_or_mismatched_verification(
+    tmp_path: Path, outcome: str, mutate, code: str,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    uat_before = (project / _ACC_UAT).read_bytes()
+    state = _repair_state(project, outcome)
+    assert contract_check.check_state(project, state)["valid"]
+    mutate(project, state)
+    result = contract_check.check_state(project, state)
+    assert not result["valid"], result
+    assert code in _violation_codes(result), result
+    assert (project / _ACC_UAT).read_bytes() == uat_before
+
+
+def test_accept_repair_rejects_empty_evidence_through_the_cli(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _repair_state(project, "READY_FOR_REACCEPTANCE")
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    assert _run_validator(project, "check-state", "--state", "state.json").returncode == 0
+    state["test_reports"] = []
+    state["evidence_records"] = []
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    rejected = _run_validator(project, "check-state", "--state", "state.json")
+    assert rejected.returncode == 1, rejected.stdout
+    assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(json.loads(rejected.stdout))
+
 def test_ready_for_acceptance_checks_condition_level_scope_and_contract_scoped_conflicts(tmp_path: Path) -> None:
     project = _copy_ref_product(tmp_path)
     state = _ready_state()
@@ -1320,6 +1598,311 @@ def test_ready_for_acceptance_enforces_independent_converge_baseline_layers(tmp_
     assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(json.loads(rejected.stdout))
 
 
+def test_before_fix_reports_are_never_valid_for_deliver(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    state["test_reports"] = [
+        _install_report(project),
+        _install_accept_report(project, _ACC_BEFORE, filename="early.xml", report_id="RUN-B", product_version="0.9.0", phase="BEFORE_FIX"),
+    ]
+    result = contract_check.check_state(project, state)
+    assert "INVALID_VERIFICATION_SCHEMA" in _violation_codes(result)
+
+
+@pytest.mark.parametrize(
+    ("decision", "state_value"),
+    [("item_signoff", "PARTIAL_APPROVED"), ("batch_signoff", "APPROVED"), ("release_signoff", "APPROVED")],
+)
+def test_accepted_requires_and_accepts_a_matching_verified_signoff(
+    tmp_path: Path, decision: str, state_value: str,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    uat_before = (project / _ACC_UAT).read_bytes()
+    state = _accepted_state(decision, state_value)
+    # No deviation: no F-###, fix authorization or regression record, and no Deliver exit claimed.
+    assert "findings" not in state and "evidence_records" not in state
+    result = contract_check.check_state(project, state)
+    assert result["valid"], result
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    assert _run_validator(project, "check-state", "--state", "state.json").returncode == 0
+    assert (project / _ACC_UAT).read_bytes() == uat_before
+
+
+def _accepted_state(decision: str, human_state: str, *, progress: bool = True) -> dict:
+    dec = deepcopy(_load_fixture("accept_valid.json")[decision])
+    scope = dec["scope"]
+    state = {
+        "scenario": "accept",
+        "execution_status": "completed",
+        "product_version": "1.0.1",
+        "human_decision_state": human_state,
+        "human_decision": dec,
+        "domain_result": {
+            "outcome": "ACCEPTED",
+            "scope": {
+                "object_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "included": list(scope["included"]),
+                "excluded": list(scope["excluded"]),
+                "signoff_granularity": scope["signoff_granularity"],
+            },
+            "engineering_verification_status": "INCOMPLETE",
+            "deliver_exit_satisfied": False,
+        },
+    }
+    if progress:
+        state["uat_progress"] = [
+            {"uat_id": ref, "status": "ACCEPTED", "product_version": "1.0.1", "decision_id": dec["decision_id"]}
+            for ref in scope["included"] if ref.startswith("UAT-")
+        ]
+    return state
+
+
+def _old_state_build(state: dict) -> None:
+    state["product_version"] = "1.0.2"
+
+
+def _old_decision_build(state: dict) -> None:
+    state["human_decision"]["target"]["version"] = "1.0.0"
+
+
+def _wrong_state_revision(state: dict) -> None:
+    state["domain_result"]["scope"]["contract_revision"] = "v2"
+
+
+def _no_decision_revision(state: dict) -> None:
+    del state["human_decision"]["target"]["contract_revision"]
+
+
+def _wrong_product(state: dict) -> None:
+    state["domain_result"]["scope"]["object_id"] = "other-product"
+
+
+def _excluded_item(state: dict) -> None:
+    state["domain_result"]["scope"]["included"].append("UAT-002")
+    state["domain_result"]["scope"]["excluded"].remove("UAT-002")
+
+
+def _unlisted_item(state: dict) -> None:
+    state["domain_result"]["scope"]["included"].append("UAT-009")
+
+
+def _as_release(state: dict) -> None:
+    state["domain_result"]["scope"]["signoff_granularity"] = "RELEASE"
+
+
+def _partial_release(state: dict) -> None:
+    state["human_decision"]["verdict"] = "PARTIAL_APPROVE"
+    state["human_decision_state"] = "PARTIAL_APPROVED"
+
+
+def _release_with_exclusion(state: dict) -> None:
+    state["human_decision"]["scope"]["excluded"] = ["UAT-009"]
+
+
+def _deferred_remaining(state: dict) -> None:
+    state["domain_result"]["deferred_items"] = ["UAT-002"]
+
+
+def _deferred_finding(state: dict) -> None:
+    state["findings"] = [
+        {"finding_id": "F-003", "finding_nature": "DEFECT", "reproduction_evidence": "REPRODUCED", "disposition": "DEFER"}]
+
+
+def _pending_scenario(state: dict) -> None:
+    state["uat_progress"][-1]["status"] = "PENDING"
+
+
+def _copied_confirmation(state: dict) -> None:
+    state["uat_progress"][0]["product_version"] = "1.0.0"
+
+
+def _agent_actor(state: dict) -> None:
+    state["human_decision"]["actor"]["actor_kind"] = "agent"
+
+
+def _unverified_source(state: dict) -> None:
+    state["human_decision"]["source"]["trust_level"] = "silent_default"
+
+
+def _silence(state: dict) -> None:
+    state["human_decision"] = None
+    state["human_decision_state"] = "PENDING"
+
+
+def _claims_deliver_exit(state: dict) -> None:
+    state["domain_result"]["deliver_exit_satisfied"] = True
+
+
+def _no_granularity(state: dict) -> None:
+    del state["domain_result"]["scope"]["signoff_granularity"]
+
+
+def _wrong_object_kind(state: dict) -> None:
+    state["human_decision"]["target"]["object_kind"] = "refactor_proposal"
+
+
+@pytest.mark.parametrize(
+    ("decision", "state_value", "mutate", "codes"),
+    [
+        ("release_signoff", "APPROVED", _old_state_build, {"VERSION_MISMATCH"}),
+        ("release_signoff", "APPROVED", _old_decision_build, {"VERSION_MISMATCH"}),
+        ("release_signoff", "APPROVED", _wrong_state_revision, {"WRONG_VERSION_REFERENCE"}),
+        ("release_signoff", "APPROVED", _no_decision_revision, {"WRONG_VERSION_REFERENCE"}),
+        ("release_signoff", "APPROVED", _wrong_product, {"OBJECT_MISMATCH", "CONTRACT_MISMATCH"}),
+        ("item_signoff", "PARTIAL_APPROVED", _excluded_item, {"OUT_OF_AUTHORIZED_SCOPE"}),
+        ("item_signoff", "PARTIAL_APPROVED", _unlisted_item, {"OUT_OF_AUTHORIZED_SCOPE"}),
+        ("item_signoff", "PARTIAL_APPROVED", _as_release, {"SIGNOFF_SCOPE_INSUFFICIENT"}),
+        ("batch_signoff", "APPROVED", _as_release, {"SIGNOFF_SCOPE_INSUFFICIENT"}),
+        ("release_signoff", "APPROVED", _partial_release, {"SIGNOFF_SCOPE_INSUFFICIENT"}),
+        ("release_signoff", "APPROVED", _release_with_exclusion, {"SIGNOFF_SCOPE_INSUFFICIENT"}),
+        ("release_signoff", "APPROVED", _deferred_remaining, {"UNRESOLVED_ACCEPTANCE_ITEMS"}),
+        ("release_signoff", "APPROVED", _deferred_finding, {"UNRESOLVED_ACCEPTANCE_ITEMS"}),
+        ("release_signoff", "APPROVED", _pending_scenario, {"UNRESOLVED_ACCEPTANCE_ITEMS"}),
+        ("batch_signoff", "APPROVED", _copied_confirmation, {"VERSION_MISMATCH"}),
+        ("release_signoff", "APPROVED", _agent_actor, {"NON_HUMAN_DECISION_ACTOR"}),
+        ("release_signoff", "APPROVED", _unverified_source, {"UNAUTHORIZED_DECISION_SOURCE"}),
+        ("release_signoff", "APPROVED", _silence, {"UNVERIFIED_HUMAN_ACCEPTANCE"}),
+        ("release_signoff", "APPROVED", _claims_deliver_exit, {"HUMAN_SIGNOFF_CANNOT_CLAIM_DELIVER_EXIT"}),
+        ("release_signoff", "APPROVED", _no_granularity, {"INVALID_STATE_SCHEMA"}),
+        ("release_signoff", "APPROVED", _wrong_object_kind, {"INVALID_DECISION_SCHEMA"}),
+    ],
+)
+def test_accepted_rejects_unauthorized_or_mismatched_signoff(
+    tmp_path: Path, decision: str, state_value: str, mutate, codes: set[str],
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    uat_before = (project / _ACC_UAT).read_bytes()
+    state = _accepted_state(decision, state_value)
+    assert contract_check.check_state(project, state)["valid"]
+    mutate(state)
+    result = contract_check.check_state(project, state)
+    assert not result["valid"], result
+    assert codes <= _violation_codes(result), result
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    cli = _run_validator(project, "check-state", "--state", "state.json")
+    assert cli.returncode == 1 and codes <= _violation_codes(json.loads(cli.stdout))
+    assert (project / _ACC_UAT).read_bytes() == uat_before
+
+
+def test_accepted_rejects_a_signoff_whose_bound_contract_changed(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _accepted_state("release_signoff", "APPROVED")
+    assert contract_check.check_state(project, state)["valid"]
+    spec = project / "specs/001-wrong-char-retry/v1/spec.md"
+    spec.write_text(spec.read_text(encoding="utf-8") + "\n- changed after signoff\n", encoding="utf-8")
+    result = contract_check.check_state(project, state)
+    assert "CONTENT_DIGEST_MISMATCH" in _violation_codes(result)
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(result)
+
+
+def test_verify_authorization_cli_binds_contract_and_revision(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    decision = _load_fixture("accept_valid.json")["release_signoff"]
+    (project / "dec-013.json").write_text(json.dumps(decision), encoding="utf-8")
+    args = (
+        "verify-authorization", "--decision", "dec-013.json", "--required-kind", "ACCEPTANCE_SIGNOFF",
+        "--object-id", "wrong-char-retry", "--version", "1.0.1", "--signoff-granularity", "RELEASE",
+    )
+    good = _run_validator(project, *args, "--contract-id", "wrong-char-retry", "--contract-revision", "v1")
+    assert good.returncode == 0, good.stdout
+    for flag, value, code in (
+        ("--contract-revision", "v2", "WRONG_VERSION_REFERENCE"),
+        ("--contract-id", "other-contract", "CONTRACT_MISMATCH"),
+    ):
+        bad = _run_validator(project, *args, flag, value)
+        assert bad.returncode == 1 and code in _violation_codes(json.loads(bad.stdout)), bad.stdout
+
+
+@pytest.mark.parametrize(
+    ("actor", "operation", "field", "valid", "code"),
+    [
+        ("sdd-triage", "append", "scenario_progress", True, None),
+        ("human", "append", "scenario_progress", True, None),
+        ("sdd-triage", "append", "repair_verification_links", True, None),
+        ("sdd-implement", "append", "repair_verification_links", True, None),
+        ("sdd-implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
+    ],
+)
+def test_acceptance_record_is_append_only_with_field_level_owners(
+    actor: str, operation: str, field: str | None, valid: bool, code: str | None,
+) -> None:
+    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    result = contract_check.check_ownership(
+        matrix, actor=actor, path="specs/001/acceptance.md", operation=operation, field=field,
+        asset_category="delivery_acceptance_records", artifact_kind="acceptance_findings",
+    )
+    assert result["valid"] is valid, result
+    if code:
+        assert code in _violation_codes(result)
+    # The expectation baseline stays read-only for every actor.
+    for any_actor in ("sdd-triage", "sdd-implement", "human", "workflow-engine"):
+        assert not contract_check.check_ownership(
+            matrix, actor=any_actor, path=_ACC_UAT, operation="append", contract_state="APPROVED")["valid"]
+
+
+@pytest.mark.parametrize("flag", ["manual_observation", "unreproducible", "same_build", "incomparable"])
+def test_regression_evidence_must_be_automated_comparable_and_cross_build(tmp_path: Path, flag: str) -> None:
+    project = _copy_ref_product(tmp_path)
+    record = deepcopy(_load_fixture("accept_valid.json")["regression_evidence"])
+    assert contract_check.check_evidence(
+        project, record, product_version="1.0.1", require_before_after=True)["valid"]
+    if flag == "manual_observation":
+        record["method"]["kind"] = "manual_observation"
+        code = "AGENT_DEPENDENT_VERIFICATION"
+    elif flag == "unreproducible":
+        record["method"]["reproducible"] = False
+        code = "AGENT_DEPENDENT_VERIFICATION"
+    elif flag == "same_build":
+        record["actual_result"]["before_after"]["before_product_version"] = "1.0.1"
+        code = "INVALID_BEFORE_AFTER_EVIDENCE"
+    else:
+        record["actual_result"]["before_after"]["comparable_conditions"] = False
+        code = "INVALID_BEFORE_AFTER_EVIDENCE"
+    result = contract_check.check_evidence(project, record, product_version="1.0.1", require_before_after=True)
+    assert code in _violation_codes(result), result
+    wrong_build = contract_check.check_evidence(
+        project, _load_fixture("accept_valid.json")["regression_evidence"], product_version="1.0.2", require_before_after=True)
+    assert "VERSION_MISMATCH" in _violation_codes(wrong_build)
+
+
+def test_accept_state_schema_requires_the_same_bindings() -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((CONTRACTS_DIR / "scenario-state.schema.json").read_text(encoding="utf-8"))
+    verified = _load_fixture("accept_valid.json")["state_verified_pending_human"]
+    jsonschema.validate(verified, schema)
+    for mutate in (
+        lambda s: s.pop("product_version"),
+        lambda s: s.__setitem__("human_decision_state", "APPROVED"),
+        lambda s: s["domain_result"].pop("required_verifications"),
+        lambda s: s["domain_result"].__setitem__("scope", ["F-001"]),
+    ):
+        broken = deepcopy(verified)
+        mutate(broken)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(broken, schema)
+
+    accepted = _accepted_state("release_signoff", "APPROVED")
+    jsonschema.validate(accepted, schema)
+    for mutate in (
+        lambda s: s.pop("human_decision"),
+        lambda s: s.__setitem__("human_decision_state", "PENDING"),
+        lambda s: s["domain_result"]["scope"].pop("signoff_granularity"),
+        lambda s: s["domain_result"].__setitem__("deliver_exit_satisfied", True),
+        lambda s: s["uat_progress"].append({"uat_id": "UAT-009", "status": "SIGNED"}),
+    ):
+        broken = deepcopy(accepted)
+        mutate(broken)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(broken, schema)
+
 def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_path: Path) -> None:
     import os
     import subprocess
@@ -1360,3 +1943,184 @@ def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_
     assert run_exit(auth, deliverable, converge, handoff, ["other.txt"]).returncode == 1
     assert run_exit(auth, {"outcome": "DELIVERABLE_READY", "product_version": "2.0.0"}, converge, handoff, ["deliver-state.json"]).returncode == 1
     assert run_exit(auth, deliverable, {"outcome": "CONVERGED", "required_conditions": []}, handoff, ["deliver-state.json"]).returncode == 1
+
+
+def test_accept_repair_rejects_failing_report_outside_after_report_ids_and_scopes_evd_conflicts(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _repair_state(project, "VERIFIED")
+    failing_cases = [(c, n, "FAILED" if n == "test_f001_retry_lists_only_wrong_items" else s) for c, n, s in _ACC_AFTER]
+    state["test_reports"].append(
+        _install_accept_report(project, failing_cases, filename="after-fail-1.0.1.xml", report_id="RUN-A2", product_version="1.0.1")
+    )
+    state["domain_result"]["required_verifications"][0]["after_report_ids"] = ["RUN-A1"]
+    res = contract_check.check_state(project, state)
+    assert not res["valid"]
+    assert "CONFLICTING_VERIFICATION_RESULTS" in _violation_codes(res)
+
+    # Unrelated contract/revision failed EVD on the same build must not conflict.
+    clean = _repair_state(project, "VERIFIED")
+    other = _live_evidence("1.0.1", evidence_id="EVD-099", execution_status="FAILED")
+    other["subject"] = {"object_kind": "finding", "object_id": "F-001", "target_refs": ["F-001"]}
+    other["version_binding"]["contract_ref"] = {
+        "contract_id": "unrelated-feature",
+        "revision": "v2",
+        "content_digests": other["version_binding"]["contract_ref"]["content_digests"],
+    }
+    clean["evidence_records"] = [other]
+    assert contract_check.check_state(project, clean)["valid"]
+
+
+def test_release_accepted_rejects_state_scope_exclusions_and_overlapping_scope(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _accepted_state("release_signoff", "APPROVED")
+    state["domain_result"]["scope"]["excluded"] = ["UAT-009"]
+    res = contract_check.check_state(project, state)
+    assert not res["valid"]
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(res)
+
+    overlap = _accepted_state("batch_signoff", "APPROVED")
+    overlap["domain_result"]["scope"]["excluded"] = ["UAT-001"]
+    res_overlap = contract_check.check_state(project, overlap)
+    assert not res_overlap["valid"]
+    assert "CONFLICTING_AUTHORIZATION_SCOPE" in _violation_codes(res_overlap)
+
+
+def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
+    import os
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    project = _copy_ref_product(tmp_path)
+    fx_rel = stage_accept_exit(project, findings=("F-001",), signoff_key="release_signoff", prefix="rel")
+    fx_item = stage_accept_exit(project, findings=("F-001",), signoff_key="item_signoff", prefix="itm")
+    fx_batch = stage_accept_exit(project, findings=("F-001",), signoff_key="batch_signoff", prefix="bat")
+    validator = Path(__file__).resolve().parents[1] / "scripts" / "python" / "contract_check.py"
+
+    def run_cli(cmd: str, extra_env: dict[str, str]):
+        return subprocess.run(
+            [sys.executable, str(validator), cmd, "--project-root", str(project), "--json"],
+            env={**os.environ, **extra_env}, capture_output=True, text=True, check=False,
+        )
+
+    # Repair exit positive & bare negative
+    base_repair = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_FIX_AUTH_REQUEST_ID": "req-auth-1",
+        "SDD_ACCEPT_VERIFY": json.dumps(fx_rel["verified"]),
+        "SDD_ACCEPT_VERIFY_EVIDENCE": json.dumps([fx_rel["verified_path"]]),
+        "SDD_ACCEPT_VERIFY_REQUEST_ID": "req-ver-1",
+    }
+    assert run_cli("check-accept-repair-exit", base_repair).returncode == 0
+    assert run_cli("check-accept-repair-exit", {**base_repair, "SDD_ACCEPT_VERIFY": json.dumps({"outcome": "VERIFIED"})}).returncode == 1
+
+    # Accept exit positive for RELEASE, BATCH, ITEM, READY_FOR_REACCEPTANCE, PAUSED
+    for choice, fx in (("signoff-release", fx_rel), ("signoff-batch", fx_batch), ("signoff-item", fx_item)):
+        env = {
+            "SDD_ACCEPT_PREPARE": json.dumps(fx["prepare"]),
+            "SDD_ACCEPT_SIGNOFF_CHOICE": choice,
+            "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx["signoff_version"]}),
+            "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx["record_signoff"]),
+            "SDD_ACCEPT_CLOSEOUT": json.dumps(fx["accepted"]),
+            "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx["accepted_path"]]),
+        }
+        assert run_cli("check-accept-exit", env).returncode == 0, choice
+
+    # Forged RELEASE under signoff-item choice is rejected
+    bad_gran = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }
+    assert run_cli("check-accept-exit", bad_gran).returncode == 1
+
+    # Forged ACCEPTED under pass-batch feedback choice is rejected
+    forged_fb = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "pass-batch",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }
+    assert run_cli("check-accept-exit", forged_fb).returncode == 1
+
+    # READY_FOR_REACCEPTANCE & PAUSED positives
+    reacc_env = {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_REACCEPTANCE", "product_version": "1.0.1"}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["reaccept"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["reaccept_path"]]),
+    }
+    assert run_cli("check-accept-exit", reacc_env).returncode == 0
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "PAUSED"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["paused.txt"]),
+    }).returncode == 0
+
+    # Ordinary free-text feedback cannot be forged as single-pass ACCEPTED.
+    free_fb = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "UAT-001 looks ok so far",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert free_fb.returncode == 1
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(json.loads(free_fb.stdout))
+
+    # Non-signoff free text at confirm-signoff cannot grant acceptance.
+    pause_text = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "pause until tomorrow",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert pause_text.returncode == 1
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(json.loads(pause_text.stdout))
+
+    # Scope-annotated item choice rejects RELEASE state, accepts ITEM state.
+    item_vs_rel = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert item_vs_rel.returncode == 1
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(item_vs_rel.stdout))
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_item["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_item["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_item["accepted_path"]]),
+    }).returncode == 0
+
+    # Annotated explicit single-pass signoff succeeds.
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff release 1.0.1",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }).returncode == 0
+
+    # Repair exit rejects unauthorized finding included in verified state.
+    fx_two = stage_accept_exit(project, findings=("F-001", "F-002"), signoff_key="release_signoff", prefix="two")
+    unauth = run_cli("check-accept-repair-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_two["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_FIX_AUTH_REQUEST_ID": "req-auth-1",
+        "SDD_ACCEPT_VERIFY": json.dumps(fx_two["verified"]),
+        "SDD_ACCEPT_VERIFY_EVIDENCE": json.dumps([fx_two["verified_path"]]),
+        "SDD_ACCEPT_VERIFY_REQUEST_ID": "req-ver-1",
+    })
+    assert unauth.returncode == 1
+    assert "OUT_OF_AUTHORIZED_SCOPE" in _violation_codes(json.loads(unauth.stdout))

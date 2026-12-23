@@ -115,3 +115,66 @@ def test_deliver_authorization_gate_preserves_scope_and_blocks_without_approval(
     aborted = engine.resume(paused.run_id, gate_response=GateResponse(pending_gate_id, "reject"))
     assert aborted.status is RunStatus.ABORTED
     assert "tasks" not in aborted.step_results
+
+
+def _all_steps(steps):
+    for step in steps:
+        yield step
+        for key in ("steps", "then", "else"):
+            if isinstance(step.get(key), list):
+                yield from _all_steps(step[key])
+        for branch in (step.get("cases") or {}).values():
+            yield from _all_steps(branch or [])
+
+
+def _text(step) -> str:
+    body = step.get("prompt") or (step.get("input") or {}).get("args") or ""
+    return " ".join(str(body).split())
+
+
+def test_accept_enforces_structured_uat_and_shared_repair_standard() -> None:
+    """Accept 3.0.0 organizes UAT by contract and holds both repair paths to one automated standard."""
+    text = (WORKFLOWS_DIR / "accept" / "workflow.yml").read_text(encoding="utf-8")
+    definition = WorkflowDefinition.from_string(text)
+    assert definition.version == "3.0.0" and validate_workflow(definition) == []
+    by_id = {step["id"]: step for step in _all_steps(yaml.safe_load(text)["steps"])}
+    for required in (
+        "prepare-acceptance", "present-scenarios", "collect-uat-feedback", "record-uat-feedback",
+        "evaluate-round", "confirm-signoff", "record-signoff", "acceptance-rounds", "closeout",
+    ):
+        assert required in by_id, required
+    assert set(by_id["prepare-acceptance"]["outcomes"]) >= {"CONTRACT_UAT", "DIRECT_FEEDBACK", "VERSION_MISMATCH"}
+
+    repair_steps = ("direct-fix", "resume-direct-fix", "resume-direct-scope", "converge", "implement",
+                    "resume-implement", "remediate-fix")
+    for step_id in repair_steps:
+        body = _text(by_id[step_id]).lower()
+        assert "manual reproduction when automation is infeasible" not in body, step_id
+        assert "without an agent" in body and "standard test entry" in body, step_id
+        assert "regression test" in body and "fails before the fix" in body, step_id
+        assert "real collaboration boundary" in body, step_id
+
+    for step_id in ("verify", "reverify"):
+        body = _text(by_id[step_id])
+        for phrase in (
+            "impact scope", "trace by finding", "test_reports", "BEFORE_FIX", "AFTER_FIX",
+            "contract_check.py check-state", "Selective re-verification", "uat.md",
+            "human_decision_state=PENDING", "REGRESSION_CHECK",
+        ):
+            assert phrase in body, (step_id, phrase)
+
+    for step_id in ("record-uat-feedback", "record-signoff"):
+        body = _text(by_id[step_id])
+        assert "verify-authorization" in body and "check-state" in body, step_id
+        assert "ACCEPTANCE_SIGNOFF" in body and "uat.md" in body, step_id
+    assert "check-state" in _text(by_id["closeout"]) and "sdd-wf-specify" in _text(by_id["closeout"])
+    assert "deliver_exit_satisfied" in _text(by_id["record-signoff"])
+    assert by_id["collect-uat-feedback"]["options"][-1] == "reject"
+    for shell_id, cmd in (
+        ("check-accept-repair-exit", "check-accept-repair-exit --json"),
+        ("verify-accept-exit", "check-accept-exit --json"),
+    ):
+        assert by_id[shell_id]["type"] == "shell"
+        assert by_id[shell_id]["strict"] is True
+        assert by_id[shell_id]["output_format"] == "json"
+        assert f"contract_check.py {cmd}" in by_id[shell_id]["run"]

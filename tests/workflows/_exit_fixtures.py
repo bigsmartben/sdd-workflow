@@ -2,12 +2,178 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from copy import deepcopy
 from pathlib import Path
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
+
+
+def _write_junit(project: Path, filename: str, cases: list[tuple[str, str, str]]) -> str:
+    child = {"PASSED": "", "FAILED": '<failure message="assert"/>', "SKIPPED": "<skipped/>"}
+    rows = "".join(
+        f'<testcase classname="{cls}" name="{name}">{child[status]}</testcase>'
+        for cls, name, status in cases
+    )
+    raw = (
+        f'<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<testsuites><testsuite name="pytest">{rows}</testsuite></testsuites>\n'
+    ).encode("utf-8")
+    path = project / "test-results" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def stage_accept_exit(
+    project: Path,
+    *,
+    findings: tuple[str, ...] = ("F-001", "F-002"),
+    product_version: str = "1.0.1",
+    signoff_key: str = "release_signoff",
+    prefix: str = "accept",
+) -> dict:
+    """Copy reference contract + phased JUnit reports + valid Accept repair/signoff states."""
+    ref_root = FIXTURES_DIR / "reference_product"
+    for rel in (
+        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/prototype.html",
+        "specs/001-wrong-char-retry/v1/uat.md",
+        "src/hanzi_practice/retry.py",
+    ):
+        src = ref_root / rel
+        dst = project / rel
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+    before_cases = [
+        ("tests.unit.test_retry", f"test_{f.lower().replace('-', '_')}_reg", "FAILED")
+        for f in findings
+    ]
+    after_cases = [
+        ("tests.unit.test_retry", f"test_{f.lower().replace('-', '_')}_reg", "PASSED")
+        for f in findings
+    ]
+    before_file = f"{prefix}-before-1.0.0.xml"
+    after_file = f"{prefix}-after-{product_version}.xml"
+    before_digest = _write_junit(project, before_file, before_cases)
+    after_digest = _write_junit(project, after_file, after_cases)
+
+    def make_repair_state(outcome: str, name: str) -> str:
+        state = {
+            "scenario": "accept",
+            "execution_status": "completed",
+            "product_version": product_version,
+            "human_decision_state": "PENDING",
+            "test_reports": [
+                {
+                    "report_id": "RUN-B1",
+                    "path": f"test-results/{before_file}",
+                    "format": "junit-xml",
+                    "digest": before_digest,
+                    "product_version": "1.0.0",
+                    "contract_revision": "v1",
+                    "entrypoint": f"python -m pytest tests -q --junitxml=test-results/{before_file}",
+                    "phase": "BEFORE_FIX",
+                },
+                {
+                    "report_id": "RUN-A1",
+                    "path": f"test-results/{after_file}",
+                    "format": "junit-xml",
+                    "digest": after_digest,
+                    "product_version": product_version,
+                    "contract_revision": "v1",
+                    "entrypoint": f"python -m pytest tests -q --junitxml=test-results/{after_file}",
+                    "phase": "AFTER_FIX",
+                },
+            ],
+            "evidence_records": [],
+            "domain_result": {
+                "outcome": outcome,
+                "scope": {
+                    "object_id": "wrong-char-retry",
+                    "contract_revision": "v1",
+                    "included": list(findings),
+                    "excluded": [],
+                },
+                "required_verifications": [
+                    {
+                        "condition_ref": fid,
+                        "layer": "UNIT",
+                        "finding_refs": [fid],
+                        "tests": [f"tests.unit.test_retry::test_{fid.lower().replace('-', '_')}_reg"],
+                        "before_fix": {
+                            "report_id": "RUN-B1",
+                            "product_version": "1.0.0",
+                            "comparable_conditions": True,
+                        },
+                    }
+                    for fid in findings
+                ],
+                "human_decision_state": "PENDING",
+            },
+        }
+        (project / name).write_text(json.dumps(state), encoding="utf-8")
+        return name
+
+    verified_path = make_repair_state("VERIFIED", f"{prefix}-verified.json")
+    reaccept_path = make_repair_state("READY_FOR_REACCEPTANCE", f"{prefix}-reaccept.json")
+
+    dec = deepcopy(json.loads((FIXTURES_DIR / "accept_valid.json").read_text(encoding="utf-8"))[signoff_key])
+    scope = dec["scope"]
+    human_state = "APPROVED" if dec["verdict"] == "APPROVE" else "PARTIAL_APPROVED"
+    accepted_state = {
+        "scenario": "accept",
+        "execution_status": "completed",
+        "product_version": dec["target"]["version"],
+        "human_decision_state": human_state,
+        "human_decision": dec,
+        "uat_progress": [
+            {
+                "uat_id": ref,
+                "status": "ACCEPTED",
+                "product_version": dec["target"]["version"],
+                "decision_id": dec["decision_id"],
+            }
+            for ref in scope["included"]
+            if ref.startswith("UAT-")
+        ],
+        "domain_result": {
+            "outcome": "ACCEPTED",
+            "scope": {
+                "object_id": dec["target"]["object_id"],
+                "contract_revision": dec["target"]["contract_revision"],
+                "included": list(scope["included"]),
+                "excluded": list(scope["excluded"]),
+                "signoff_granularity": scope["signoff_granularity"],
+            },
+            "engineering_verification_status": "INCOMPLETE",
+            "deliver_exit_satisfied": False,
+        },
+    }
+    accepted_path = f"{prefix}-accepted-{signoff_key}.json"
+    (project / accepted_path).write_text(json.dumps(accepted_state), encoding="utf-8")
+
+    return {
+        "prepare": {
+            "outcome": "CONTRACT_UAT",
+            "product_version": product_version,
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+        },
+        "verified": {"outcome": "VERIFIED", "state_path": verified_path},
+        "verified_path": verified_path,
+        "reaccept": {"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING", "state_path": reaccept_path},
+        "reaccept_path": reaccept_path,
+        "record_signoff": {"outcome": "ACCEPTED", "decision_id": dec["decision_id"]},
+        "accepted": {"outcome": "ACCEPTED", "human_decision_state": human_state, "state_path": accepted_path},
+        "accepted_path": accepted_path,
+        "signoff_version": dec["target"]["version"],
+        "decision_id": dec["decision_id"],
+    }
 
 
 def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json") -> dict:

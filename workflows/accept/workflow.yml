@@ -1,115 +1,267 @@
 schema_version: "1.0"
 workflow:
   id: accept
-  name: Triage and resolve acceptance findings
-  version: "2.0.0"
-  description: "Triage acceptance feedback across 3 dimensions against version-matched contracts, obtain per-item human fix authorization, verify repairs with before/after regression evidence, and prepare re-acceptance without auto-signing off."
+  name: Run structured human acceptance and resolve deviations
+  version: "3.0.0"
+  description: "Organize human UAT by journey against the approved contract (or take direct feedback), save append-only progress by version, contract, round and UAT-###, triage only real deviations, repair authorized items with automated regression proof, and return affected scenarios for human re-acceptance without auto-signing off."
   entry_input: spec
 
 inputs:
   spec: {type: string, required: true}
 
 steps:
-  - id: triage
-    command: speckit.triage
+  - id: prepare-acceptance
+    type: prompt
     require_evidence: true
-    outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
-    input:
-      args: >-
-        Acceptance findings: {{ inputs.spec }}. Register each observation, reproduce safely,
-        match the tested product version against its applicable approved contract (never judging
-        v1 builds against v2 drafts), classify independently across finding_nature,
-        reproduction_evidence, and recommended disposition without requiring tasks.md or a
-        Deliver run, and diagnose root cause plus escape cause in acceptance.md.
-        Do not change business code, tests, tasks.md, or approved contracts.
+    outcomes: [CONTRACT_UAT, DIRECT_FEEDBACK, VERSION_MISMATCH, NEEDS_CLARIFICATION, BLOCKED]
+    prompt: >-
+      Prepare human acceptance for: {{ inputs.spec }}. Identify the entry mode. Return CONTRACT_UAT when an
+      approved contract revision (vN) with its read-only uat.md (and prototype.html when applicable) exists
+      for the build under test, and DIRECT_FEEDBACK when the reviewer brings observations and no reliable
+      contract applies. Verify and report the actual product_version under test, the approved contract
+      revision (return product_version, contract_id and contract_revision when a contract exists),
+      the materials found, and list the acceptance environment, safe entrypoint, roles,
+      preconditions and safe sample data. Resume from the append-only acceptance.md when it exists, keeping
+      confirmed still-applicable results. Work without Deliver history, tasks.md or complete engineering
+      verification: report engineering_verification_status honestly (verified, incomplete, missing, stale or
+      unknown) and never claim that human acceptance satisfies the Deliver exit. When the build version and
+      the contract materials do not match, return VERSION_MISMATCH and do not judge any scenario against
+      the wrong baseline. For DIRECT_FEEDBACK without a reliable contract, never infer defects or edit
+      code; keep expected behavior unknown as clarification. Keep uat.md byte-for-byte unchanged.
 
-  - id: check-triage
+  - id: check-prepare
     type: switch
-    expression: "{{ steps.triage.output.result.outcome }}"
+    expression: "{{ steps.prepare-acceptance.output.result.outcome }}"
     on_unmatched: fail
     cases:
-      FIX_REQUIRED: []
-      NO_FIX_REQUIRED: []
+      CONTRACT_UAT: []
+      DIRECT_FEEDBACK: []
       NEEDS_CLARIFICATION: []
+      VERSION_MISMATCH:
+        - id: resolve-version-mismatch
+          type: gate
+          record_decisions: true
+          allow_text: true
+          message: |-
+            The build under test and the approved contract materials do not match:
+            {{ steps.prepare-acceptance.output.result | get('summary') | default('') }}
+            Choose provide-matching-baseline once the matching build or contract is available,
+            pause-affected to pause the affected scenarios, direct-feedback to continue with
+            observations only, or reject.
+          options: [provide-matching-baseline, pause-affected, direct-feedback, reject]
+          on_reject: abort
 
-  - id: review-triage-loop
+        - id: reprepare-acceptance
+          type: prompt
+          require_evidence: true
+          outcomes: [CONTRACT_UAT, DIRECT_FEEDBACK, PAUSED, NEEDS_CLARIFICATION, BLOCKED]
+          prompt: >-
+            Re-prepare human acceptance for {{ inputs.spec }} after the human version decision
+            {{ steps.resolve-version-mismatch.output.choice | to_json }} (decisions:
+            {{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}). For
+            provide-matching-baseline verify the matching build and contract and return CONTRACT_UAT
+            with product_version, contract_id and contract_revision.
+            For direct-feedback return DIRECT_FEEDBACK without a contract baseline. For pause-affected
+            record the paused scenarios in acceptance.md and return PAUSED. Never judge against the
+            wrong baseline.
+
+        - id: check-reprepare
+          type: switch
+          expression: "{{ steps.reprepare-acceptance.output.result.outcome }}"
+          on_unmatched: fail
+          cases:
+            CONTRACT_UAT: []
+            DIRECT_FEEDBACK: []
+            PAUSED: []
+            NEEDS_CLARIFICATION: []
+
+  - id: acceptance-rounds
     type: while
     condition: >-
-      {{ (steps.record-fix-authorization.output.result | default(steps.triage.output.result) | get('outcome')) in ['FIX_REQUIRED', 'NO_FIX_REQUIRED', 'NEEDS_CLARIFICATION', 'RETRIAGE_REQUESTED'] }}
-    max_iterations: 4
+      {{ ((steps.evaluate-round.output.result | get('outcome')) == 'NEEDS_REACCEPTANCE') or (((steps.evaluate-round.output.result | default('')) == '') and ((steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result) | get('outcome')) in ['CONTRACT_UAT', 'DIRECT_FEEDBACK'])) }}
+    max_iterations: 8
     on_exhausted: fail
     progress_key: >-
-      {{ [steps.review-triage.output.choice | default(''),
-          steps.review-triage.output.decisions | default([]),
-          steps.record-fix-authorization.output.result | get('outcome') | default(''),
-          steps.record-fix-authorization.output.result | get('progress'),
-          steps.retriage.output.result | get('outcome') | default(''),
-          steps.retriage.output.result | get('progress')] }}
+      {{ [steps.evaluate-round.output.result | get('outcome') | default(''),
+          steps.evaluate-round.output.result | get('round') | default(''),
+          steps.evaluate-round.output.result | get('product_version') | default(''),
+          steps.evaluate-round.output.result | get('progress'),
+          steps.evaluate-round.output.result | get('gap_fingerprint') | default(''),
+          steps.collect-uat-feedback.output.decisions | default([]),
+          steps.record-fix-authorization.output.request.request_id | default('')] }}
     steps:
-      - id: review-triage
-        type: gate
-        record_decisions: true
-        allow_text: true
-        message: |-
-          Review 3D triage classifications, reproduction evidence, root causes, escape causes, and next-action drafts in {{ steps.retriage.output.evidence | default(steps.triage.output.evidence) | join(', ') }}.
-          Approve all fixable items, specify partial per-item F-### scope (e.g. approve F-001, F-002; defer F-003), defer, request retriage with new context, or reject.
-          {{ steps.record-fix-authorization.output.result | get('summary') | default('') }}
-        options: [approve-all, approve-partial, defer, retriage, reject]
-        on_reject: abort
-
-      - id: handle-triage-decision
+      - id: contract-uat-phase
         type: if
-        condition: "{{ steps.review-triage.output.choice == 'retriage' }}"
+        condition: "{{ ((steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result) | get('outcome')) == 'CONTRACT_UAT') or ((steps.evaluate-round.output.result | get('outcome')) == 'NEEDS_REACCEPTANCE') }}"
         then:
-          - id: retriage
-            command: speckit.triage
-            require_evidence: true
-            outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
-            input:
-              args: >-
-                Re-triage {{ inputs.spec }} incorporating reviewer feedback:
-                {{ steps.review-triage.output.decisions | default([]) | to_json }}.
-                Preserve earlier sessions and F-### IDs in acceptance.md. Do not change business code or contracts.
-
-          - id: check-retriage
-            type: switch
-            expression: "{{ steps.retriage.output.result.outcome }}"
-            on_unmatched: fail
-            cases:
-              FIX_REQUIRED: []
-              NO_FIX_REQUIRED: []
-              NEEDS_CLARIFICATION: []
-        else:
-          - id: record-fix-authorization
+          - id: present-scenarios
             type: prompt
             require_evidence: true
-            outcomes: [FIX_AUTHORIZED, NO_FIX_AUTHORIZED, RETRIAGE_REQUESTED, BLOCKED]
+            outcomes: [SCENARIOS_READY, ALL_COMPLETED, BLOCKED]
             prompt: >-
-              Record human per-item decision DEC-### FIX_AUTHORIZATION bound to choice
-              {{ steps.review-triage.output.choice | to_json }} (decisions:
-              {{ steps.review-triage.output.decisions | default([]) | to_json }}) against
-              {{ steps.retriage.output.evidence | default(steps.triage.output.evidence) | join(', ') }}
-              and verify via .sdd/scripts/python/contract_check.py verify-authorization
-              --required-kind FIX_AUTHORIZATION. Explicitly list included vs excluded F-### IDs
-              and select repair_mode USE_TASKS or DIRECT_FIX (do not force tasks.md when none exists).
-              Return FIX_AUTHORIZED if at least one F-### fix is authorized, NO_FIX_AUTHORIZED if all fixes are deferred or none exist, or RETRIAGE_REQUESTED if clarification requires re-triage.
+              Present the unfinished human UAT scenarios of {{ inputs.spec }} from the read-only uat.md of the
+              approved contract by user journey, each with its stable UAT-### ID, steps, expected results,
+              the human judgment prompts highlighted by default, and the reliable verification results
+              already available (engineering_verification_status). Keep the full criteria viewable. Let the
+              human run a single scenario, a batch, everything, or a self-selected re-test. List the
+              acceptance environment, safe entrypoint, roles, preconditions and safe sample data, and the
+              actual product_version and contract revision. Skip scenarios whose confirmed result still applies
+              to this build. On a re-acceptance round show the fixed version (after_product_version), the
+              before and after regression references, the impact scope and the affected scenarios, review
+              the unaffected results without forcing already-confirmed actions to be repeated, and never
+              copy a signoff from an older version. Append the round to acceptance.md without rewriting
+              earlier rounds. Previous round summary:
+              {{ steps.evaluate-round.output.result | default('') | to_json }}. Return SCENARIOS_READY when
+              scenarios await human results and ALL_COMPLETED when none remain.
 
-          - id: check-fix-authorization
+          - id: check-present
             type: switch
-            expression: "{{ steps.record-fix-authorization.output.result.outcome }}"
+            expression: "{{ steps.present-scenarios.output.result.outcome }}"
             on_unmatched: fail
             cases:
-              FIX_AUTHORIZED: []
-              NO_FIX_AUTHORIZED: []
-              RETRIAGE_REQUESTED: []
+              SCENARIOS_READY: []
+              ALL_COMPLETED: []
 
-  - id: repair
-    type: if
-    condition: "{{ steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED' }}"
-    then:
-      - id: choose-repair-path
+          - id: collect-and-record-uat
+            type: if
+            condition: "{{ steps.present-scenarios.output.result.outcome == 'SCENARIOS_READY' }}"
+            then:
+              - id: collect-uat-feedback
+                type: gate
+                record_decisions: true
+                allow_text: true
+                message: |-
+                  Human UAT feedback for the scenarios in {{ steps.present-scenarios.output.evidence | join(', ') }}.
+                  Reply pass-batch when the presented scenarios met their expected results,
+                  report-deviations (or one line naming each UAT-### with what you observed and expected),
+                  confirm-and-signoff only when you explicitly sign off this exact version and scope,
+                  pause to continue later, or reject. Silence, ordinary feedback and passing automation
+                  never sign off the release.
+                  {{ steps.present-scenarios.output.result | get('summary') | default('') }}
+                options: [pass-batch, report-deviations, confirm-and-signoff, pause, reject]
+                on_reject: abort
+
+              - id: record-uat-feedback
+                type: prompt
+                require_evidence: true
+                outcomes: [DEVIATIONS_FOUND, NO_DEVIATIONS, SIGNED_OFF, PAUSED, BLOCKED]
+                prompt: >-
+                  Record the human feedback {{ steps.collect-uat-feedback.output.choice | to_json }} (decisions:
+                  {{ steps.collect-uat-feedback.output.decisions | default([]) | to_json }}) for the scenarios in
+                  {{ steps.present-scenarios.output.evidence | join(', ') }} in acceptance.md by product
+                  version, contract revision, round and UAT-### with status PENDING, FEEDBACK_PASSED,
+                  DEVIATION, DEFERRED, BLOCKED, PENDING_REACCEPTANCE or ACCEPTED, appending without rewriting
+                  earlier rounds. Allocate a stable F-### only for a deviation and link it to its UAT-###;
+                  passing scenarios get no F-###, fix authorization or regression record. Keep every
+                  unfinished scenario available to resume later. If one message explicitly states a signoff
+                  bound to a version and scope and the Harness verifies that human decision, record both the
+                  feedback and the DEC-### ACCEPTANCE_SIGNOFF in this pass (contract_check.py
+                  verify-authorization --required-kind ACCEPTANCE_SIGNOFF with the exact product, contract,
+                  revision, scope and granularity, then contract_check.py check-state) and return SIGNED_OFF
+                  without asking twice. Ordinary feedback, silence, passing automation, unresolved deferred
+                  items, or an ITEM or BATCH signoff never produce a RELEASE ACCEPTED. Return DEVIATIONS_FOUND
+                  when any deviation exists, NO_DEVIATIONS when every presented scenario passed, or PAUSED when
+                  the human pauses. Keep uat.md byte-for-byte unchanged.
+
+              - id: check-record-uat-feedback
+                type: switch
+                expression: "{{ steps.record-uat-feedback.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  DEVIATIONS_FOUND: []
+                  NO_DEVIATIONS: []
+                  SIGNED_OFF: []
+                  PAUSED: []
+
+      - id: triage-phase
         type: if
-        condition: "{{ (steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) == 'DIRECT_FIX' }}"
+        condition: "{{ (((steps.evaluate-round.output.result | default('')) == '') and ((steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result) | get('outcome')) == 'DIRECT_FEEDBACK')) or (((steps.present-scenarios.output.result | get('outcome')) == 'SCENARIOS_READY') and ((steps.record-uat-feedback.output.result | get('outcome')) == 'DEVIATIONS_FOUND')) }}"
+        then:
+          - id: review-triage-loop
+            type: do-while
+            condition: "{{ (steps.review-triage.output.choice == 'retriage') or ((steps.record-fix-authorization.output.result | get('outcome')) == 'RETRIAGE_REQUESTED') }}"
+            max_iterations: 4
+            on_exhausted: fail
+            progress_key: >-
+              {{ [steps.review-triage.output.choice | default(''),
+                  steps.review-triage.output.decisions | default([]),
+                  steps.record-fix-authorization.output.result | get('outcome') | default(''),
+                  steps.record-fix-authorization.output.result | get('progress'),
+                  steps.triage.output.result | get('outcome') | default(''),
+                  steps.triage.output.result | get('progress')] }}
+            steps:
+              - id: triage
+                command: speckit.triage
+                require_evidence: true
+                outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
+                input:
+                  args: >-
+                    Acceptance feedback and entry context: {{ inputs.spec }}. UAT feedback recorded this round
+                    (valid only when present-scenarios returned SCENARIOS_READY this round):
+                    {{ steps.record-uat-feedback.output.result | default('') | to_json }}. Prior reviewer decisions
+                    (earlier retriage requests and rounds; apply only those that cite this round's
+                    findings): {{ steps.review-triage.output.decisions | default([]) | to_json }}. Register an F-###
+                    only for a real deviation and link it to its UAT-###; never allocate one for a
+                    passing scenario. Reproduce each deviation safely, match the tested product version
+                    against its applicable approved contract (never judging a v1 build against a v2 draft),
+                    classify independently across finding_nature, reproduction_evidence and recommended
+                    disposition without requiring tasks.md or a Deliver run, and diagnose root cause plus
+                    escape cause in acceptance.md (escape_cause unknown is allowed when Deliver history or
+                    evidence is absent). When expected behavior cannot be determined, keep the item as
+                    CLARIFY or DEFER and never infer a defect. Preserve earlier sessions and F-### IDs.
+                    Do not change business code, tests, tasks.md, or approved contracts.
+
+              - id: check-triage
+                type: switch
+                expression: "{{ steps.triage.output.result.outcome }}"
+                on_unmatched: fail
+                cases:
+                  FIX_REQUIRED: []
+                  NO_FIX_REQUIRED: []
+                  NEEDS_CLARIFICATION: []
+
+              - id: review-triage
+                type: gate
+                record_decisions: true
+                allow_text: true
+                message: |-
+                  Review 3D triage classifications, reproduction evidence, root causes, escape causes, and next-action drafts in {{ steps.triage.output.evidence | join(', ') }}.
+                  Approve all fixable items, specify partial per-item F-### scope (e.g. approve F-001, F-002; defer F-003), defer, request retriage with new context, or reject.
+                  {{ steps.triage.output.result | get('summary') | default('') }}
+                options: [approve-all, approve-partial, defer, retriage, reject]
+                on_reject: abort
+
+              - id: handle-triage-decision
+                type: if
+                condition: "{{ steps.review-triage.output.choice != 'retriage' }}"
+                then:
+                  - id: record-fix-authorization
+                    type: prompt
+                    require_evidence: true
+                    outcomes: [FIX_AUTHORIZED, NO_FIX_AUTHORIZED, RETRIAGE_REQUESTED, BLOCKED]
+                    prompt: >-
+                      Record human per-item decision DEC-### FIX_AUTHORIZATION bound to choice
+                      {{ steps.review-triage.output.choice | to_json }} (decisions:
+                      {{ steps.review-triage.output.decisions | default([]) | to_json }}) against
+                      {{ steps.triage.output.evidence | join(', ') }}
+                      and verify via .sdd/scripts/python/contract_check.py verify-authorization
+                      --required-kind FIX_AUTHORIZATION. Explicitly list included vs excluded F-### IDs
+                      and select repair_mode USE_TASKS or DIRECT_FIX (do not force tasks.md when none exists).
+                      Return FIX_AUTHORIZED if at least one F-### fix is authorized, NO_FIX_AUTHORIZED if all fixes are deferred or none exist, or RETRIAGE_REQUESTED if clarification requires re-triage.
+
+                  - id: check-fix-authorization
+                    type: switch
+                    expression: "{{ steps.record-fix-authorization.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      FIX_AUTHORIZED: []
+                      NO_FIX_AUTHORIZED: []
+                      RETRIAGE_REQUESTED: []
+
+
+      - id: direct-repair
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and ((steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) == 'DIRECT_FIX') }}"
         then:
           - id: direct-fix
             type: prompt
@@ -118,7 +270,7 @@ steps:
             prompt: >-
               Apply minimal fixes strictly for the human-authorized F-### items in
               {{ steps.record-fix-authorization.output.result | to_json }} without requiring tasks.md.
-              Write a pre-fix-failing regression test first (or verifiable manual reproduction when automation is infeasible).
+              Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
               Stop and return SCOPE_EXCEEDED if shared root cause affects unapproved modules/items, NEEDS_DECISION for engineering trade-offs, or PARTIAL if blocked cleanly.
 
           - id: handle-direct-fix
@@ -147,6 +299,7 @@ steps:
                     Continue direct repair of authorized F-### items using human decision
                     {{ steps.direct-fix-decision.output.choice | to_json }}
                     (decisions: {{ steps.direct-fix-decision.output.decisions | default([]) | to_json }}).
+                    Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
 
                 - id: check-resume-direct-fix
                   type: switch
@@ -177,6 +330,7 @@ steps:
                     those items paused and continue only independent authorized work. For
                     authorize-expanded-scope, persist and verify an updated per-item
                     FIX_AUTHORIZATION before editing within the approved expansion.
+                    Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
 
                 - id: check-resume-direct-scope
                   type: switch
@@ -185,7 +339,11 @@ steps:
                   cases:
                     COMPLETE: []
                     PARTIAL: []
-        else:
+
+      - id: tasks-repair
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and ((steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) != 'DIRECT_FIX') }}"
+        then:
           - id: converge
             command: speckit.converge
             require_evidence: true
@@ -194,8 +352,9 @@ steps:
               args: >-
                 Append corrective BUILD work citing only the human-authorized F-### items in
                 {{ steps.record-fix-authorization.output.result | to_json }} and triage records
-                {{ steps.retriage.output.evidence | default(steps.triage.output.evidence) | join(', ') }}.
-                Include root cause, escape cause, bounded files, and a pre-fix-failing regression check.
+                {{ steps.triage.output.evidence | join(', ') }}.
+                Include root cause, escape cause, bounded files, and an agent-independent regression test
+                that fails before the fix. Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
                 Do not append tasks for DEFER, CHANGE_REQUEST, CLARIFY, ENVIRONMENT_ACTION, or excluded F-### items.
 
           - id: check-converge
@@ -215,93 +374,111 @@ steps:
               args: >-
                 Execute only the corrective tasks authorized by
                 {{ steps.record-fix-authorization.output.result | to_json }}.
-                Keep changes minimal and within analyzed files. If root cause proves insufficient or expands beyond approved scope, stop and report SCOPE_EXCEEDED or BLOCKED.
+                Keep changes minimal and within analyzed files. Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
+                If root cause proves insufficient or expands beyond approved scope, stop and report SCOPE_EXCEEDED or BLOCKED.
 
-          - id: resolve-gaps
-            type: while
-            condition: >-
-              {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION', 'SCOPE_EXCEEDED'] }}
-            max_iterations: 6
-            on_exhausted: fail
-            progress_key: >-
-              {{ [steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome'),
-                  steps.resume-implement.output.result | default(steps.implement.output.result) | get('gap_fingerprint'),
-                  steps.resume-implement.output.result | default(steps.implement.output.result) | get('completed_tasks'),
-                  steps.resume-implement.output.result | default(steps.implement.output.result) | get('question'),
-                  steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks'),
-                  steps.resume-implement.output.result | default(steps.implement.output.result) | get('options'),
-                  steps.review-scope-expansion.output.decisions | default([])] }}
-            steps:
-              - id: dispatch-gap-resolution
+      - id: resolve-gaps
+        type: while
+        condition: >-
+          {{ ((steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and ((steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) != 'DIRECT_FIX')) and (((steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default(''))) and ((steps.resume-implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION', 'SCOPE_EXCEEDED'])) or ((steps.implement.output.request.request_id not in (steps.resume-implement.output.request.args | default(''))) and ((steps.implement.output.result | get('outcome')) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE', 'NEEDS_DECISION', 'SCOPE_EXCEEDED']))) }}
+        max_iterations: 6
+        on_exhausted: fail
+        progress_key: >-
+          {{ [steps.implement.output.request.request_id,
+              steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')),
+              steps.implement.output.result | get('outcome') | default(''),
+              steps.implement.output.result | get('gap_fingerprint') | default(''),
+              steps.implement.output.result | get('completed_tasks'),
+              steps.implement.output.result | get('question') | default(''),
+              steps.implement.output.result | get('affected_tasks'),
+              steps.implement.output.result | get('options'),
+              steps.resume-implement.output.result | get('outcome') | default(''),
+              steps.resume-implement.output.result | get('gap_fingerprint') | default(''),
+              steps.resume-implement.output.result | get('completed_tasks'),
+              steps.resume-implement.output.result | get('question') | default(''),
+              steps.resume-implement.output.result | get('affected_tasks'),
+              steps.resume-implement.output.result | get('options'),
+              steps.initial-review-scope-expansion.output.decisions | default([]),
+              steps.resumed-review-scope-expansion.output.decisions | default([])] }}
+        steps:
+          - id: dispatch-gap-resolution
+            type: if
+            condition: "{{ steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default('')) }}"
+            then:
+              - id: resumed-gap-switch
                 type: switch
-                expression: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome') }}"
+                expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
                 on_unmatched: fail
                 cases:
                   NEEDS_DECISION:
-                    - id: review-implementation
+                    - id: resumed-review-implementation
                       type: gate
                       record_decisions: true
                       message: |-
-                        {{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('question') }}
-                        {{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('summary') }}
-                        Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
-                      options: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('options') | default(['approve', 'reject']) }}"
+                        Implement request: {{ steps.implement.output.request.request_id }}
+                        {{ steps.resume-implement.output.result | get('question') }}
+                        {{ steps.resume-implement.output.result | get('summary') }}
+                        Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                      options: "{{ steps.resume-implement.output.result | get('options') | default(['approve', 'reject']) }}"
                       on_reject: abort
                   SCOPE_EXCEEDED:
-                    - id: review-scope-expansion
+                    - id: resumed-review-scope-expansion
                       type: gate
                       record_decisions: true
                       message: |-
+                        Implement request: {{ steps.implement.output.request.request_id }}
                         Shared root cause exceeds authorized fix scope:
-                        {{ (steps.resume-implement.output.result | default(steps.implement.output.result)) | to_json }}.
+                        {{ steps.resume-implement.output.result | to_json }}.
                         Authorize only the displayed expansion or pause the affected work.
                       options: [authorize-expanded-scope, pause-affected, reject]
                       on_reject: abort
-                    - id: persist-scope-expansion
+                    - id: resumed-persist-scope-expansion
                       type: if
-                      condition: "{{ steps.review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
+                      condition: "{{ steps.resumed-review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
                       then:
-                        - id: record-expanded-fix-authorization
+                        - id: resumed-record-expanded-fix-authorization
                           type: prompt
                           require_evidence: true
                           outcomes: [FIX_AUTHORIZED, BLOCKED]
                           prompt: >-
                             Persist and verify an updated per-item FIX_AUTHORIZATION DEC-###
                             using contract_check.py verify-authorization --required-kind FIX_AUTHORIZATION.
-                            Prior authority: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
-                            Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
-                            Scope proposal: {{ (steps.resume-implement.output.result | default(steps.implement.output.result)) | to_json }}.
-                            Human decisions: {{ steps.review-scope-expansion.output.decisions | to_json }}.
+                            Base authorization request: {{ steps.record-fix-authorization.output.request.request_id }}.
+                            Base authority: {{ steps.record-fix-authorization.output.result | to_json }}.
+                            Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                            Scope proposal: {{ steps.resume-implement.output.result | to_json }}.
+                            Human decisions: {{ steps.resumed-review-scope-expansion.output.decisions | to_json }}.
                             Preserve exclusions outside the displayed expansion. Return FIX_AUTHORIZED
-                            with the full included and excluded scope and decision ID only after verification.
-                            Return BLOCKED if the displayed proposal lacks an exact version or scope.
-                        - id: check-expanded-fix-authorization
+                            with the full included and excluded scope, the decision ID and
+                            base_authorization_request set to the Base authorization request above, only after
+                            verification. Return BLOCKED if the displayed proposal lacks an exact version or scope.
+                        - id: resumed-check-expanded-fix-authorization
                           type: switch
-                          expression: "{{ steps.record-expanded-fix-authorization.output.result.outcome }}"
+                          expression: "{{ steps.resumed-record-expanded-fix-authorization.output.result.outcome }}"
                           on_unmatched: fail
                           cases:
                             FIX_AUTHORIZED: []
                   NEEDS_PREREQUISITES:
-                    - id: derive-prerequisites
+                    - id: resumed-derive-prerequisites
                       command: speckit.tasks
                       require_evidence: true
                       outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
                       input:
                         args: >-
                           Incremental prerequisite update for corrective acceptance tasks only.
-                          Affected tasks: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('affected_tasks') | default([])) | to_json }}.
-                          Evidence gaps: {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('questions') | default([])) | to_json }}.
-                    - id: check-task-graph
+                          Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                          Evidence gaps: {{ (steps.resume-implement.output.result | get('questions') | default([])) | to_json }}.
+                    - id: resumed-check-task-graph
                       type: switch
-                      expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
+                      expression: "{{ steps.resumed-derive-prerequisites.output.result.outcome }}"
                       on_unmatched: fail
                       cases:
                         TASKS_READY:
-                          - id: research-derived
+                          - id: resumed-research-derived
                             type: if
-                            condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                            condition: "{{ ((steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
                             then:
-                              - id: investigate-derived
+                              - id: resumed-investigate-derived
                                 command: speckit.research
                                 require_evidence: true
                                 evidence_optional_for: [BLOCKED]
@@ -309,10 +486,10 @@ steps:
                                 input:
                                   args: >-
                                     Corrective acceptance task investigation:
-                                    {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
+                                    {{ (steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
                         EVIDENCE_REUSED: []
                   NEEDS_EVIDENCE:
-                    - id: investigate-existing
+                    - id: resumed-investigate-existing
                       command: speckit.research
                       require_evidence: true
                       evidence_optional_for: [BLOCKED]
@@ -320,65 +497,193 @@ steps:
                       input:
                         args: >-
                           Corrective acceptance task investigation:
-                          {{ (steps.resume-implement.output.result | default(steps.implement.output.result) | get('research_tasks') | default([])) | to_json }}
+                          {{ (steps.resume-implement.output.result | get('research_tasks') | default([])) | to_json }}
+            else:
+              - id: initial-gap-switch
+                type: switch
+                expression: "{{ steps.implement.output.result | get('outcome') }}"
+                on_unmatched: fail
+                cases:
+                  NEEDS_DECISION:
+                    - id: initial-review-implementation
+                      type: gate
+                      record_decisions: true
+                      message: |-
+                        Implement request: {{ steps.implement.output.request.request_id }}
+                        {{ steps.implement.output.result | get('question') }}
+                        {{ steps.implement.output.result | get('summary') }}
+                        Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                      options: "{{ steps.implement.output.result | get('options') | default(['approve', 'reject']) }}"
+                      on_reject: abort
+                  SCOPE_EXCEEDED:
+                    - id: initial-review-scope-expansion
+                      type: gate
+                      record_decisions: true
+                      message: |-
+                        Implement request: {{ steps.implement.output.request.request_id }}
+                        Shared root cause exceeds authorized fix scope:
+                        {{ steps.implement.output.result | to_json }}.
+                        Authorize only the displayed expansion or pause the affected work.
+                      options: [authorize-expanded-scope, pause-affected, reject]
+                      on_reject: abort
+                    - id: initial-persist-scope-expansion
+                      type: if
+                      condition: "{{ steps.initial-review-scope-expansion.output.choice == 'authorize-expanded-scope' }}"
+                      then:
+                        - id: initial-record-expanded-fix-authorization
+                          type: prompt
+                          require_evidence: true
+                          outcomes: [FIX_AUTHORIZED, BLOCKED]
+                          prompt: >-
+                            Persist and verify an updated per-item FIX_AUTHORIZATION DEC-###
+                            using contract_check.py verify-authorization --required-kind FIX_AUTHORIZATION.
+                            Base authorization request: {{ steps.record-fix-authorization.output.request.request_id }}.
+                            Base authority: {{ steps.record-fix-authorization.output.result | to_json }}.
+                            Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                            Scope proposal: {{ steps.implement.output.result | to_json }}.
+                            Human decisions: {{ steps.initial-review-scope-expansion.output.decisions | to_json }}.
+                            Preserve exclusions outside the displayed expansion. Return FIX_AUTHORIZED
+                            with the full included and excluded scope, the decision ID and
+                            base_authorization_request set to the Base authorization request above, only after
+                            verification. Return BLOCKED if the displayed proposal lacks an exact version or scope.
+                        - id: initial-check-expanded-fix-authorization
+                          type: switch
+                          expression: "{{ steps.initial-record-expanded-fix-authorization.output.result.outcome }}"
+                          on_unmatched: fail
+                          cases:
+                            FIX_AUTHORIZED: []
+                  NEEDS_PREREQUISITES:
+                    - id: initial-derive-prerequisites
+                      command: speckit.tasks
+                      require_evidence: true
+                      outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+                      input:
+                        args: >-
+                          Incremental prerequisite update for corrective acceptance tasks only.
+                          Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
+                          Evidence gaps: {{ (steps.implement.output.result | get('questions') | default([])) | to_json }}.
+                    - id: initial-check-task-graph
+                      type: switch
+                      expression: "{{ steps.initial-derive-prerequisites.output.result.outcome }}"
+                      on_unmatched: fail
+                      cases:
+                        TASKS_READY:
+                          - id: initial-research-derived
+                            type: if
+                            condition: "{{ ((steps.initial-derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                            then:
+                              - id: initial-investigate-derived
+                                command: speckit.research
+                                require_evidence: true
+                                evidence_optional_for: [BLOCKED]
+                                outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                                input:
+                                  args: >-
+                                    Corrective acceptance task investigation:
+                                    {{ (steps.initial-derive-prerequisites.output.result.research_tasks | default([])) | to_json }}
+                        EVIDENCE_REUSED: []
+                  NEEDS_EVIDENCE:
+                    - id: initial-investigate-existing
+                      command: speckit.research
+                      require_evidence: true
+                      evidence_optional_for: [BLOCKED]
+                      outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, UNRESOLVED, BLOCKED]
+                      input:
+                        args: >-
+                          Corrective acceptance task investigation:
+                          {{ (steps.implement.output.result | get('research_tasks') | default([])) | to_json }}
 
-              - id: resume-implement
-                command: speckit.implement
-                require_evidence: true
-                outcomes: [COMPLETE, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, PARTIAL, BLOCKED]
-                input:
-                  args: |-
-                    {{ steps.implement.output.request.args }}
+          - id: resume-implement
+            command: speckit.implement
+            require_evidence: true
+            outcomes: [COMPLETE, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, PARTIAL, BLOCKED]
+            input:
+              args: |-
+                {{ steps.implement.output.request.args }}
 
-                    Recorded decision: {{ steps.review-implementation.output.choice | default('') | to_json }}
-                    Decision presented to the reviewer: {{ steps.review-implementation.output.message | default('') | to_json }}
-                    Decisions in this run, each scoped to its recorded question: {{ steps.review-implementation.output.decisions | default([]) | to_json }}
-                    Effective fix authorization: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
-                    Scope decision: {{ steps.review-scope-expansion.output.choice | default('') | to_json }}.
-                    Scope decisions and proposals: {{ steps.review-scope-expansion.output.decisions | default([]) | to_json }}.
-                    On pause-affected, exclude the tasks and findings identified in that decision from
-                    implementation and keep them pending for recovery. Continue only independent authorized
-                    work. On authorize-expanded-scope, use the verified updated authorization above.
+                Implement request: {{ steps.implement.output.request.request_id }}
+                Recorded decision: {{ (steps.resumed-review-implementation.output.choice | default(steps.initial-review-implementation.output.choice) | default('')) | to_json }}
+                Decision presented to the reviewer: {{ (steps.resumed-review-implementation.output.message | default(steps.initial-review-implementation.output.message) | default('')) | to_json }}
+                Earlier decisions of this repair, each scoped to its recorded question: {{ steps.initial-review-implementation.output.decisions | default([]) | to_json }}
+                Decisions in this run, each scoped to its recorded question: {{ steps.resumed-review-implementation.output.decisions | default([]) | to_json }}
+                Base authorization request: {{ steps.record-fix-authorization.output.request.request_id }}
+                Effective fix authorization: {{ steps.record-fix-authorization.output.result | to_json }}.
+                Expanded authorization (apply only when its base_authorization_request equals the Base authorization request above): {{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default('')) | to_json }}.
+                Scope decision: {{ (steps.resumed-review-scope-expansion.output.choice | default(steps.initial-review-scope-expansion.output.choice) | default('')) | to_json }}.
+                Scope decisions and proposals (each cites the Implement request it belongs to): {{ steps.initial-review-scope-expansion.output.decisions | default([]) | to_json }} {{ steps.resumed-review-scope-expansion.output.decisions | default([]) | to_json }}.
+                Apply only decisions that cite the Implement request above and ignore any that cite another request.
+                On pause-affected, exclude the tasks and findings identified in that decision from
+                implementation and keep them pending for recovery. Continue only independent authorized
+                work. On authorize-expanded-scope, use the verified updated authorization above.
+                Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
 
-                    Research results for the recorded gaps:
-                      Derived prerequisites: {{ steps.investigate-derived.output.result | default('') | to_json }}.
-                      Existing prerequisites: {{ steps.investigate-existing.output.result | default('') | to_json }}.
-                    Match results to the affected tasks before acting. Verify conditions on CONDITIONALLY_FEASIBLE;
-                    leave dependent tasks blocked where outcomes are unresolved, need further evidence, or are blocked.
-                    Continue independently authorized work and return its actual status.
+                Research results for the recorded gaps:
+                  Derived prerequisites: {{ (steps.resumed-investigate-derived.output.result | default(steps.initial-investigate-derived.output.result) | default('')) | to_json }}.
+                  Existing prerequisites: {{ (steps.resumed-investigate-existing.output.result | default(steps.initial-investigate-existing.output.result) | default('')) | to_json }}.
+                Match results to the affected tasks before acting. Verify conditions on CONDITIONALLY_FEASIBLE;
+                leave dependent tasks blocked where outcomes are unresolved, need further evidence, or are blocked.
+                Continue independently authorized work and return its actual status.
 
-          - id: verify-implement
+      - id: verify-resumed-implement
+        type: if
+        condition: "{{ ((steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and ((steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) != 'DIRECT_FIX')) and (steps.implement.output.request.request_id in (steps.resume-implement.output.request.args | default(''))) }}"
+        then:
+          - id: check-resumed-implement
             type: switch
-            expression: "{{ steps.resume-implement.output.result | default(steps.implement.output.result) | get('outcome') }}"
+            expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
             on_unmatched: fail
             cases:
               COMPLETE: []
               PARTIAL: []
 
-      - id: verify
-        type: prompt
-        require_evidence: true
-        outcomes: [VERIFIED, REANALYZE_ROOT_CAUSE, PARTIAL, BLOCKED]
-        prompt: >-
-          On the fixed product build, re-run the original reproduction, pre-fix-failing
-          regression test, relevant UAT scenarios, and existing regression suite for each
-          authorized F-### item in {{ steps.retriage.output.evidence | default(steps.triage.output.evidence) | join(', ') }}.
-          Effective authorization: {{ (steps.record-expanded-fix-authorization.output.result | default(steps.record-fix-authorization.output.result)) | to_json }}.
-          Preserve deferred work recorded by {{ steps.review-scope-expansion.output.decisions | default([]) | to_json }}.
-          Emit version-bound EVD-### REGRESSION_CHECK records (before_after metrics + PASSED/FAILED/NOT_RUN/SKIPPED)
-          and keep uat.md byte-for-byte unchanged. Never report VERIFIED if required evidence is missing or regressions appear.
-          Return REANALYZE_ROOT_CAUSE if the fix failed or root cause proved incorrect.
+      - id: verify-initial-implement
+        type: if
+        condition: "{{ ((steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and ((steps.record-fix-authorization.output.result | get('repair_mode') | default('USE_TASKS')) != 'DIRECT_FIX')) and (steps.implement.output.request.request_id not in (steps.resume-implement.output.request.args | default(''))) }}"
+        then:
+          - id: check-initial-implement
+            type: switch
+            expression: "{{ steps.implement.output.result | get('outcome') }}"
+            on_unmatched: fail
+            cases:
+              COMPLETE: []
+              PARTIAL: []
+
+      - id: verify-authorized-fix
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') }}"
+        then:
+          - id: verify
+            type: prompt
+            require_evidence: true
+            outcomes: [VERIFIED, REANALYZE_ROOT_CAUSE, PARTIAL, BLOCKED]
+            prompt: >-
+              On the fixed product build, verify each authorized F-### item in
+              {{ steps.triage.output.evidence | join(', ') }}: the original reproduction through its
+              automated regression test and the affected real boundary, UI rendering or deliverable
+              usability. Effective authorization:
+              {{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default(steps.record-fix-authorization.output.result)) | to_json }}
+              (apply an expanded authorization only when its base_authorization_request equals
+              {{ steps.record-fix-authorization.output.request.request_id }}). Verify by impact scope and trace by finding: one run of the project's standard test entry on the fixed build covers every authorized finding. Reuse valid native test or CI output (JUnit XML in test_reports bound to the fixed product_version and contract revision) instead of re-running per finding, rehearsing the full UAT or creating extra EVD-###, screenshots or reports; optional EVD-### REGRESSION_CHECK records are only for links the native output cannot carry. Record the failing run on the earlier build as BEFORE_FIX and the passing run as AFTER_FIX, link findings through finding_refs and append repair_verification_links to acceptance.md. Selective re-verification: an unchanged resume reruns nothing already valid; after a change rerun only missing, invalidated or failed checks and their downstream checks. Validate with .sdd/scripts/python/contract_check.py check-state before returning VERIFIED, and never return it for manual-only, agent-dependent, missing, failed, skipped-without-pass, conflicting, stale or wrong-version results. Keep uat.md byte-for-byte unchanged and human_decision_state=PENDING.
+              When returning VERIFIED, write the validated state JSON to a project-relative file,
+              pass it in --evidence, and return its state_path in the domain result.
+              Return REANALYZE_ROOT_CAUSE if the fix failed or root cause proved incorrect, and
+              PARTIAL for items paused or deferred by a human decision.
 
       - id: reanalyze-loop
         type: while
         condition: >-
-          {{ (steps.defer-to-reverify.output.result | default(steps.reverify.output.result) | default(steps.verify.output.result) | get('outcome')) == 'REANALYZE_ROOT_CAUSE' }}
+          {{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id not in (steps.defer-to-reverify.output.request.prompt | default(''))) and (((steps.verify.output.request.request_id in (steps.reverify.output.request.prompt | default(''))) and ((steps.reverify.output.result | get('outcome')) == 'REANALYZE_ROOT_CAUSE')) or ((steps.verify.output.request.request_id not in (steps.reverify.output.request.prompt | default(''))) and ((steps.verify.output.result | get('outcome')) == 'REANALYZE_ROOT_CAUSE'))) }}
         max_iterations: 3
         on_exhausted: fail
         progress_key: >-
-          {{ [steps.reverify.output.result | default(steps.verify.output.result) | get('outcome'),
-              steps.reverify.output.result | default(steps.verify.output.result) | get('progress'),
-              steps.reverify.output.result | default(steps.verify.output.result) | get('gap_fingerprint') | default(''),
+          {{ [steps.verify.output.request.request_id,
+              steps.verify.output.request.request_id in (steps.reverify.output.request.prompt | default('')),
+              steps.verify.output.result | get('outcome') | default(''),
+              steps.verify.output.result | get('progress'),
+              steps.verify.output.result | get('gap_fingerprint') | default(''),
+              steps.reverify.output.result | get('outcome') | default(''),
+              steps.reverify.output.result | get('progress'),
+              steps.reverify.output.result | get('gap_fingerprint') | default(''),
               steps.reanalyze-triage.output.result | get('outcome') | default(''),
               steps.reanalyze-triage.output.result | get('progress'),
               steps.reanalyze-triage.output.result | get('gap_fingerprint') | default(''),
@@ -392,8 +697,10 @@ steps:
             outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
             input:
               args: >-
-                Reanalyze root cause for {{ inputs.spec }} after verification finding:
-                {{ (steps.reverify.output.result | default(steps.verify.output.result)) | to_json }}.
+                Reanalyze root cause for {{ inputs.spec }} after the verification finding of Verify request
+                {{ steps.verify.output.request.request_id }}: {{ steps.verify.output.result | to_json }}. Latest reverify result (apply it
+                only when its verify_request equals the Verify request above):
+                {{ steps.reverify.output.result | default('') | to_json }}.
 
           - id: check-reanalyze-triage
             type: switch
@@ -423,6 +730,7 @@ steps:
                 prompt: >-
                   Execute reauthorized bounded fix from {{ steps.reanalyze-triage.output.evidence | join(', ') }}
                   (decision: {{ steps.reauthorize-fix.output.decisions | default([]) | to_json }}).
+                  Engineering standard, identical for DIRECT_FIX and USE_TASKS: for each deterministic defect add or reuse a regression test at the lowest applicable layer that fails before the fix and passes after it, run from the project's standard test entry without an Agent; manual reproduction is diagnostic only and never replaces required automation. Also check the affected real collaboration boundary, UI rendering or deliverable usability without restarting Deliver.
 
               - id: check-remediate-fix
                 type: switch
@@ -437,8 +745,10 @@ steps:
                 require_evidence: true
                 outcomes: [VERIFIED, REANALYZE_ROOT_CAUSE, PARTIAL, BLOCKED]
                 prompt: >-
-                  Re-run original reproduction, regression check, and suite after reauthorized fix.
-                  Emit fresh version-bound EVD-### REGRESSION_CHECK evidence.
+                  Verify request: {{ steps.verify.output.request.request_id }}. Return this value as result.verify_request.
+                  Re-verify the reauthorized fix on the fixed build. Verify by impact scope and trace by finding: one run of the project's standard test entry on the fixed build covers every authorized finding. Reuse valid native test or CI output (JUnit XML in test_reports bound to the fixed product_version and contract revision) instead of re-running per finding, rehearsing the full UAT or creating extra EVD-###, screenshots or reports; optional EVD-### REGRESSION_CHECK records are only for links the native output cannot carry. Record the failing run on the earlier build as BEFORE_FIX and the passing run as AFTER_FIX, link findings through finding_refs and append repair_verification_links to acceptance.md. Selective re-verification: an unchanged resume reruns nothing already valid; after a change rerun only missing, invalidated or failed checks and their downstream checks. Validate with .sdd/scripts/python/contract_check.py check-state before returning VERIFIED, and never return it for manual-only, agent-dependent, missing, failed, skipped-without-pass, conflicting, stale or wrong-version results. Keep uat.md byte-for-byte unchanged and human_decision_state=PENDING.
+                  When returning VERIFIED, write the validated state JSON to a project-relative file,
+                  pass it in --evidence, and return its state_path in the domain result.
             else:
               - id: pause-after-defer
                 type: prompt
@@ -450,34 +760,196 @@ steps:
                 type: prompt
                 require_evidence: true
                 outcomes: [PARTIAL, BLOCKED]
-                prompt: "Confirm PARTIAL verification boundary after human deferral."
+                prompt: >-
+                  Verify request: {{ steps.verify.output.request.request_id }}. Confirm PARTIAL verification boundary after human deferral.
 
-      - id: check-verification
+      - id: check-deferred-verification
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id in (steps.defer-to-reverify.output.request.prompt | default(''))) }}"
+        then:
+          - id: check-deferred-outcome
+            type: switch
+            expression: "{{ steps.defer-to-reverify.output.result | get('outcome') }}"
+            on_unmatched: fail
+            cases:
+              PARTIAL: []
+
+      - id: check-reverified
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id not in (steps.defer-to-reverify.output.request.prompt | default(''))) and (steps.verify.output.request.request_id in (steps.reverify.output.request.prompt | default(''))) }}"
+        then:
+          - id: check-reverify-outcome
+            type: switch
+            expression: "{{ steps.reverify.output.result | get('outcome') }}"
+            on_unmatched: fail
+            cases:
+              VERIFIED: []
+              PARTIAL: []
+
+      - id: check-first-verification
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id not in (steps.defer-to-reverify.output.request.prompt | default(''))) and (steps.verify.output.request.request_id not in (steps.reverify.output.request.prompt | default(''))) }}"
+        then:
+          - id: check-verify-outcome
+            type: switch
+            expression: "{{ steps.verify.output.result | get('outcome') }}"
+            on_unmatched: fail
+            cases:
+              VERIFIED: []
+              PARTIAL: []
+
+      - id: verify-repair-exit
+        type: if
+        condition: "{{ (steps.triage-phase.output.condition_result == true) and (steps.record-fix-authorization.output.result.outcome == 'FIX_AUTHORIZED') and (steps.verify.output.request.request_id not in (steps.defer-to-reverify.output.request.prompt | default(''))) and (((steps.verify.output.request.request_id in (steps.reverify.output.request.prompt | default(''))) and ((steps.reverify.output.result | get('outcome')) == 'VERIFIED')) or ((steps.verify.output.request.request_id not in (steps.reverify.output.request.prompt | default(''))) and ((steps.verify.output.result | get('outcome')) == 'VERIFIED'))) }}"
+        then:
+          - id: check-accept-repair-exit
+            type: shell
+            strict: true
+            run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-accept-repair-exit --json
+            env:
+              SDD_ACCEPT_PREPARE: "{{ (steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result)) | to_json }}"
+              SDD_ACCEPT_FIX_AUTH: "{{ steps.record-fix-authorization.output.result | to_json }}"
+              SDD_ACCEPT_FIX_AUTH_REQUEST_ID: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+              SDD_ACCEPT_EXPANDED_AUTH: "{{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default('')) | to_json }}"
+              SDD_ACCEPT_VERIFY: "{{ steps.verify.output.result | to_json }}"
+              SDD_ACCEPT_VERIFY_EVIDENCE: "{{ (steps.verify.output.evidence | default([])) | to_json }}"
+              SDD_ACCEPT_VERIFY_REQUEST_ID: "{{ steps.verify.output.request.request_id }}"
+              SDD_ACCEPT_REVERIFY: "{{ (steps.reverify.output.result | default('')) | to_json }}"
+              SDD_ACCEPT_REVERIFY_EVIDENCE: "{{ (steps.reverify.output.evidence | default([])) | to_json }}"
+              SDD_ACCEPT_REVERIFY_PROMPT: "{{ steps.reverify.output.request.prompt | default('') }}"
+            output_format: json
+
+
+      - id: evaluate-round
+        type: prompt
+        require_evidence: true
+        outcomes: [NEEDS_REACCEPTANCE, READY_FOR_SIGNOFF, SIGNED_OFF, READY_FOR_REACCEPTANCE, PAUSED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, PARTIAL, BLOCKED]
+        prompt: >-
+          Evaluate this acceptance round of {{ inputs.spec }} from acceptance.md and this run's results. Entry:
+          {{ steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result) | to_json }}.
+          Scenarios presented this round: {{ steps.present-scenarios.output.result | default('') | to_json }}. Feedback
+          recorded (valid only when scenarios were presented as SCENARIOS_READY this round):
+          {{ steps.record-uat-feedback.output.result | default('') | to_json }}. Fix authorization (valid only when
+          deviations entered triage this round): {{ steps.record-fix-authorization.output.result | default('') | to_json }}.
+          Return result.round and result.product_version, and result.progress that changes every round.
+          Return NEEDS_REACCEPTANCE when a repair verified on a fixed build (state VERIFIED with
+          human_decision_state=PENDING, validated by contract_check.py check-state) leaves affected
+          contract-UAT scenarios awaiting human re-acceptance: record the fixed version
+          (after_product_version), the before and after regression references and the impact scope, mark the
+          affected scenarios PENDING_REACCEPTANCE and keep the unaffected confirmed results without carrying
+          any signoff over from the old version. Return READY_FOR_SIGNOFF when no deviation is open and every
+          in-scope scenario has human feedback on the current build, so the human conclusion
+          can be confirmed next. Return SIGNED_OFF when this round already recorded a verified
+          DEC-### ACCEPTANCE_SIGNOFF in the human's own message; re-check it with contract_check.py
+          verify-authorization --required-kind ACCEPTANCE_SIGNOFF and check-state. Return
+          READY_FOR_REACCEPTANCE after verified repairs of direct feedback, PAUSED when the human paused or
+          scenarios remain unfinished, NO_FIX_REQUIRED when no deviation needs repair, NEEDS_CLARIFICATION
+          when expected behavior is unknown, and PARTIAL for deferred or paused items. Never mark ACCEPTED here
+          and never treat ordinary feedback, silence or automated passes as signoff. Keep uat.md byte-for-byte
+          unchanged.
+
+      - id: check-evaluate-round
         type: switch
-        expression: "{{ steps.defer-to-reverify.output.result | default(steps.reverify.output.result) | default(steps.verify.output.result) | get('outcome') }}"
+        expression: "{{ steps.evaluate-round.output.result.outcome }}"
         on_unmatched: fail
         cases:
-          VERIFIED: []
+          NEEDS_REACCEPTANCE: []
+          READY_FOR_SIGNOFF: []
+          SIGNED_OFF: []
+          READY_FOR_REACCEPTANCE: []
+          PAUSED: []
+          NO_FIX_REQUIRED: []
+          NEEDS_CLARIFICATION: []
           PARTIAL: []
+
+  - id: signoff-confirmation
+    type: if
+    condition: "{{ (steps.evaluate-round.output.result | get('outcome')) == 'READY_FOR_SIGNOFF' }}"
+    then:
+      - id: confirm-signoff
+        type: gate
+        record_decisions: true
+        allow_text: true
+        message: |-
+          Confirm the human acceptance conclusion for the exact build and contract revision recorded in acceptance.md:
+          {{ steps.evaluate-round.output.result | to_json }}
+          Reply signoff-release to accept the whole release (no excluded or deferred items), signoff-batch or
+          signoff-item for a bounded scope (never a release), pause to decide later, or reject. State any
+          scope limits on one line.
+        options: [signoff-release, signoff-batch, signoff-item, pause, reject]
+        on_reject: abort
+
+      - id: record-signoff
+        type: prompt
+        require_evidence: true
+        outcomes: [ACCEPTED, PAUSED, BLOCKED]
+        prompt: >-
+          Record the human decision {{ steps.confirm-signoff.output.choice | to_json }} (decisions:
+          {{ steps.confirm-signoff.output.decisions | default([]) | to_json }}) as DEC-### ACCEPTANCE_SIGNOFF
+          only when it explicitly signs off the version and scope shown. Verify it with
+          .sdd/scripts/python/contract_check.py verify-authorization --required-kind ACCEPTANCE_SIGNOFF
+          bound to the exact product, contract, contract revision, product_version, included and excluded
+          scope and granularity (ITEM, BATCH or RELEASE), then validate the state with
+          contract_check.py check-state. Reject an old version, a wrong contract, an excluded item, an ITEM or
+          BATCH signoff presented as RELEASE, and a RELEASE with unresolved deferred items. Never set
+          deliver_exit_satisfied: acceptance does not establish the Deliver exit. Append to acceptance.md
+          preserving earlier versions and rounds, and keep uat.md byte-for-byte unchanged. Return PAUSED
+          when the human pauses without signing off.
+
+      - id: check-record-signoff
+        type: switch
+        expression: "{{ steps.record-signoff.output.result.outcome }}"
+        on_unmatched: fail
+        cases:
+          ACCEPTED: []
+          PAUSED: []
 
   - id: closeout
     type: prompt
     require_evidence: true
-    outcomes: [READY_FOR_REACCEPTANCE, NO_FIX_REQUIRED, PARTIAL, BLOCKED]
+    outcomes: [ACCEPTED, READY_FOR_REACCEPTANCE, PAUSED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, PARTIAL, BLOCKED]
     prompt: >-
-      Validate before/after regression evidence and state via
-      .sdd/scripts/python/contract_check.py check-evidence --require-before-after and check-state.
-      Update acceptance.md distinguishing FIXED, VERIFIED, and ACCEPTED (leave human_decision_state=PENDING;
-      only verified human DEC-### ACCEPTANCE_SIGNOFF can mark ACCEPTED, and item signoff never implies release signoff).
-      Provide fixed product version, safe entrypoint, sample data, per-item re-acceptance steps,
-      CHANGE_REQUEST drafts for sdd-wf-specify, CLARIFY/ENVIRONMENT_ACTION items, and resume instructions for NOT_REPRODUCED F-### items.
-      Never auto-approve acceptance or start another scenario.
+      Close out this acceptance run. Validate the state through
+      .sdd/scripts/python/contract_check.py check-state, adding verify-authorization for an ACCEPTED signoff
+      and check-evidence --require-before-after for any EVD-### regression record. Update acceptance.md
+      (append-only) distinguishing FIXED, VERIFIED and ACCEPTED: leave human_decision_state=PENDING for
+      READY_FOR_REACCEPTANCE, and report ACCEPTED only when a verified human DEC-### ACCEPTANCE_SIGNOFF
+      matches the exact product, contract revision, scope and granularity (item signoff never implies release
+      signoff). Latest round: {{ steps.evaluate-round.output.result | default('') | to_json }}. Signoff:
+      {{ steps.record-signoff.output.result | default('') | to_json }}. Provide the fixed product version, safe
+      entrypoint, sample data, per-item re-acceptance steps, CHANGE_REQUEST drafts for sdd-wf-specify,
+      CLARIFY/ENVIRONMENT_ACTION items, the unfinished scenarios to resume later, and resume instructions for
+      NOT_REPRODUCED F-### items. Report engineering_verification_status honestly. Return
+      READY_FOR_REACCEPTANCE or ACCEPTED only when the validated state passes contract_check.py check-state;
+      write that state JSON to a project-relative file, pass it in --evidence, and return its state_path
+      in the domain result so the engine enforces read-only check-accept-exit. Never auto-approve
+      acceptance, never claim the Deliver exit, and never start another scenario.
 
   - id: check-closeout
     type: switch
     expression: "{{ steps.closeout.output.result.outcome }}"
     on_unmatched: fail
     cases:
+      ACCEPTED: []
       READY_FOR_REACCEPTANCE: []
+      PAUSED: []
       NO_FIX_REQUIRED: []
+      NEEDS_CLARIFICATION: []
       PARTIAL: []
+
+  - id: verify-accept-exit
+    type: shell
+    strict: true
+    run: uv run --offline --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py check-accept-exit --json
+    env:
+      SDD_ACCEPT_PREPARE: "{{ (steps.reprepare-acceptance.output.result | default(steps.prepare-acceptance.output.result)) | to_json }}"
+      SDD_ACCEPT_FEEDBACK_CHOICE: "{{ steps.collect-uat-feedback.output.choice | default('') }}"
+      SDD_ACCEPT_SIGNOFF_CHOICE: "{{ steps.confirm-signoff.output.choice | default('') }}"
+      SDD_ACCEPT_FIX_AUTH: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_FIX_AUTH_REQUEST_ID: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+      SDD_ACCEPT_EXPANDED_AUTH: "{{ (steps.resumed-record-expanded-fix-authorization.output.result | default(steps.initial-record-expanded-fix-authorization.output.result) | default('')) | to_json }}"
+      SDD_ACCEPT_ROUND: "{{ (steps.evaluate-round.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_RECORD_SIGNOFF: "{{ (steps.record-signoff.output.result | default('')) | to_json }}"
+      SDD_ACCEPT_CLOSEOUT: "{{ steps.closeout.output.result | to_json }}"
+      SDD_ACCEPT_CLOSEOUT_EVIDENCE: "{{ (steps.closeout.output.evidence | default([])) | to_json }}"
+    output_format: json
