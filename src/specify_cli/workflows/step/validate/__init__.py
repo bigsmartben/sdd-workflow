@@ -8,6 +8,7 @@ paths, or accepting dynamic check names.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import threading
 from pathlib import Path
@@ -54,6 +55,37 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "engineering_exit_path",
         }
     ),
+    "task_assignment": frozenset(
+        {
+            "tasks_path",
+            "assigned_tasks",
+            "excluded_tasks",
+            "work_kind",
+            "explore_dir",
+            "allow_legacy_uat",
+        }
+    ),
+    "task_completion": frozenset(
+        {
+            "tasks_path",
+            "assigned_tasks",
+            "excluded_tasks",
+            "completed_tasks",
+            "work_kind",
+            "explore_dir",
+            "product_version",
+            "contract_id",
+            "contract_revision",
+            "evidence_records",
+            "test_reports",
+            "written_paths",
+            "allow_legacy_uat",
+        }
+    ),
+    "experiment_exit": frozenset(
+        {"explore_dir", "written_paths", "evidence_paths", "require_runnable_demo"}
+    ),
+    "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
 }
 
 #: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
@@ -94,6 +126,23 @@ def _load_contract_check() -> ModuleType:
         return module
 
 
+def _coerce_list(value: Any, field: str) -> Any:
+    if value is None or isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"'{field}' must be a list or JSON-encoded list string: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise ValueError(f"'{field}' JSON value must be a list.")
+        return parsed
+    return value
+
+
 def _dispatch_check(
     module: ModuleType,
     check_name: str,
@@ -119,6 +168,33 @@ def _dispatch_check(
         return module.check_accept_repair_exit(project_root, inputs=resolved_inputs)
     if check_name == "accept_exit":
         return module.check_accept_exit(project_root, inputs=resolved_inputs)
+    if check_name in {"task_assignment", "task_completion"}:
+        mode = "assignment" if check_name == "task_assignment" else "completion"
+        return module.check_tasks(
+            project_root,
+            resolved_inputs.get("tasks_path", ""),
+            mode=mode,
+            assigned_tasks=_coerce_list(resolved_inputs.get("assigned_tasks"), "assigned_tasks"),
+            excluded_tasks=_coerce_list(resolved_inputs.get("excluded_tasks"), "excluded_tasks"),
+            completed_tasks=_coerce_list(resolved_inputs.get("completed_tasks"), "completed_tasks"),
+            work_kind=resolved_inputs.get("work_kind"),
+            explore_dir=resolved_inputs.get("explore_dir"),
+            product_version=resolved_inputs.get("product_version"),
+            contract_id=resolved_inputs.get("contract_id"),
+            contract_revision=resolved_inputs.get("contract_revision"),
+            evidence_records=_coerce_list(resolved_inputs.get("evidence_records"), "evidence_records"),
+            test_reports=_coerce_list(resolved_inputs.get("test_reports"), "test_reports"),
+            written_paths=_coerce_list(resolved_inputs.get("written_paths"), "written_paths"),
+            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", False)),
+        )
+    if check_name == "experiment_exit":
+        exp_inputs = dict(resolved_inputs)
+        for key in ("written_paths", "evidence_paths"):
+            if key in exp_inputs:
+                exp_inputs[key] = _coerce_list(exp_inputs[key], key)
+        return module.check_experiment_exit(project_root, inputs=exp_inputs)
+    if check_name == "refactor_exit":
+        return module.check_refactor_exit(project_root, inputs=resolved_inputs)
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 

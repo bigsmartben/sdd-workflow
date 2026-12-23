@@ -11,19 +11,30 @@ description: "Traceable work-package template for the frozen Specify contract"
 - [prototype.html](./prototype.html)
 - [uat.md](./uat.md)
 
-**Authority**: Specify defines what must be delivered. Task translates that
-frozen contract into independently deliverable, verifiable work and owns the
-task graph (`T###`, `Mode`, `Refs`, `Depends`, `Done when`, `Contract Coverage`;
-Converge may only append a `Convergence` phase). Implement chooses the technical
-approach, repository paths, and testing mechanisms, and exclusively owns task
-completion checkboxes (`- [ ]` / `- [X]`). Workflow run continuation belongs to
-Engine checkpoints under `.sdd/workflows/runs/`, never to `tasks.md`.
+**Authority**: Upstream specifications (`sdd-specify`, `sdd-research`,
+`sdd-refactor`, `sdd-bug`, `sdd-converge` remediation specs) define what must be
+delivered or investigated. `sdd-tasks` is the **sole owner** of the task graph
+(`T###`, `Mode`, `Refs`, `Depends`, `Done when`, `Contract Coverage`;
+`sdd-converge` is strictly read-only and never edits `tasks.md`). `sdd-implement`
+chooses the technical approach, repository paths, and testing mechanisms, and
+exclusively owns task completion checkboxes (`- [ ]` / `- [X]`). Workflow run
+continuation belongs to Engine checkpoints under `.sdd/workflows/runs/`, never
+to `tasks.md`.
+
+**Supported task locations (never modify `.sdd/feature.json` for non-Feature work)**:
+- Feature delivery: `specs/<feature>/tasks.md`
+- Isolated experiment: `tests/explore/<EXP-###>-<slug>/tasks.md`
+- Standalone bug fix: `bugs/<BUG-or-batch-id>/tasks.md` (retaining `F-###` refs)
+- Refactor work package: `refactors/<REF-###>/<vN>/tasks.md`
 
 **Task types**:
-- `[RESEARCH]`: evidence needed to resolve a material question (optional)
-- `[BUILD]`: a requirement-level delivery or verification-enabling obligation
+- `[RESEARCH]`: real engineering experiment or empirical evidence task (only when needed)
+- `[BUILD]`: requirement, fix, refactor, remediation, or verification-enabling obligation
 - Legacy `[UAT]` tasks already in an existing `tasks.md` stay valid; new lists contain none.
+  Independent review and human UAT never create execution tasks.
   Each `UAT-*` is covered by Verification Coverage rows instead.
+- `UAT-###`, `F-###`, and Converge finding IDs belong in `Refs:`. `Depends:` holds
+  ONLY direct task-to-task `T###` prerequisites.
 
 **Format**:
 

@@ -42,6 +42,10 @@ def _help_text(argv0: str) -> str:
             Use the approved project-relative refactor work package
   --refactor-in-progress
             Require this revision's existing migration task plan (compatibility option)
+  --explore-dir PATH
+            Use an isolated experiment directory (tests/explore/<EXP-###>-<slug>)
+  --bug-package PATH
+            Use a project-relative bug package (bugs/<id>/bug-package.json)
   --help    Show this help message
 """
 
@@ -71,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     json_mode = False
     package = None
     refactor_in_progress = False
+    explore_dir = None
+    bug_package = None
     args = iter(argv if argv is not None else sys.argv[1:])
     for arg in args:
         if arg == "--json":
@@ -82,6 +88,16 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         elif arg == "--refactor-in-progress":
             refactor_in_progress = True
+        elif arg == "--explore-dir":
+            explore_dir = next(args, None)
+            if explore_dir is None:
+                print("ERROR: --explore-dir requires a path", file=sys.stderr)
+                return 1
+        elif arg == "--bug-package":
+            bug_package = next(args, None)
+            if bug_package is None:
+                print("ERROR: --bug-package requires a path", file=sys.stderr)
+                return 1
         elif arg in {"--help", "-h"}:
             sys.stdout.write(_help_text(sys.argv[0]))
             return 0
@@ -92,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     if refactor_in_progress and package is None:
         print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
         return 1
+    if sum(x is not None for x in (package, explore_dir, bug_package)) > 1:
+        print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
+        return 1
 
     if package is not None:
         from refactor_package import refactor_context
@@ -99,6 +118,24 @@ def main(argv: list[str] | None = None) -> int:
         repo_root = get_repo_root(script_file=Path(__file__))
         try:
             payload = refactor_context(repo_root, package, in_progress=refactor_in_progress)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+    elif explore_dir is not None:
+        from refactor_package import explore_context
+
+        repo_root = get_repo_root(script_file=Path(__file__))
+        try:
+            payload = explore_context(repo_root, explore_dir)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+    elif bug_package is not None:
+        from refactor_package import bug_context
+
+        repo_root = get_repo_root(script_file=Path(__file__))
+        try:
+            payload = bug_context(repo_root, bug_package)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
@@ -155,6 +192,14 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(_json_line(payload))
     elif package is not None:
         print(f"REFACTOR_PACKAGE: {payload['REFACTOR_PACKAGE']}")
+        print(f"TASKS: {payload['TASKS']}")
+        print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
+    elif explore_dir is not None:
+        print(f"EXPLORE_DIR: {payload['EXPLORE_DIR']}")
+        print(f"TASKS: {payload['TASKS']}")
+        print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
+    elif bug_package is not None:
+        print(f"BUG_PACKAGE: {payload['BUG_PACKAGE']}")
         print(f"TASKS: {payload['TASKS']}")
         print(f"TASKS_TEMPLATE: {tasks_template or 'not found'}")
     else:

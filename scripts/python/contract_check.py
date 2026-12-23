@@ -2819,6 +2819,357 @@ def check_accept_exit(
     return _result(violations, outcome=outcome)
 
 
+_TASK_LINE_RE = re.compile(
+    r"^\s*-\s*\[(?P<mark>[ xX])\]\s+(?P<id>T[0-9]{3,})"
+    r"(?:\s+\[US[1-9][0-9]*\])?"
+    r"\s+\[(?P<type>[A-Z]+)\]"
+    r"\s+(?P<desc>[^|]+?)"
+    r"(?:\s*\|\s*Mode:\s*(?P<mode>[A-Z]+))?"
+    r"\s*\|\s*Refs:\s*(?P<refs>[^|]+?)"
+    r"\s*\|\s*Depends:\s*(?P<depends>[^|]+?)"
+    r"\s*\|\s*Done\s+when:\s*(?P<done_when>.+?)\s*$"
+)
+_VALID_TASK_TYPES = frozenset({"BUILD", "RESEARCH", "UAT"})
+_VALID_RESEARCH_MODES = frozenset({"SYS", "SUB", "CMP", "MOD", "TECH"})
+
+
+def _split_csv_tokens(raw: str) -> list[str]:
+    stripped = raw.strip()
+    if not stripped or stripped.lower() == "none":
+        return []
+    return [tok.strip() for tok in re.split(r"[,;]+", stripped) if tok.strip()]
+
+
+def parse_tasks_markdown(text: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Parse checklist tasks from a ``tasks.md`` document."""
+    tasks: list[dict[str, Any]] = []
+    violations: list[dict[str, str]] = []
+    body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
+    fence = ""
+    for line_no, raw_line in enumerate(body_no_comments.splitlines(), start=1):
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", raw_line):
+                fence = ""
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", raw_line)
+        if opening:
+            fence = opening[1]
+            continue
+        if not re.match(r"^\s*-\s*\[[ xX]\]\s+T[0-9]+", raw_line):
+            continue
+        match = _TASK_LINE_RE.match(raw_line)
+        if not match:
+            violations.append(
+                _violation("INVALID_TASK_FORMAT", f"tasks.md:{line_no}", f"Malformed task checklist line: {raw_line.strip()!r}.")
+            )
+            continue
+        tasks.append(
+            {
+                "task_id": match["id"],
+                "checked": match["mark"].lower() == "x",
+                "task_type": match["type"],
+                "description": match["desc"].strip(),
+                "mode": match["mode"],
+                "refs": _split_csv_tokens(match["refs"]),
+                "depends": _split_csv_tokens(match["depends"]),
+                "done_when": match["done_when"].strip(),
+                "line_no": line_no,
+            }
+        )
+    return tasks, violations
+
+
+def check_tasks(
+    project_root: Path,
+    tasks_path: str,
+    *,
+    mode: str = "graph",
+    assigned_tasks: list[str] | None = None,
+    excluded_tasks: list[str] | None = None,
+    completed_tasks: list[str] | None = None,
+    work_kind: str | None = None,
+    explore_dir: str | None = None,
+    product_version: str | None = None,
+    evidence_records: list[Any] | None = None,
+    test_reports: list[Any] | None = None,
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    written_paths: list[str] | None = None,
+    allow_legacy_uat: bool = True,
+) -> dict[str, Any]:
+    """Validate task DAG integrity, deduplication, explicit assignment, and completion evidence."""
+    violations: list[dict[str, str]] = []
+    if mode not in {"graph", "assignment", "completion"}:
+        raise ContractIOError(f"Unsupported check-tasks mode {mode!r}.")
+    try:
+        rel = validate_rel_path(tasks_path)
+        file_path = checked_regular_file(project_root, rel)
+        text = file_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, ContractIOError) as exc:
+        violations.append(_violation("MISSING_TASKS_FILE", str(tasks_path), str(exc)))
+        return _result(violations, mode=mode)
+
+    parsed, parse_violations = parse_tasks_markdown(text)
+    violations.extend(parse_violations)
+    if not parsed:
+        violations.append(_violation("EMPTY_TASKS_FILE", rel, "tasks.md defines no valid checklist tasks."))
+        return _result(violations, mode=mode)
+
+    by_id: dict[str, dict[str, Any]] = {}
+    seen_gaps: dict[tuple[str, frozenset[str], str], str] = {}
+    for task in parsed:
+        tid = task["task_id"]
+        loc = f"{rel}:{task['line_no']}"
+        if tid in by_id:
+            violations.append(_violation("DUPLICATE_ID", loc, f"Duplicate task ID {tid!r}."))
+            continue
+        by_id[tid] = task
+        ttype = task["task_type"]
+        if ttype not in _VALID_TASK_TYPES:
+            violations.append(_violation("INVALID_TASK_TYPE", loc, f"Unknown task type {ttype!r} on {tid!r}."))
+        elif ttype == "UAT" and not allow_legacy_uat:
+            violations.append(_violation("FORBIDDEN_UAT_TASK", loc, f"New task graphs must not contain [UAT] task {tid!r}."))
+        if ttype == "RESEARCH" and task["mode"] not in _VALID_RESEARCH_MODES:
+            violations.append(_violation("INVALID_RESEARCH_MODE", loc, f"RESEARCH task {tid!r} requires Mode in {sorted(_VALID_RESEARCH_MODES)}."))
+        if ttype != "RESEARCH" and task["mode"] is not None:
+            violations.append(_violation("INVALID_TASK_FORMAT", loc, f"Only RESEARCH tasks may declare Mode (found on {tid!r})."))
+        if not task["refs"]:
+            violations.append(_violation("MISSING_TASK_REFS", loc, f"Task {tid!r} must declare at least one Ref."))
+        norm_done = " ".join(task["done_when"].lower().split())
+        gap_key = (ttype, frozenset(task["refs"]), norm_done)
+        if not task["checked"]:
+            prior_id = seen_gaps.get(gap_key)
+            if prior_id is not None:
+                violations.append(
+                    _violation("DUPLICATE_TASK_GAP", loc, f"Task {tid!r} duplicates active task {prior_id!r} with identical type, refs, and Done when.")
+                )
+            else:
+                seen_gaps[gap_key] = tid
+
+    # Validate Depends strictly contains existing T### IDs (never UAT/F/finding refs) and DAG is acyclic.
+    for tid, task in by_id.items():
+        loc = f"{rel}:{task['line_no']}"
+        for dep in task["depends"]:
+            if not TASK_RE.fullmatch(dep):
+                violations.append(
+                    _violation("INVALID_TASK_DEPENDENCY", loc, f"Task {tid!r} Depends entry {dep!r} is not a task ID (put UAT-###/F-###/finding IDs in Refs).")
+                )
+            elif dep == tid:
+                violations.append(_violation("TASK_DEPENDENCY_CYCLE", loc, f"Task {tid!r} cannot depend on itself."))
+            elif dep not in by_id:
+                violations.append(_violation("DANGLING_REFERENCE", loc, f"Task {tid!r} depends on missing task {dep!r}."))
+            elif task["task_type"] == "RESEARCH" and by_id[dep]["task_type"] == "BUILD":
+                violations.append(
+                    _violation("INVALID_TASK_DEPENDENCY", loc, f"RESEARCH task {tid!r} cannot depend on BUILD task {dep!r}.")
+                )
+
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def _cycle(node: str) -> bool:
+        if node in visiting:
+            return True
+        if node in visited:
+            return False
+        visiting.add(node)
+        for dep in by_id[node]["depends"]:
+            if dep in by_id and _cycle(dep):
+                return True
+        visiting.remove(node)
+        visited.add(node)
+        return False
+
+    for tid in by_id:
+        if _cycle(tid):
+            violations.append(_violation("TASK_DEPENDENCY_CYCLE", rel, f"Dependency cycle detected involving task {tid!r}."))
+            break
+
+    excluded_set = set(excluded_tasks or ())
+    if mode in {"assignment", "completion"}:
+        if not isinstance(assigned_tasks, list) or not assigned_tasks or not all(isinstance(t, str) and t.strip() for t in assigned_tasks):
+            violations.append(
+                _violation("EMPTY_TASK_SELECTION", "assigned_tasks", "Explicit non-empty assigned_tasks is required; empty selection never defaults to all tasks.")
+            )
+            assigned_list: list[str] = []
+        else:
+            assigned_list = list(assigned_tasks)
+        assigned_set = set(assigned_list)
+        if len(assigned_set) != len(assigned_list):
+            violations.append(_violation("DUPLICATE_ID", "assigned_tasks", "assigned_tasks contains duplicate task IDs."))
+        for tid in assigned_list:
+            if tid not in by_id:
+                violations.append(_violation("DANGLING_REFERENCE", "assigned_tasks", f"Assigned task {tid!r} does not exist in {rel}."))
+            elif tid in excluded_set:
+                violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "assigned_tasks", f"Assigned task {tid!r} is explicitly excluded."))
+        if mode == "assignment":
+            seen_assigned: set[str] = set()
+            for tid in assigned_list:
+                if tid in by_id:
+                    for dep in by_id[tid]["depends"]:
+                        if dep in by_id and not by_id[dep]["checked"] and dep not in seen_assigned:
+                            violations.append(
+                                _violation("UNSATISFIED_TASK_DEPENDENCY", f"assigned_tasks.{tid}", f"Task {tid!r} depends on incomplete unassigned/later task {dep!r}.")
+                            )
+                seen_assigned.add(tid)
+
+    if mode == "completion":
+        assigned_set = set(assigned_tasks or ())
+        completed_list = list(completed_tasks or ())
+        if not completed_list:
+            violations.append(_violation("MISSING_COMPLETED_TASKS", "completed_tasks", "completed_tasks must list the completed assigned task IDs."))
+        valid_ev: dict[str, dict[str, Any]] = {}
+        for idx, raw_ev in enumerate(evidence_records or ()):
+            ev_data = raw_ev
+            if isinstance(raw_ev, str):
+                try:
+                    ev_data = load_strict_json(checked_cli_file(project_root, raw_ev))
+                except (OSError, ValueError, ContractIOError) as exc:
+                    violations.append(_violation("INVALID_EVIDENCE_SCHEMA", f"evidence_records[{idx}]", str(exc)))
+                    continue
+            ev_res = check_evidence(
+                project_root,
+                ev_data,
+                product_version=product_version,
+                contract_id=contract_id,
+                contract_revision=contract_revision,
+                verify_files=True,
+            )
+            if not ev_res["valid"]:
+                for v in ev_res["violations"]:
+                    violations.append(_violation(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"]))
+            elif isinstance(ev_data, dict):
+                if ev_data.get("execution_status") == "FAILED":
+                    violations.append(
+                        _violation("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {ev_data.get('evidence_id')!r} failed.")
+                    )
+                else:
+                    valid_ev[ev_data["evidence_id"]] = ev_data
+        report_results = _load_test_reports(project_root, test_reports, product_version, contract_revision, violations)
+        for test_id, statuses in report_results.items():
+            if "FAILED" in statuses:
+                violations.append(
+                    _violation("CONFLICTING_VERIFICATION_RESULTS" if "PASSED" in statuses else "REQUIRED_VERIFICATION_FAILED", "test_reports", f"Test {test_id!r} failed on the target build.")
+                )
+        for tid in completed_list:
+            if tid not in assigned_set:
+                violations.append(_violation("UNASSIGNED_TASK_COMPLETED", f"completed_tasks.{tid}", f"Cannot complete unassigned task {tid!r}."))
+                continue
+            if tid not in by_id:
+                violations.append(_violation("DANGLING_REFERENCE", f"completed_tasks.{tid}", f"Completed task {tid!r} does not exist in {rel}."))
+                continue
+            task = by_id[tid]
+            if not task["checked"]:
+                violations.append(_violation("TASK_NOT_CHECKED", f"completed_tasks.{tid}", f"Task {tid!r} is not checked [X] in {rel}."))
+            for dep in task["depends"]:
+                if dep in by_id and not by_id[dep]["checked"]:
+                    violations.append(
+                        _violation("UNSATISFIED_TASK_DEPENDENCY", f"completed_tasks.{tid}", f"Task {tid!r} cannot be completed before dependency {dep!r}.")
+                    )
+            if not valid_ev and not report_results:
+                violations.append(
+                    _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"Task {tid!r} completion lacks matching verified evidence or test_reports.")
+                )
+            elif valid_ev:
+                covered = any(
+                    tid in (ev.get("subject", {}).get("target_refs") or [])
+                    or bool(set(task["refs"]) & set(ev.get("subject", {}).get("target_refs") or []))
+                    for ev in valid_ev.values()
+                )
+                if not covered and not report_results:
+                    violations.append(
+                        _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"No verified evidence record matches task {tid!r} or its refs.")
+                    )
+
+        if work_kind == "EXPERIMENT" or explore_dir:
+            if not isinstance(explore_dir, str) or not re.fullmatch(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+", explore_dir.rstrip("/")):
+                violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", "explore_dir", "EXPERIMENT tasks require explore_dir matching tests/explore/<EXP-###>-<slug>."))
+            else:
+                prefix = explore_dir.rstrip("/") + "/"
+                for wpath in written_paths or ():
+                    try:
+                        norm_w = validate_rel_path(wpath)
+                    except ContractIOError as exc:
+                        violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", str(wpath), str(exc)))
+                        continue
+                    if not norm_w.startswith(prefix):
+                        violations.append(
+                            _violation("EXPERIMENT_ISOLATION_VIOLATION", norm_w, f"Experiment write {norm_w!r} escapes isolated directory {prefix!r}.")
+                        )
+                for ev in valid_ev.values():
+                    ta = ev.get("test_asset")
+                    if isinstance(ta, dict):
+                        if ta.get("ci_discovery") != "excluded":
+                            violations.append(_violation("EXPERIMENT_NOT_EXCLUDED_FROM_CI", ev["evidence_id"], "Experiment asset must keep ci_discovery='excluded'."))
+                        if ta.get("reverse_imports"):
+                            violations.append(_violation("EXPERIMENT_REVERSE_DEPENDENCY", ev["evidence_id"], "Experiment asset must have empty reverse_imports."))
+
+    return _result(
+        violations,
+        mode=mode,
+        tasks_checked=len(by_id),
+        checked_tasks=sorted(tid for tid, t in by_id.items() if t["checked"]),
+    )
+
+
+def check_experiment_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify an isolated Explore experiment archive stays isolated and excluded from routine CI."""
+    violations: list[dict[str, str]] = []
+    explore_dir = _load_text_input(inputs, "explore_dir", "SDD_EXPLORE_DIR").strip().rstrip("/")
+    written_paths = _load_json_input(inputs, "written_paths", "SDD_EXPLORE_WRITTEN_PATHS", list, violations, optional=True) or []
+    evidence_paths = _load_json_input(inputs, "evidence_paths", "SDD_EXPLORE_EVIDENCE_PATHS", list, violations, optional=True) or []
+    require_demo = bool((inputs or {}).get("require_runnable_demo", False))
+    if not re.fullmatch(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+", explore_dir):
+        violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", "explore_dir", f"Invalid explore_dir: {explore_dir!r}."))
+        return _result(violations)
+    prefix = explore_dir + "/"
+    for wpath in written_paths:
+        try:
+            norm = validate_rel_path(wpath)
+        except ContractIOError as exc:
+            violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", str(wpath), str(exc)))
+            continue
+        if not norm.startswith(prefix):
+            violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", norm, f"Experiment write {norm!r} escapes {prefix!r}."))
+    for epath in evidence_paths:
+        try:
+            ev = load_strict_json(checked_cli_file(project_root, epath))
+        except (OSError, ValueError, ContractIOError) as exc:
+            violations.append(_violation("INVALID_EVIDENCE_SCHEMA", str(epath), str(exc)))
+            continue
+        res = check_evidence(project_root, ev, require_runnable_demo=require_demo, check_promotion=True, verify_files=True)
+        violations.extend(res["violations"])
+    return _result(violations, explore_dir=explore_dir)
+
+
+def check_refactor_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify refactor closeout carries both passing baselines for the target build."""
+    violations: list[dict[str, str]] = []
+    closeout = _load_json_input(inputs, "closeout", "SDD_REFACTOR_CLOSEOUT", dict, violations)
+    closeout_evidence = _load_json_input(inputs, "closeout_evidence", "SDD_REFACTOR_CLOSEOUT_EVIDENCE", list, violations)
+    if violations or closeout is None or closeout_evidence is None:
+        return _result(violations)
+    outcome = closeout.get("outcome")
+    if outcome == "ALREADY_SATISFIED":
+        return _result(violations, outcome=outcome)
+    if outcome not in {"REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
+        violations.append(_violation("INCOMPLETE_REFACTOR_EVIDENCE", "closeout.outcome", f"Unexpected refactor closeout outcome {outcome!r}."))
+        return _result(violations)
+    state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
+    if state_data is None:
+        return _result(violations)
+    state_res = check_state(project_root, state_data, verify_files=True)
+    violations.extend(state_res["violations"])
+    return _result(violations, outcome=outcome)
+
+
 def check_deliver_exit(
     project_root: Path,
     *,
@@ -3163,15 +3514,18 @@ def check_traceability(
             violations.append(_violation("DUPLICATE_ID", f"tasks.{tid}", f"Duplicate task_id {tid!r}."))
             continue
         global_ids.add(tid)
-        cid = task.get("contract_id", "")
-        rev = task.get("contract_revision", "")
-        valid_ids = known_ids_by_key.get((cid, rev))
-        if valid_ids is None:
-            violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}", f"Task {tid!r} references missing contract ({cid}, {rev})."))
-        else:
-            for ref in [*(task.get("refs") or []), *(task.get("uat_refs") or [])]:
-                if ref not in valid_ids:
-                    violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}.refs", f"Task {tid!r} references unknown ID {ref!r} in ({cid}, {rev})."))
+        cid = task.get("contract_id") or ""
+        rev = task.get("contract_revision") or ""
+        if cid or rev:
+            valid_ids = known_ids_by_key.get((cid, rev))
+            if valid_ids is None:
+                violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}", f"Task {tid!r} references missing contract ({cid}, {rev})."))
+            else:
+                for ref in [*(task.get("refs") or []), *(task.get("uat_refs") or [])]:
+                    if ref not in valid_ids:
+                        violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}.refs", f"Task {tid!r} references unknown ID {ref!r} in ({cid}, {rev})."))
+        elif not (task.get("experiment_id") or task.get("bug_id") or task.get("refactor_id")):
+            violations.append(_violation("DANGLING_REFERENCE", f"tasks.{tid}", f"Task {tid!r} must bind a contract or non-Feature context (experiment_id, bug_id, or refactor_id)."))
         deps = list(task.get("depends") or [])
         if tid in deps:
             violations.append(_violation("TASK_DEPENDENCY_CYCLE", f"tasks.{tid}.depends", f"Task {tid!r} cannot depend on itself."))
@@ -3416,6 +3770,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_accept_exit = subparsers.add_parser("check-accept-exit", help="Read-only Accept closeout check bound to real human gate choices, build, contract, and state.")
     add_common(p_accept_exit)
 
+    p_tasks = subparsers.add_parser("check-tasks", help="Validate task DAG integrity, deduplication, explicit assignment, and completion evidence.")
+    add_common(p_tasks)
+    p_tasks.add_argument("--tasks", required=True, help="Project-relative tasks.md path")
+    p_tasks.add_argument("--mode", default="graph", choices=["graph", "assignment", "completion"])
+    p_tasks.add_argument("--assign", action="append", default=[], help="Explicit assigned task ID (repeatable)")
+    p_tasks.add_argument("--exclude", action="append", default=[], help="Explicit excluded task ID (repeatable)")
+    p_tasks.add_argument("--completed", action="append", default=[], help="Completed task ID (repeatable)")
+    p_tasks.add_argument("--work-kind")
+    p_tasks.add_argument("--explore-dir")
+    p_tasks.add_argument("--product-version")
+    p_tasks.add_argument("--contract-id")
+    p_tasks.add_argument("--contract-revision")
+    p_tasks.add_argument("--evidence", action="append", default=[], help="Evidence JSON path (repeatable)")
+    p_tasks.add_argument("--written-path", action="append", default=[], help="Written file path for isolation check (repeatable)")
+    p_tasks.add_argument("--disallow-uat-tasks", action="store_true")
+
     p_trace = subparsers.add_parser("check-traceability", help="Validate cross-version IDs, approvals, and traceability.")
     add_common(p_trace)
     p_trace.add_argument("--bundle", required=True, help="Traceability bundle JSON path")
@@ -3523,6 +3893,23 @@ def main(argv: list[str] | None = None) -> int:
             payload = check_accept_repair_exit(root)
         elif args.command == "check-accept-exit":
             payload = check_accept_exit(root)
+        elif args.command == "check-tasks":
+            payload = check_tasks(
+                root,
+                args.tasks,
+                mode=args.mode,
+                assigned_tasks=list(args.assign) if args.assign else None,
+                excluded_tasks=list(args.exclude),
+                completed_tasks=list(args.completed),
+                work_kind=args.work_kind,
+                explore_dir=args.explore_dir,
+                product_version=args.product_version,
+                contract_id=args.contract_id,
+                contract_revision=args.contract_revision,
+                evidence_records=list(args.evidence),
+                written_paths=list(args.written_path),
+                allow_legacy_uat=not args.disallow_uat_tasks,
+            )
         elif args.command == "check-traceability":
             bundle_data = load_strict_json(checked_cli_file(root, args.bundle))
             payload = check_traceability(root, bundle_data, verify_digests=not args.no_verify_digests)

@@ -16,8 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 Perform an **independent, strictly read-only convergence review** against the
 applicable authority:
 
-- a Feature contract (`spec.md`, applicable `prototype.html`, read-only
-  `uat.md`, and `tasks.md`),
+- a Feature contract (frozen `spec.md`, `prototype.html`, and `uat.md`, plus `tasks.md`),
 - a Refactor work package (`--refactor-package <refactors/REF-###/vN/work-package.json>`),
 - a Bug repair package (`--bug-package <bugs/<id>/bug-package.json>` or
   Feature-scoped `bug-package.json`), OR
@@ -43,6 +42,7 @@ editor or code writer.**
 - modify `.sdd/feature.json`, `.sdd/memory/constitution.md`, or `.sdd/memory/domain.md`;
 - modify, create, or delete application source code, tests, or dependencies;
 - toggle task checkboxes or record human acceptance signoffs;
+- rewrite the UAT baseline (Never rewrite the UAT baseline in Converge);
 - invoke another Skill, start/advance a workflow run, or emit routing fields
   (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`).
 
@@ -80,8 +80,9 @@ Run `{SCRIPT}` once from repo root (with the matching context flag if non-Featur
 and parse the JSON paths. Load only the minimal required context:
 
 - Feature mode: `spec.md`, applicable `prototype.html` (`REQUIRED` or legacy),
-  read-only `uat.md`, `tasks.md`. Under justified `NOT_APPLICABLE`, skip HTML
-  and anchor checks while preserving full FR/SC/UAT coverage.
+  read-only `uat.md`, `tasks.md`. Under justified `NOT_APPLICABLE` (non-UI
+  prototype refs marked `N/A`), skip HTML and anchor checks while preserving
+  full FR/SC/UAT coverage.
 - Non-Feature modes: the returned package/dir context, `TASKS`, `AUTHORIZATION`,
   `BASELINES`, and `CONTRACTS` (0/1/N).
 - Automated test assets and native results of the project's standard test entry
@@ -97,17 +98,17 @@ return `BLOCKED` without altering files.
 ### 2. Build the Intent Inventory & Verification Map
 
 - **Intent inventory**: one stable key per applicable `FR-###`, `SC-###`,
-  acceptance scenario, prototype anchor, `UAT-###`, `F-###` finding, refactor
-  target/baseline, Constitution MUST principle, and ratified `SYS/SUB/CMP`
-  boundary.
+  acceptance scenario, prototype anchor, UAT outcome (`UAT-###`), `F-###` finding,
+  refactor target/baseline, Constitution MUST principle, and ratified
+  `SYS/SUB/CMP` boundary.
 - **Existing task map**: include **every** existing task regardless of checkbox
   state or prior Convergence phase — **completion claims are not evidence**.
   Record task ID, type, status, exact `Refs`, `Depends`, and observable `Done when`.
 - **Verification map**: for every objective condition, resolve its
   `## Verification Coverage` row, required layer (`UNIT`, `INTEGRATION`,
   `DELIVERABLE`), responsible `[BUILD]`, concrete test cases, and actual
-  results on the current build. Reuse results that are still valid; never
-  rewrite the UAT baseline.
+  results on the current build. Reuse results that are still valid per
+  Constitution's build-bound reuse rule; never rewrite the UAT baseline.
 
 ### 3. Audit Current Code, Evidence & Boundaries
 
@@ -121,8 +122,8 @@ Produce a finding only where a real gap exists. Classify every finding by
 - **`unrequested`**: unrequested addition outside authorized scope (surface
   for review/justification; Converge never deletes code).
 
-Audit layered verification compliance even when a task is checked `[X]` or an
-earlier build passed:
+Treat each of the following as remaining work even when the task checkbox is
+checked or an earlier build passed:
 
 - an objective condition with no test case at its required layer;
 - a missing assertion on a collaboration boundary, business result, related

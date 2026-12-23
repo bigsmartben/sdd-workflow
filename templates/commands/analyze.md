@@ -22,6 +22,15 @@ has successfully produced a complete `tasks.md`.
 
 **STRICTLY READ-ONLY**: Do **not** modify any files. Output a structured analysis report. Offer an optional remediation plan (user must explicitly approve before any follow-up editing commands would be invoked manually).
 
+Supports Feature contracts as well as non-Feature contexts via
+`--refactor-package <path>`, `--explore-dir <tests/explore/EXP-###-slug>`, or
+`--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}`. Non-Feature
+checks never touch `.sdd/feature.json` and enforce strict `Refs` vs `Depends`
+separation (`UAT-###`/`F-###`/findings belong in `Refs:`, never `Depends:`),
+sole `sdd-tasks` graph ownership (no `sdd-converge` writes), zero new `[UAT]`
+tasks, and experiment isolation (`tests/explore/`, `ci_discovery: excluded`,
+zero reverse imports).
+
 **Constitution Authority**: The project constitution (`.sdd/memory/constitution.md`)
 is **non-negotiable** within this analysis scope. Constitution conflicts are
 automatically CRITICAL and require adjustment at the owner phase: Specify for

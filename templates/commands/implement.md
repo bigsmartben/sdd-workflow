@@ -13,32 +13,45 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Select the invocation scope from `$ARGUMENTS` before executing any task:
 
-- If no task, phase, or work-package scope is provided, select every unchecked
-  task.
-- If the user limits the run, select only the named task IDs, phase, or work
-  packages. Preserve this original selection across runs; never store runtime
-  session-recovery pointers in `tasks.md`. Announce and
-  include only its necessary transitive `[RESEARCH]` prerequisites, including
-  incremental additions. Never override explicit exclusions or permissions.
-  Within this expansion never auto-select a BUILD or UAT (including a legacy
-  `[UAT]` task). An incomplete
-  excluded prerequisite blocks its dependents, as does any unfinished
-  BUILD or UAT outside the original selection.
+- **Explicit non-empty task selection is REQUIRED.** Empty task selection
+  never defaults to selecting all unchecked tasks. If `$ARGUMENTS` does not
+  specify explicit task IDs (`assigned_tasks`), stop immediately and return
+  `BLOCKED` with `EMPTY_TASK_SELECTION` without editing any file.
+- Execute ONLY the explicitly assigned task IDs (`assigned_tasks`), respecting
+  any `excluded_tasks`. Preserve this original selection across runs; never
+  store runtime session-recovery pointers in `tasks.md`. Announce and include
+  only necessary transitive `[RESEARCH]` prerequisites when explicitly
+  assigned. Never override explicit exclusions or permissions. Never
+  auto-select a BUILD or UAT (including a legacy `[UAT]` task). An incomplete
+  excluded prerequisite blocks its dependents, as does any unfinished BUILD or
+  UAT outside the original selection.
 - A selected BUILD carries its own verification: the covering automated tests,
   and the Verification Coverage rows it is responsible for, are part of that
-  BUILD. A legacy `[UAT]` task is executed only when the user includes it or
-  requests the mapped acceptance scenarios.
+  BUILD. A legacy `[UAT]` task is executed only when explicitly assigned.
 - Leave out-of-scope tasks and their UAT entries unchanged.
 
-## Approved Refactor Work Package
+## Non-Feature Work Package Profiles
 
-When the input includes an explicit `--refactor-package`, pass its project-relative
-value to `{SCRIPT}` as a separate quoted argument. Use the validated `TASKS`,
-`AUTHORIZATION`, `BASELINES`, and `CONTRACTS` instead of resolving a Feature.
-On validation failure, report `BLOCKED` before editing. Use recorded baseline
-checks in place of Feature-specific checks where no contract applies.
+Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
 
-For each authorized write to a path in either baseline's
+- **`--refactor-package <refactors/REF-###/vN/work-package.json>`**: Use the
+  validated `TASKS`, `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` (0/1/N)
+  instead of resolving a Feature. Never touch `.sdd/feature.json`.
+- **`--explore-dir <tests/explore/EXP-###-slug>`**: Execute assigned
+  experiment tasks **strictly inside `tests/explore/<EXP-###>-<slug>/`**.
+  Use isolated dependencies and safe desensitized samples. NEVER modify
+  product code, production config, formal contracts, or routine CI suites;
+  keep `ci_discovery: excluded` and zero reverse imports. Never touch
+  `.sdd/feature.json`.
+- **`--bug-package <bugs/<id>/bug-package.json>`** (or Feature-scoped
+  `bug-package.json`): Validate the human `FIX_AUTHORIZATION`, `F-###` scope,
+  target `product_version`, and optional 0/1 approved contract. Execute only
+  the assigned corrective tasks with automated before/after regression tests
+  that fail on the earlier build and pass on the fixed build from the standard
+  test entry without an Agent. Never fabricate a Feature contract or touch
+  `.sdd/feature.json`.
+
+For each authorized refactor write to a path in either baseline's
 `version_binding.source_digests`, confirm the expected live digest immediately
 before writing. Once the write succeeds, verify the result and persist it before
 returning control to the Harness. Maintain `migration-writes.json` beside the

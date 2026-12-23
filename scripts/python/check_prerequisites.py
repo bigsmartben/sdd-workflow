@@ -52,6 +52,8 @@ OPTIONS:
                       Use the approved project-relative refactor work package
   --refactor-in-progress
                       Require this revision's existing migration task plan (compatibility option)
+  --explore-dir PATH  Use an isolated experiment directory (tests/explore/<EXP-###>-<slug>)
+  --bug-package PATH  Use a project-relative bug package (bugs/<id>/bug-package.json)
   --help, -h          Show this help message
 
 EXAMPLES:
@@ -78,6 +80,8 @@ class Args:
     template_name: str | None = None
     refactor_package: str | None = None
     refactor_in_progress: bool = False
+    explore_dir: str | None = None
+    bug_package: str | None = None
 
 
 def _parse_args(argv: list[str]) -> Args:
@@ -90,6 +94,8 @@ def _parse_args(argv: list[str]) -> Args:
     template_name = None
     refactor_package = None
     refactor_in_progress = False
+    explore_dir = None
+    bug_package = None
 
     index = 0
     while index < len(argv):
@@ -123,6 +129,18 @@ def _parse_args(argv: list[str]) -> Args:
             refactor_package = argv[index]
         elif arg == "--refactor-in-progress":
             refactor_in_progress = True
+        elif arg == "--explore-dir":
+            index += 1
+            if index >= len(argv):
+                print("ERROR: --explore-dir requires a path", file=sys.stderr)
+                raise SystemExit(1)
+            explore_dir = argv[index]
+        elif arg == "--bug-package":
+            index += 1
+            if index >= len(argv):
+                print("ERROR: --bug-package requires a path", file=sys.stderr)
+                raise SystemExit(1)
+            bug_package = argv[index]
         elif arg in {"--help", "-h"}:
             sys.stdout.write(HELP_TEXT)
             raise SystemExit(0)
@@ -144,6 +162,8 @@ def _parse_args(argv: list[str]) -> Args:
         template_name=template_name,
         refactor_package=refactor_package,
         refactor_in_progress=refactor_in_progress,
+        explore_dir=explore_dir,
+        bug_package=bug_package,
     )
 
 
@@ -224,16 +244,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.refactor_in_progress and args.refactor_package is None:
         print("ERROR: --refactor-in-progress requires --refactor-package", file=sys.stderr)
         return 1
+    if sum(x is not None for x in (args.refactor_package, args.explore_dir, args.bug_package)) > 1:
+        print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
+        return 1
 
-    if args.refactor_package is not None:
-        from refactor_package import refactor_context
+    if args.refactor_package is not None or args.explore_dir is not None or args.bug_package is not None:
+        from refactor_package import bug_context, explore_context, refactor_context
 
         root = get_repo_root(script_file=Path(__file__))
         try:
-            payload = refactor_context(
-                root, args.refactor_package, require_tasks=args.require_tasks,
-                in_progress=args.refactor_in_progress,
-            )
+            if args.refactor_package is not None:
+                payload = refactor_context(
+                    root, args.refactor_package, require_tasks=args.require_tasks,
+                    in_progress=args.refactor_in_progress,
+                )
+            elif args.explore_dir is not None:
+                payload = explore_context(root, args.explore_dir, require_tasks=args.require_tasks)
+            else:
+                payload = bug_context(root, args.bug_package, require_tasks=args.require_tasks)
             if not args.include_tasks:
                 payload["AVAILABLE_DOCS"] = []
             if args.template_name:
@@ -247,7 +275,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.json_mode:
             sys.stdout.write(_json_line(payload))
         else:
-            print(f"REFACTOR_PACKAGE: {payload['REFACTOR_PACKAGE']}")
+            for key in ("REFACTOR_PACKAGE", "EXPLORE_DIR", "BUG_PACKAGE"):
+                if key in payload:
+                    print(f"{key}: {payload[key]}")
             print(f"TASKS: {payload['TASKS']}")
         return 0
 
