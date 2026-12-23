@@ -88,6 +88,9 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("commands/")} == {
         f"commands/{name.removeprefix('sdd-')}.md" for name in SKILLS
+    } | {
+        f"commands/implement/guides/{guide}.md"
+        for guide in ("bugfix", "demo", "feature", "refactor", "research")
     }
     assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
         "skills/sdd-init/SKILL.md", "skills/sdd-init/guard.py", "skills/sdd-init/verify.py",
@@ -170,6 +173,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == SKILLS | {
         "sdd-workflow",
     }
+    for guide in ("bugfix", "demo", "feature", "refactor", "research"):
+        assert (project / ".sdd" / "skills" / "sdd-implement" / "guides" / f"{guide}.md").is_file()
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
     start = engine("workflow", "run", "sdd", "--input", "goal=Verify a local delivery")
@@ -227,7 +232,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
     complete_req("sdd-tasks", "--output-file", str(evidence), "--evidence", evidence.name,
                  "--result", '{"outcome":"TASKS_READY"}')
     assign_res = {
@@ -253,7 +258,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     approved = engine("workflow", "resume", run_id, "--gate-response", f"{gate_id}=approve")
     assert next_action()["request"] == approved["request"]
     assert 'Recorded decision: "approve"' in approved["request"]["args"]
-    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_file.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
     evd_json_rel = "specs/001-wrong-char-retry/v1/EVD-999.json"
     (project / evd_json_rel).write_text(json.dumps({
         "schema_version": "1.0",

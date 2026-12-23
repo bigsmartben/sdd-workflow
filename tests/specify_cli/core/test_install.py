@@ -76,6 +76,16 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-tasks",
         "sdd-workflow",
     ]
+    assert sorted(
+        p.relative_to(specify / "skills" / "sdd-implement").as_posix()
+        for p in (specify / "skills" / "sdd-implement" / "guides").glob("*.md")
+    ) == [
+        "guides/bugfix.md",
+        "guides/demo.md",
+        "guides/feature.md",
+        "guides/refactor.md",
+        "guides/research.md",
+    ]
     assert (specify / "templates" / "agents-template.md").is_file()
     assert (specify / "templates" / "refactor-template.md").is_file()
     for research_template in (
@@ -675,3 +685,64 @@ def test_plan_is_deterministic() -> None:
 
     assert first == second
     assert len({item.rel for item in first}) == len(first)
+
+
+def test_implement_guides_upgrade_status_uninstall_and_fail_closed(tmp_path: Path) -> None:
+    from specify_cli.core.install import CoreAssets, locate_core_assets
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    _install(proj)
+    guide_rels = [
+        f".sdd/skills/sdd-implement/guides/{g}.md"
+        for g in ("bugfix", "demo", "feature", "refactor", "research")
+    ]
+    for rel in guide_rels:
+        assert (proj / rel).is_file(), rel
+
+    # Simulate pre-#82 install (missing guides) with user business assets preserved.
+    shutil.rmtree(proj / ".sdd/skills/sdd-implement/guides")
+    status_missing = core_status(proj)
+    assert sorted(status_missing.missing) == guide_rels
+    user_tasks = proj / "specs/001-demo/tasks.md"
+    user_tasks.parent.mkdir(parents=True)
+    user_tasks.write_text("- [ ] T001 [BUILD] Legacy task | Refs: FR-001 | Depends: none | Done when: ok\n", encoding="utf-8")
+
+    # In-place upgrade restores all 5 guides without touching user assets.
+    refreshed = _install(proj)
+    for rel in guide_rels:
+        assert rel in refreshed.written, rel
+        assert (proj / rel).is_file(), rel
+    assert "Legacy task" in user_tasks.read_text(encoding="utf-8")
+
+    # Modifying one guide is detected by status and preserved on reinstall/uninstall.
+    feature_guide = proj / ".sdd/skills/sdd-implement/guides/feature.md"
+    feature_guide.write_text("custom feature guide", encoding="utf-8")
+    assert core_status(proj).modified == [".sdd/skills/sdd-implement/guides/feature.md"]
+    uninst = core_uninstall(proj)
+    assert ".sdd/skills/sdd-implement/guides/feature.md" in uninst.preserved
+    assert feature_guide.read_text(encoding="utf-8") == "custom feature guide"
+    assert not (proj / ".sdd/skills/sdd-implement/guides/bugfix.md").exists()
+
+    # Forced uninstall on a fresh install removes modified guide and prunes empty guides/ directory.
+    proj_force = tmp_path / "proj_force"
+    proj_force.mkdir()
+    _install(proj_force)
+    (proj_force / ".sdd/skills/sdd-implement/guides/feature.md").write_text("custom feature guide", encoding="utf-8")
+    core_uninstall(proj_force, force=True)
+    assert not (proj_force / ".sdd/skills/sdd-implement/guides").exists()
+
+    # Missing required guide fails closed at plan_core_files.
+    base_assets = locate_core_assets()
+    broken_cmds = tmp_path / "broken_cmds"
+    shutil.copytree(base_assets.commands, broken_cmds)
+    (broken_cmds / "implement/guides/demo.md").unlink()
+    broken_assets = CoreAssets(
+        commands=broken_cmds,
+        templates=base_assets.templates,
+        scripts=base_assets.scripts,
+        workflows=base_assets.workflows,
+        contracts=base_assets.contracts,
+    )
+    with pytest.raises(CoreInstallError, match="missing required guide.*guides/demo.md"):
+        plan_core_files(assets=broken_assets, version="1.0.0")

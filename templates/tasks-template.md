@@ -27,9 +27,12 @@ to `tasks.md`.
 - Standalone bug fix: `bugs/<BUG-or-batch-id>/tasks.md` (retaining `F-###` refs)
 - Refactor work package: `refactors/<REF-###>/<vN>/tasks.md`
 
-**Task types**:
-- `[RESEARCH]`: real engineering experiment or empirical evidence task (only when needed)
-- `[BUILD]`: requirement, fix, refactor, remediation, or verification-enabling obligation
+**Task types** (five active types; `[BUILD]` is retired and never defaulted to `[FEATURE]`):
+- `[FEATURE]`: product capability delivery bound to requirements, prototype (if applicable), and verification
+- `[BUGFIX]`: authorized defect repair citing at least one `F-###` finding in `Refs:` with before/after regression proof
+- `[RESEARCH]`: real engineering experiment or empirical evidence task (only when needed; requires `Mode:`)
+- `[DEMO]`: runnable experience prototype with explicit mock boundaries and core-path execution evidence
+- `[REFACTOR]`: staged behavior-preserving refactor with dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`)
 - Legacy `[UAT]` tasks already in an existing `tasks.md` stay valid; new lists contain none.
   Independent review and human UAT never create execution tasks.
   Each `UAT-*` is covered by Verification Coverage rows instead.
@@ -39,7 +42,7 @@ to `tasks.md`.
 **Format**:
 
 ```text
-- [ ] T001 [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:anchor | Depends: none | Done when: observable condition
+- [ ] T001 [US1] [FEATURE] Requirement-level outcome | Refs: FR-001, proto:anchor | Depends: none | Done when: observable condition
 ```
 
 <!--
@@ -51,7 +54,7 @@ to `tasks.md`.
 
 <!-- Optional prerequisite in its owning phase. Remove this example.
 - [ ] T008 [US1] [RESEARCH] Can export meet the memory limit? | Mode: CMP | Refs: FR-001, SC-003 | Depends: none | Done when: a cited baseline establishes whether the limit is met
-Use Mode only for research: SYS, SUB, CMP, MOD or TECH. A consuming BUILD
+Use Mode only for research: SYS, SUB, CMP, MOD or TECH. A consuming task
 lists T008 in Depends. Research may depend only on other research.
 -->
 
@@ -61,8 +64,8 @@ lists T008 in Depends. Research may depend only on other research.
 
 **Independent Outcome**: [How this increment is verifiable on its own]
 
-- [ ] T001 [US1] [BUILD] [Requirement-level work outcome] | Refs: [US1, FR-###, SC-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
-- [ ] T002 [US1] [BUILD] [Additional independent work outcome] | Refs: [FR-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
+- [ ] T001 [US1] [FEATURE] [Requirement-level work outcome] | Refs: [US1, FR-###, SC-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
+- [ ] T002 [US1] [FEATURE] [Additional independent work outcome] | Refs: [FR-###, proto:anchor] | Depends: none | Done when: [observable contract condition]
 
 **Checkpoint**: [User Story 1 is complete as an independently observable increment]
 
@@ -74,7 +77,7 @@ lists T008 in Depends. Research may depend only on other research.
 
 **Independent Outcome**: [How this increment is verifiable on its own]
 
-- [ ] T003 [US2] [BUILD] [Requirement-level work outcome] | Refs: [US2, FR-###, SC-###, proto:anchor] | Depends: [task IDs, or none] | Done when: [observable contract condition]
+- [ ] T003 [US2] [FEATURE] [Requirement-level work outcome] | Refs: [US2, FR-###, SC-###, proto:anchor] | Depends: [task IDs, or none] | Done when: [observable contract condition]
 
 **Checkpoint**: [User Story 2 is complete independently]
 
@@ -87,7 +90,7 @@ lists T008 in Depends. Research may depend only on other research.
 **Purpose**: Explicit FR/SC obligations that cannot be owned by one story
 without changing the contract.
 
-- [ ] TXXX [BUILD] [Requirement-level cross-story outcome] | Refs: [FR-###, SC-###, proto:anchor] | Depends: [task IDs] | Done when: [observable contract condition]
+- [ ] TXXX [FEATURE] [Requirement-level cross-story outcome] | Refs: [FR-###, SC-###, proto:anchor] | Depends: [task IDs] | Done when: [observable contract condition]
 
 Remove this phase when no cross-story obligation exists.
 
@@ -96,7 +99,7 @@ Remove this phase when no cross-story obligation exists.
 ## Verification Coverage
 
 **Purpose**: Every verifiable condition in the frozen contract, the layer that
-proves it, and the `[BUILD]` responsible. Automated verification follows
+proves it, and the responsible typed task. Automated verification follows
 Constitution `## Verification Obligations` (template defaults if absent).
 Implement owns the cases, tools, files and current-build results; human rows
 are reserved for Accept and are never Deliver work. `uat.md` stays unchanged.
@@ -105,15 +108,15 @@ are reserved for Accept and are never Deliver work. `uat.md` stays unchanged.
      UAT-001/SJ1). Kind: OBJECTIVE | HUMAN. Layer: UNIT | INTEGRATION | DELIVERABLE | HUMAN.
      See Tasks' Verification obligations for INTEGRATION rules; include at least one
      DELIVERABLE row. -->
-| Condition | Source | Kind | Layer | Responsible BUILD | Depends | Done when |
-|-----------|--------|------|-------|-------------------|---------|-----------|
+| Condition | Source | Kind | Layer | Responsible Task | Depends | Done when |
+|-----------|--------|------|-------|------------------|---------|-----------|
 | FR-001 | FR-001 | OBJECTIVE | UNIT | T001 | none | [normal, error, boundary and state-change cases pass from the standard test entry] |
 | UAT-001/PC1 | UAT-001 | OBJECTIVE | INTEGRATION | T003 | T001, T002 | [participating components pass the success and failure paths with result, state and side-effect assertions] |
 | UAT-001/SJ1 | UAT-001 | HUMAN | HUMAN | none | none | [left for human acceptance] |
 | UAT-001 | UAT-001 | OBJECTIVE | DELIVERABLE | T004 | T003 | [the actual build starts and reaches the agreed entry in the acceptance environment] |
 
 A failed, skipped, filtered, unexecuted or stale required test leaves its responsible
-`[BUILD]` unchecked.
+task unchecked.
 
 ## Research evidence
 
@@ -134,11 +137,11 @@ Research never counts as delivery coverage.
 | FR | FR-001 | T001 | [How the work satisfies the requirement] |
 | SC | SC-001 | T001 | [Observable completion evidence] |
 | Prototype | [data-spec-ref] | T001 | [Behavior/state covered] |
-| UAT | UAT-001 | T001, T003 | [BUILD and verification coverage] |
+| UAT | UAT-001 | T001, T003 | [Responsible task and verification coverage] |
 
 Every source item in the applicable contract artifacts must have
 at least one task mapping. Every objective UAT condition must have a Verification
-Coverage row with a layer and a responsible `[BUILD]`.
+Coverage row with a layer and a responsible task.
 
 ---
 
@@ -149,7 +152,7 @@ Coverage row with a layer and a responsible `[BUILD]`.
 - [User Story 1]: [none or exact task/phase dependency]
 - [User Story 2]: [exact dependency; do not assume all stories are independent]
 - Cross-Story Obligations: [exact dependency]
-- Verification Coverage: Each row depends on the `[BUILD]` tasks that must be complete first
+- Verification Coverage: Each row depends on the responsible tasks that must be complete first
 
 ### Within Each Phase
 
@@ -178,7 +181,7 @@ references.
 
 - `Depends:` expresses minimal direct prerequisites; independent work
   packages use `Depends: none`.
-- `[BUILD]` does not prescribe a technical design.
+- Typed tasks (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`) do not prescribe a technical design.
 - Verification rows are not tasks; `Done when` conditions and `## Verification Coverage`
   carry the mandatory obligations from Constitution `## Verification Obligations`,
   and `uat.md` stays unchanged.

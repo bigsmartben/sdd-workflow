@@ -278,14 +278,14 @@ def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_
 
     tasks = tmp_path / "tasks.md"
     tasks.write_text(
-        "- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
+        "- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
         "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
         encoding="utf-8",
     )
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path))
 
-    # Default preserves legacy [UAT] tasks when assigning unrelated BUILD work.
+    # Default preserves legacy [UAT] tasks when assigning unrelated FEATURE work.
     assign_ok = step.execute(
         {
             "id": "assign-ok",
@@ -312,7 +312,7 @@ def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_
 
     # Allowlist permits preserved legacy ID T002 and blocks newly added T003.
     tasks.write_text(
-        "- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
+        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
         "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n"
         "- [ ] T003 [UAT] New UAT | Refs: UAT-002 | Depends: T001 | Done when: forbidden\n",
         encoding="utf-8",
@@ -335,7 +335,7 @@ def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_
 
     # Completion preserves legacy T002, rejects skipped-only JUnit, accepts passing JUnit.
     tasks.write_text(
-        "- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
+        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
         "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
         encoding="utf-8",
     )
@@ -539,3 +539,102 @@ def test_remediation_exit_validates_bug_and_converge_routes(tmp_path: Path) -> N
     )
     assert conv_ver.status is StepStatus.FAILED
     assert "VERSION_MISMATCH" in {v["code"] for v in conv_ver.output["violations"]}
+
+
+def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit(tmp_path: Path) -> None:
+    step = ValidateStep()
+    ctx = StepContext(project_root=str(tmp_path))
+
+    # Retired BUILD rejected at ValidateStep boundary
+    retired = tmp_path / "retired.md"
+    retired.write_text("- [ ] T001 [BUILD] Old | Refs: FR-001 | Depends: none | Done when: ok\n", encoding="utf-8")
+    r_res = step.execute(
+        {"id": "v-ret", "type": "validate", "check": "task_assignment", "inputs": {"tasks_path": "retired.md", "assigned_tasks": ["T001"]}},
+        ctx,
+    )
+    assert r_res.status is StepStatus.FAILED
+    assert "RETIRED_TASK_TYPE" in {v["code"] for v in r_res.output["violations"]}
+
+    # Infeasible research conclusion blocks dependent FEATURE via JSON-encoded research_conclusions
+    mixed = tmp_path / "mixed.md"
+    mixed.write_text(
+        "- [X] T001 [RESEARCH] Probe | Mode: TECH | Refs: FR-001 | Depends: none | Done when: measured\n"
+        "- [ ] T002 [FEATURE] Ship | Refs: FR-001 | Depends: T001 | Done when: passes\n",
+        encoding="utf-8",
+    )
+    blk = step.execute(
+        {
+            "id": "v-blk",
+            "type": "validate",
+            "check": "task_assignment",
+            "inputs": {
+                "tasks_path": "mixed.md",
+                "assigned_tasks": ["T002"],
+                "research_conclusions": '{"T001":"INFEASIBLE"}',
+            },
+        },
+        ctx,
+    )
+    assert blk.status is StepStatus.FAILED
+    assert "INFEASIBLE_RESEARCH_DEPENDENCY" in {v["code"] for v in blk.output["violations"]}
+
+    # experiment_exit detects completed DEMO task in tasks_path and blocks research-only evidence
+    exp_dir = tmp_path / "tests/explore/EXP-001-mixed"
+    exp_dir.mkdir(parents=True)
+    demo_file = exp_dir / "demo.py"
+    demo_file.write_text("print('hi')\n", encoding="utf-8")
+    (exp_dir / "tasks.md").write_text(
+        "- [X] T001 [RESEARCH] Benchmark | Mode: TECH | Refs: EXP-001 | Depends: none | Done when: metrics\n"
+        "- [X] T002 [DEMO] Experience demo | Refs: EXP-001 | Depends: none | Done when: runnable\n",
+        encoding="utf-8",
+    )
+    ev_base = {
+        "schema_version": "1.0",
+        "evidence_kind": "EXPERIMENT_RUN",
+        "version_binding": {"product_version": {"version_id": "1.0.0"}, "contract_ref": None, "source_digests": {}},
+        "environment": {"os": "Windows 11", "runtime": "Python 3.14", "deployment_target": "local", "data_profile": "synthetic", "contains_sensitive_data": False},
+        "input": {"summary": "safe", "sample_refs": [], "parameters": {}},
+        "recorded_at": "2026-12-23T00:00:00Z",
+        "execution_status": "PASSED",
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "test_asset": {"test_id": "EXP-001", "asset_path": "tests/explore/EXP-001-mixed/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+    }
+    ev_r = {**ev_base, "evidence_id": "EVD-701", "subject": {"object_kind": "experiment", "object_id": "EXP-001", "target_refs": ["EXP-001", "T001"]}, "method": {"kind": "benchmark", "command_or_steps": "py", "reproducible": True}, "actual_result": {"summary": "metrics", "metrics": {"ms": 12}, "artifacts": []}}
+    ev_d = {**ev_base, "evidence_id": "EVD-702", "subject": {"object_kind": "experiment", "object_id": "EXP-001", "target_refs": ["EXP-001", "T002"]}, "method": {"kind": "demo_execution", "command_or_steps": "py demo.py", "reproducible": True}, "actual_result": {"summary": "ran", "metrics": {}, "artifacts": ["tests/explore/EXP-001-mixed/demo.py"], "demo_runnable": True}}
+    ev_r_rel = "tests/explore/EXP-001-mixed/EVD-701.json"
+    ev_d_rel = "tests/explore/EXP-001-mixed/EVD-702.json"
+    (tmp_path / ev_r_rel).write_text(json.dumps(ev_r), encoding="utf-8")
+    (tmp_path / ev_d_rel).write_text(json.dumps(ev_d), encoding="utf-8")
+
+    exp_bad = step.execute(
+        {
+            "id": "v-exp-bad",
+            "type": "validate",
+            "check": "experiment_exit",
+            "inputs": {
+                "explore_dir": "tests/explore/EXP-001-mixed",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "written_paths": ["tests/explore/EXP-001-mixed/demo.py"],
+                "evidence_paths": [ev_r_rel],
+            },
+        },
+        ctx,
+    )
+    assert exp_bad.status is StepStatus.FAILED
+    assert "DEMO_NOT_RUNNABLE" in {v["code"] for v in exp_bad.output["violations"]}
+
+    exp_ok = step.execute(
+        {
+            "id": "v-exp-ok",
+            "type": "validate",
+            "check": "experiment_exit",
+            "inputs": {
+                "explore_dir": "tests/explore/EXP-001-mixed",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "written_paths": ["tests/explore/EXP-001-mixed/demo.py"],
+                "evidence_paths": [ev_r_rel, ev_d_rel],
+            },
+        },
+        ctx,
+    )
+    assert exp_ok.status is StepStatus.COMPLETED, exp_ok.error

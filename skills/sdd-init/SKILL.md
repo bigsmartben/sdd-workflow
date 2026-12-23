@@ -84,7 +84,8 @@ Review locally modified Skills and any Harness copies before upgrading.
 4. **Expose only what the Harness needs.** If it already discovers
    `.sdd/skills/`, leave discovery alone. Otherwise prefer a native
    search-path setting, then a supported link, then unchanged copies in its
-   project Skill directory. Expose all thirteen atomic Skills and the generated `sdd-workflow` entry; `sdd-align`,
+   project Skill directory (preserving internal subdirectories such as
+   `sdd-implement/guides/` alongside `SKILL.md`). Expose all thirteen atomic Skills and the generated `sdd-workflow` entry; `sdd-align`,
    `sdd-research`, `sdd-refactor`, `sdd-bug`, and `sdd-cleanup` are separately invoked Skills, never automatic hooks. Use the request's `skill` and
    `args` directly when possible; add a project-local mapping only if native
    dispatch requires one. Keep `AGENTS.md` as the single top-level instruction
@@ -97,7 +98,9 @@ Review locally modified Skills and any Harness copies before upgrading.
 5. **Connect optional continuation hooks.** Follow the project connection
    instructions below for this Harness. Skip connection changes on a declined
    pin change. A missing or untrusted Hook leaves the manual protocol usable.
-6. **Verify and report.** Confirm all thirteen atomic Skills and `sdd-workflow` are discoverable,
+6. **Verify and report.** Confirm all thirteen atomic Skills, `sdd-implement/guides/`
+   (all five typed guides: `feature.md`, `bugfix.md`, `research.md`, `demo.md`,
+   `refactor.md`), and `sdd-workflow` are discoverable,
    `ENGINE workflow list` and `ENGINE workflow info sdd` load the installed workflow, and `AGENTS.md` is valid (present,
    concise, no leftover template placeholders, indexes `.sdd/core.json`,
    `.sdd/memory/constitution.md`, and `.sdd/memory/domain.md`, plus any

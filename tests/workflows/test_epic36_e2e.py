@@ -23,12 +23,19 @@ from tests.workflows._exit_fixtures import stage_accept_exit, stage_deliver_exit
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
 
-def _write_tasks(root: Path, rel_path: str, checked: bool = False) -> str:
+def _write_tasks(
+    root: Path,
+    rel_path: str,
+    checked: bool = False,
+    *,
+    task_type: str = "FEATURE",
+    refs: str = "FR-001, F-001, REF-001, EXP-001",
+) -> str:
     mark = "X" if checked else " "
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f"# Tasks\n\n## Tasks\n\n- [{mark}] T001 [BUILD] Work item | Refs: FR-001, F-001, REF-001, EXP-001 | Depends: none | Done when: verified\n",
+        f"# Tasks\n\n## Tasks\n\n- [{mark}] T001 [{task_type}] Work item | Refs: {refs} | Depends: none | Done when: verified\n",
         encoding="utf-8",
     )
     return rel_path
@@ -47,11 +54,15 @@ def _write_evd(
     method_kind: str = "automated_test",
     source_digests: dict[str, str] | None = None,
     demo_runnable: bool | None = None,
+    artifacts: list[str] | None = None,
+    before_after: dict | None = None,
     test_asset: dict | None = None,
 ) -> str:
-    actual: dict = {"summary": f"{evidence_kind} passed", "metrics": {}, "artifacts": []}
+    actual: dict = {"summary": f"{evidence_kind} passed", "metrics": {}, "artifacts": list(artifacts or [])}
     if demo_runnable is not None:
         actual["demo_runnable"] = demo_runnable
+    if before_after is not None:
+        actual["before_after"] = before_after
     doc: dict = {
         "schema_version": "1.0",
         "evidence_id": evidence_id,
@@ -162,14 +173,14 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
     uat_before = uat_path.read_bytes()
 
-    # 1. RESEARCH / EXPERIMENT
+    # 1. RESEARCH / EXPERIMENT (DEMO)
     exp_dir = "tests/explore/EXP-001-e2e"
-    exp_tasks = _write_tasks(proj, f"{exp_dir}/tasks.md", checked=False)
+    exp_tasks = _write_tasks(proj, f"{exp_dir}/tasks.md", checked=False, task_type="DEMO", refs="EXP-001")
     (proj / exp_dir / "probe.py").write_text("print('ok')\n", encoding="utf-8")
     exp_evd = _write_evd(
         proj, f"{exp_dir}/EVD-501.json", evidence_id="EVD-501", evidence_kind="EXPERIMENT_RUN",
         target_refs=["EXP-001", "T001"], object_kind="experiment", object_id="EXP-001",
-        method_kind="demo_execution", demo_runnable=True,
+        method_kind="demo_execution", demo_runnable=True, artifacts=[f"{exp_dir}/probe.py"],
         test_asset={"test_id": "EXP-001", "asset_path": f"{exp_dir}/probe.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
     )
     explore = _E2ERunner(proj, "Verify offline speech fallback vs local wrong-char retry store")
@@ -177,7 +188,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
     explore.reply("tasks", result={"outcome": "TASKS_READY"})
     explore.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": exp_tasks, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
-    _write_tasks(proj, exp_tasks, checked=True)
+    _write_tasks(proj, exp_tasks, checked=True, task_type="DEMO", refs="EXP-001")
     explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd], "evidence_records": [exp_evd]})
     explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])
     explore.reply("archive-experiment", result={"outcome": "FEASIBLE"})
@@ -214,7 +225,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
 
     # 4. ACCEPT (with live engineering exit prerequisite & bug repair)
     acc_fx = stage_accept_exit(proj, findings=("F-001",), product_version="1.0.1", signoff_key="item_signoff", prefix="e2e01")
-    bug_tasks = _write_tasks(proj, "bugs/BUG-E2E/tasks.md", checked=False)
+    bug_tasks = _write_tasks(proj, "bugs/BUG-E2E/tasks.md", checked=False, task_type="BUGFIX", refs="F-001")
     accept = _E2ERunner(proj, "Accept wrong-char-retry@v1 on 1.0.1")
     accept.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature"})
     accept.reply("prepare-acceptance", result=acc_fx["prepare"])
@@ -227,8 +238,12 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     accept.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
     accept.reply("tasks", result={"outcome": "TASKS_READY"})
     accept.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": bug_tasks, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "BUG_FIX"})
-    _write_tasks(proj, bug_tasks, checked=True)
-    bug_evd = _write_evd(proj, "bugs/BUG-E2E/EVD-503.json", evidence_id="EVD-503", evidence_kind="REGRESSION_CHECK", target_refs=["F-001", "T001"], product_version="1.0.1", object_kind="finding", object_id="F-001")
+    _write_tasks(proj, bug_tasks, checked=True, task_type="BUGFIX", refs="F-001")
+    bug_evd = _write_evd(
+        proj, "bugs/BUG-E2E/EVD-503.json", evidence_id="EVD-503", evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "T001"], product_version="1.0.1", object_kind="finding", object_id="F-001",
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
+    )
     accept.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [bug_evd]})
     accept.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
     accept.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
@@ -247,7 +262,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         "evidence_records": [json.loads((proj / ref_evd1).read_text("utf-8")), json.loads((proj / ref_evd2).read_text("utf-8"))],
         "domain_result": {"outcome": "REFACTOR_VERIFIED", "scope": {"object_id": "REF-001", "contract_revision": "v1", "included": ["src/hanzi_practice/retry.py"], "excluded": []}, "evidence_refs": ["EVD-504", "EVD-505"], "human_decision_state": "PENDING"},
     }), encoding="utf-8")
-    ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.md", checked=False)
+    ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.md", checked=False, task_type="REFACTOR", refs="REF-001")
     refactor = _E2ERunner(proj, "REF-001 align wrong-char retry scoring responsibility")
     refactor.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
@@ -255,7 +270,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     refactor.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "refactor_id": "REF-001"})
     refactor.reply("tasks", result={"outcome": "TASKS_READY"})
     refactor.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": ref_tasks, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "REFACTOR"})
-    _write_tasks(proj, ref_tasks, checked=True)
+    _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
     refactor.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ref_evd1, ref_evd2]})
     refactor.reply("verify-refactor-baselines", result={"outcome": "REFACTOR_VERIFIED"})
     refactor.reply("converge-refactor", result={"outcome": "CONVERGED"})

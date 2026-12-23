@@ -65,6 +65,10 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "excluded_tasks",
             "work_kind",
             "explore_dir",
+            "evidence_records",
+            "research_conclusions",
+            "authorized_refs",
+            "excluded_refs",
             "allow_legacy_uat",
             "allowed_legacy_uat_ids",
         }
@@ -83,12 +87,15 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "evidence_records",
             "test_reports",
             "written_paths",
+            "research_conclusions",
+            "authorized_refs",
+            "excluded_refs",
             "allow_legacy_uat",
             "allowed_legacy_uat_ids",
         }
     ),
     "experiment_exit": frozenset(
-        {"explore_dir", "written_paths", "evidence_paths", "require_runnable_demo"}
+        {"explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
     "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
     "remediation_exit": frozenset(
@@ -160,6 +167,25 @@ def _coerce_list(value: Any, field: str) -> Any:
     return value
 
 
+def _coerce_dict(value: Any, field: str) -> Any:
+    if value is None or isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"'{field}' must be a mapping or JSON-encoded object string: {exc}") from exc
+        if parsed is None or parsed == "":
+            return None
+        if not isinstance(parsed, dict):
+            raise ValueError(f"'{field}' JSON value must be a mapping.")
+        return parsed
+    return value
+
+
 def _dispatch_check(
     module: ModuleType,
     check_name: str,
@@ -207,6 +233,11 @@ def _dispatch_check(
             evidence_records=_coerce_list(resolved_inputs.get("evidence_records"), "evidence_records"),
             test_reports=_coerce_list(resolved_inputs.get("test_reports"), "test_reports"),
             written_paths=_coerce_list(resolved_inputs.get("written_paths"), "written_paths"),
+            research_conclusions=_coerce_dict(
+                resolved_inputs.get("research_conclusions"), "research_conclusions"
+            ),
+            authorized_refs=_coerce_list(resolved_inputs.get("authorized_refs"), "authorized_refs"),
+            excluded_refs=_coerce_list(resolved_inputs.get("excluded_refs"), "excluded_refs"),
             allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", True)),
             allowed_legacy_uat_ids=_coerce_list(
                 resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"

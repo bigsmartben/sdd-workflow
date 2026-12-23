@@ -58,6 +58,96 @@ def _write_fix_auth(project: Path, rel: str, *, included: list[str], excluded: l
     target.write_text(json.dumps(dec), encoding="utf-8")
 
 
+def _write_typed_ev(
+    project: Path,
+    rel: str,
+    *,
+    eid: str,
+    evidence_kind: str,
+    target_refs: list[str],
+    version: str = "1.0.1",
+    status: str = "PASSED",
+    object_kind: str = "task",
+    object_id: str = "T001",
+    method_kind: str = "automated_test",
+    reproducible: bool = True,
+    demo_runnable: bool | None = None,
+    artifacts: list[str] | None = None,
+    before_after: dict | None = None,
+    contains_sensitive_data: bool = False,
+    test_asset: dict | None = None,
+) -> dict:
+    src = project / "src" / "app.py"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    if not src.exists():
+        src.write_text("print('ok')\n", encoding="utf-8")
+    actual: dict = {"summary": f"{evidence_kind} {status}", "metrics": {}, "artifacts": list(artifacts or [])}
+    if demo_runnable is not None:
+        actual["demo_runnable"] = demo_runnable
+    if before_after is not None:
+        actual["before_after"] = before_after
+    ev: dict = {
+        "schema_version": "1.0",
+        "evidence_id": eid,
+        "evidence_kind": evidence_kind,
+        "subject": {"object_kind": object_kind, "object_id": object_id, "target_refs": target_refs},
+        "version_binding": {
+            "product_version": {"version_id": version},
+            "contract_ref": None,
+            "source_digests": {"src/app.py": _digest(src)},
+        },
+        "environment": {
+            "os": "win32",
+            "runtime": "python-3.14",
+            "deployment_target": "local",
+            "data_profile": "safe-synthetic",
+            "contains_sensitive_data": contains_sensitive_data,
+        },
+        "input": {"summary": "safe sample", "sample_refs": [], "parameters": {}},
+        "method": {"kind": method_kind, "command_or_steps": "pytest", "reproducible": reproducible},
+        "recorded_at": "2026-12-23T05:00:00Z",
+        "execution_status": status,
+        "actual_result": actual,
+        "producer": {"producer_kind": "agent", "producer_id": "p1"},
+    }
+    if test_asset is not None:
+        ev["test_asset"] = test_asset
+    out = project / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(ev), encoding="utf-8")
+    return ev
+
+
+def _write_junit_report(
+    project: Path,
+    rel: str,
+    status: str,
+    *,
+    version: str = "1.0.1",
+    revision: str = "v1",
+    phase: str = "AFTER_FIX",
+    test_name: str = "test_one",
+) -> dict:
+    child = {"PASSED": "", "FAILED": '<failure message="boom"/>', "SKIPPED": "<skipped/>"}[status]
+    raw = (
+        f'<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<testsuites><testsuite name="pytest"><testcase classname="t.mod" name="{test_name}">{child}</testcase></testsuite></testsuites>\n'
+    ).encode("utf-8")
+    target = project / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(raw)
+    return {
+        "report_id": f"R-{phase}-{status}-{test_name}",
+        "path": rel,
+        "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+        "product_version": version,
+        "contract_revision": revision,
+        "phase": phase,
+        "entrypoint": f"pytest --junitxml={rel}",
+    }
+
+
 def _write_evidence(
     project: Path,
     rel: str,
@@ -190,8 +280,8 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
     tasks_file.parent.mkdir(parents=True)
     tasks_file.write_text(
         "# Tasks\n\n"
-        "- [ ] T001 [BUILD] Fix retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n"
-        "- [ ] T002 [BUILD] Duplicate retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n",
+        "- [ ] T001 [BUGFIX] Fix retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n"
+        "- [ ] T002 [BUGFIX] Duplicate retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n",
         encoding="utf-8",
     )
     dup = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
@@ -200,7 +290,7 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
 
     # UAT/F IDs in Depends rejected.
     tasks_file.write_text(
-        "- [ ] T001 [BUILD] Fix retry filter | Refs: F-001 | Depends: UAT-001 | Done when: fixed\n",
+        "- [ ] T001 [BUGFIX] Fix retry filter | Refs: F-001 | Depends: UAT-001 | Done when: fixed\n",
         encoding="utf-8",
     )
     bad_dep = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
@@ -209,8 +299,8 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
 
     # Cycle rejected.
     tasks_file.write_text(
-        "- [ ] T001 [BUILD] Step A | Refs: F-001 | Depends: T002 | Done when: a\n"
-        "- [ ] T002 [BUILD] Step B | Refs: F-001 | Depends: T001 | Done when: b\n",
+        "- [ ] T001 [BUGFIX] Step A | Refs: F-001 | Depends: T002 | Done when: a\n"
+        "- [ ] T002 [BUGFIX] Step B | Refs: F-001 | Depends: T001 | Done when: b\n",
         encoding="utf-8",
     )
     cyc = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
@@ -219,8 +309,8 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
 
     # Empty selection rejected.
     tasks_file.write_text(
-        "- [ ] T001 [BUILD] Base | Refs: F-001 | Depends: none | Done when: base done\n"
-        "- [ ] T002 [BUILD] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
+        "- [ ] T001 [BUGFIX] Base | Refs: F-001 | Depends: none | Done when: base done\n"
+        "- [ ] T002 [BUGFIX] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
         encoding="utf-8",
     )
     empty = _run(
@@ -247,13 +337,21 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
 
     # Completion rejects unassigned task, unchecked task, wrong version, and conflicting evidence.
     tasks_file.write_text(
-        "- [X] T001 [BUILD] Base | Refs: F-001 | Depends: none | Done when: base done\n"
-        "- [X] T002 [BUILD] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
+        "- [X] T001 [BUGFIX] Base | Refs: F-001 | Depends: none | Done when: base done\n"
+        "- [X] T002 [BUGFIX] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
         encoding="utf-8",
     )
-    _write_evidence(proj, "evidence/ok.json", eid="EVD-101", target_refs=["T001", "F-001"], version="1.0.1", status="PASSED")
-    _write_evidence(proj, "evidence/wrong-ver.json", eid="EVD-102", target_refs=["T001", "F-001"], version="1.0.0", status="PASSED")
-    _write_evidence(proj, "evidence/fail.json", eid="EVD-103", target_refs=["T001", "F-001"], version="1.0.1", status="FAILED")
+    ba = {
+        "before_status": "FAILED",
+        "after_status": "PASSED",
+        "before_product_version": "1.0.0",
+        "after_product_version": "1.0.1",
+        "finding_refs": ["F-001"],
+        "comparable_conditions": True,
+    }
+    _write_typed_ev(proj, "evidence/ok.json", eid="EVD-101", evidence_kind="REGRESSION_CHECK", target_refs=["T001", "F-001"], version="1.0.1", status="PASSED", before_after=ba)
+    _write_typed_ev(proj, "evidence/wrong-ver.json", eid="EVD-102", evidence_kind="REGRESSION_CHECK", target_refs=["T001", "F-001"], version="1.0.0", status="PASSED", before_after=ba)
+    _write_typed_ev(proj, "evidence/fail.json", eid="EVD-103", evidence_kind="REGRESSION_CHECK", target_refs=["T001", "F-001"], version="1.0.1", status="FAILED", before_after=ba)
 
     ok_done = _run(
         CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel,
@@ -337,24 +435,8 @@ def test_implement_template_forbids_default_select_all() -> None:
     assert "--explore-dir" in text and "--bug-package" in text
 
 
-def _write_junit_report(project: Path, rel: str, status: str, *, version: str = "1.0.1", revision: str = "v1") -> dict:
-    child = {"PASSED": "", "FAILED": '<failure message="boom"/>', "SKIPPED": "<skipped/>"}[status]
-    raw = (
-        f'<?xml version="1.0" encoding="utf-8"?>\n'
-        f'<testsuites><testsuite name="pytest"><testcase classname="t.mod" name="test_one">{child}</testcase></testsuite></testsuites>\n'
-    ).encode("utf-8")
-    target = project / rel
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(raw)
-    return {
-        "report_id": f"R-{status}",
-        "path": rel,
-        "format": "junit-xml",
-        "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
-        "product_version": version,
-        "contract_revision": revision,
-        "entrypoint": f"pytest --junitxml={rel}",
-    }
+def _unused_placeholder_removed() -> None:
+    pass
 
 
 def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) -> None:
@@ -366,7 +448,7 @@ def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) ->
     tasks_file = proj / tasks_rel
     tasks_file.parent.mkdir(parents=True)
     tasks_file.write_text(
-        "- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
+        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
         encoding="utf-8",
     )
 
@@ -405,7 +487,7 @@ def test_check_tasks_preserves_legacy_uat_and_blocks_new_ones(tmp_path: Path) ->
     tasks_file = proj / tasks_rel
     tasks_file.parent.mkdir(parents=True)
     tasks_file.write_text(
-        "- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
+        "- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
         "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
         encoding="utf-8",
     )
@@ -434,3 +516,233 @@ def test_check_tasks_preserves_legacy_uat_and_blocks_new_ones(tmp_path: Path) ->
     )
     assert new_uat["valid"] is False
     assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in new_uat["violations"]}
+
+
+def test_missing_retired_and_unknown_task_types_fail_closed(tmp_path: Path) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    tasks_rel = "specs/001-orig/tasks.md"
+    tasks_file = proj / tasks_rel
+    tasks_file.parent.mkdir(parents=True)
+    tasks_file.write_text(
+        "- [ ] T001 Missing type | Refs: FR-001 | Depends: none | Done when: done\n"
+        "- [ ] T002 [BUILD] Retired build | Refs: FR-002 | Depends: none | Done when: done\n"
+        "- [ ] T003 [MAGIC] Unknown type | Refs: FR-003 | Depends: none | Done when: done\n",
+        encoding="utf-8",
+    )
+    res = contract_check.check_tasks(proj, tasks_rel, mode="graph")
+    assert res["valid"] is False
+    by_path = {v["path"].split(":")[-1]: v["code"] for v in res["violations"]}
+    assert by_path["1"] == "MISSING_TASK_TYPE"
+    assert by_path["2"] == "RETIRED_TASK_TYPE"
+    assert by_path["3"] == "INVALID_TASK_TYPE"
+
+    # Traceability bundle also rejects retired BUILD task_type.
+    trace = contract_check.check_traceability(
+        proj,
+        {
+            "contracts": [],
+            "decisions": [],
+            "tasks": [{"task_id": "T001", "task_type": "BUILD", "experiment_id": "EXP-001", "depends": []}],
+        },
+        verify_digests=False,
+    )
+    assert trace["valid"] is False
+    assert "RETIRED_TASK_TYPE" in {v["code"] for v in trace["violations"]}
+
+
+def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_path: Path) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    # Real demo artifact on disk
+    demo_script = proj / "tests/explore/EXP-001-speech/demo.py"
+    demo_script.parent.mkdir(parents=True, exist_ok=True)
+    demo_script.write_text("print('demo')\n", encoding="utf-8")
+
+    # Evidence records across types
+    ev_src = _write_typed_ev(proj, "ev/src.json", eid="EVD-301", evidence_kind="SOURCE_INSPECTION", target_refs=["T001", "T002", "T003", "T004", "T005", "FR-001", "F-001", "EXP-001", "REF-001"], method_kind="static_analysis")
+    ev_exp_pass = _write_typed_ev(
+        proj, "ev/exp_pass.json", eid="EVD-302", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["T003", "EXP-001"], method_kind="benchmark",
+        test_asset={"test_id": "EXP-001", "asset_path": "tests/explore/EXP-001-speech/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+    )
+    ev_exp_unexec = _write_typed_ev(proj, "ev/exp_unexec.json", eid="EVD-303", evidence_kind="EXPERIMENT_RUN", target_refs=["T003", "EXP-001"], status="NOT_RUN", method_kind="benchmark")
+    ev_demo_ok = _write_typed_ev(
+        proj, "ev/demo_ok.json", eid="EVD-304", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["T004", "EXP-001"], method_kind="demo_execution", demo_runnable=True,
+        artifacts=["tests/explore/EXP-001-speech/demo.py"],
+        test_asset={"test_id": "EXP-001", "asset_path": "tests/explore/EXP-001-speech/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
+    )
+    ev_demo_bad = _write_typed_ev(proj, "ev/demo_bad.json", eid="EVD-305", evidence_kind="EXPERIMENT_RUN", target_refs=["T004", "EXP-001"], method_kind="demo_execution", demo_runnable=False, artifacts=["tests/explore/EXP-001-speech/demo.py"])
+    ev_repro = _write_typed_ev(proj, "ev/repro.json", eid="EVD-306", evidence_kind="REPRODUCTION", target_refs=["T002", "F-001"], method_kind="manual_observation", reproducible=False)
+    ev_beh = _write_typed_ev(proj, "ev/beh.json", eid="EVD-307", evidence_kind="BEHAVIOR_BASELINE", target_refs=["T005", "REF-001"])
+    ev_tgt = _write_typed_ev(proj, "ev/tgt.json", eid="EVD-308", evidence_kind="REFACTOR_TARGET_CHECK", target_refs=["T005", "REF-001"], method_kind="architecture_check")
+    ev_feat_ok = _write_typed_ev(proj, "ev/feat.json", eid="EVD-309", evidence_kind="UAT_EXECUTION", target_refs=["T001", "FR-001"])
+
+    # 1. FEATURE: rejects research/demo evidence, accepts UAT_EXECUTION / passing JUnit.
+    t_feat = "specs/001-orig/feat.md"
+    (proj / t_feat).parent.mkdir(parents=True, exist_ok=True)
+    (proj / t_feat).write_text("- [X] T001 [FEATURE] Feature work | Refs: FR-001 | Depends: none | Done when: works\n", encoding="utf-8")
+    assert "WRONG_EVIDENCE_TYPE" in {v["code"] for v in contract_check.check_tasks(
+        proj, t_feat, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", evidence_records=[ev_src],
+    )["violations"]}
+    assert contract_check.check_tasks(
+        proj, t_feat, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", evidence_records=[ev_feat_ok],
+    )["valid"] is True
+
+    # 2. BUGFIX: requires F-### ref; rejects REPRODUCTION-only; accepts BEFORE_FIX+AFTER_FIX JUnit pair.
+    t_bug = "bugs/BUG-9/tasks.md"
+    (proj / t_bug).parent.mkdir(parents=True, exist_ok=True)
+    (proj / t_bug).write_text("- [X] T002 [BUGFIX] Fix missing ref | Refs: FR-001 | Depends: none | Done when: fixed\n", encoding="utf-8")
+    assert "MISSING_FINDING_REF" in {v["code"] for v in contract_check.check_tasks(proj, t_bug, mode="graph")["violations"]}
+    (proj / t_bug).write_text("- [X] T002 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: fixed\n", encoding="utf-8")
+    repro_res = contract_check.check_tasks(
+        proj, t_bug, mode="completion", assigned_tasks=["T002"], completed_tasks=["T002"],
+        product_version="1.0.1", evidence_records=[ev_repro],
+    )
+    assert repro_res["valid"] is False
+    assert {"WRONG_EVIDENCE_TYPE", "INVALID_BEFORE_AFTER_EVIDENCE"} <= {v["code"] for v in repro_res["violations"]}
+    j_before = _write_junit_report(proj, "reports/b.xml", "FAILED", version="1.0.0", phase="BEFORE_FIX", test_name="test_reg")
+    j_after = _write_junit_report(proj, "reports/a.xml", "PASSED", version="1.0.1", phase="AFTER_FIX", test_name="test_reg")
+    assert contract_check.check_tasks(
+        proj, t_bug, mode="completion", assigned_tasks=["T002"], completed_tasks=["T002"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[j_before, j_after],
+    )["valid"] is True
+
+    # 3. RESEARCH + DEMO in SAME research spec: research report alone fails DEMO; runnable demo passes!
+    t_exp = "tests/explore/EXP-001-speech/tasks.md"
+    (proj / t_exp).write_text(
+        "- [X] T003 [RESEARCH] Benchmark offline speech | Mode: TECH | Refs: EXP-001 | Depends: none | Done when: metrics saved\n"
+        "- [X] T004 [DEMO] Runnable speech demo | Refs: EXP-001 | Depends: none | Done when: demo starts and runs\n",
+        encoding="utf-8",
+    )
+    # RESEARCH accepts reproducible EXPERIMENT_RUN, rejects NOT_RUN
+    assert contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T003"], completed_tasks=["T003"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_exp_unexec],
+    )["valid"] is False
+    assert "UNEXECUTED_EVIDENCE" in {v["code"] for v in contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T003"], completed_tasks=["T003"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_exp_unexec],
+    )["violations"]}
+    assert contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T003"], completed_tasks=["T003"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_exp_pass],
+    )["valid"] is True
+    # DEMO rejects research-report/benchmark evidence and demo_runnable=False
+    demo_wrong = contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T004"], completed_tasks=["T004"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_exp_pass],
+    )
+    assert demo_wrong["valid"] is False
+    assert {"WRONG_EVIDENCE_TYPE", "DEMO_NOT_RUNNABLE"} <= {v["code"] for v in demo_wrong["violations"]}
+    demo_false = contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T004"], completed_tasks=["T004"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_demo_bad],
+    )
+    assert demo_false["valid"] is False and "DEMO_NOT_RUNNABLE" in {v["code"] for v in demo_false["violations"]}
+    # Both together succeed with their respective evidence
+    assert contract_check.check_tasks(
+        proj, t_exp, mode="completion", assigned_tasks=["T003", "T004"], completed_tasks=["T003", "T004"],
+        work_kind="EXPERIMENT", explore_dir="tests/explore/EXP-001-speech",
+        product_version="1.0.1", evidence_records=[ev_exp_pass, ev_demo_ok],
+    )["valid"] is True
+
+    # 4. REFACTOR: single baseline fails, dual baselines pass.
+    t_ref = "refactors/REF-001/v1/tasks.md"
+    (proj / t_ref).parent.mkdir(parents=True, exist_ok=True)
+    (proj / t_ref).write_text("- [X] T005 [REFACTOR] Align store | Refs: REF-001 | Depends: none | Done when: both baselines hold\n", encoding="utf-8")
+    ref_single = contract_check.check_tasks(
+        proj, t_ref, mode="completion", assigned_tasks=["T005"], completed_tasks=["T005"],
+        work_kind="REFACTOR", product_version="1.0.1", evidence_records=[ev_beh],
+    )
+    assert ref_single["valid"] is False and "INCOMPLETE_REFACTOR_EVIDENCE" in {v["code"] for v in ref_single["violations"]}
+    assert contract_check.check_tasks(
+        proj, t_ref, mode="completion", assigned_tasks=["T005"], completed_tasks=["T005"],
+        work_kind="REFACTOR", product_version="1.0.1", evidence_records=[ev_beh, ev_tgt],
+    )["valid"] is True
+
+
+def test_mixed_dag_infeasible_research_blocks_dependent_only_and_permissions_enforced(tmp_path: Path) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    tasks_rel = "specs/001-orig/mixed.md"
+    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
+    (proj / tasks_rel).write_text(
+        "- [X] T001 [RESEARCH] Test option A | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
+        "- [ ] T002 [FEATURE] Build option A | Refs: FR-001 | Depends: T001 | Done when: passes\n"
+        "- [ ] T003 [BUGFIX] Fix independent F-001 | Refs: F-001 | Depends: none | Done when: fixed\n"
+        "- [ ] T004 [RESEARCH] Evaluate option B | Mode: TECH | Refs: FR-001 | Depends: T001 | Done when: compared\n",
+        encoding="utf-8",
+    )
+    ev_falsified = _write_typed_ev(proj, "ev/falsified.json", eid="EVD-401", evidence_kind="EXPERIMENT_RUN", target_refs=["T001", "FR-001"], status="FALSIFIED", method_kind="benchmark")
+    ev_alt_pass = _write_typed_ev(proj, "ev/alt.json", eid="EVD-402", evidence_kind="SOURCE_INSPECTION", target_refs=["T004", "FR-001"], status="PASSED", method_kind="static_analysis")
+
+    # T001 completes cleanly with FALSIFIED evidence!
+    r_done = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", evidence_records=[ev_falsified],
+    )
+    assert r_done["valid"] is True, r_done
+
+    # T002 (FEATURE depending on falsified T001) is BLOCKED at assignment.
+    blocked = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T002"],
+        evidence_records=[ev_falsified], research_conclusions={"T001": "INFEASIBLE"},
+    )
+    assert blocked["valid"] is False and "INFEASIBLE_RESEARCH_DEPENDENCY" in {v["code"] for v in blocked["violations"]}
+
+    # Independent T003 and alternative TECH research T004 remain ALLOWED.
+    ok_ind = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T003", "T004"],
+        evidence_records=[ev_falsified], research_conclusions={"T001": "INFEASIBLE"},
+    )
+    assert ok_ind["valid"] is True, ok_ind
+
+    # Once T004 (TECH alternative) completes FEASIBLE, a downstream FEATURE depending on T004 is NOT blocked by T001.
+    (proj / tasks_rel).write_text(
+        "- [X] T001 [RESEARCH] Test option A | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
+        "- [ ] T002 [FEATURE] Build option A | Refs: FR-001 | Depends: T001 | Done when: passes\n"
+        "- [X] T004 [RESEARCH] Evaluate option B | Mode: TECH | Refs: FR-001 | Depends: T001 | Done when: compared\n"
+        "- [ ] T005 [FEATURE] Build option B | Refs: FR-001 | Depends: T004 | Done when: option B passes\n",
+        encoding="utf-8",
+    )
+    ok_alt = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T005"],
+        evidence_records=[ev_falsified, ev_alt_pass],
+        research_conclusions={"T001": "INFEASIBLE", "T004": "FEASIBLE"},
+    )
+    assert ok_alt["valid"] is True, ok_alt
+
+    # Task types never expand permissions / scope / protected writes.
+    esc = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T005"], work_kind="EXPERIMENT",
+    )
+    assert esc["valid"] is False and "OUT_OF_AUTHORIZED_SCOPE" in {v["code"] for v in esc["violations"]}
+    excl = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T005"], excluded_refs=["FR-001"],
+    )
+    assert excl["valid"] is False and "OUT_OF_AUTHORIZED_SCOPE" in {v["code"] for v in excl["violations"]}
+    ev_feat = _write_typed_ev(proj, "ev/feat5.json", eid="EVD-403", evidence_kind="UAT_EXECUTION", target_refs=["T005", "FR-001"])
+    (proj / tasks_rel).write_text(
+        (proj / tasks_rel).read_text(encoding="utf-8").replace("- [ ] T005", "- [X] T005"),
+        encoding="utf-8",
+    )
+    prot = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T005"], completed_tasks=["T005"],
+        product_version="1.0.1", evidence_records=[ev_feat], written_paths=["specs/001-orig/uat.md"],
+    )
+    assert prot["valid"] is False and "OWNERSHIP_VIOLATION" in {v["code"] for v in prot["violations"]}

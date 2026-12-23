@@ -3083,15 +3083,115 @@ def check_accept_exit(
 _TASK_LINE_RE = re.compile(
     r"^\s*-\s*\[(?P<mark>[ xX])\]\s+(?P<id>T[0-9]{3,})"
     r"(?:\s+\[US[1-9][0-9]*\])?"
-    r"\s+\[(?P<type>[A-Z]+)\]"
+    r"(?:\s+\[(?P<type>[A-Za-z0-9_-]+)\])?"
     r"\s+(?P<desc>[^|]+?)"
     r"(?:\s*\|\s*Mode:\s*(?P<mode>[A-Z]+))?"
     r"\s*\|\s*Refs:\s*(?P<refs>[^|]+?)"
     r"\s*\|\s*Depends:\s*(?P<depends>[^|]+?)"
     r"\s*\|\s*Done\s+when:\s*(?P<done_when>.+?)\s*$"
 )
-_VALID_TASK_TYPES = frozenset({"BUILD", "RESEARCH", "UAT"})
+_ACTIVE_TASK_TYPES = frozenset({"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"})
+_LEGACY_TASK_TYPES = frozenset({"UAT"})
+_RETIRED_TASK_TYPES = frozenset({"BUILD"})
+_VALID_TASK_TYPES = _ACTIVE_TASK_TYPES | _LEGACY_TASK_TYPES
 _VALID_RESEARCH_MODES = frozenset({"SYS", "SUB", "CMP", "MOD", "TECH"})
+_RESEARCH_BLOCKING_CONCLUSIONS = frozenset({"INFEASIBLE", "UNRESOLVED", "INCONCLUSIVE"})
+_RESEARCH_ALLOWED_CONCLUSIONS = (
+    frozenset({"FEASIBLE", "CONDITIONALLY_FEASIBLE"}) | _RESEARCH_BLOCKING_CONCLUSIONS
+)
+_WORK_KIND_ALLOWED_TASK_TYPES: dict[str, frozenset[str]] = {
+    "EXPERIMENT": frozenset({"RESEARCH", "DEMO"}),
+    "BUG_FIX": frozenset({"BUGFIX", "RESEARCH"}),
+    "REFACTOR": frozenset({"REFACTOR", "RESEARCH"}),
+    "DELIVER": _ACTIVE_TASK_TYPES | _LEGACY_TASK_TYPES,
+    "REMEDIATION": _ACTIVE_TASK_TYPES,
+}
+_EXPLORE_DIR_RE = re.compile(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+")
+_PROTECTED_CONTRACT_BASENAMES = frozenset({"spec.md", "prototype.html", "uat.md"})
+
+
+def _ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
+    target_refs = (ev.get("subject") or {}).get("target_refs") or []
+    return task["task_id"] in target_refs or bool(set(task["refs"]) & set(target_refs))
+
+
+def _is_valid_demo_evidence(ev: dict[str, Any]) -> bool:
+    method = ev.get("method") if isinstance(ev.get("method"), dict) else {}
+    actual = ev.get("actual_result") if isinstance(ev.get("actual_result"), dict) else {}
+    artifacts = actual.get("artifacts")
+    return (
+        ev.get("execution_status") == "PASSED"
+        and ev.get("evidence_kind") in {"EXPERIMENT_RUN", "UAT_EXECUTION"}
+        and method.get("kind") in {"demo_execution", "live_product_run"}
+        and method.get("reproducible") is True
+        and actual.get("demo_runnable") is True
+        and isinstance(artifacts, list)
+        and len(artifacts) > 0
+    )
+
+
+def _is_valid_before_after_ev(ev: dict[str, Any], product_version: str | None) -> bool:
+    method = ev.get("method") if isinstance(ev.get("method"), dict) else {}
+    actual = ev.get("actual_result") if isinstance(ev.get("actual_result"), dict) else {}
+    ba = actual.get("before_after")
+    if (
+        ev.get("execution_status") != "PASSED"
+        or ev.get("evidence_kind") != "REGRESSION_CHECK"
+        or method.get("kind") != "automated_test"
+        or method.get("reproducible") is not True
+        or not isinstance(ba, dict)
+    ):
+        return False
+    before_ver = ba.get("before_product_version")
+    after_ver = ba.get("after_product_version")
+    return (
+        ba.get("before_status") == "FAILED"
+        and ba.get("after_status") == "PASSED"
+        and ba.get("comparable_conditions") is True
+        and isinstance(before_ver, str)
+        and bool(before_ver.strip())
+        and isinstance(after_ver, str)
+        and bool(after_ver.strip())
+        and before_ver != after_ver
+        and (product_version is None or after_ver == product_version)
+    )
+
+
+def _is_protected_write_path(norm_path: str) -> bool:
+    if (
+        norm_path.startswith(".sdd/workflows/runs/")
+        or norm_path in {".sdd/memory/domain.md", ".sdd/memory/constitution.md"}
+        or norm_path.startswith("decisions/")
+    ):
+        return True
+    if norm_path.startswith("specs/") and norm_path.rsplit("/", 1)[-1] in _PROTECTED_CONTRACT_BASENAMES:
+        return True
+    return False
+
+
+def _collect_direct_research_prereqs(
+    tid: str,
+    by_id: dict[str, dict[str, Any]],
+) -> set[str]:
+    """Walk non-RESEARCH dependencies of *tid* to collect direct RESEARCH prerequisites.
+
+    Does not traverse past a RESEARCH node so a newer FEASIBLE alternative
+    evaluation (e.g. Mode: TECH) can unblock downstream work.
+    """
+    prereqs: set[str] = set()
+    stack = list(by_id[tid]["depends"])
+    seen: set[str] = {tid}
+    while stack:
+        dep = stack.pop()
+        if dep in seen or dep not in by_id:
+            continue
+        seen.add(dep)
+        dep_task = by_id[dep]
+        if dep_task["task_type"] == "RESEARCH":
+            prereqs.add(dep)
+        else:
+            stack.extend(dep_task["depends"])
+    return prereqs
 
 
 def _split_csv_tokens(raw: str) -> list[str]:
@@ -3158,8 +3258,11 @@ def check_tasks(
     written_paths: list[str] | None = None,
     allow_legacy_uat: bool = True,
     allowed_legacy_uat_ids: list[str] | None = None,
+    research_conclusions: Mapping[str, str] | None = None,
+    authorized_refs: list[str] | None = None,
+    excluded_refs: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate task DAG integrity, deduplication, explicit assignment, and completion evidence."""
+    """Validate typed task DAG integrity, deduplication, authorization, and completion evidence."""
     violations: list[dict[str, str]] = []
     if mode not in {"graph", "assignment", "completion"}:
         raise ContractIOError(f"Unsupported check-tasks mode {mode!r}.")
@@ -3188,7 +3291,23 @@ def check_tasks(
             continue
         by_id[tid] = task
         ttype = task["task_type"]
-        if ttype not in _VALID_TASK_TYPES:
+        if ttype is None:
+            violations.append(
+                _violation(
+                    "MISSING_TASK_TYPE",
+                    loc,
+                    f"Task {tid!r} is missing a required task type ({', '.join(sorted(_ACTIVE_TASK_TYPES))}); never default to FEATURE.",
+                )
+            )
+        elif ttype in _RETIRED_TASK_TYPES:
+            violations.append(
+                _violation(
+                    "RETIRED_TASK_TYPE",
+                    loc,
+                    f"Retired task type [{ttype}] on {tid!r}; reclassify explicitly via sdd-tasks to FEATURE, BUGFIX, RESEARCH, DEMO, or REFACTOR (never default to FEATURE).",
+                )
+            )
+        elif ttype not in _VALID_TASK_TYPES:
             violations.append(_violation("INVALID_TASK_TYPE", loc, f"Unknown task type {ttype!r} on {tid!r}."))
         elif ttype == "UAT":
             if not allow_legacy_uat:
@@ -3201,8 +3320,12 @@ def check_tasks(
             violations.append(_violation("INVALID_TASK_FORMAT", loc, f"Only RESEARCH tasks may declare Mode (found on {tid!r})."))
         if not task["refs"]:
             violations.append(_violation("MISSING_TASK_REFS", loc, f"Task {tid!r} must declare at least one Ref."))
+        elif ttype == "BUGFIX" and not any(FINDING_RE.fullmatch(ref) for ref in task["refs"]):
+            violations.append(
+                _violation("MISSING_FINDING_REF", loc, f"BUGFIX task {tid!r} must cite at least one F-### finding in Refs.")
+            )
         norm_done = " ".join(task["done_when"].lower().split())
-        gap_key = (ttype, frozenset(task["refs"]), norm_done)
+        gap_key = (ttype or "", frozenset(task["refs"]), norm_done)
         if not task["checked"]:
             prior_id = seen_gaps.get(gap_key)
             if prior_id is not None:
@@ -3224,9 +3347,21 @@ def check_tasks(
                 violations.append(_violation("TASK_DEPENDENCY_CYCLE", loc, f"Task {tid!r} cannot depend on itself."))
             elif dep not in by_id:
                 violations.append(_violation("DANGLING_REFERENCE", loc, f"Task {tid!r} depends on missing task {dep!r}."))
-            elif task["task_type"] == "RESEARCH" and by_id[dep]["task_type"] == "BUILD":
+            elif task["task_type"] == "RESEARCH" and by_id[dep]["task_type"] != "RESEARCH":
                 violations.append(
-                    _violation("INVALID_TASK_DEPENDENCY", loc, f"RESEARCH task {tid!r} cannot depend on BUILD task {dep!r}.")
+                    _violation(
+                        "INVALID_TASK_DEPENDENCY",
+                        loc,
+                        f"RESEARCH task {tid!r} may depend only on RESEARCH tasks (found {by_id[dep]['task_type']!r} on {dep!r}).",
+                    )
+                )
+            elif task["task_type"] == "UAT" and by_id[dep]["task_type"] == "RESEARCH":
+                violations.append(
+                    _violation(
+                        "INVALID_TASK_DEPENDENCY",
+                        loc,
+                        f"Legacy UAT task {tid!r} cannot depend directly on RESEARCH task {dep!r}.",
+                    )
                 )
 
     visiting: set[str] = set()
@@ -3250,40 +3385,54 @@ def check_tasks(
             violations.append(_violation("TASK_DEPENDENCY_CYCLE", rel, f"Dependency cycle detected involving task {tid!r}."))
             break
 
-    excluded_set = set(excluded_tasks or ())
-    if mode in {"assignment", "completion"}:
-        if not isinstance(assigned_tasks, list) or not assigned_tasks or not all(isinstance(t, str) and t.strip() for t in assigned_tasks):
-            violations.append(
-                _violation("EMPTY_TASK_SELECTION", "assigned_tasks", "Explicit non-empty assigned_tasks is required; empty selection never defaults to all tasks.")
+    # Detect experiment context from work_kind, explore_dir, or tasks.md location.
+    inferred_explore_dir: str | None = None
+    if rel.startswith("tests/explore/"):
+        parts = rel.split("/")
+        if len(parts) >= 3:
+            inferred_explore_dir = "/".join(parts[:3])
+            if not _EXPLORE_DIR_RE.fullmatch(inferred_explore_dir):
+                violations.append(
+                    _violation(
+                        "EXPERIMENT_ISOLATION_VIOLATION",
+                        rel,
+                        f"Experiment tasks path {rel!r} must live under tests/explore/<EXP-###>-<slug>/.",
+                    )
+                )
+    norm_explore_arg = explore_dir.rstrip("/") if isinstance(explore_dir, str) and explore_dir.strip() else None
+    if inferred_explore_dir and norm_explore_arg and inferred_explore_dir != norm_explore_arg:
+        violations.append(
+            _violation(
+                "EXPERIMENT_ISOLATION_VIOLATION",
+                "explore_dir",
+                f"explore_dir {norm_explore_arg!r} does not match tasks.md directory {inferred_explore_dir!r}.",
             )
-            assigned_list: list[str] = []
-        else:
-            assigned_list = list(assigned_tasks)
-        assigned_set = set(assigned_list)
-        if len(assigned_set) != len(assigned_list):
-            violations.append(_violation("DUPLICATE_ID", "assigned_tasks", "assigned_tasks contains duplicate task IDs."))
-        for tid in assigned_list:
-            if tid not in by_id:
-                violations.append(_violation("DANGLING_REFERENCE", "assigned_tasks", f"Assigned task {tid!r} does not exist in {rel}."))
-            elif tid in excluded_set:
-                violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "assigned_tasks", f"Assigned task {tid!r} is explicitly excluded."))
-        if mode == "assignment":
-            seen_assigned: set[str] = set()
-            for tid in assigned_list:
-                if tid in by_id:
-                    for dep in by_id[tid]["depends"]:
-                        if dep in by_id and not by_id[dep]["checked"] and dep not in seen_assigned:
-                            violations.append(
-                                _violation("UNSATISFIED_TASK_DEPENDENCY", f"assigned_tasks.{tid}", f"Task {tid!r} depends on incomplete unassigned/later task {dep!r}.")
-                            )
-                seen_assigned.add(tid)
+        )
+    effective_explore_dir = norm_explore_arg or inferred_explore_dir
+    is_experiment = (work_kind == "EXPERIMENT") or bool(explore_dir) or rel.startswith("tests/explore/")
 
-    if mode == "completion":
-        assigned_set = set(assigned_tasks or ())
-        completed_list = list(completed_tasks or ())
-        if not completed_list:
-            violations.append(_violation("MISSING_COMPLETED_TASKS", "completed_tasks", "completed_tasks must list the completed assigned task IDs."))
-        valid_ev: dict[str, dict[str, Any]] = {}
+    # Validate research_conclusions map if provided.
+    conclusions_map: dict[str, str] = {}
+    if research_conclusions is not None:
+        if not isinstance(research_conclusions, Mapping):
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "research_conclusions", "research_conclusions must be a mapping."))
+        else:
+            for r_tid, r_val in research_conclusions.items():
+                if not isinstance(r_tid, str) or not isinstance(r_val, str) or r_val not in _RESEARCH_ALLOWED_CONCLUSIONS:
+                    violations.append(
+                        _violation(
+                            "INVALID_VERIFICATION_SCHEMA",
+                            f"research_conclusions.{r_tid}",
+                            f"Invalid research conclusion {r_val!r} for {r_tid!r}; expected one of {sorted(_RESEARCH_ALLOWED_CONCLUSIONS)}.",
+                        )
+                    )
+                else:
+                    conclusions_map[r_tid] = r_val
+
+    passed_ev: dict[str, dict[str, Any]] = {}
+    falsified_ev: dict[str, dict[str, Any]] = {}
+    unexecuted_ev: dict[str, dict[str, Any]] = {}
+    if mode == "completion" or (mode == "assignment" and evidence_records):
         for idx, raw_ev in enumerate(evidence_records or ()):
             ev_data = raw_ev
             if isinstance(raw_ev, str):
@@ -3303,30 +3452,199 @@ def check_tasks(
             if not ev_res["valid"]:
                 for v in ev_res["violations"]:
                     violations.append(_violation(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"]))
+                if (
+                    isinstance(ev_data, dict)
+                    and ev_data.get("execution_status") in {"NOT_RUN", "UNVERIFIABLE"}
+                    and isinstance(ev_data.get("evidence_id"), str)
+                ):
+                    unexecuted_ev[ev_data["evidence_id"]] = ev_data
             elif isinstance(ev_data, dict):
-                if ev_data.get("execution_status") == "FAILED":
+                status = ev_data.get("execution_status")
+                eid = ev_data["evidence_id"]
+                if status == "FAILED":
                     violations.append(
-                        _violation("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {ev_data.get('evidence_id')!r} failed.")
+                        _violation("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {eid!r} failed.")
                     )
-                else:
-                    valid_ev[ev_data["evidence_id"]] = ev_data
-        report_results = _load_test_reports(project_root, test_reports, product_version, contract_revision, violations)
+                elif status == "PASSED":
+                    passed_ev[eid] = ev_data
+                elif status == "FALSIFIED":
+                    falsified_ev[eid] = ev_data
+                elif status in {"NOT_RUN", "UNVERIFIABLE"}:
+                    unexecuted_ev[eid] = ev_data
+
+    # Determine which RESEARCH tasks are feasibility-blocked.
+    feasibility_blocked_research: set[str] = set()
+    for r_tid, r_task in by_id.items():
+        if r_task["task_type"] != "RESEARCH":
+            continue
+        has_falsified = any(
+            ev.get("evidence_kind") == "EXPERIMENT_RUN" and _ev_matches_task(ev, r_task)
+            for ev in falsified_ev.values()
+        )
+        has_passed = any(
+            ev.get("evidence_kind") in {"EXPERIMENT_RUN", "SOURCE_INSPECTION"} and _ev_matches_task(ev, r_task)
+            for ev in passed_ev.values()
+        )
+        declared = conclusions_map.get(r_tid)
+        if declared in {"FEASIBLE", "CONDITIONALLY_FEASIBLE"} and has_falsified and not has_passed:
+            violations.append(
+                _violation(
+                    "CONFLICTING_VERIFICATION_RESULTS",
+                    f"research_conclusions.{r_tid}",
+                    f"RESEARCH task {r_tid!r} claims {declared!r} while only FALSIFIED evidence exists.",
+                )
+            )
+            feasibility_blocked_research.add(r_tid)
+        elif declared in _RESEARCH_BLOCKING_CONCLUSIONS or (has_falsified and not has_passed):
+            feasibility_blocked_research.add(r_tid)
+
+    excluded_set = set(excluded_tasks or ())
+    auth_refs_set = {r.strip() for r in (authorized_refs or ()) if isinstance(r, str) and r.strip()}
+    excl_refs_set = {r.strip() for r in (excluded_refs or ()) if isinstance(r, str) and r.strip()}
+
+    def _check_scope_and_feasibility(tid: str, loc_prefix: str) -> None:
+        if tid not in by_id:
+            return
+        task = by_id[tid]
+        ttype = task["task_type"]
+        if work_kind in _WORK_KIND_ALLOWED_TASK_TYPES and ttype in _VALID_TASK_TYPES:
+            if ttype not in _WORK_KIND_ALLOWED_TASK_TYPES[work_kind]:
+                violations.append(
+                    _violation(
+                        "OUT_OF_AUTHORIZED_SCOPE",
+                        f"{loc_prefix}.{tid}",
+                        f"Task {tid!r} type [{ttype}] is not permitted under work_kind {work_kind!r}; task types never expand permissions.",
+                    )
+                )
+        if is_experiment and ttype in _VALID_TASK_TYPES and ttype not in {"RESEARCH", "DEMO"}:
+            violations.append(
+                _violation(
+                    "OUT_OF_AUTHORIZED_SCOPE",
+                    f"{loc_prefix}.{tid}",
+                    f"Experiment context permits only [RESEARCH] and [DEMO] tasks (found [{ttype}] on {tid!r}).",
+                )
+            )
+        if excl_refs_set:
+            hit_excl = sorted(set(task["refs"]) & excl_refs_set)
+            if hit_excl:
+                violations.append(
+                    _violation(
+                        "OUT_OF_AUTHORIZED_SCOPE",
+                        f"{loc_prefix}.{tid}",
+                        f"Task {tid!r} touches excluded reference(s) {hit_excl!r}.",
+                    )
+                )
+        if auth_refs_set:
+            if ttype == "BUGFIX":
+                unauth_f = sorted(r for r in task["refs"] if FINDING_RE.fullmatch(r) and r not in auth_refs_set)
+                if unauth_f:
+                    violations.append(
+                        _violation(
+                            "OUT_OF_AUTHORIZED_SCOPE",
+                            f"{loc_prefix}.{tid}",
+                            f"BUGFIX task {tid!r} references unauthorized finding(s) {unauth_f!r}.",
+                        )
+                    )
+            if not (set(task["refs"]) & auth_refs_set):
+                violations.append(
+                    _violation(
+                        "OUT_OF_AUTHORIZED_SCOPE",
+                        f"{loc_prefix}.{tid}",
+                        f"Task {tid!r} has no reference within authorized_refs {sorted(auth_refs_set)!r}.",
+                    )
+                )
+        if ttype != "RESEARCH":
+            blocked_prereqs = sorted(_collect_direct_research_prereqs(tid, by_id) & feasibility_blocked_research)
+            if blocked_prereqs:
+                violations.append(
+                    _violation(
+                        "INFEASIBLE_RESEARCH_DEPENDENCY",
+                        f"{loc_prefix}.{tid}",
+                        f"Task {tid!r} depends on infeasible/unresolved RESEARCH prerequisite(s) {blocked_prereqs!r}.",
+                    )
+                )
+
+    if mode in {"assignment", "completion"}:
+        if not isinstance(assigned_tasks, list) or not assigned_tasks or not all(isinstance(t, str) and t.strip() for t in assigned_tasks):
+            violations.append(
+                _violation("EMPTY_TASK_SELECTION", "assigned_tasks", "Explicit non-empty assigned_tasks is required; empty selection never defaults to all tasks.")
+            )
+            assigned_list: list[str] = []
+        else:
+            assigned_list = list(assigned_tasks)
+        assigned_set = set(assigned_list)
+        if len(assigned_set) != len(assigned_list):
+            violations.append(_violation("DUPLICATE_ID", "assigned_tasks", "assigned_tasks contains duplicate task IDs."))
+        for tid in assigned_list:
+            if tid not in by_id:
+                violations.append(_violation("DANGLING_REFERENCE", "assigned_tasks", f"Assigned task {tid!r} does not exist in {rel}."))
+            elif tid in excluded_set:
+                violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "assigned_tasks", f"Assigned task {tid!r} is explicitly excluded."))
+            else:
+                _check_scope_and_feasibility(tid, "assigned_tasks")
+        if mode == "assignment":
+            seen_assigned: set[str] = set()
+            for tid in assigned_list:
+                if tid in by_id:
+                    for dep in by_id[tid]["depends"]:
+                        if dep in by_id and not by_id[dep]["checked"] and dep not in seen_assigned:
+                            violations.append(
+                                _violation("UNSATISFIED_TASK_DEPENDENCY", f"assigned_tasks.{tid}", f"Task {tid!r} depends on incomplete unassigned/later task {dep!r}.")
+                            )
+                seen_assigned.add(tid)
+
+    if mode == "completion":
+        assigned_set = set(assigned_tasks or ())
+        completed_list = list(completed_tasks or ())
+        if not completed_list:
+            violations.append(_violation("MISSING_COMPLETED_TASKS", "completed_tasks", "completed_tasks must list the completed assigned task IDs."))
+        has_bugfix_completed = any(
+            tid in by_id and by_id[tid]["task_type"] == "BUGFIX" for tid in completed_list
+        )
+        loaded_reports = _load_report_set(
+            project_root,
+            test_reports,
+            product_version,
+            contract_revision,
+            violations,
+            allow_before=has_bugfix_completed,
+        )
+        before_reports = {rid: r for rid, r in loaded_reports.items() if r["phase"] == "BEFORE_FIX"}
+        after_reports = {rid: r for rid, r in loaded_reports.items() if r["phase"] == "AFTER_FIX"}
+        after_results = _merge_report_results(after_reports)
         has_failed_report_test = False
-        for test_id, statuses in report_results.items():
+        for test_id, statuses in after_results.items():
             if "FAILED" in statuses:
                 has_failed_report_test = True
                 violations.append(
-                    _violation("CONFLICTING_VERIFICATION_RESULTS" if "PASSED" in statuses else "REQUIRED_VERIFICATION_FAILED", "test_reports", f"Test {test_id!r} failed on the target build.")
+                    _violation(
+                        "CONFLICTING_VERIFICATION_RESULTS" if "PASSED" in statuses else "REQUIRED_VERIFICATION_FAILED",
+                        "test_reports",
+                        f"Test {test_id!r} failed on the target build.",
+                    )
                 )
-        passing_report_tests = {
+        passing_after_tests = {
             test_id
-            for test_id, statuses in report_results.items()
+            for test_id, statuses in after_results.items()
             if "PASSED" in statuses and "FAILED" not in statuses
         }
-        if report_results and not passing_report_tests and not has_failed_report_test:
+        if after_results and not passing_after_tests and not has_failed_report_test:
             violations.append(
                 _violation("REQUIRED_VERIFICATION_SKIPPED", "test_reports", "Recorded test_reports contain no passing test cases (all tests were skipped).")
             )
+        before_failed_tests: set[str] = set()
+        for r in before_reports.values():
+            if product_version is not None and r.get("product_version") == product_version:
+                continue
+            for test_id, statuses in r["results"].items():
+                if "FAILED" in statuses:
+                    before_failed_tests.add(test_id)
+        has_before_after_junit_pair = bool(before_failed_tests & passing_after_tests) and not has_failed_report_test
+
+        any_ev_supplied = bool(evidence_records)
+        any_after_report_supplied = bool(after_reports) or bool(after_results)
+        all_valid_ev = {**passed_ev, **falsified_ev}
+
         for tid in completed_list:
             if tid not in assigned_set:
                 violations.append(_violation("UNASSIGNED_TASK_COMPLETED", f"completed_tasks.{tid}", f"Cannot complete unassigned task {tid!r}."))
@@ -3335,6 +3653,7 @@ def check_tasks(
                 violations.append(_violation("DANGLING_REFERENCE", f"completed_tasks.{tid}", f"Completed task {tid!r} does not exist in {rel}."))
                 continue
             task = by_id[tid]
+            ttype = task["task_type"]
             if not task["checked"]:
                 violations.append(_violation("TASK_NOT_CHECKED", f"completed_tasks.{tid}", f"Task {tid!r} is not checked [X] in {rel}."))
             for dep in task["depends"]:
@@ -3342,26 +3661,220 @@ def check_tasks(
                     violations.append(
                         _violation("UNSATISFIED_TASK_DEPENDENCY", f"completed_tasks.{tid}", f"Task {tid!r} cannot be completed before dependency {dep!r}.")
                     )
-            if not valid_ev and not passing_report_tests:
-                violations.append(
-                    _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"Task {tid!r} completion lacks matching verified evidence or passing test_reports.")
+
+            matching_passed = [ev for ev in passed_ev.values() if _ev_matches_task(ev, task)]
+            matching_falsified = [ev for ev in falsified_ev.values() if _ev_matches_task(ev, task)]
+            matching_unexecuted = [ev for ev in unexecuted_ev.values() if _ev_matches_task(ev, task)]
+            loc_comp = f"completed_tasks.{tid}"
+
+            if ttype in {"FEATURE", "UAT"}:
+                has_valid_ev = any(
+                    ev.get("evidence_kind") in {"UAT_EXECUTION", "REGRESSION_CHECK"}
+                    and (ev.get("method") or {}).get("kind") in {"automated_test", "live_product_run"}
+                    and (ev.get("method") or {}).get("reproducible") is True
+                    for ev in matching_passed
                 )
-            elif valid_ev:
-                covered = any(
-                    tid in (ev.get("subject", {}).get("target_refs") or [])
-                    or bool(set(task["refs"]) & set(ev.get("subject", {}).get("target_refs") or []))
-                    for ev in valid_ev.values()
-                )
-                if not covered and not passing_report_tests:
+                if not passing_after_tests and not has_valid_ev:
+                    if matching_unexecuted and not matching_passed and not matching_falsified:
+                        violations.append(
+                            _violation("UNEXECUTED_EVIDENCE", loc_comp, f"{ttype} task {tid!r} has only NOT_RUN/UNVERIFIABLE evidence.")
+                        )
+                    elif any_ev_supplied:
+                        violations.append(
+                            _violation("WRONG_EVIDENCE_TYPE", loc_comp, f"{ttype} task {tid!r} requires passing automated test_reports or UAT_EXECUTION/REGRESSION_CHECK evidence.")
+                        )
+                    else:
+                        violations.append(
+                            _violation("MISSING_REQUIRED_VERIFICATION", loc_comp, f"{ttype} task {tid!r} completion lacks matching verified evidence or passing test_reports.")
+                        )
+
+            elif ttype == "BUGFIX":
+                has_valid_ba_ev = any(_is_valid_before_after_ev(ev, product_version) for ev in matching_passed)
+                if not has_valid_ba_ev and not has_before_after_junit_pair:
+                    has_reg_ev = any(ev.get("evidence_kind") == "REGRESSION_CHECK" for ev in matching_passed + matching_falsified)
+                    if has_reg_ev or any_after_report_supplied:
+                        violations.append(
+                            _violation(
+                                "INVALID_BEFORE_AFTER_EVIDENCE",
+                                loc_comp,
+                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof on the target build.",
+                            )
+                        )
+                    elif matching_passed or matching_falsified or any_ev_supplied:
+                        violations.append(
+                            _violation(
+                                "WRONG_EVIDENCE_TYPE",
+                                loc_comp,
+                                f"BUGFIX task {tid!r} cannot be satisfied by non-regression evidence (e.g. REPRODUCTION, EXPERIMENT_RUN, or SOURCE_INSPECTION).",
+                            )
+                        )
+                        violations.append(
+                            _violation(
+                                "INVALID_BEFORE_AFTER_EVIDENCE",
+                                loc_comp,
+                                f"BUGFIX task {tid!r} requires a reproducible before-fix FAILED / after-fix PASSED regression proof.",
+                            )
+                        )
+                    elif matching_unexecuted:
+                        violations.append(
+                            _violation("UNEXECUTED_EVIDENCE", loc_comp, f"BUGFIX task {tid!r} has only NOT_RUN/UNVERIFIABLE evidence.")
+                        )
+                    else:
+                        violations.append(
+                            _violation("MISSING_REQUIRED_VERIFICATION", loc_comp, f"BUGFIX task {tid!r} completion lacks before/after regression evidence.")
+                        )
+
+            elif ttype == "RESEARCH":
+                if is_experiment:
+                    has_valid_research = any(
+                        ev.get("evidence_kind") == "EXPERIMENT_RUN"
+                        and (ev.get("method") or {}).get("reproducible") is True
+                        for ev in matching_passed + matching_falsified
+                    )
+                else:
+                    has_valid_research = any(
+                        (
+                            ev.get("evidence_kind") == "EXPERIMENT_RUN"
+                            and (ev.get("method") or {}).get("reproducible") is True
+                        )
+                        for ev in matching_passed + matching_falsified
+                    ) or any(ev.get("evidence_kind") == "SOURCE_INSPECTION" for ev in matching_passed)
+                if not has_valid_research:
+                    if matching_unexecuted:
+                        violations.append(
+                            _violation("UNEXECUTED_EVIDENCE", loc_comp, f"RESEARCH task {tid!r} cannot complete on NOT_RUN/UNVERIFIABLE evidence.")
+                        )
+                    elif any_ev_supplied or any_after_report_supplied:
+                        violations.append(
+                            _violation(
+                                "WRONG_EVIDENCE_TYPE",
+                                loc_comp,
+                                f"RESEARCH task {tid!r} requires reproducible EXPERIMENT_RUN (PASSED or FALSIFIED) or non-experiment SOURCE_INSPECTION (PASSED) evidence.",
+                            )
+                        )
+                    else:
+                        violations.append(
+                            _violation("MISSING_REQUIRED_VERIFICATION", loc_comp, f"RESEARCH task {tid!r} completion lacks matching verified research evidence.")
+                        )
+
+            elif ttype == "DEMO":
+                has_valid_demo = any(_is_valid_demo_evidence(ev) for ev in matching_passed)
+                if not has_valid_demo:
+                    if matching_unexecuted and not matching_passed and not matching_falsified:
+                        violations.append(
+                            _violation("UNEXECUTED_EVIDENCE", loc_comp, f"DEMO task {tid!r} has only NOT_RUN/UNVERIFIABLE evidence.")
+                        )
+                        violations.append(
+                            _violation("DEMO_NOT_RUNNABLE", loc_comp, f"DEMO task {tid!r} lacks a runnable demo verification.")
+                        )
+                    else:
+                        matching_demo_like = [
+                            ev
+                            for ev in matching_passed + matching_falsified
+                            if ev.get("evidence_kind") == "EXPERIMENT_RUN"
+                            or (ev.get("method") or {}).get("kind") in {"demo_execution", "live_product_run"}
+                        ]
+                        if matching_demo_like:
+                            if any(
+                                (ev.get("method") or {}).get("kind") not in {"demo_execution", "live_product_run"}
+                                for ev in matching_demo_like
+                            ):
+                                violations.append(
+                                    _violation(
+                                        "WRONG_EVIDENCE_TYPE",
+                                        loc_comp,
+                                        f"DEMO task {tid!r} requires method.kind in ('demo_execution', 'live_product_run'); a research report or benchmark cannot complete a Demo.",
+                                    )
+                                )
+                            violations.append(
+                                _violation(
+                                    "DEMO_NOT_RUNNABLE",
+                                    loc_comp,
+                                    f"DEMO task {tid!r} requires PASSED demo_runnable=true evidence with non-empty runnable artifacts.",
+                                )
+                            )
+                        elif any_ev_supplied or any_after_report_supplied:
+                            violations.append(
+                                _violation(
+                                    "WRONG_EVIDENCE_TYPE",
+                                    loc_comp,
+                                    f"DEMO task {tid!r} cannot be satisfied by research reports, regression checks, baselines, or test_reports alone.",
+                                )
+                            )
+                            violations.append(
+                                _violation(
+                                    "DEMO_NOT_RUNNABLE",
+                                    loc_comp,
+                                    f"DEMO task {tid!r} lacks a runnable demo verification.",
+                                )
+                            )
+                        else:
+                            violations.append(
+                                _violation("MISSING_REQUIRED_VERIFICATION", loc_comp, f"DEMO task {tid!r} completion lacks runnable demo evidence.")
+                            )
+                            violations.append(
+                                _violation("DEMO_NOT_RUNNABLE", loc_comp, f"DEMO task {tid!r} lacks a runnable demo verification.")
+                            )
+
+            elif ttype == "REFACTOR":
+                passed_kinds = {
+                    ev.get("evidence_kind")
+                    for ev in matching_passed
+                    if (ev.get("method") or {}).get("reproducible") is True
+                }
+                has_behavior = "BEHAVIOR_BASELINE" in passed_kinds
+                has_target = "REFACTOR_TARGET_CHECK" in passed_kinds
+                if not (has_behavior and has_target):
+                    if not has_behavior and not has_target:
+                        if matching_unexecuted and not matching_passed and not matching_falsified:
+                            violations.append(
+                                _violation("UNEXECUTED_EVIDENCE", loc_comp, f"REFACTOR task {tid!r} has only NOT_RUN/UNVERIFIABLE evidence.")
+                            )
+                        elif any_ev_supplied or any_after_report_supplied:
+                            violations.append(
+                                _violation(
+                                    "WRONG_EVIDENCE_TYPE",
+                                    loc_comp,
+                                    f"REFACTOR task {tid!r} requires both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK passing reproducible evidence.",
+                                )
+                            )
+                        else:
+                            violations.append(
+                                _violation(
+                                    "MISSING_REQUIRED_VERIFICATION",
+                                    loc_comp,
+                                    f"REFACTOR task {tid!r} completion lacks dual-baseline evidence.",
+                                )
+                            )
                     violations.append(
-                        _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"No verified evidence record or passing test report matches task {tid!r} or its refs.")
+                        _violation(
+                            "INCOMPLETE_REFACTOR_EVIDENCE",
+                            loc_comp,
+                            f"REFACTOR task {tid!r} requires both passing reproducible BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK records.",
+                        )
                     )
 
-        if work_kind == "EXPERIMENT" or explore_dir:
-            if not isinstance(explore_dir, str) or not re.fullmatch(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+", explore_dir.rstrip("/")):
+        # Enforce write-ownership protection across all task types.
+        for wpath in written_paths or ():
+            try:
+                norm_w = validate_rel_path(wpath)
+            except ContractIOError as exc:
+                violations.append(_violation("OWNERSHIP_VIOLATION", str(wpath), str(exc)))
+                continue
+            if _is_protected_write_path(norm_w):
+                violations.append(
+                    _violation(
+                        "OWNERSHIP_VIOLATION",
+                        norm_w,
+                        f"Implement write {norm_w!r} touches a protected governance, contract, decision, or engine-state path.",
+                    )
+                )
+
+        if is_experiment:
+            if not isinstance(effective_explore_dir, str) or not _EXPLORE_DIR_RE.fullmatch(effective_explore_dir):
                 violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", "explore_dir", "EXPERIMENT tasks require explore_dir matching tests/explore/<EXP-###>-<slug>."))
             else:
-                prefix = explore_dir.rstrip("/") + "/"
+                prefix = effective_explore_dir + "/"
                 for wpath in written_paths or ():
                     try:
                         norm_w = validate_rel_path(wpath)
@@ -3372,7 +3885,12 @@ def check_tasks(
                         violations.append(
                             _violation("EXPERIMENT_ISOLATION_VIOLATION", norm_w, f"Experiment write {norm_w!r} escapes isolated directory {prefix!r}.")
                         )
-                for ev in valid_ev.values():
+                for ev in all_valid_ev.values():
+                    env = ev.get("environment")
+                    if isinstance(env, dict) and env.get("contains_sensitive_data") is not False:
+                        violations.append(
+                            _violation("EXPERIMENT_ISOLATION_VIOLATION", ev["evidence_id"], "Experiment evidence must declare environment.contains_sensitive_data=false.")
+                        )
                     ta = ev.get("test_asset")
                     if isinstance(ta, dict):
                         if ta.get("ci_discovery") != "excluded":
@@ -3385,6 +3903,7 @@ def check_tasks(
         mode=mode,
         tasks_checked=len(by_id),
         checked_tasks=sorted(tid for tid, t in by_id.items() if t["checked"]),
+        task_types_checked={tid: t["task_type"] for tid, t in sorted(by_id.items())},
     )
 
 
@@ -3398,8 +3917,9 @@ def check_experiment_exit(
     explore_dir = _load_text_input(inputs, "explore_dir", "SDD_EXPLORE_DIR").strip().rstrip("/")
     written_paths = _load_json_input(inputs, "written_paths", "SDD_EXPLORE_WRITTEN_PATHS", list, violations, optional=True) or []
     evidence_paths = _load_json_input(inputs, "evidence_paths", "SDD_EXPLORE_EVIDENCE_PATHS", list, violations, optional=True) or []
+    tasks_path_raw = (inputs or {}).get("tasks_path")
     require_demo = bool((inputs or {}).get("require_runnable_demo", False))
-    if not re.fullmatch(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+", explore_dir):
+    if not _EXPLORE_DIR_RE.fullmatch(explore_dir):
         violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", "explore_dir", f"Invalid explore_dir: {explore_dir!r}."))
         return _result(violations)
     prefix = explore_dir + "/"
@@ -3411,15 +3931,40 @@ def check_experiment_exit(
             continue
         if not norm.startswith(prefix):
             violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", norm, f"Experiment write {norm!r} escapes {prefix!r}."))
+    candidate_tasks_rel = (
+        tasks_path_raw.strip()
+        if isinstance(tasks_path_raw, str) and tasks_path_raw.strip()
+        else f"{explore_dir}/tasks.md"
+    )
+    if not require_demo:
+        try:
+            rel_t = validate_rel_path(candidate_tasks_rel)
+            tfile = checked_regular_file(project_root, rel_t)
+            parsed_tasks, _ = parse_tasks_markdown(tfile.read_text(encoding="utf-8"))
+            if any(t["task_type"] == "DEMO" and t["checked"] for t in parsed_tasks):
+                require_demo = True
+        except (OSError, UnicodeDecodeError, ContractIOError):
+            pass
+    valid_records: list[dict[str, Any]] = []
     for epath in evidence_paths:
         try:
             ev = load_strict_json(checked_cli_file(project_root, epath))
         except (OSError, ValueError, ContractIOError) as exc:
             violations.append(_violation("INVALID_EVIDENCE_SCHEMA", str(epath), str(exc)))
             continue
-        res = check_evidence(project_root, ev, require_runnable_demo=require_demo, check_promotion=True, verify_files=True)
+        res = check_evidence(project_root, ev, require_runnable_demo=False, check_promotion=True, verify_files=True)
         violations.extend(res["violations"])
-    return _result(violations, explore_dir=explore_dir)
+        if res["valid"] and isinstance(ev, dict):
+            valid_records.append(ev)
+    if require_demo and not any(_is_valid_demo_evidence(ev) for ev in valid_records):
+        violations.append(
+            _violation(
+                "DEMO_NOT_RUNNABLE",
+                "evidence_paths",
+                "Experiment contains a completed DEMO task (or requires runnable demo), but no valid PASSED runnable demo evidence record was supplied.",
+            )
+        )
+    return _result(violations, explore_dir=explore_dir, require_runnable_demo=require_demo)
 
 
 def check_refactor_exit(
@@ -3973,6 +4518,20 @@ def check_traceability(
         if tid in task_deps:
             violations.append(_violation("DUPLICATE_ID", f"tasks.{tid}", f"Duplicate task_id {tid!r}."))
             continue
+        task_type = task.get("task_type")
+        if task_type is not None:
+            if not isinstance(task_type, str) or not task_type.strip():
+                violations.append(_violation("MISSING_TASK_TYPE", f"tasks.{tid}.task_type", f"Task {tid!r} task_type must be a non-empty string."))
+            elif task_type in _RETIRED_TASK_TYPES:
+                violations.append(
+                    _violation(
+                        "RETIRED_TASK_TYPE",
+                        f"tasks.{tid}.task_type",
+                        f"Task {tid!r} uses retired task_type {task_type!r}; reclassify explicitly to FEATURE, BUGFIX, RESEARCH, DEMO, or REFACTOR.",
+                    )
+                )
+            elif task_type not in _VALID_TASK_TYPES:
+                violations.append(_violation("INVALID_TASK_TYPE", f"tasks.{tid}.task_type", f"Unknown task_type {task_type!r} on {tid!r}."))
         global_ids.add(tid)
         cid = task.get("contract_id") or ""
         rev = task.get("contract_revision") or ""
@@ -4252,6 +4811,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tasks.add_argument("--contract-revision")
     p_tasks.add_argument("--evidence", action="append", default=[], help="Evidence JSON path (repeatable)")
     p_tasks.add_argument("--written-path", action="append", default=[], help="Written file path for isolation check (repeatable)")
+    p_tasks.add_argument("--research-conclusion", action="append", default=[], help="Research conclusion mapping TID=CONCLUSION (repeatable)")
+    p_tasks.add_argument("--authorized-ref", action="append", default=[], help="Authorized scope reference (repeatable)")
+    p_tasks.add_argument("--excluded-ref", action="append", default=[], help="Excluded scope reference (repeatable)")
     p_tasks.add_argument("--disallow-uat-tasks", action="store_true")
 
     p_trace = subparsers.add_parser("check-traceability", help="Validate cross-version IDs, approvals, and traceability.")
@@ -4371,6 +4933,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "check-accept-exit":
             payload = check_accept_exit(root)
         elif args.command == "check-tasks":
+            conclusions_arg: dict[str, str] | None = None
+            if args.research_conclusion:
+                conclusions_arg = {}
+                for entry in args.research_conclusion:
+                    if "=" not in entry:
+                        raise ContractIOError(f"Invalid --research-conclusion {entry!r}; expected TID=CONCLUSION.")
+                    k, v = entry.split("=", 1)
+                    conclusions_arg[k.strip()] = v.strip()
             payload = check_tasks(
                 root,
                 args.tasks,
@@ -4386,6 +4956,9 @@ def main(argv: list[str] | None = None) -> int:
                 evidence_records=list(args.evidence),
                 written_paths=list(args.written_path),
                 allow_legacy_uat=not args.disallow_uat_tasks,
+                research_conclusions=conclusions_arg,
+                authorized_refs=list(args.authorized_ref) if args.authorized_ref else None,
+                excluded_refs=list(args.excluded_ref) if args.excluded_ref else None,
             )
         elif args.command == "check-traceability":
             bundle_data = load_strict_json(checked_cli_file(root, args.bundle))

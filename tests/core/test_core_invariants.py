@@ -168,8 +168,13 @@ def test_vertical_skills_remain_independent_across_templates_and_rendered_skills
     for name in CORE_COMMANDS:
         raw = (COMMANDS_DIR / f"{name}.md").read_text(encoding="utf-8")
         assert find_vertical_skill_coupling_violations(raw) == [], f"template:{name}"
+    for guide in sorted((COMMANDS_DIR / "implement" / "guides").glob("*.md")):
+        raw = guide.read_text(encoding="utf-8")
+        assert find_vertical_skill_coupling_violations(raw) == [], f"guide:{guide.stem}"
     for rendered in render_skills(COMMANDS_DIR, version="1.0.0"):
         assert find_vertical_skill_coupling_violations(rendered.content) == [], rendered.name
+        for rel, content in rendered.supporting_files:
+            assert find_vertical_skill_coupling_violations(content) == [], f"{rendered.name}/{rel}"
 
 
 @pytest.mark.parametrize(
@@ -280,6 +285,18 @@ def test_core_commands_have_no_hook_preset_or_extension_coupling() -> None:
         lowered = text.lower()
         for token in forbidden:
             assert token.lower() not in lowered, (name, token)
+    guides_dir = COMMANDS_DIR / "implement" / "guides"
+    assert sorted(p.stem for p in guides_dir.glob("*.md")) == [
+        "bugfix",
+        "demo",
+        "feature",
+        "refactor",
+        "research",
+    ]
+    for guide in sorted(guides_dir.glob("*.md")):
+        lowered = guide.read_text(encoding="utf-8").lower()
+        for token in forbidden:
+            assert token.lower() not in lowered, (f"implement/guides/{guide.name}", token)
 
 
 def test_core_artifact_templates_exist() -> None:

@@ -73,7 +73,11 @@ def test_task_generation_requires_complete_contract_coverage():
 def test_task_format_preserves_technology_neutral_boundaries():
     rules = _section(TASKS_COMMAND, "## Task Generation Rules", "## Done When")
     for clause in (
-        "`[BUILD]`",
+        "`[FEATURE]`",
+        "`[BUGFIX]`",
+        "`[RESEARCH]`",
+        "`[DEMO]`",
+        "`[REFACTOR]`",
         "`[UAT]`",
         "source references",
         "completion conditions",
@@ -90,7 +94,7 @@ def test_task_template_has_coverage_and_verification_sections():
         "## Contract Coverage",
         "| Source Kind | Source ID | Task IDs | Coverage Note |",
         "## Verification Coverage",
-        "| Condition | Source | Kind | Layer | Responsible BUILD | Depends | Done when |",
+        "| Condition | Source | Kind | Layer | Responsible Task | Depends | Done when |",
         "Every objective UAT condition must have a Verification Coverage row",
         "chooses the technical approach, repository paths, and testing mechanisms",
     ):
@@ -110,7 +114,7 @@ def test_verification_is_required_not_optional_and_never_a_task_type():
         "### Verification obligations",
         "carries test-first obligations",
         "without an Agent session",
-        "INTEGRATION row is owned by the `[BUILD]` that completes the chain",
+        "INTEGRATION row is owned by the task that completes the chain",
         "At least one DELIVERABLE row",
         "Do not generate new `[UAT]` tasks",
     ):
@@ -143,7 +147,12 @@ def test_verification_rules_have_single_source_of_truth():
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "## Verification Obligations" in text, f"Expected Constitution reference in {path}"
     implement = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
-    assert "Follow Constitution's build-bound reuse rule" in implement
+    guides = {
+        p.stem: " ".join(p.read_text(encoding="utf-8").split())
+        for p in (REPO_ROOT / "templates" / "commands" / "implement" / "guides").glob("*.md")
+    }
+    assert set(guides) == {"feature", "bugfix", "research", "demo", "refactor"}
+    assert "build-bound valid evidence is reused" in implement.lower()
     assert "Repeat runs from the same initial conditions" not in implement
     assert "partial failure, restart" not in implement
     converge = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
@@ -157,8 +166,8 @@ def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
         "`spec.md`, `prototype.html`, `uat.md`, and `tasks.md`",
         "**Prototype-anchor inventory**",
         "**UAT inventory**",
-        "Every prototype anchor with zero associated `[BUILD]` task",
-        "Every UAT with no `[BUILD]` coverage",
+        "Every prototype anchor with zero associated UI `[FEATURE]` or `[DEMO]` task",
+        "Every UAT with no responsible task coverage",
         "Keyword inference never counts as coverage",
     ):
         assert clause in text, f"Missing Analyze contract rule: {clause}"
@@ -168,22 +177,24 @@ def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
 
 def test_implement_owns_automated_verification_and_preserves_read_only_uat_contract():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
+    feature_guide = " ".join(
+        (REPO_ROOT / "templates" / "commands" / "implement" / "guides" / "feature.md")
+        .read_text(encoding="utf-8")
+        .split()
+    )
     for clause in (
-        "**When REQUIRED** (including legacy specs): Read prototype.html",
-        "Verify the result against the approved HTML",
-        "**REQUIRED**: Read uat.md",
+        "Load ONLY the `guides/<type>.md` files required by `assigned_tasks`",
         "**Choose the technical approach**",
         "**Tests before code (mandatory)**",
-        "Verification is required even when the task does not ask for tests",
-        "observe it fail because the target behavior is missing",
-        "**Own the automated test assets**",
         "without an Agent session",
         "**Cover real collaboration boundaries**",
         "**Legacy `[UAT]` tasks**",
         "treat `uat.md` as strictly read-only",
-        "Leave failed/blocked work unchecked",
+        "Never treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE` as completion",
     ):
         assert clause in text, f"Missing Implement/UAT rule: {clause}"
+    assert "reproduce its visual styling, layout, component hierarchy" in feature_guide
+    assert "observe them fail because the target behavior is missing" in feature_guide
     assert "**REQUIRED**: Read plan.md" not in text
 
 
@@ -191,11 +202,13 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "Select the invocation scope from `$ARGUMENTS`",
-        "preserve `uat.md` byte-for-byte unchanged",
-        "A scoped run is complete only when",
-        "Do not treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE`",
-        "report the contract conflict to `__SPECKIT_COMMAND_SPECIFY__`",
-        "regenerating dependent tasks",
+        "`uat.md` is byte-for-byte unchanged",
+        "missing/unknown types, retired `[BUILD]`",
+        "RETIRED_TASK_TYPE",
+        "MISSING_TASK_TYPE",
+        "INVALID_TASK_TYPE",
+        "report `PARTIAL`, `BLOCKED`, `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `SCOPE_EXCEEDED`",
+        "report the contract conflict for `__SPECKIT_COMMAND_SPECIFY__`",
     ):
         assert clause in text, f"Missing Implement scope/failure rule: {clause}"
     assert "Verify all required tasks are completed" not in text
@@ -288,7 +301,7 @@ def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
         assert "Research never counts as delivery coverage" in text
     analyze = _section(ANALYZE_COMMAND, "### 4.")
     assert "duplicate IDs, missing dependencies, self-dependencies and cycles" in analyze
-    assert "only directly on `[BUILD]`" in analyze
+    assert "only directly on non-`RESEARCH` tasks" in analyze
     assert "without a supported alternative" in analyze
     implement = _section(IMPLEMENT_COMMAND, "## Outline")
     assert "INFEASIBLE" in implement and "UNRESOLVED" in implement
@@ -301,7 +314,7 @@ def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
 def test_implement_isolates_failures_by_dependency_instead_of_parallel_marker():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "A task is ready only after every task ID in its `Depends:` field is complete.",
+        "A task is ready only after every task ID in its `Depends:` field is complete",
         "skip any selected tasks that directly or transitively depend on it",
         "continue executing remaining selected tasks whose dependencies are satisfied",
     ):

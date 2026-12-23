@@ -106,7 +106,8 @@ return `BLOCKED` without altering files.
   Record task ID, type, status, exact `Refs`, `Depends`, and observable `Done when`.
 - **Verification map**: for every objective condition, resolve its
   `## Verification Coverage` row, required layer (`UNIT`, `INTEGRATION`,
-  `DELIVERABLE`), responsible `[BUILD]`, concrete test cases, and actual
+  `DELIVERABLE`), responsible task (e.g., `[FEATURE]`, `[BUGFIX]`, `[DEMO]`, or
+  `[REFACTOR]`), concrete test cases, and actual
   results on the current build. Reuse results that are still valid per
   Constitution's build-bound reuse rule; never rewrite the UAT baseline.
 
@@ -134,7 +135,7 @@ checked or an earlier build passed:
 - a required result that failed, conflicts with another run, is absent, or is
   bound to another build, contract revision, or changed source (stale);
 - a test double or direct driver that bypasses the boundary it claims to cover;
-- a UI `[BUILD]` without real rendered verification against prototype anchors;
+- a UI `[FEATURE]` or `[DEMO]` without real rendered verification against prototype anchors;
 - a deliverable check that failed or was never run.
 
 Check scope boundaries: if resolving a gap requires changing approved
@@ -181,7 +182,9 @@ emit routing directives:
 - `REMEDIATION_SPEC_READY`: one or more in-scope gaps remain. Return a
   structured remediation specification (without editing `tasks.md`):
   - `remediation_items`: list of objects, each with:
-    `finding_id`, `source_refs`, `gap_type`, `severity`, `evidence`,
+    `finding_id`, `source_refs`, `gap_type`, `severity`,
+    `recommended_task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, or
+    `REFACTOR` — matching the deviation nature; never `BUILD`), `evidence`,
     `impact_scope`, `correction_target`, `reverification_conditions`, and
     optional `matched_existing_tasks` (hint for Tasks deduplication).
   - `gap_fingerprint`: deterministic fingerprint of the open gap set.

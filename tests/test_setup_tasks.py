@@ -75,7 +75,7 @@ def test_replanning_setup_preserves_existing_research_and_selection(repo):
     research.mkdir()
     (research / "cmp-export.md").write_text("T008: limit exceeded", encoding="utf-8")
     (feature / "tasks.md").write_text(
-        "- [ ] T003 [BUILD] Export | Refs: FR-001 | Depends: T009 | Done when: export succeeds\n"
+        "- [ ] T003 [FEATURE] Export | Refs: FR-001 | Depends: T009 | Done when: export succeeds\n"
         "- [X] T008 [RESEARCH] Check limit | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
         "- [ ] T009 [RESEARCH] Compare options | Mode: TECH | Refs: FR-001 | Depends: T008 | Done when: compared\n"
         "## Research evidence\nOriginal selection: T003. T008: research/cmp-export.md\n",
@@ -110,7 +110,9 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
     expected = (tmp_path / ".sdd" / "templates" / "tasks-template.md").read_bytes().decode("utf-8")
     assert "## Verification Coverage" in expected
     assert "[UAT]" in expected  # only as the legacy-compatibility note
-    assert "[BUILD]" in expected and "[RESEARCH]" in expected
+    for task_type in ("[FEATURE]", "[BUGFIX]", "[RESEARCH]", "[DEMO]", "[REFACTOR]"):
+        assert task_type in expected
+    assert "retired" in expected.lower() and "[BUILD]" in expected
     assert "## Research evidence" in expected
     assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected
 

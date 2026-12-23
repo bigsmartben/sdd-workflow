@@ -41,8 +41,12 @@ On an approved upgrade:
    removed automatically. User-modified files, `.sdd/memory/`, `specs/`,
    `bugs/`, `refactors/`, and `tests/explore/` are preserved untouched.
 3. Verify `workflow list` contains `sdd` and `.sdd/skills/` exposes the
-   thirteen atomic Skills plus `sdd-workflow`.
-4. Pre-upgrade workflow runs (both Shell and non-Shell runs missing
+   thirteen atomic Skills, `sdd-implement/guides/{feature,bugfix,research,demo,refactor}.md`,
+   and `sdd-workflow`.
+4. Existing `tasks.md` files containing retired `[BUILD]` tasks are rejected
+   (`RETIRED_TASK_TYPE`) until explicitly reclassified via `sdd-tasks` to
+   `FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, or `REFACTOR` (never defaulted to
+   `FEATURE`). Pre-upgrade workflow runs (both Shell and non-Shell runs missing
    `checkpoint_schema: 2` or referencing a retired bundled workflow ID) are
    surfaced under `legacy_runs` and rejected read-only by `workflow next`,
    `workflow resume`, and `workflow complete` without modifying a single byte

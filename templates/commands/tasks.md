@@ -20,20 +20,23 @@ Feature contract:
 - **`--refactor-package <refactors/REF-###/vN/work-package.json>`**: Use the
   returned `TASKS` path, `AUTHORIZATION`, `BASELINES`, and `CONTRACTS` (0/1/N
   approved contracts). A failed check, insufficient baseline, or scope conflict
-  yields `BLOCKED` before writing tasks. Plan stages and necessary research
-  with observable behavior-equivalence and target checks, stop conditions, and
-  recoverability criteria under the project Delivery Phase.
+  yields `BLOCKED` before writing tasks. Plan `[REFACTOR]` stages (plus any
+  explicit `[RESEARCH]` prerequisites) with observable behavior-equivalence and
+  target checks, stop conditions, and recoverability criteria under the project
+  Delivery Phase.
 - **`--explore-dir <tests/explore/EXP-###-slug>`**: Plan isolated `[RESEARCH]`
-  or experiment `[BUILD]` tasks written exclusively to
+  and/or runnable `[DEMO]` tasks written exclusively to
   `tests/explore/<EXP-###>-<slug>/tasks.md`. No Feature contract is required.
-  Tasks must keep experiment code, samples, and evidence inside `explore_dir`
-  with `ci_discovery: excluded` and zero product/CI edits.
+  One research spec may yield BOTH `[RESEARCH]` and `[DEMO]` tasks in the same
+  DAG (judged separately on empirical data credibility vs actual
+  experienceability). Tasks must keep experiment code, samples, and evidence
+  inside `explore_dir` with `ci_discovery: excluded` and zero product/CI edits.
 - **`--bug-package <bugs/<id>/bug-package.json>`** (or Feature-scoped
   `bug-package.json`): Validate the human `FIX_AUTHORIZATION`, target
   `product_version`, `F-###` finding IDs, and optional 0/1 approved contract.
-  Plan minimal `[BUILD]` fix and regression-verification tasks in the returned
-  `TASKS` path retaining stable `F-###` references in `Refs:` (never in
-  `Depends:`).
+  Plan minimal `[BUGFIX]` fix and regression-verification tasks (plus any
+  explicit `[RESEARCH]` prerequisite) in the returned `TASKS` path retaining
+  stable `F-###` references in `Refs:` (never in `Depends:`).
 
 Apply the shared task ordering, stable IDs, deduplication, and incremental
 prerequisite rules below. Write only the returned `TASKS` file. Leave product
@@ -42,13 +45,15 @@ code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
 ### Remediation Specifications (from read-only `sdd-converge`)
 
 When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload (findings with
-`finding_id`, `source_refs`, `gap_type`, `severity`, `correction_target`,
-`reverification_conditions`, and `gap_fingerprint`), **match against every
-existing task in `tasks.md` first**:
-- Reuse an existing unchecked task whose refs and observable `Done when` already
-  cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
-- Only add a new `[BUILD]` task (next ID = max existing ID + 1) when no active
-  task covers the remediation; preserve all prior completed history and IDs.
+`finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`,
+`correction_target`, `reverification_conditions`, and `gap_fingerprint`),
+**match against every existing task in `tasks.md` first**:
+- Reuse an existing unchecked task whose type, refs, and observable `Done when`
+  already cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
+- Only add a new typed task (next ID = max existing ID + 1) classified by
+  deviation nature / `recommended_task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`,
+  `DEMO`, or `REFACTOR`; never `BUILD`) when no active task covers the
+  remediation; preserve all prior completed history and IDs.
 - Never add `[UAT]` tasks or put `UAT-###` / `F-###` / finding IDs inside `Depends:`.
 
 ## Outline
@@ -115,10 +120,24 @@ existing task in `tasks.md` first**:
      when the existing file predates research.
    - Translate user stories and requirements into independently deliverable
      outcomes in priority order.
-   - Use `[BUILD]` tasks for delivery obligations. Do not generate new `[UAT]`
-     tasks: each `UAT-*` becomes verification obligations (see Verification
-     obligations below), and its subjective judgments stay reserved for human
-     acceptance.
+   - Use the five active typed tasks (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`,
+     `[DEMO]`, `[REFACTOR]`) matching each obligation's nature; **never** emit
+     retired `[BUILD]` tasks or invent a `Delivery Mode` field. One DAG may
+     mix multiple types.
+     - Necessary engineering preparation belongs to the primary obligation type
+       it serves (never a separate prep, test, or `BUILD` task type).
+     - On in-place upgrades of an existing `tasks.md` containing retired
+       `[BUILD]` tasks, inspect each task's actual `Refs:`, source contract,
+       and `Done when:` to reclassify explicitly while preserving IDs,
+       checkboxes, `Depends:`, and valid evidence — **never** default `[BUILD]`
+       to `[FEATURE]`.
+     - When a task's type or observable completion condition is ambiguous,
+       return `NEEDS_CLARIFICATION` instead of guessing.
+     - Read-only investigation, professional review, and human UAT never
+       generate execution tasks.
+   - Do not generate new `[UAT]` tasks: each `UAT-*` becomes verification
+     obligations (see Verification obligations below), and its subjective
+     judgments stay reserved for human acceptance.
    - State requirement-level outcomes, source references, dependencies, and
      observable completion conditions.
    - Never choose or imply a language, framework, library, database, protocol,
@@ -136,25 +155,27 @@ existing task in `tasks.md` first**:
      execution order from `Depends`, using priority then ID among ready peers.
    - Group shared obligations only when one deliverable can satisfy multiple
      stories without changing the priority/delivery boundary.
-   - Every verification row depends only on the `[BUILD]` tasks that must be
+   - Every verification row depends only on the typed engineering tasks
+     (`[FEATURE]`, `[BUGFIX]`, `[DEMO]`, or `[REFACTOR]`) that must be
      complete before its condition can be verified. In an existing `tasks.md`,
      keep legacy `[UAT]` tasks with their IDs, dependencies and state; never add
      a new one.
 
 6. **Prove complete coverage before writing**:
    - Research never counts as delivery coverage. Exclude it from all
-     fulfillment totals, including SC, while validating its source refs.
-   - Every `FR-*` maps to at least one `[BUILD]` task.
+     fulfillment totals, including SC and Demo coverage, while validating its
+     source refs.
+   - Every `FR-*` maps to at least one `[FEATURE]` (or applicable `[BUGFIX]`/`[REFACTOR]`/`[DEMO]`) task.
    - Every `SC-*` maps to at least one task with an observable completion
      condition. When an outcome cannot be fully observed until operation,
      create the requirement-preserving measurement/readiness work package;
      do not weaken or invent the criterion.
-   - Every `data-spec-ref` maps to at least one `[BUILD]` task.
-   - Every `UAT-*` maps to at least one `[BUILD]` task, and every objective
-     condition it states (each Pass Criteria item and each requirement it
-     references) has a verification row naming its layer and responsible
-     `[BUILD]`. Its subjective judgments become human rows. Never hand an
-     objective condition to a human row.
+   - Every `data-spec-ref` maps to at least one UI `[FEATURE]` or `[DEMO]` task.
+   - Every `UAT-*` maps to at least one responsible delivery task, and every
+     objective condition it states (each Pass Criteria item and each requirement
+     it references) has a verification row naming its layer and responsible
+     task. Its subjective judgments become human rows. Never hand an objective
+     condition to a human row.
    - Every task maps to at least one explicit user story, requirement,
      prototype anchor, or UAT source reference.
    - Reconcile the generated coverage matrix with the inventories. Any gap is a
@@ -200,8 +221,9 @@ validate the combined result. Do not regenerate unrelated phases.
    affect feasibility, boundaries or migration cost and current evidence
    cannot decide. State a neutral question and the evidence needed to answer
    it. Share one prerequisite across consumers with the same question and
-   constraints. Link BUILD to it via `Depends`. Research may depend on prior
-   research, never on delivery. Keep UAT dependencies BUILD-only.
+   constraints. Link consuming `[FEATURE]`/`[BUGFIX]`/`[DEMO]`/`[REFACTOR]`
+   tasks to it via `Depends`. Research may depend on prior research, never on
+   delivery/Demo/Bugfix/Refactor. Keep legacy UAT dependencies non-`RESEARCH`.
 
 ### Incremental prerequisite updates
 
@@ -211,7 +233,7 @@ supplied selection, affected IDs, refs, observed blocker and evidence against
 the current file. For a matching pending question reuse the existing ID. For a
 completed answer that has gone stale, retain its history and add one refresh
 linked to its prior evidence. When a finding leads to TECH, make the evaluation
-depend on the investigation and the affected BUILD depend on the evaluation.
+depend on the investigation and the affected engineering task depend on the evaluation.
 Replace only affected pending dependency edges, updating their evidence links
 and order notes. If fresh verified evidence already resolves the gap, record
 its citation in `tasks.md` without adding work (`outcome: "EVIDENCE_REUSED"`).
@@ -235,15 +257,19 @@ include routing directives such as `next_skill`):
   creating a duplicate task (`existing_tasks`).
 - `ALREADY_SATISFIED`: every requested condition already has verified,
   non-stale completion evidence; no new tasks required.
+- `NEEDS_CLARIFICATION`: one or more engineering obligations have an ambiguous
+  task type or unresolvable completion expectation; stop without guessing or
+  defaulting to `[FEATURE]`.
 - `BLOCKED`: missing, contradictory, or unresolvable contract/graph state
   prevented writing `tasks.md`; include exact `blockers` and source locations.
 
 ## Completion Report
 
 Output path to generated tasks.md, domain outcome (`TASKS_READY`,
-`EVIDENCE_REUSED`, or `BLOCKED`), and summary:
+`EVIDENCE_REUSED`, `EXISTING_TASKS_PENDING`, `NEEDS_CLARIFICATION`, or
+`BLOCKED`), and summary:
 - Total task count
-- Task count by `[RESEARCH]` and `[BUILD]` (plus preserved legacy `[UAT]`), with reused evidence and gaps
+- Task count by type (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`, plus preserved legacy `[UAT]`), with reused evidence and gaps
 - Verification rows by layer (unit, integration, deliverable) and human judgment rows
 - Task count per user story and cross-story work
 - Dependency overview (independent root tasks with `Depends: none` and cross-phase dependencies)
@@ -274,7 +300,7 @@ Verification obligations). Never add a separate task type for tests.
 Every task MUST strictly follow this format:
 
 ```text
-- [ ] T001 [US1] [BUILD] Requirement-level outcome | Refs: FR-001, proto:page-main, UAT-001 | Depends: none | Done when: observable condition
+- [ ] T001 [US1] [FEATURE] Requirement-level outcome | Refs: FR-001, proto:page-main, UAT-001 | Depends: none | Done when: observable condition
 ```
 
 **Format Components**:
@@ -286,22 +312,28 @@ Every task MUST strictly follow this format:
    - User Story phases: MUST have story label
    - Cross-story requirements: NO story label unless one story owns the work
    - UAT tasks: include the story label when the UAT belongs to one story
-4. **Type**: Exactly one of:
-   - `[RESEARCH]` for an evidence question. Insert `Mode: <value>` before
-     `Refs` only for this type. Choose one of SYS, SUB, CMP, MOD or TECH.
-   - `[BUILD]` for a deliverable or verification-enabling obligation
+4. **Type**: Exactly one of the five active types (never `[BUILD]`):
+   - `[FEATURE]` for product capability delivery bound to requirements/prototype/UAT
+   - `[BUGFIX]` for authorized defect repair citing at least one `F-###` finding in `Refs:`
+   - `[RESEARCH]` for an evidence question or empirical experiment. Insert
+     `Mode: <value>` before `Refs` only for this type (`SYS`, `SUB`, `CMP`,
+     `MOD`, or `TECH`).
+   - `[DEMO]` for a runnable experience prototype verifying core path and mock
+     boundaries (isolated in `tests/explore/` for exploratory work)
+   - `[REFACTOR]` for a staged, dual-baseline behavior-preserving refactor
    - Legacy `[UAT]` tasks already present in `tasks.md` stay valid. Never generate
      a new one.
 5. **Description**: Evidence question or clear requirement-level deliverable without implementation
    choices.
 6. **Refs**: One or more exact IDs/anchors, such as `FR-001`, `SC-002`,
-   `US1`, `proto:<data-spec-ref>`, or `UAT-003`.
+   `US1`, `F-001`, `EXP-001`, `REF-001`, `proto:<data-spec-ref>`, or `UAT-003`.
 7. **Depends**: `none` or an explicit comma-separated list of minimal direct
    prerequisite task IDs.
 8. **Done when**: Observable acceptance condition derived from the frozen
-   contract. A `[BUILD]` with deterministic behavior carries the verification
-   obligations defined below and in Constitution `## Verification Obligations`;
-   these completion conditions are not technical instructions. Never modify `uat.md`.
+   contract. A `[FEATURE]` or `[BUGFIX]` with deterministic behavior carries the
+   verification obligations defined below and in Constitution
+   `## Verification Obligations`; these completion conditions are not technical
+   instructions. Never modify `uat.md`.
 
 No task may introduce a framework, library, architecture, protocol, API,
 component boundary, or repository file path. If a task needs such a choice,
@@ -320,12 +352,16 @@ exists. Follow the Research evidence format in the template.
 
 **Examples**:
 
-- CORRECT: `- [ ] T001 [US1] [BUILD] Deliver the account creation outcome | Refs: FR-001, proto:account-form | Depends: none | Done when: the specified account flow and visible states are available`
-- CORRECT: `- [ ] T002 [US1] [BUILD] Deliver account creation with its normal, duplicate-account and invalid-input behavior verified | Refs: FR-001, FR-002, UAT-001, proto:account-form | Depends: T001 | Done when: the covering automated tests, written first, pass from the project's standard test entry without an Agent and the account flow works across the participating components`
-- WRONG: `- [ ] T001 [BUILD] Use React and create src/components/Form.tsx` (technology/path lock-in)
+- CORRECT: `- [ ] T001 [US1] [FEATURE] Deliver the account creation outcome | Refs: FR-001, proto:account-form | Depends: none | Done when: the specified account flow and visible states are available`
+- CORRECT: `- [ ] T002 [US1] [FEATURE] Deliver account creation with its normal, duplicate-account and invalid-input behavior verified | Refs: FR-001, FR-002, UAT-001, proto:account-form | Depends: T001 | Done when: the covering automated tests, written first, pass from the project's standard test entry without an Agent and the account flow works across the participating components`
+- CORRECT: `- [ ] T003 [BUGFIX] Fix wrong-character retry filter | Refs: F-001, FR-002 | Depends: none | Done when: reproducible before-fix failing / after-fix passing automated regression test passes on target build`
+- CORRECT: `- [ ] T004 [DEMO] Runnable offline speech demo | Refs: EXP-001 | Depends: none | Done when: demo starts, core path runs with documented mock boundaries and safe samples inside explore_dir`
+- CORRECT: `- [ ] T005 [REFACTOR] Align repository storage responsibility | Refs: REF-001 | Depends: none | Done when: both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK pass on target build`
+- WRONG: `- [ ] T001 [BUILD] Deliver the account creation outcome` (retired task type `[BUILD]` is rejected; never default to `[FEATURE]`)
+- WRONG: `- [ ] T001 [FEATURE] Use React and create src/components/Form.tsx` (technology/path lock-in)
 - WRONG: `- [ ] T001 Deliver account creation` (missing type, references, dependencies, and completion condition)
 - WRONG: `- [ ] T014 [UAT] Execute UAT-001 for account creation | ...` (new `[UAT]` tasks are never generated)
-- WRONG: `- [ ] T002 [BUILD] Deliver account creation | ... | Done when: tests are added if time permits` (verification is mandatory and cannot be optional)
+- WRONG: `- [ ] T002 [FEATURE] Deliver account creation | ... | Done when: tests are added if time permits` (verification is mandatory and cannot be optional)
 
 ### Task Organization
 
@@ -337,19 +373,19 @@ exists. Follow the Research evidence format in the template.
      ownership or alter delivery priority
 
 2. **From Functional Requirements (`FR-*`) and Success Criteria (`SC-*`)**:
-   - Map every item to at least one `[BUILD]` or cross-story task
+   - Map every item to at least one `[FEATURE]` (or applicable `[BUGFIX]`/`[REFACTOR]`/`[DEMO]`) or cross-story task
    - Preserve identifiers and measurable outcomes
    - Do not convert a user/business outcome into an assumed implementation
      architecture or monitoring system
 
 3. **From the Prototype (`data-spec-ref`, REQUIRED only)**:
-   - Map every stable anchor to at least one `[BUILD]` task
+   - Map every stable anchor to at least one UI `[FEATURE]` or `[DEMO]` task
    - Group anchors only when they form one observable contract outcome
    - Never soften the prototype as inspiration or redesign a state in Task
 
 4. **From the UAT baseline (`UAT-*`)**:
-   - Map every UAT to the `[BUILD]` work needed to make its objective conditions
-     verifiable
+   - Map every UAT to the responsible delivery task(s) needed to make its
+     objective conditions verifiable
    - Derive one verification row per objective condition (each Pass Criteria
      item and each referenced requirement) and one human row per subjective
      judgment. One scenario may contain both kinds
@@ -364,19 +400,20 @@ follow Constitution `## Verification Obligations` (or its template defaults when
 absent) for test-first, repeatability, native evidence, and build-bound reuse.
 Tasks defines the layer obligation and Implement chooses cases, tools and files.
 
-- **Test-first and independent**: A `[BUILD]` that adds or changes deterministic
-  behavior carries test-first obligations. Its `Done when` names the behaviors to
-  cover (normal, error, boundary, state change, affected existing behavior) and the
-  collaboration boundaries it crosses, and requires passing results from the
-  project's standard test entry without an Agent session. UI `[BUILD]` tasks also
-  require real rendered verification against prototype anchors.
+- **Test-first and independent**: A `[FEATURE]` or `[BUGFIX]` that adds or
+  changes deterministic behavior carries test-first obligations. Its `Done when`
+  names the behaviors to cover (normal, error, boundary, state change, affected
+  existing behavior) and the collaboration boundaries it crosses, and requires
+  passing results from the project's standard test entry without an Agent
+  session. UI `[FEATURE]` and `[DEMO]` tasks also require real rendered
+  verification against prototype anchors.
 - **Rows**: Each `## Verification Coverage` row records the condition (the source
   ID, optionally suffixed `/<detail>` such as `UAT-001/PC1`), its source, kind
   (OBJECTIVE or HUMAN), layer (UNIT, INTEGRATION, DELIVERABLE or HUMAN), the
-  responsible `[BUILD]`, `Depends`, and `Done when`. Unit rows belong to the
-  `[BUILD]` that owns the behavior.
-- **Integration**: An INTEGRATION row is owned by the `[BUILD]` that completes the
-  chain and depends on every participating `[BUILD]`. It requires assertions on
+  responsible task (`T###`), `Depends`, and `Done when`. Unit rows belong to the
+  task that owns the behavior.
+- **Integration**: An INTEGRATION row is owned by the task that completes the
+  chain and depends on every participating task. It requires assertions on
   returned results, related state, persistence, and forbidden side effects, plus
   the failure and recovery risks that actually exist (concurrency, retry after a
   lost response, duplicate submission, permission denial, partial failure, restart).
@@ -389,7 +426,8 @@ Tasks defines the layer obligation and Implement chooses cases, tools and files.
 ### Phase Structure
 
 - **Phase 1+**: User Stories in priority order (P1, P2, P3...)
-  - `[BUILD]` work needed for each independently verifiable increment
+  - Typed tasks (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`)
+    needed for each independently verifiable increment
   - Required verification work for each independently verifiable increment (carried in
     `Done when` and Verification Coverage, never a separate test task type)
   - Completion checkpoint expressed as an observable outcome
@@ -406,8 +444,8 @@ Tasks defines the layer obligation and Implement chooses cases, tools and files.
 - [ ] Every FR, SC, prototype anchor, and UAT appears in the coverage matrix and
       Verification Coverage
 - [ ] Every objective condition has a verification row with a layer and a
-      responsible `[BUILD]`; no new `[UAT]` task exists; every deliverable has a
-      DELIVERABLE row
+      responsible typed task; zero retired `[BUILD]` or new `[UAT]` tasks exist;
+      every deliverable has a DELIVERABLE row
 - [ ] No framework, architecture, library, API, component, or file-path choice
       was introduced by Task
 - [ ] Every missing/conflicting/unresolvable contract condition blocked

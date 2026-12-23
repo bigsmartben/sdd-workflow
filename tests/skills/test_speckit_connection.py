@@ -75,7 +75,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
     tasks_path = tmp_path / tasks_rel
     tasks_path.parent.mkdir(parents=True, exist_ok=True)
-    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
     assign_req = complete(tasks, "--result", '{"outcome":"TASKS_READY"}')["request"]
     implement = complete(assign_req, "--result", json.dumps({
         "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
@@ -86,7 +86,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
     evd_rel = "specs/001-wrong-char-retry/v1/EVD-701.json"
     (tmp_path / evd_rel).write_text(json.dumps({
         "schema_version": "1.0", "evidence_id": "EVD-701", "evidence_kind": "REGRESSION_CHECK",

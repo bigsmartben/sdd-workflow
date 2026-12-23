@@ -736,7 +736,7 @@ steps:
           - id: tasks
             command: speckit.tasks
             require_evidence: true
-            outcomes: [TASKS_READY, EVIDENCE_REUSED, BLOCKED]
+            outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
             input:
               args: >-
                 {{ inputs.goal }}
@@ -747,9 +747,10 @@ steps:
                 bug_auth={{ (steps.record-fix-authorization.output.result | default('')) | to_json }};
                 converge_remediation={{ (steps.converge-standalone.output.result | default(steps.evaluate-cycle.output.result) | default('')) | to_json }}.
                 Governance: {{ steps.check-governance-start.output.data | to_json }}.
-                Use --explore-dir for experiments, --bug-package for bugs, --refactor-package
-                for refactors (never modifying .sdd/feature.json or inventing a Feature).
-                Deduplicate remediation items against existing tasks.md.
+                Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR; never retired BUILD
+                or new UAT). Use --explore-dir for experiments, --bug-package for bugs,
+                --refactor-package for refactors (never modifying .sdd/feature.json or inventing a
+                Feature). Deduplicate remediation items against existing tasks.md.
 
           - id: check-tasks
             type: switch
@@ -758,6 +759,38 @@ steps:
             cases:
               TASKS_READY: []
               EVIDENCE_REUSED: []
+              EXISTING_TASKS_PENDING: []
+              NEEDS_CLARIFICATION:
+                - id: clarify-tasks-gate
+                  type: gate
+                  record_decisions: true
+                  allow_text: true
+                  message: |-
+                    Clarify ambiguous task type or expected outcome before generating tasks.md:
+                    {{ steps.tasks.output.result | get('question') | default('') }}
+                    {{ steps.tasks.output.result | get('summary') | default('') }}
+                  options: [confirm, reject]
+                  on_reject: abort
+
+                - id: tasks-after-clarify
+                  command: speckit.tasks
+                  require_evidence: true
+                  outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, BLOCKED]
+                  input:
+                    args: >-
+                      {{ inputs.goal }}
+                      Clarification choice={{ steps.clarify-tasks-gate.output.choice | to_json }}
+                      decisions={{ steps.clarify-tasks-gate.output.decisions | default([]) | to_json }}.
+                      Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR; never BUILD).
+
+                - id: check-tasks-after-clarify
+                  type: switch
+                  expression: "{{ steps.tasks-after-clarify.output.result.outcome }}"
+                  on_unmatched: fail
+                  cases:
+                    TASKS_READY: []
+                    EVIDENCE_REUSED: []
+                    EXISTING_TASKS_PENDING: []
 
           - id: assign-tasks
             type: prompt
@@ -768,7 +801,9 @@ steps:
               generated or updated tasks.md (default-select-all is forbidden). Return
               `tasks_path`, non-empty `assigned_tasks`, `excluded_tasks`, `work_kind`
               (EXPERIMENT, REFACTOR, DELIVER, BUG_FIX, or REMEDIATION), and optional
-              `explore_dir` so validate-task-assignment verifies the assignment deterministically.
+              `explore_dir`, `research_conclusions`, `authorized_refs`, and `excluded_refs`
+              so validate-task-assignment verifies types, permissions, and prerequisites
+              deterministically.
 
           - id: check-assign-tasks
             type: switch
@@ -786,6 +821,9 @@ steps:
               excluded_tasks: "{{ (steps.assign-tasks.output.result.excluded_tasks | default([])) | to_json }}"
               work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
               explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
+              research_conclusions: "{{ (steps.assign-tasks.output.result.research_conclusions | default('')) | to_json }}"
+              authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
+              excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
 
           - id: recheck-governance
             type: validate
@@ -801,15 +839,15 @@ steps:
             input:
               args: >-
                 Execute ONLY the explicitly assigned tasks from {{ steps.assign-tasks.output.result | to_json }}
-                (never default-select all tasks).
+                (never default-select all tasks). Load only the internal guides/<type>.md files
+                matching the assigned task types (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR).
                 Governance: {{ steps.check-governance-start.output.data | to_json }}.
                 Authorization context:
                 refactor={{ (steps.record-refactor-auth.output.result | default('')) | to_json }};
                 deliver={{ (steps.record-authorization.output.result | default(steps.verify-authorization.output.result) | default('')) | to_json }};
                 bug={{ (steps.record-fix-authorization.output.result | default('')) | to_json }}.
-                For BUG_FIX, add or reuse a regression test that fails before the fix and passes after it
-                from the standard test entry without an Agent. Return `completed_tasks`, `evidence_records`,
-                `test_reports`, and `written_paths` in the domain result.
+                Return `completed_tasks`, `product_version`, `evidence_records`, `test_reports`,
+                `written_paths`, and `research_conclusions` in the domain result.
 
           - id: gap-loop
             type: while
@@ -1020,8 +1058,9 @@ steps:
                     Expanded authorization: {{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}
                     Derived research: {{ (steps.resumed-investigate-derived.output.result | default(steps.investigate-derived.output.result) | default('')) | to_json }}
                     Existing research: {{ (steps.resumed-investigate-existing.output.result | default(steps.investigate-existing.output.result) | default('')) | to_json }}
-                    Preserve excluded tasks and prior completed work; return actual `completed_tasks`,
-                    `evidence_records`, `test_reports`, and `written_paths`.
+                    Preserve excluded tasks and prior completed [X] work without re-executing it;
+                    return actual `completed_tasks`, `product_version`, `evidence_records`,
+                    `test_reports`, `written_paths`, and `research_conclusions`.
 
           - id: check-final-implement
             type: if
@@ -1046,9 +1085,14 @@ steps:
                   work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
                   explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
                   product_version: "{{ steps.resume-implement.output.result.product_version | default('') }}"
+                  contract_id: "{{ steps.resume-implement.output.result.contract_id | default('') }}"
+                  contract_revision: "{{ steps.resume-implement.output.result.contract_revision | default('') }}"
                   evidence_records: "{{ (steps.resume-implement.output.result.evidence_records | default([])) | to_json }}"
                   test_reports: "{{ (steps.resume-implement.output.result.test_reports | default([])) | to_json }}"
                   written_paths: "{{ (steps.resume-implement.output.result.written_paths | default([])) | to_json }}"
+                  research_conclusions: "{{ (steps.resume-implement.output.result.research_conclusions | default('')) | to_json }}"
+                  authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
+                  excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
             else:
               - id: check-initial-implement
                 type: switch
@@ -1069,9 +1113,14 @@ steps:
                   work_kind: "{{ steps.assign-tasks.output.result.work_kind | default('') }}"
                   explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
                   product_version: "{{ steps.implement.output.result.product_version | default('') }}"
+                  contract_id: "{{ steps.implement.output.result.contract_id | default('') }}"
+                  contract_revision: "{{ steps.implement.output.result.contract_revision | default('') }}"
                   evidence_records: "{{ (steps.implement.output.result.evidence_records | default([])) | to_json }}"
                   test_reports: "{{ (steps.implement.output.result.test_reports | default([])) | to_json }}"
                   written_paths: "{{ (steps.implement.output.result.written_paths | default([])) | to_json }}"
+                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default('')) | to_json }}"
+                  authorized_refs: "{{ (steps.assign-tasks.output.result.authorized_refs | default([])) | to_json }}"
+                  excluded_refs: "{{ (steps.assign-tasks.output.result.excluded_refs | default([])) | to_json }}"
 
       - id: experiment-postcheck
         type: if
@@ -1145,6 +1194,7 @@ steps:
                 check: experiment_exit
                 inputs:
                   explore_dir: "{{ steps.assign-tasks.output.result.explore_dir | default('') }}"
+                  tasks_path: "{{ steps.assign-tasks.output.result.tasks_path | default('') }}"
                   written_paths: "{{ ((steps.re-evaluate-experiment.output.result | default(steps.evaluate-experiment.output.result)) | get('written_paths') | default([])) | to_json }}"
                   evidence_paths: "{{ (steps.re-evaluate-experiment.output.evidence | default(steps.evaluate-experiment.output.evidence) | default([])) | to_json }}"
 

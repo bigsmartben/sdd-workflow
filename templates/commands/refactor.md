@@ -100,6 +100,8 @@ Instantiate `refactors/<REF-###>/<vN>/spec.md` from `TEMPLATE_CONTENT` and write
   `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK`),
 - `contracts` (0, 1, or N approved contract JSON paths),
 - `included` and `excluded` (project-relative path/directory lists),
+- `obligation_types` (explicit `REFACTOR` delivery obligations plus any
+  `RESEARCH` prerequisites — never task IDs, `tasks.md`, or dependency edges),
 - `migration_stages`, `targets`, `stop_conditions`, and `recovery_plan`.
 
 Do NOT write `authorization.json`, `tasks.md`, Feature artifacts, or product

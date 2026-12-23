@@ -17,7 +17,11 @@ by your goal. In Claude Code use `/sdd-workflow`. Start from the project root.
 The thirteen atomic Skills (`sdd-constitution`, `sdd-align`, `sdd-research`,
 `sdd-specify`, `sdd-clarify`, `sdd-checklist`, `sdd-refactor`, `sdd-bug`,
 `sdd-tasks`, `sdd-analyze`, `sdd-implement`, `sdd-converge`, `sdd-cleanup`)
-remain independently callable.
+remain independently callable. Engineering tasks use five typed kinds
+(`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`; retired `BUILD` is
+rejected), and `sdd-implement` loads its internal guides under
+`.sdd/skills/sdd-implement/guides/` on demand without adding extra Skills or
+workflows.
 For example, invoke `sdd-constitution` to ratify principles or delivery phase,
 `sdd-research` for source investigation, or `sdd-tasks` against a reviewed
 contract. These invocations produce domain results against current artifacts

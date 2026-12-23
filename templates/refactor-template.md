@@ -6,6 +6,7 @@
 - **Baseline Product Version**: `[version_id]`
 - **Applicable Approved Contracts**: `[0 / 1 / N project-relative contract JSON paths, or none]`
 - **Delivery Phase**: `[OFFLINE_ITERATION | ONLINE_MAINTENANCE — copied from Constitution]`
+- **Declared Obligation Types**: `[REFACTOR (plus RESEARCH prerequisite if explicitly needed; never creates tasks or T### IDs)]`
 - **Authorization Reference**: `[DEC-### REFACTOR_AUTHORIZATION | PENDING]`
 
 ## Scope Boundaries

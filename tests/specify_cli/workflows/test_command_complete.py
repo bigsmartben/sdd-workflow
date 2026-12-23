@@ -78,14 +78,14 @@ class FakeHarness:
                 self._deliver_exit_fx()
                 tpath = self.project_dir / tasks_rel
                 tpath.parent.mkdir(parents=True, exist_ok=True)
-                tpath.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                tpath.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
                 result_args = ["--result", json.dumps({
                     "outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel,
                     "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "DELIVER",
                 })]
             elif step_base == "implement":
                 tpath = self.project_dir / tasks_rel
-                tpath.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                tpath.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
                 evd_rel = "specs/001-wrong-char-retry/v1/EVD-801.json"
                 (self.project_dir / evd_rel).write_text(json.dumps({
                     "schema_version": "1.0", "evidence_id": "EVD-801", "evidence_kind": "REGRESSION_CHECK",
@@ -327,7 +327,7 @@ steps:
     )
     started = _json(_invoke(project_dir, ["workflow", "run", str(wf), "--json"]))
     raw_tasks = project_dir / "tasks.md"
-    raw_tasks.write_text("- [ ] T001 [BUILD] Demo\n", encoding="utf-8")
+    raw_tasks.write_text("- [ ] T001 [FEATURE] Demo\n", encoding="utf-8")
     result_file = project_dir / "result.json"
     result_file.write_text(
         json.dumps({"outcome": "PLANNED", "count": 1}), encoding="utf-8"
@@ -355,7 +355,7 @@ steps:
     assert continued["request"]["prompt"] == "Outcome=PLANNED Tasks=1"
     saved = json.loads(_state_file(project_dir, started["run_id"]).read_text("utf-8"))
     check_out = saved["step_results"]["check"]["output"]
-    assert check_out["output"] == "- [ ] T001 [BUILD] Demo\n"
+    assert check_out["output"] == "- [ ] T001 [FEATURE] Demo\n"
     assert check_out["result"] == {"outcome": "PLANNED", "count": 1}
 
 
