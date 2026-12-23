@@ -2059,3 +2059,68 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
         "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "PAUSED"}),
         "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["paused.txt"]),
     }).returncode == 0
+
+    # Ordinary free-text feedback cannot be forged as single-pass ACCEPTED.
+    free_fb = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "UAT-001 looks ok so far",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert free_fb.returncode == 1
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(json.loads(free_fb.stdout))
+
+    # Non-signoff free text at confirm-signoff cannot grant acceptance.
+    pause_text = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "pause until tomorrow",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert pause_text.returncode == 1
+    assert "UNVERIFIED_HUMAN_ACCEPTANCE" in _violation_codes(json.loads(pause_text.stdout))
+
+    # Scope-annotated item choice rejects RELEASE state, accepts ITEM state.
+    item_vs_rel = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_rel["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert item_vs_rel.returncode == 1
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(item_vs_rel.stdout))
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_item["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_item["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_item["accepted_path"]]),
+    }).returncode == 0
+
+    # Annotated explicit single-pass signoff succeeds.
+    assert run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff release 1.0.1",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    }).returncode == 0
+
+    # Repair exit rejects unauthorized finding included in verified state.
+    fx_two = stage_accept_exit(project, findings=("F-001", "F-002"), signoff_key="release_signoff", prefix="two")
+    unauth = run_cli("check-accept-repair-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_two["prepare"]),
+        "SDD_ACCEPT_FIX_AUTH": json.dumps({"outcome": "FIX_AUTHORIZED", "included": ["F-001"]}),
+        "SDD_ACCEPT_FIX_AUTH_REQUEST_ID": "req-auth-1",
+        "SDD_ACCEPT_VERIFY": json.dumps(fx_two["verified"]),
+        "SDD_ACCEPT_VERIFY_EVIDENCE": json.dumps([fx_two["verified_path"]]),
+        "SDD_ACCEPT_VERIFY_REQUEST_ID": "req-ver-1",
+    })
+    assert unauth.returncode == 1
+    assert "OUT_OF_AUTHORIZED_SCOPE" in _violation_codes(json.loads(unauth.stdout))

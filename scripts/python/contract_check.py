@@ -2593,9 +2593,17 @@ def check_accept_repair_exit(project_root: Path) -> dict[str, Any]:
 
     effective_findings = _effective_accept_findings(fix_auth, fix_auth_request_id, expanded_auth)
     scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
-    state_included = set(scope.get("included") or [])
+    state_included = list(scope.get("included") or [])
+    state_included_set = set(state_included)
+    if effective_findings:
+        eff_set = set(effective_findings)
+        for ref in state_included:
+            if FINDING_RE.fullmatch(ref) and ref not in eff_set:
+                violations.append(
+                    _violation("OUT_OF_AUTHORIZED_SCOPE", "domain_result.scope.included", f"Finding {ref!r} is outside authorized fix scope.")
+                )
     for fid in effective_findings:
-        if fid not in state_included:
+        if fid not in state_included_set:
             violations.append(
                 _violation("MISSING_REQUIRED_VERIFICATION", "domain_result.scope.included", f"Authorized finding {fid!r} is missing from verified scope.")
             )
@@ -2607,8 +2615,13 @@ _ACCEPT_SIGNOFF_CHOICE_GRANULARITY = {
     "signoff-batch": "BATCH",
     "signoff-release": "RELEASE",
 }
-_ACCEPT_NON_SIGNOFF_FEEDBACK = {"pass-batch", "report-deviations", "pause", "reject"}
-_ACCEPT_NON_SIGNOFF_SIGNOFF = {"pause", "reject"}
+
+
+def _leading_gate_token(choice: str) -> str:
+    stripped = choice.strip()
+    if not stripped:
+        return ""
+    return re.split(r"[\s:,;]+", stripped, maxsplit=1)[0].lower()
 
 
 def check_accept_exit(project_root: Path) -> dict[str, Any]:
@@ -2631,17 +2644,17 @@ def check_accept_exit(project_root: Path) -> dict[str, Any]:
     if outcome == "ACCEPTED":
         expected_granularity: str | None = None
         if signoff_choice:
-            if signoff_choice.lower() in _ACCEPT_NON_SIGNOFF_SIGNOFF:
-                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", f"Gate choice {signoff_choice!r} does not grant acceptance."))
+            expected_granularity = _ACCEPT_SIGNOFF_CHOICE_GRANULARITY.get(_leading_gate_token(signoff_choice))
+            if expected_granularity is None:
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", f"Gate choice {signoff_choice!r} does not grant explicit acceptance signoff."))
             elif not isinstance(round_result, dict) or round_result.get("outcome") != "READY_FOR_SIGNOFF":
                 violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "evaluate-round", "confirm-signoff requires evaluate-round outcome READY_FOR_SIGNOFF."))
             elif not isinstance(record_signoff, dict) or record_signoff.get("outcome") != "ACCEPTED":
                 violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "record-signoff", "ACCEPTED closeout requires record-signoff outcome ACCEPTED."))
-            expected_granularity = _ACCEPT_SIGNOFF_CHOICE_GRANULARITY.get(signoff_choice.lower())
         else:
             if not isinstance(round_result, dict) or round_result.get("outcome") != "SIGNED_OFF":
                 violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "evaluate-round", "Single-pass ACCEPTED requires evaluate-round outcome SIGNED_OFF."))
-            if not feedback_choice or feedback_choice.lower() in _ACCEPT_NON_SIGNOFF_FEEDBACK:
+            if _leading_gate_token(feedback_choice) != "confirm-and-signoff":
                 violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "collect-uat-feedback", f"Feedback choice {feedback_choice!r} cannot produce ACCEPTED without explicit signoff intent."))
         state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
         if state_data is None:

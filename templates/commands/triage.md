@@ -157,13 +157,14 @@ For every reproducible `MISSING` or `DEFECT` candidate:
   incomplete regression fixture, task planning gap, false UAT evidence).
 - Use `escape_cause: unknown` when Deliver history or verification evidence is
   absent; never invent one.
-- Describe minimal fix shape (no code edits here), touched files, risks, and an
-  agent-independent automated regression test at the lowest applicable layer,
-  run from the project's standard test entry, that fails on the earlier build
-  and passes on the fixed build. Manual reproduction is diagnostic only and
-  never substitutes for required automation. Name the affected real
-  collaboration boundary, real UI rendering or deliverable usability check that
-  repair must also cover.
+- Describe minimal fix shape (no code edits here), touched files, risks, and the
+  regression test required by Constitution `## Verification Obligations` (template
+  defaults apply when absent, including standalone runs without `tasks.md`): an
+  agent-independent automated test at the lowest applicable layer, run from the
+  project's standard test entry, that fails on the earlier build and passes on the
+  fixed build. Manual reproduction is diagnostic only and never substitutes for
+  required automation. Name the affected real collaboration boundary, real UI
+  rendering or deliverable usability check that repair must also cover.
 
 ### 7. Prepare Decision & Next-Action Payloads
 

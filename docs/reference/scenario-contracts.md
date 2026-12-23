@@ -278,12 +278,14 @@ regression record.
 
 Accept workflow `3.0.0` runs two read-only shell checks:
 `check-accept-repair-exit` (`verify-repair-exit`) binds `VERIFIED` state files
-to the authorized `F-###` scope and prepared contract revision, and
-`check-accept-exit` (`verify-accept-exit`) binds `ACCEPTED` and
-`READY_FOR_REACCEPTANCE` closeout state files to the real human gate choice,
+to the authorized `F-###` scope (rejecting missing or unauthorized findings) and
+prepared contract revision, and `check-accept-exit` (`verify-accept-exit`) binds
+`ACCEPTED` and `READY_FOR_REACCEPTANCE` closeout state files to the real human
+gate choice's leading token (`confirm-and-signoff` for single-pass feedback, or
+`signoff-release`, `signoff-batch`, `signoff-item` at `confirm-signoff`),
 required granularity, build version, contract revision, and `state_path`
-recorded in step evidence. Bare outcomes, mismatched choices, or missing
-decisions block exit without re-running tests.
+recorded in step evidence. Bare outcomes, ordinary feedback, mismatched choices,
+or missing decisions block exit without re-running tests.
 
 `acceptance.md` is append-only: Triage and a human append `scenario_progress`,
 Triage and Implement append `repair_verification_links`, only a human records
