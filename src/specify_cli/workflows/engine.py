@@ -24,6 +24,7 @@ from typing import Any
 
 import yaml
 
+from ._yaml import fast_safe_dump, fast_safe_load
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
 from .step.gate import GateResponse, resolve_choice
@@ -33,13 +34,13 @@ from .step.gate import GateResponse, resolve_choice
 
 
 def _safe_yaml_load(source: Any, label: str) -> Any:
-    """``yaml.safe_load`` that reports every parse failure as ``ValueError``.
+    """``fast_safe_load`` that reports every parse failure as ``ValueError``.
 
     Pathologically nested documents raise ``RecursionError``, which callers
     relying on the documented ``ValueError`` contract would not expect.
     """
     try:
-        return yaml.safe_load(source)
+        return fast_safe_load(source)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {label}: {exc}") from exc
     except RecursionError:
@@ -835,6 +836,16 @@ class RunState:
         *after* the file lookup — too late to prevent the disclosure.
         Mirrors the precedent in ``agents._ensure_within_directory``.
         """
+        return cls._load(run_id, project_root, validate_execution=True)
+
+    @classmethod
+    def _load(
+        cls,
+        run_id: str,
+        project_root: Path,
+        *,
+        validate_execution: bool = True,
+    ) -> RunState:
         cls._validate_run_id(run_id)
         runs_dir = project_root / ".sdd" / "workflows" / "runs" / run_id
         state_path = runs_dir / "state.json"
@@ -933,10 +944,10 @@ class RunState:
         state.updated_at = state_data.get("updated_at", "")
         state.error = state_data.get("error")
         state.execution = state_data.get("execution")
-        if "execution" in state_data:
-            from ._execution import validate_execution
+        if "execution" in state_data and validate_execution:
+            from ._execution import validate_execution as _validate_execution_tree
 
-            validate_execution(state.execution)
+            _validate_execution_tree(state.execution)
         if "recovery" in state_data:
             from ._recovery import validate_recovery_state
 
@@ -1102,7 +1113,7 @@ class WorkflowEngine:
 
         # Validate inputs before creating or claiming any run artifacts.
         resolved_inputs = self._resolve_inputs(definition, inputs or {})
-        definition_yaml = yaml.safe_dump(
+        definition_yaml = fast_safe_dump(
             definition.data, sort_keys=False, allow_unicode=True
         )
         workflow_dir = workflow_dir_for(definition)
@@ -1229,7 +1240,9 @@ class WorkflowEngine:
         RunState._validate_run_id(run_id)
         # Reject pre-upgrade runs strictly read-only BEFORE creating any lock
         # file or touching checkpoint artifacts on disk.
-        assert_resumable_checkpoint(RunState.load(run_id, self.project_root))
+        assert_resumable_checkpoint(
+            RunState._load(run_id, self.project_root, validate_execution=False)
+        )
         # Keep locks outside checkpoint directories. A rejected resume must
         # leave every run artifact untouched, including on older installs.
         storage = Path(".sdd", "workflows")
@@ -1242,7 +1255,9 @@ class WorkflowEngine:
                         files.exclusive_lock(lock_path, blocking=False)
                     )
                 except BlockingIOError:
-                    current = RunState.load(run_id, self.project_root)
+                    current = RunState._load(
+                        run_id, self.project_root, validate_execution=False
+                    )
                     if outcome is not None and current.status == RunStatus.PAUSED:
                         run_lock.enter_context(
                             files.exclusive_lock(lock_path, blocking=True)
@@ -1358,12 +1373,12 @@ class WorkflowEngine:
             raise ValueError(msg)
 
         if state.execution is not None:
-            from ._execution import validate_execution
+            from ._execution import validate_execution_root
 
-            validate_execution(
+            validate_execution_root(
                 state.execution,
-                workflow_steps=definition.steps,
-                current_step_index=state.current_step_index,
+                definition.steps,
+                state.current_step_index,
             )
 
         unsupported_fields = _removed_workflow_fields(definition)

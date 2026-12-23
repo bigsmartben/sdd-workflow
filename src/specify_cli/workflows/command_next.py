@@ -19,10 +19,11 @@ def next_action(state: Any) -> dict[str, Any]:
         action.update(type="none", legacy=True, error=legacy_checkpoint_error(state))
         return action
     request = pending_request(state)
-    gate = cli._gate_outcome(state) if status == "paused" else None
     if request is not None:
         action.update(type="request", request=request)
-    elif gate is not None:
+        return action
+    gate = cli._gate_outcome(state) if status == "paused" else None
+    if gate is not None:
         action.update(type="gate", gate=gate)
         recovery = getattr(state, "recovery", None)
         if recovery is not None:

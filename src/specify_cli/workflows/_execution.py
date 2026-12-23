@@ -6,6 +6,7 @@ in an expression context; tree positions distinguish repeated executions.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -15,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from ._yaml import fast_safe_dump, load_cached_yaml
 from .base import StepContext, StepResult, StepStatus
 from .composition import (
     CallError,
@@ -60,12 +62,12 @@ class CheckpointError(RuntimeError):
 
 def sequence(steps: list[dict[str, Any]]) -> dict[str, Any]:
     return {
-        "source": yaml.safe_dump(steps, sort_keys=False),
+        "source": fast_safe_dump(steps, sort_keys=False),
         "nodes": [{"phase": "ready"} for _ in steps],
     }
 
 
-def occurrences(steps: list[dict[str, Any]]) -> dict[str, Any]:
+def occurrences(steps: Sequence[Any]) -> dict[str, Any]:
     """Create occurrence storage that shares its parent's immutable source."""
     return {"nodes": [{"phase": "ready"} for _ in steps]}
 
@@ -84,7 +86,10 @@ def new_execution(
 
 def steps_of(seq: dict[str, Any]) -> Any:
     """Read the persisted YAML source for one execution sequence."""
-    return yaml.safe_load(seq["source"])
+    source = seq["source"]
+    if not isinstance(source, str):
+        raise TypeError(f"Expected YAML string source, got {type(source).__name__}")
+    return load_cached_yaml(source)
 
 
 LOOP_TYPES = frozenset({"while", "do-while"})
@@ -112,9 +117,9 @@ def child_steps(config, node, index):
     if not shares_source(kind, index):
         return steps_of(node["children"][index])
     if kind == "workflow":
-        return yaml.safe_load(node["binding"]["definition"])["steps"]
+        return load_cached_yaml(node["binding"]["definition"])["steps"]
     if kind == "fan-out":
-        template = yaml.safe_load(node["template"])
+        template = load_cached_yaml(node["template"])
         return [{"id": "item", **template}]
     return steps_of(node["children"][0])
 
@@ -195,6 +200,7 @@ def check_sequence(seq, steps=None, *, shared=False):
                 check_sequence(child, child_steps(step, node, index), shared=True)
             else:
                 check_sequence(child)
+    return steps
 
 
 def check_node(step, node, *, changed=None, new_children=()):
@@ -253,7 +259,7 @@ def check_node(step, node, *, changed=None, new_children=()):
             source = binding.get("definition")
             if not isinstance(source, str):
                 raise ValueError("Invalid bound workflow definition or inputs")
-            bound_definition = yaml.safe_load(source)
+            bound_definition = load_cached_yaml(source)
             if (
                 not isinstance(bound_definition, dict)
                 or not isinstance(bound_definition.get("workflow"), dict)
@@ -271,7 +277,7 @@ def check_node(step, node, *, changed=None, new_children=()):
         raise ValueError("Workflow children require a binding")
     if kind == "fan-out" and children and (changed is None or "template" in changed):
         source = node.get("template")
-        template = yaml.safe_load(source) if isinstance(source, str) else None
+        template = load_cached_yaml(source) if isinstance(source, str) else None
         if not isinstance(template, dict):
             raise ValueError("Invalid fan-out template")
     if changed is None or new_children:
@@ -329,6 +335,37 @@ def check_sequence_shape(seq, steps=None, *, shared=False):
         raise ValueError("Invalid execution sequence length or steps")
 
 
+def _check_execution_root(
+    offset: int,
+    root_steps: Any,
+    workflow_steps: list[dict[str, Any]],
+    current_step_index: int,
+) -> None:
+    if offset >= len(workflow_steps) or offset > current_step_index:
+        raise ValueError("Invalid execution offset for workflow position")
+    if root_steps != workflow_steps[offset:]:
+        raise ValueError(
+            "Invalid execution state: root sequence differs from workflow snapshot"
+        )
+
+
+def validate_execution_root(
+    tree: dict[str, Any],
+    workflow_steps: list[dict[str, Any]],
+    current_step_index: int,
+) -> None:
+    """Cross-check an already-validated execution tree against the workflow snapshot."""
+    try:
+        _check_execution_root(
+            tree.get("offset", 0),
+            steps_of(tree["sequence"]),
+            workflow_steps,
+            current_step_index,
+        )
+    except (KeyError, TypeError, yaml.YAMLError, RecursionError) as exc:
+        raise ValueError(f"Invalid execution state: {exc}") from exc
+
+
 def validate_execution(tree: Any, *, workflow_steps=None, current_step_index=None) -> None:
     """Validate stored structure without importing a project's custom steps."""
 
@@ -342,12 +379,9 @@ def validate_execution(tree: Any, *, workflow_steps=None, current_step_index=Non
             or not isinstance(tree.get("initial", {}), dict)
         ):
             raise ValueError("Invalid execution offset or initial aliases")
-        check_sequence(tree["sequence"])
+        root_steps = check_sequence(tree["sequence"])
         if workflow_steps is not None:
-            if offset >= len(workflow_steps) or offset > current_step_index:
-                raise ValueError("Invalid execution offset for workflow position")
-            if steps_of(tree["sequence"]) != workflow_steps[offset:]:
-                raise ValueError("Invalid execution state: root sequence differs from workflow snapshot")
+            _check_execution_root(offset, root_steps, workflow_steps, current_step_index)
     except (KeyError, TypeError, yaml.YAMLError, RecursionError) as exc:
         raise ValueError(f"Invalid execution state: {exc}") from exc
 
@@ -747,7 +781,7 @@ class Execution:
                 # Definitions belong to the tree, never to JSON result records.
                 output = dict(result.output)
                 template = output.pop("step_template", {})
-                expansion["template"] = yaml.safe_dump(template, sort_keys=False)
+                expansion["template"] = fast_safe_dump(template, sort_keys=False)
                 result = replace(result, output=output)
             if result.status in {StepStatus.FAILED, StepStatus.PAUSED}:
                 return result
@@ -828,7 +862,7 @@ class Execution:
                                 f"{digest} before iteration {len(node['children']) + 1}.",
                             )
                         changes["progress"] = [*seen, digest]
-                    child = occurrences(steps_of(node["children"][0]))
+                    child = occurrences(node["children"][0]["nodes"])
                     changes["children"] = [*node["children"], child]
                     self.transition("iterate", occurrence, changes)
                     outcome, error = self.run(
@@ -848,10 +882,11 @@ class Execution:
 
     @staticmethod
     def record(config, result):
-        output = result.output
+        output = deepcopy(result.output)
+        raw_input = output.get("input")
         data = {
             "type": config.get("type", "command"),
-            "input": output.get("input") or config.get("input", {}),
+            "input": raw_input if raw_input else deepcopy(config.get("input", {})),
             "output": output,
             "status": result.status.value,
             "error": result.error,
@@ -906,7 +941,7 @@ class Execution:
                 definition = resolve_target(self.state.project_root, target, ancestry)
                 binding = {
                     "workflow": target,
-                    "definition": yaml.safe_dump(definition.data, sort_keys=False),
+                    "definition": fast_safe_dump(definition.data, sort_keys=False),
                     "inputs": bind_inputs(self.engine, definition, config, context),
                     "workflow_dir": workflow_dir_for(definition),
                 }
@@ -925,7 +960,7 @@ class Execution:
                     error=str(exc),
                 )
         else:
-            definition = WorkflowDefinition(yaml.safe_load(binding["definition"]))
+            definition = WorkflowDefinition(load_cached_yaml(binding["definition"]))
             if self.rebind:
                 inputs = bind_inputs(
                     self.engine, definition, config, context, binding["inputs"]
