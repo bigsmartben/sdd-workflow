@@ -62,10 +62,12 @@ def test_task_generation_requires_complete_contract_coverage():
         "Every `SC-*`",
         "Every `data-spec-ref`",
         "Every `UAT-*`",
-        "exactly one `[UAT]`",
+        "verification row naming its layer",
+        "Never hand an objective condition to a human row",
         "at least one explicit user story, requirement",
     ):
         assert clause in coverage, f"Missing Task coverage rule: {clause}"
+    assert "exactly one `[UAT]`" not in coverage
 
 
 def test_task_format_preserves_technology_neutral_boundaries():
@@ -82,18 +84,71 @@ def test_task_format_preserves_technology_neutral_boundaries():
         assert clause in rules, f"Missing Task format rule: {clause}"
 
 
-def test_task_template_has_coverage_and_uat_sections():
+def test_task_template_has_coverage_and_verification_sections():
     text = " ".join(TASKS_TEMPLATE.read_text(encoding="utf-8").split())
     for clause in (
         "## Contract Coverage",
         "| Source Kind | Source ID | Task IDs | Coverage Note |",
-        "## Phase [N+1]: UAT Execution",
-        "Execute UAT-001",
-        "EVD-### UAT_EXECUTION records PASSED",
-        "Every UAT must have exactly one `[UAT]` task",
+        "## Verification Coverage",
+        "| Condition | Source | Kind | Layer | Responsible BUILD | Depends | Done when |",
+        "Every objective UAT condition must have a Verification Coverage row",
         "chooses the technical approach, repository paths, and testing mechanisms",
     ):
         assert clause in text, f"Missing Task template structure: {clause}"
+    for stale in (
+        "## Phase [N+1]: UAT Execution",
+        "EVD-### UAT_EXECUTION records PASSED",
+        "Every UAT must have exactly one `[UAT]` task",
+    ):
+        assert stale not in text, f"Stale UAT-execution structure: {stale}"
+
+
+def test_verification_is_required_not_optional_and_never_a_task_type():
+    tasks = " ".join(TASKS_COMMAND.read_text(encoding="utf-8").split())
+    for clause in (
+        "**Verification is REQUIRED**",
+        "### Verification obligations",
+        "carries test-first obligations",
+        "without an Agent session",
+        "INTEGRATION row is owned by the `[BUILD]` that completes the chain",
+        "At least one DELIVERABLE row",
+        "Do not generate new `[UAT]` tasks",
+    ):
+        assert clause in tasks, f"Missing Task verification rule: {clause}"
+    for stale in ("Tests are OPTIONAL", "exactly one `[UAT]` execution task", "one task per `UAT-*`"):
+        assert stale not in tasks, f"Stale Task rule: {stale}"
+    assert "TEST]" not in tasks
+
+
+def test_constitution_carries_the_verification_obligations():
+    template = " ".join((REPO_ROOT / "templates" / "constitution-template.md").read_text(encoding="utf-8").split())
+    command = " ".join((REPO_ROOT / "templates" / "commands" / "constitution.md").read_text(encoding="utf-8").split())
+    for clause in (
+        "## Verification Obligations",
+        "MUST run from the project's standard test entry without an Agent session",
+        "MUST be developed test-first",
+        "Repeat runs from the same initial conditions MUST produce the same verdict",
+        "reuse valid results, rerun only missing, invalidated, or failed checks",
+        "Human acceptance MUST NOT substitute for engineering verification",
+        "Never hand an objective condition to human acceptance",
+    ):
+        assert clause in template, f"Missing constitution obligation: {clause}"
+    assert template.index("## Delivery Phase") < template.index("## Verification Obligations") < template.index("## Governance")
+    assert "Never weaken or remove it" in command
+    assert "Do not add it during a phase-only amendment" in command
+
+
+def test_verification_rules_have_single_source_of_truth():
+    for path in (TASKS_COMMAND, TASKS_TEMPLATE, IMPLEMENT_COMMAND, ANALYZE_COMMAND, CONVERGE_COMMAND):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "## Verification Obligations" in text, f"Expected Constitution reference in {path}"
+    implement = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
+    assert "Follow Constitution's build-bound reuse rule" in implement
+    assert "Repeat runs from the same initial conditions" not in implement
+    assert "partial failure, restart" not in implement
+    converge = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
+    assert "per Constitution's build-bound reuse rule" in converge
+    assert "idempotency assertion for a retry" not in converge
 
 
 def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
@@ -111,17 +166,22 @@ def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
     assert "data-model.md + `Entity.field`" not in text
 
 
-def test_implement_executes_uat_and_preserves_read_only_uat_contract():
+def test_implement_owns_automated_verification_and_preserves_read_only_uat_contract():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "**When REQUIRED** (including legacy specs): Read prototype.html",
         "Verify the result against the approved HTML",
         "**REQUIRED**: Read uat.md",
         "**Choose the technical approach**",
-        "**Execute `[UAT]` tasks**",
+        "**Tests before code (mandatory)**",
+        "Verification is required even when the task does not ask for tests",
+        "observe it fail because the target behavior is missing",
+        "**Own the automated test assets**",
+        "without an Agent session",
+        "**Cover real collaboration boundaries**",
+        "**Legacy `[UAT]` tasks**",
         "treat `uat.md` as strictly read-only",
-        "separate version-bound `EVD-###`",
-        "leave failed/blocked work unchecked",
+        "Leave failed/blocked work unchecked",
     ):
         assert clause in text, f"Missing Implement/UAT rule: {clause}"
     assert "**REQUIRED**: Read plan.md" not in text
@@ -146,7 +206,7 @@ def test_converge_uses_contract_and_uat_state_without_plan():
     text = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "frozen `spec.md`, `prototype.html`, and `uat.md`",
-        "Treat every UAT lacking a current-version `PASSED` `EVD-###`",
+        "Treat each of the following as remaining work even when the task checkbox is checked",
         "prototype anchor, UAT outcome",
         "Never rewrite the UAT baseline in Converge",
         "CONTRACT_CONFLICT",

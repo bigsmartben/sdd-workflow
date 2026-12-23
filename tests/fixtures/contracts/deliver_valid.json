@@ -27,8 +27,61 @@
   "state_ready_for_acceptance": {
     "scenario": "deliver",
     "execution_status": "completed",
+    "product_version": "1.0.0",
+    "test_reports": [
+      {
+        "report_id": "RUN-001",
+        "path": "test-results/junit-1.0.0.xml",
+        "format": "junit-xml",
+        "digest": "sha256:81cebf61f72ad2e1bb0738225b09765e5f7672e10bbe1bafccc724b0446d62b3",
+        "product_version": "1.0.0",
+        "contract_revision": "v1",
+        "entrypoint": "python -m pytest tests -q --junitxml=test-results/junit-1.0.0.xml"
+      }
+    ],
     "domain_result": {
       "outcome": "READY_FOR_ACCEPTANCE",
+      "required_verifications": [
+        {
+          "condition_ref": "FR-001",
+          "layer": "UNIT",
+          "tests": ["tests.unit.test_retry::test_retry_presents_only_wrong_items", "tests.unit.test_retry::test_original_score_unchanged"]
+        },
+        {
+          "condition_ref": "FR-001",
+          "layer": "INTEGRATION",
+          "tests": ["tests.integration.test_retry_flow::test_retry_flow_end_to_end"]
+        },
+        {
+          "condition_ref": "FR-002",
+          "layer": "UNIT",
+          "tests": ["tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"]
+        },
+        {
+          "condition_ref": "SC-001",
+          "layer": "INTEGRATION",
+          "tests": ["tests.integration.test_retry_flow::test_retry_resubmit_after_lost_response_is_idempotent"]
+        },
+        {
+          "condition_ref": "UAT-001/PC1",
+          "layer": "INTEGRATION",
+          "tests": ["tests.integration.test_retry_flow::test_retry_flow_end_to_end"]
+        },
+        {
+          "condition_ref": "UAT-001/SJ1",
+          "layer": "HUMAN_JUDGMENT"
+        },
+        {
+          "condition_ref": "UAT-001",
+          "layer": "DELIVERABLE",
+          "evidence_refs": ["EVD-010"]
+        },
+        {
+          "condition_ref": "UAT-002/PC1",
+          "layer": "UNIT",
+          "tests": ["tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"]
+        }
+      ],
       "scope": {
         "object_id": "wrong-char-retry",
         "contract_revision": "v1",

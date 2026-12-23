@@ -34,6 +34,14 @@ class FakeHarness:
         self.project_dir = project_dir
         self.verdict = verdict
         self.executed: list[str] = []
+        self._exit_fx: dict | None = None
+
+    def _deliver_exit_fx(self) -> dict:
+        if self._exit_fx is None:
+            from tests.workflows._exit_fixtures import stage_deliver_exit
+
+            self._exit_fx = stage_deliver_exit(self.project_dir)
+        return self._exit_fx
 
     def complete(self, payload: dict, status: str = "completed") -> dict:
         import re
@@ -44,21 +52,28 @@ class FakeHarness:
         safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
         out = self.project_dir / f"{safe_id}.out"
         out.write_text(f"{request.get('skill') or step_base} done", encoding="utf-8")
-        outcomes = {
-            "verify-authorization": "NEEDS_AUTHORIZATION",
-            "record-authorization": "AUTHORIZED",
-            "inventory-gaps": "GAPS_INVENTORIED",
-            "tasks": "TASKS_READY",
-            "implement": "COMPLETE",
-            "rehearse-uat": "REHEARSED",
-            "converge": "CONVERGED",
-            "handoff-acceptance": "READY_FOR_ACCEPTANCE",
+        exit_steps = {
+            "record-authorization": "auth",
+            "verify-deliverable": "deliverable",
+            "converge": "converge",
+            "handoff-acceptance": "handoff",
         }
-        result_args = (
-            ["--result", json.dumps({"outcome": outcomes[step_base]})]
-            if step_base in outcomes and status == "completed"
-            else []
-        )
+        static_outcomes = {
+            "verify-authorization": {"outcome": "NEEDS_AUTHORIZATION"},
+            "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
+            "tasks": {"outcome": "TASKS_READY"},
+            "implement": {"outcome": "COMPLETE"},
+        }
+        evidence = f"specs/{safe_id}.md"
+        result_args: list[str] = []
+        if status == "completed":
+            if step_base in exit_steps:
+                exit_fx = self._deliver_exit_fx()
+                result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
+                if step_base == "handoff-acceptance":
+                    evidence = exit_fx["state_path"]
+            elif step_base in static_outcomes:
+                result_args = ["--result", json.dumps(static_outcomes[step_base])]
         result = _invoke(
             self.project_dir,
             [
@@ -66,7 +81,7 @@ class FakeHarness:
                 "--request", request["request_id"],
                 "--status", status,
                 "--output-file", str(out),
-                "--evidence", f"specs/{safe_id}.md",
+                "--evidence", evidence,
                 *result_args,
                 "--json",
             ],
@@ -121,7 +136,7 @@ def test_deliver_workflow_completes_without_integration(project_dir):
         "inventory-gaps",
         "sdd-tasks",
         "sdd-implement",
-        "rehearse-uat",
+        "verify-deliverable",
         "sdd-converge",
         "handoff-acceptance",
     ]
@@ -129,6 +144,7 @@ def test_deliver_workflow_completes_without_integration(project_dir):
     tasks = state["step_results"]["tasks"]["output"]
     assert tasks["output"] == "sdd-tasks done"
     assert tasks["evidence"] == ["specs/tasks.md"]
+    assert state["step_results"]["verify-deliver-exit"]["output"]["data"]["valid"] is True
 
 
 def test_gate_reject_aborts(project_dir):

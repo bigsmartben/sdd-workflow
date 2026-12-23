@@ -108,7 +108,8 @@ def test_installed_script_emits_stock_template_including_uat(tmp_path):
 
     assert result.returncode == 0, result.stderr
     expected = (tmp_path / ".sdd" / "templates" / "tasks-template.md").read_bytes().decode("utf-8")
-    assert "[UAT]" in expected
+    assert "## Verification Coverage" in expected
+    assert "[UAT]" in expected  # only as the legacy-compatibility note
     assert "[BUILD]" in expected and "[RESEARCH]" in expected
     assert "## Research evidence" in expected
     assert json_stdout(result)["TASKS_TEMPLATE_CONTENT"] == expected

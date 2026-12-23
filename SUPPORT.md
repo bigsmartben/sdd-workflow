@@ -45,9 +45,12 @@ Python and operating system combination is tested on every change:
 | Newest stable version in CI (3.15) | Linux | Linux | Linux, Windows, macOS |
 | Other tested versions (3.12–3.14) | Not run | Linux | Linux, Windows, macOS |
 
-Routine pytest jobs use hosted Ubuntu 24.04. Local validation covers Windows 11
-and Ubuntu 24.04 on WSL. Only the maintainer's manual release run with
-`release_compatibility` enabled adds Windows and macOS runners. Regressions on older
+Routine pytest jobs for pull requests and pushes to `main` run on hosted
+Ubuntu 24.04 (Python 3.11 and 3.15). Contributors do not need to duplicate test
+runs across both local Windows and WSL environments; run only necessary
+targeted local tests and native manual acceptance. Cross-platform validation
+belongs to releases via the maintainer's manual 15-job `release_compatibility`
+run (Linux, Windows, and macOS across Python 3.11–3.15). Regressions on older
 supported versions are addressed as needed when discovered through CI or user
 reports, rather than through proactive fixes for hypothetical problems.
 The exact versions tested are configured in the

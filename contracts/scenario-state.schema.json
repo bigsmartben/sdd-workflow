@@ -97,34 +97,107 @@
       "type": "array",
       "items": {"type": "object"}
     },
+    "product_version": {"type": "string"},
+    "test_reports": {
+      "type": "array",
+      "description": "Native standard-entry test output (JUnit XML) bound to the target build; no separate proof document is required.",
+      "items": {"$ref": "#/$defs/testReport"}
+    },
     "human_decision": {
       "type": ["object", "null"]
     }
   },
-  "if": {
-    "properties": {
-      "domain_result": {"properties": {"outcome": {"const": "REFACTOR_VERIFIED"}}}
-    }
-  },
-  "then": {
-    "required": ["product_version"],
-    "properties": {
-      "product_version": {"type": "string", "pattern": "\\S"},
-      "domain_result": {
-        "required": ["scope", "evidence_refs"],
+  "allOf": [
+    {
+      "if": {
         "properties": {
-          "scope": {
-            "type": "object",
-            "required": ["object_id"],
-            "properties": {"object_id": {"type": "string", "pattern": "^REF-[0-9]{3,}$"}}
-          },
-          "evidence_refs": {
-            "type": "array",
-            "minItems": 2,
-            "items": {"type": "string", "pattern": "^EVD-[0-9]{3,}$"}
+          "domain_result": {"properties": {"outcome": {"const": "REFACTOR_VERIFIED"}}}
+        }
+      },
+      "then": {
+        "required": ["product_version"],
+        "properties": {
+          "product_version": {"type": "string", "pattern": "\\S"},
+          "domain_result": {
+            "required": ["scope", "evidence_refs"],
+            "properties": {
+              "scope": {
+                "type": "object",
+                "required": ["object_id"],
+                "properties": {"object_id": {"type": "string", "pattern": "^REF-[0-9]{3,}$"}}
+              },
+              "evidence_refs": {
+                "type": "array",
+                "minItems": 2,
+                "items": {"type": "string", "pattern": "^EVD-[0-9]{3,}$"}
+              }
+            }
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": ["domain_result"],
+        "properties": {
+          "domain_result": {"required": ["outcome"], "properties": {"outcome": {"const": "READY_FOR_ACCEPTANCE"}}}
+        }
+      },
+      "then": {
+        "required": ["product_version", "human_decision_state"],
+        "properties": {
+          "product_version": {"type": "string", "pattern": "\\S"},
+          "human_decision_state": {"const": "PENDING"},
+          "domain_result": {
+            "required": ["scope", "required_verifications"],
+            "properties": {
+              "scope": {
+                "type": "object",
+                "required": ["object_id", "contract_revision", "included"],
+                "properties": {
+                  "object_id": {"type": "string", "minLength": 1},
+                  "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+                  "included": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+                }
+              },
+              "required_verifications": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"$ref": "#/$defs/requiredVerification"}
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "testReport": {
+      "type": "object",
+      "required": ["report_id", "path", "format", "digest", "product_version", "contract_revision", "entrypoint"],
+      "properties": {
+        "report_id": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "format": {"const": "junit-xml"},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "product_version": {"type": "string", "minLength": 1},
+        "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+        "entrypoint": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "requiredVerification": {
+      "type": "object",
+      "description": "One objective (or human-judgment) condition in the delivered scope, its verification layer, and the actual results that prove it. condition_ref is a source ID (FR-001, SC-001, UAT-001, proto:<anchor>), optionally suffixed with /<detail>.",
+      "required": ["condition_ref", "layer"],
+      "properties": {
+        "condition_ref": {"type": "string", "minLength": 1},
+        "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN_JUDGMENT"]},
+        "tests": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "evidence_refs": {"type": "array", "items": {"type": "string", "pattern": "^EVD-[0-9]{3,}$"}},
+        "not_applicable_reason": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
     }
   },
   "scenario_outcomes": {

@@ -22,7 +22,8 @@ Engine checkpoints under `.sdd/workflows/runs/`, never to `tasks.md`.
 **Task types**:
 - `[RESEARCH]`: evidence needed to resolve a material question (optional)
 - `[BUILD]`: a requirement-level delivery or verification-enabling obligation
-- `[UAT]`: execution of one frozen `UAT-*` scenario by Implement
+- Legacy `[UAT]` tasks already in an existing `tasks.md` stay valid; new lists contain none.
+  Each `UAT-*` is covered by Verification Coverage rows instead.
 
 **Format**:
 
@@ -81,18 +82,27 @@ Remove this phase when no cross-story obligation exists.
 
 ---
 
-## Phase [N+1]: UAT Execution
+## Verification Coverage
 
-**Purpose**: Execute every frozen user-acceptance scenario against `uat.md`
-expectations and record separate version-bound `EVD-###` evidence without
-modifying `uat.md`.
+**Purpose**: Every verifiable condition in the frozen contract, the layer that
+proves it, and the `[BUILD]` responsible. Automated verification follows
+Constitution `## Verification Obligations` (template defaults if absent).
+Implement owns the cases, tools, files and current-build results; human rows
+are reserved for Accept and are never Deliver work. `uat.md` stays unchanged.
 
-- [ ] TXXX [US1] [UAT] Execute UAT-001: [scenario name] | Refs: UAT-001, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: version-bound EVD-### UAT_EXECUTION records PASSED with actual result, evidence, and deviation against uat.md
-- [ ] TXXX [US2] [UAT] Execute UAT-002: [scenario name] | Refs: UAT-002, [FR-###], proto:[anchor] | Depends: [all required BUILD task IDs] | Done when: version-bound EVD-### UAT_EXECUTION records PASSED with actual result, evidence, and deviation against uat.md
+<!-- Condition IDs: source ID optionally suffixed /<detail> (e.g. UAT-001/PC1,
+     UAT-001/SJ1). Kind: OBJECTIVE | HUMAN. Layer: UNIT | INTEGRATION | DELIVERABLE | HUMAN.
+     See Tasks' Verification obligations for INTEGRATION rules; include at least one
+     DELIVERABLE row. -->
+| Condition | Source | Kind | Layer | Responsible BUILD | Depends | Done when |
+|-----------|--------|------|-------|-------------------|---------|-----------|
+| FR-001 | FR-001 | OBJECTIVE | UNIT | T001 | none | [normal, error, boundary and state-change cases pass from the standard test entry] |
+| UAT-001/PC1 | UAT-001 | OBJECTIVE | INTEGRATION | T003 | T001, T002 | [participating components pass the success and failure paths with result, state and side-effect assertions] |
+| UAT-001/SJ1 | UAT-001 | HUMAN | HUMAN | none | none | [left for human acceptance] |
+| UAT-001 | UAT-001 | OBJECTIVE | DELIVERABLE | T004 | T003 | [the actual build starts and reaches the agreed entry in the acceptance environment] |
 
-Implement MUST leave a failed, unrun, or blocked UAT task unchecked.
-
----
+A failed, skipped, filtered, unexecuted or stale required test leaves its responsible
+`[BUILD]` unchecked.
 
 ## Research evidence
 
@@ -113,10 +123,11 @@ Research never counts as delivery coverage.
 | FR | FR-001 | T001 | [How the work satisfies the requirement] |
 | SC | SC-001 | T001 | [Observable completion evidence] |
 | Prototype | [data-spec-ref] | T001 | [Behavior/state covered] |
-| UAT | UAT-001 | T001, T00X | [BUILD and UAT execution coverage] |
+| UAT | UAT-001 | T001, T003 | [BUILD and verification coverage] |
 
 Every source item in the applicable contract artifacts must have
-at least one task mapping. Every UAT must have exactly one `[UAT]` task.
+at least one task mapping. Every objective UAT condition must have a Verification
+Coverage row with a layer and a responsible `[BUILD]`.
 
 ---
 
@@ -127,7 +138,7 @@ at least one task mapping. Every UAT must have exactly one `[UAT]` task.
 - [User Story 1]: [none or exact task/phase dependency]
 - [User Story 2]: [exact dependency; do not assume all stories are independent]
 - Cross-Story Obligations: [exact dependency]
-- UAT Execution: Depends on every BUILD task required by each scenario
+- Verification Coverage: Each row depends on the `[BUILD]` tasks that must be complete first
 
 ### Within Each Phase
 
@@ -137,16 +148,16 @@ at least one task mapping. Every UAT must have exactly one `[UAT]` task.
 - Follow dependencies even for higher-numbered prerequisites. Reject duplicate
   IDs, missing references, self-dependencies and cycles.
 - Respect the frozen acceptance scenarios and requirement boundaries.
-- Complete observable delivery before its dependent UAT task.
+- Complete observable delivery before its dependent verification.
 
 ---
 
 ## Incremental Delivery
 
-1. Complete the P1 story and its directly dependent UAT tasks.
-2. STOP and confirm the frozen acceptance evidence.
+1. Complete the P1 story and its covering automated verification.
+2. STOP and confirm the automated results pass on the current build.
 3. Complete the next priority story without regressing completed outcomes.
-4. Complete shared obligations and remaining UAT tasks.
+4. Complete shared obligations and the deliverable verification.
 
 Implement may choose how to realize the work, but may not use that freedom to
 alter the frozen requirements, prototype contract, UAT expectations, or source
@@ -157,7 +168,8 @@ references.
 - `Depends:` expresses minimal direct prerequisites; independent work
   packages use `Depends: none`.
 - `[BUILD]` does not prescribe a technical design.
-- `[UAT]` executes the exact frozen scenario and records its result in a
-  separate version-bound `EVD-###` record while leaving `uat.md` unchanged.
+- Verification rows are not tasks; `Done when` conditions and `## Verification Coverage`
+  carry the mandatory obligations from Constitution `## Verification Obligations`,
+  and `uat.md` stays unchanged.
 - Stop and return to Specify/Clarify for missing, conflicting, or unresolvable
   contract information.

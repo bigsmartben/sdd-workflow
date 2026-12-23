@@ -8,7 +8,7 @@ In Claude Code use `/sdd-wf-deliver`. Start from the project root.
 | --- | --- | --- |
 | `sdd-wf-explore` | Compare offline speech synthesis vs local wrong-character dictionary storage with a minimal runnable demo. | Isolated experiments and benchmarks in `tests/explore/<EXP-###>-<slug>/`, falsification or feasibility evidence (`FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`), and zero edits to product code or formal specs. |
 | `sdd-wf-specify` | Define the contract for CSV export of filtered orders across pages. | Spec (`spec.md`), applicable `prototype.html`, and expectation-only `uat.md` at `review-spec` across `CREATE`, `REVISE`, or `BASELINE` modes without auto-generating tasks or code. Approval freezes `vN` (`CONTRACT_APPROVED`). |
-| `sdd-wf-deliver` | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `错题重练`. | Human `DELIVERY_AUTHORIZATION`, gap inventory, Tasks/Implement execution, real built-product rehearsal against read-only `uat.md` into version-bound `EVD-###` evidence, Convergence remediation loops, and `READY_FOR_ACCEPTANCE` handoff (`human_decision_state=PENDING`). |
+| `sdd-wf-deliver` | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `错题重练`. | Human `DELIVERY_AUTHORIZATION`, gap inventory, Tasks/Implement execution with independently runnable automated tests, a deliverable check of the real build, Convergence remediation loops, and `READY_FOR_ACCEPTANCE` handoff gated by the current build's passing standard-entry results (`human_decision_state=PENDING`; `uat.md` stays byte-identical). |
 | `sdd-wf-accept` | Triage mixed feedback items (`F-001..F-006`) against the tested build version without requiring `tasks.md`. | Three-dimensional findings in `acceptance.md` (`finding_nature` × `reproduction_evidence` × `disposition`), root plus escape causes, per-item `FIX_AUTHORIZATION` (`USE_TASKS` or `DIRECT_FIX`), before/after `REGRESSION_CHECK` evidence, and `READY_FOR_REACCEPTANCE` (`FIXED` / `VERIFIED` / `ACCEPTED` kept separate). |
 | `sdd-wf-refactor` | Refactor retry scoring responsibility or migrate SQLite store to PostgreSQL across modules. | Explicit human scope, primary/composite type (`RESPONSIBILITY_ALIGNMENT`, `DATA_FLOW_ALIGNMENT`, `ALGORITHM_OPTIMIZATION`, `INFRASTRUCTURE_MIGRATION`, `COMPOSITE`), measurable target criteria, dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), `REFACTOR_AUTHORIZATION`, and staged verification without embedded Specify. |
 
@@ -123,7 +123,8 @@ versions, automated coverage, redacted reports, and remaining live checks.
    and expectation-only `uat.md`; verify no tasks exist at review and after
    `CONTRACT_APPROVED`.
 3. Start `sdd-wf-deliver` from that approved contract, authorize delivery, and
-   approve. Verify Tasks, Implement, live UAT rehearsal (leaving `uat.md`
+   approve. Verify Tasks, Implement with automated tests run from the standard
+   test entry, the deliverable check (leaving `uat.md`
    byte-identical), Converge remediation, and `READY_FOR_ACCEPTANCE` handoff.
    In a separate run decline at a gate and verify clean abort without code
    changes.

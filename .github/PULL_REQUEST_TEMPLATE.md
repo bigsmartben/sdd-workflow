@@ -9,7 +9,7 @@
 Set up this checkout's `.venv` using the [local development guide](https://github.com/bigsmartben/sdd-workflow/blob/main/docs/how-to/local-development.md). Run commands from the checkout root.
 
 - [ ] Tested locally with `.venv/bin/sdd --help` (Windows PowerShell: `.\.venv\Scripts\sdd.exe --help`)
-- [ ] Ran affected tests on Windows 11 and WSL Ubuntu 24.04 using each environment's `.venv`. Broader platform regression is reserved for releases.
+- [ ] Ran targeted local tests for affected paths using this checkout's `.venv` (hosted CI covers routine PR validation; the 15-job cross-platform compatibility matrix is reserved for releases)
 - [ ] Tested with a sample project (if applicable)
 
 ## AI Disclosure

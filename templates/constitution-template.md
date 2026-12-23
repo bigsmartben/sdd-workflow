@@ -124,6 +124,35 @@
 - **Decided On**: [PHASE_DECIDED_DATE]
 <!-- Example: Phase: OFFLINE_ITERATION | Compatibility Baseline: N/A | Decided By: Product owner | Decided On: 2026-12-16 -->
 
+## Verification Obligations
+
+<!--
+  Keep these defaults in every constitution. Owners may add stricter rules but never
+  weaker ones. An absent section means these defaults apply. Adding or keeping this
+  section states no repository fact.
+-->
+
+- Automated test assets are product deliverables. Every required unit test and
+  automated integration test MUST run from the project's standard test entry
+  without an Agent session, preparing its own data, driving the product, asserting
+  results, related state, persistence and forbidden side effects, cleaning up, and
+  reporting a machine-readable pass or fail. Repeat runs from the same initial
+  conditions MUST produce the same verdict without polluting each other.
+- New and changed deterministic behavior MUST be developed test-first: write the
+  case, observe it fail because the target behavior is missing, then implement,
+  refactor and keep it passing. A defect MUST first be reproduced by a regression
+  test at the lowest layer that stably captures its root cause. A refactor MUST
+  prove behavior is unchanged.
+- Delivery MAY exit only when the current build passes every applicable unit and
+  automated integration test, and UI work passes real rendered verification. The
+  native output of the test program or CI is the evidence; no separate proof
+  document is required. Results are bound to the target build and contract
+  revision; reuse valid results, rerun only missing, invalidated, or failed checks
+  and downstream dependents, and never select a passing run to mask a failure.
+- Human acceptance MUST NOT substitute for engineering verification, and passing
+  tests MUST NOT substitute for a human decision. Never hand an objective condition
+  to human acceptance.
+
 ## Governance
 <!--
   Define amendment, review, versioning, and compliance rules for both the

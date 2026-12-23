@@ -82,7 +82,8 @@ Load only the minimal necessary context from each artifact:
 
 **From constitution:**
 
-- Load `.sdd/memory/constitution.md` for principle validation
+- Load `.sdd/memory/constitution.md` for principle validation, including
+  `## Verification Obligations` (template defaults apply if absent).
 
 ### 3. Build Semantic Models
 
@@ -98,9 +99,13 @@ Create internal representations (do not include raw artifacts in output):
   applicable prototype references
 - **Task coverage mapping**: Use explicit IDs and anchors, never keyword
   inference, to map tasks to source obligations
-- **Task-shape mapping**: One type per task; `[UAT]` tasks reference exactly one
-  UAT and `[BUILD]` tasks define requirement-level outcomes, dependencies, and
-  completion evidence
+- **Task-shape mapping**: One type per task; `[BUILD]` tasks define requirement-level
+  outcomes, dependencies, and completion evidence including their verification;
+  legacy `[UAT]` tasks (kept only in older lists) reference exactly one UAT; new
+  lists contain none
+- **Verification inventory**: Every objective condition (each FR, SC, anchor, and UAT
+  pass criterion) and every subjective judgment, with the `## Verification Coverage`
+  row's layer, kind, and responsible `[BUILD]`
 - **Constitution rule set**: Extract principle names and MUST/SHOULD normative statements
 
 ### 4. Detection Passes (Token-Efficient Analysis)
@@ -112,7 +117,8 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Build the entire ID map before resolving edges. Report duplicate IDs,
   missing dependencies, self-dependencies and cycles as CRITICAL. Accept
   higher-numbered prerequisites. Check actual dependency order, never ID order.
-- UAT must depend only directly on `[BUILD]` tasks needed by its scenario.
+- UAT must depend only directly on `[BUILD]` tasks needed by its scenario (legacy
+  `[UAT]` tasks, and every Verification Coverage row, depend only directly on `[BUILD]`).
   Research may depend only on research. Flag illegal edges, missing consumers
   and unknown types. Existing BUILD/UAT lists require no research fields.
 - Require one Mode (SYS, SUB, CMP, MOD, TECH) only for research, a question,
@@ -157,9 +163,20 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Research never counts as delivery coverage. Exclude research from totals.
 - Every FR without BUILD coverage or SC without observable delivery or UAT coverage
 - Every prototype anchor with zero associated `[BUILD]` task
-- Every UAT with no `[BUILD]` coverage or without exactly one `[UAT]` task
+- Every UAT with no `[BUILD]` coverage, or any pass criterion without an objective
+  verification row matching Tasks' `## Verification Coverage` and Constitution
+  `## Verification Obligations` (naming layer and responsible `[BUILD]`)
+- Every condition crossing a collaboration boundary with no INTEGRATION row and no
+  auditable reason (HIGH)
+- Every `[BUILD]` adding or changing deterministic behavior without test-first or
+  standard-entry completion conditions (HIGH)
+- Objective conditions assigned to a HUMAN row, or subjective judgments assigned to
+  an objective row (HIGH)
+- No DELIVERABLE row for the product (HIGH)
+- A new `[UAT]` task, a rule that makes tests optional, or a row that names a
+  framework, tool or path (MEDIUM)
 - Tasks with no explicit source mapping
-- UAT task references that do not resolve to one exact UAT ID
+- UAT task references that do not resolve to one exact UAT ID (legacy `[UAT]` tasks)
 - Missing or incomplete source coverage matrix rows
 
 #### F. Inconsistency
@@ -169,7 +186,7 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - UAT actions/expected results that reference nonexistent or duplicate
   prototype anchors
 - Task dependencies or ordering that contradict priority/acceptance dependencies
-- `[UAT]` tasks that rewrite UAT expectations, source references, or execution
+- `[UAT]` tasks (legacy) that rewrite UAT expectations, source references, or execution
   fields
 - `[BUILD]` tasks that preselect architecture, stack, libraries, APIs, or
   file/component paths
@@ -182,7 +199,7 @@ Use this heuristic to prioritize findings:
   unresolved/contradictory UAT-to-source mapping, or requirement with zero
   coverage that blocks P1 behavior
 - **HIGH**: Duplicate/conflicting requirement, ambiguous security/performance
-  attribute, uncovered FR/SC/anchor/UAT, invalid `[UAT]` cardinality, or a task
+  attribute, uncovered FR/SC/anchor/UAT, missing verification coverage, or a task
   that changes the frozen acceptance contract; retain CRITICAL escalation above
 - **MEDIUM**: Terminology drift, missing non-functional task coverage, underspecified edge case
 - **LOW**: Style/wording improvements, minor redundancy not affecting execution order
@@ -222,6 +239,7 @@ coverage.
 - Total Prototype Anchors
 - Total UATs
 - Total Tasks by type
+- Verification rows by layer (unit, integration, deliverable, human)
 - Coverage % for each source class
 - Ambiguity Count
 - Duplication Count

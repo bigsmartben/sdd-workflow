@@ -27,7 +27,7 @@ class Driver:
     def next(self):
         return next_action(RunState.load(self.run, self.root))
 
-    def reply(self, step, output=None, status="completed", result=None):
+    def reply(self, step, output=None, status="completed", result=None, evidence=None):
         import re
 
         action = self.next()
@@ -35,11 +35,13 @@ class Driver:
         request = action["request"]
         normalized_id = re.sub(r":\d+$", "", request["step_id"])
         assert normalized_id.endswith(step), request
-        safe_step = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
-        evidence = f"{safe_step}.txt"
-        (self.root / evidence).write_text(f"Fixture for {step}", encoding="utf-8")
+        if evidence is None:
+            safe_step = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
+            ev_name = f"{safe_step}.txt"
+            (self.root / ev_name).write_text(f"Fixture for {step}", encoding="utf-8")
+            evidence = [ev_name]
         self.engine().resume(self.run, outcome=build_outcome(
-            request["request_id"], status, output=output, evidence=[evidence], result=result,
+            request["request_id"], status, output=output, evidence=evidence, result=result,
         ))
         return self.next()
 
@@ -424,6 +426,9 @@ def test_deliver_starts_from_approved_contract_and_gates_authorization(project, 
         assert halted["status"] == "failed" and halted["type"] == "resume"
         return
 
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
     if auth_mode in {"approve", "reject"}:
         gate_action = driver.reply(
             "verify-authorization",
@@ -439,20 +444,17 @@ def test_deliver_starts_from_approved_contract_and_gates_authorization(project, 
             return
         assert resumed["request"]["step_id"] == "record-authorization"
         assert "DELIVERY_AUTHORIZATION" in resumed["request"]["prompt"]
-        inv = driver.reply("record-authorization", result={"outcome": "AUTHORIZED"})
+        inv = driver.reply("record-authorization", result=exit_fx["auth"])
     else:
-        inv = driver.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+        inv = driver.reply("verify-authorization", result=exit_fx["auth"])
 
     assert inv["request"]["step_id"] == "inventory-gaps"
     assert driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]["skill"] == "sdd-tasks"
     assert driver.reply("tasks", result={"outcome": "TASKS_READY"})["request"]["skill"] == "sdd-implement"
-    assert driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
-    assert driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})["request"]["skill"] == "sdd-converge"
-    assert driver.reply("converge", result={"outcome": "CONVERGED"})["request"]["step_id"] == "handoff-acceptance"
-    done = driver.reply(
-        "handoff-acceptance",
-        result={"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING"},
-    )
+    assert driver.reply("implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
+    assert driver.reply("verify-deliverable", result=exit_fx["deliverable"])["request"]["skill"] == "sdd-converge"
+    assert driver.reply("converge", result=exit_fx["converge"])["request"]["step_id"] == "handoff-acceptance"
+    done = driver.reply("handoff-acceptance", result=exit_fx["handoff"], evidence=[exit_fx["state_path"]])
     assert done["type"] == "done"
 
     dispatched = [
@@ -484,13 +486,16 @@ def test_deliver_supports_batch_scoping_dependency_conflict_and_takeover(project
     assert halted["status"] == "failed" and halted["type"] == "resume"
 
     # Existing implementation takeover with ALREADY_SATISFIED skips tasks/implement
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
     takeover = Driver(project, "deliver", {"spec": "specs/001-wrong-char-retry/v1/spec.md takeover"})
-    takeover.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
-    rehearse = takeover.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})
-    assert rehearse["request"]["step_id"] == "rehearse-uat"
-    takeover.reply("rehearse-uat", result={"outcome": "REHEARSED"})
-    takeover.reply("converge", result={"outcome": "CONVERGED"})
-    done = takeover.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE"})
+    takeover.reply("verify-authorization", result=exit_fx["auth"])
+    verify = takeover.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})
+    assert verify["request"]["step_id"] == "verify-deliverable"
+    takeover.reply("verify-deliverable", result=exit_fx["deliverable"])
+    takeover.reply("converge", result=exit_fx["converge"])
+    done = takeover.reply("handoff-acceptance", result=exit_fx["handoff"], evidence=[exit_fx["state_path"]])
     assert done["type"] == "done"
     dispatched = [
         entry.get("output", {}).get("request", {}).get("skill")
@@ -507,18 +512,21 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
         return re.sub(r":\d+$", "", step_id)
 
     driver = Driver(project, "deliver", {"spec": "specs/001-wrong-char-retry/v1/spec.md"})
-    driver.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
+    driver.reply("verify-authorization", result=exit_fx["auth"])
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY"})
     driver.reply("implement", result={"outcome": "COMPLETE"})
 
-    driver.reply("rehearse-uat", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     rem_req = driver.reply(
         "converge",
         result={
             "outcome": "TASKS_APPENDED",
             "gap_fingerprint": "missing:全对时隐藏入口",
-            "evidence_refs": ["rehearse-uat.txt"],
+            "evidence_refs": ["verify-deliverable.txt"],
         },
     )
     assert _base_step(rem_req["request"]["step_id"]).endswith("remediate-implement")
@@ -576,33 +584,36 @@ def test_deliver_converge_detects_omission_and_loops_remediation_until_converged
     assert _base_step(after_research["step_id"]).endswith("remediate-implement")
     assert 'Existing prerequisite research: {"outcome": "FEASIBLE"}' in after_research["args"]
 
-    # Iteration 4: COMPLETE -> remediate-rehearse -> recheck-converge CONVERGED -> handoff
-    re_rehearse = driver.reply(
+    # Iteration 4: COMPLETE -> remediate-verify-deliverable -> recheck-converge CONVERGED -> handoff
+    re_verify = driver.reply(
         "remediate-implement",
         result={"outcome": "COMPLETE", "completed_tasks": ["T021", "T022", "T023"]},
     )
-    assert _base_step(re_rehearse["request"]["step_id"]).endswith("remediate-rehearse")
-    recheck = driver.reply("remediate-rehearse", result={"outcome": "REHEARSED"})
+    assert _base_step(re_verify["request"]["step_id"]).endswith("remediate-verify-deliverable")
+    recheck = driver.reply("remediate-verify-deliverable", result=exit_fx["deliverable"])
     assert _base_step(recheck["request"]["step_id"]).endswith("recheck-converge")
-    handoff = driver.reply("recheck-converge", result={"outcome": "CONVERGED"})
+    handoff = driver.reply("recheck-converge", result=exit_fx["converge"])
     assert handoff["request"]["step_id"] == "handoff-acceptance"
-    assert driver.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE"})["type"] == "done"
+    assert driver.reply("handoff-acceptance", result=exit_fx["handoff"], evidence=[exit_fx["state_path"]])["type"] == "done"
 
 
 @pytest.mark.parametrize("case", ["missing_env", "contract_conflict", "no_progress"])
 def test_deliver_halts_on_contract_conflict_missing_env_and_remediation_no_progress(project, case):
     driver = Driver(project, "deliver", {"spec": "specs/001-wrong-char-retry/v1/spec.md"})
-    driver.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
+    driver.reply("verify-authorization", result=exit_fx["auth"])
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY"})
     driver.reply("implement", result={"outcome": "COMPLETE"})
 
     if case == "missing_env":
-        halted = driver.reply("rehearse-uat", result={"outcome": "BLOCKED"})
+        halted = driver.reply("verify-deliverable", result={"outcome": "BLOCKED"})
         assert halted["status"] == "failed" and halted["type"] == "resume"
         return
 
-    driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})
+    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY"})
     if case == "contract_conflict":
         halted = driver.reply("converge", result={"outcome": "CONTRACT_CONFLICT"})
         assert halted["status"] == "failed" and halted["type"] == "resume"
@@ -612,10 +623,10 @@ def test_deliver_halts_on_contract_conflict_missing_env_and_remediation_no_progr
     stalled_impl = {"outcome": "COMPLETE", "completed_tasks": [], "gap_fingerprint": "gap-stalled"}
     driver.reply("converge", result=stalled_converge)
     driver.reply("remediate-implement", result=stalled_impl)
-    driver.reply("remediate-rehearse", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("remediate-verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     driver.reply("recheck-converge", result=stalled_converge)
     driver.reply("remediate-implement", result=stalled_impl)
-    driver.reply("remediate-rehearse", result={"outcome": "DEVIATIONS_FOUND"})
+    driver.reply("remediate-verify-deliverable", result={"outcome": "DEVIATIONS_FOUND"})
     halted = driver.reply("recheck-converge", result=stalled_converge)
     assert halted["status"] == "failed" and "no progress" in halted["error"].lower()
 
@@ -1031,9 +1042,11 @@ def test_evidence_flag_must_be_boolean(project):
 
 def test_deliver_resolves_prerequisites_research_and_preserves_original_selection(project):
     import json
+    from tests.workflows._exit_fixtures import stage_deliver_exit
 
+    exit_fx = stage_deliver_exit(project)
     driver = Driver(project, "deliver", {"spec": "only T003"})
-    driver.reply("verify-authorization", result={"outcome": "AUTHORIZED"})
+    driver.reply("verify-authorization", result=exit_fx["auth"])
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     tasks_req_id = driver.next()["request"]["request_id"]
     original_implement_args = driver.reply("tasks", result={"outcome": "TASKS_READY"})["request"]["args"]
@@ -1105,14 +1118,11 @@ def test_deliver_resolves_prerequisites_research_and_preserves_original_selectio
     assert "only T003" in action["request"]["args"].splitlines()[0]
     assert "specs/001/research/mod-hook.md" in action["request"]["args"]
 
-    rehearsal = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
-    assert rehearsal["request"]["step_id"] == "rehearse-uat"
-    assert driver.reply("rehearse-uat", result={"outcome": "REHEARSED"})["request"]["skill"] == "sdd-converge"
-    assert driver.reply("converge", result={"outcome": "CONVERGED"})["request"]["step_id"] == "handoff-acceptance"
-    done = driver.reply(
-        "handoff-acceptance",
-        result={"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING"},
-    )
+    verification = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
+    assert verification["request"]["step_id"] == "verify-deliverable"
+    assert driver.reply("verify-deliverable", result=exit_fx["deliverable"])["request"]["skill"] == "sdd-converge"
+    assert driver.reply("converge", result=exit_fx["converge"])["request"]["step_id"] == "handoff-acceptance"
+    done = driver.reply("handoff-acceptance", result=exit_fx["handoff"], evidence=[exit_fx["state_path"]])
     assert done["type"] == "done"
 
     events = [json.loads(line) for line in driver.log.read_text(encoding="utf-8").splitlines()]
@@ -1156,7 +1166,7 @@ def test_deliver_skips_research_when_tasks_reuses_existing_evidence(project):
     action = driver.reply("derive-prerequisites", result={"outcome": "EVIDENCE_REUSED"})
     assert action["request"]["skill"] == "sdd-implement"
     assert action["request"]["step_id"].endswith("resume-implement")
-    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
+    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
 
 
 def test_deliver_handles_infeasible_finding_with_tech_alternative(project):
@@ -1203,7 +1213,7 @@ def test_deliver_handles_infeasible_finding_with_tech_alternative(project):
     assert action["request"]["skill"] == "sdd-research"
     action = driver.reply("investigate-derived", result={"outcome": "FEASIBLE"})
     assert action["request"]["skill"] == "sdd-implement"
-    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "rehearse-uat"
+    assert driver.reply("resume-implement", result={"outcome": "COMPLETE"})["request"]["step_id"] == "verify-deliverable"
 
 
 @pytest.mark.parametrize(
@@ -1328,7 +1338,7 @@ def test_implementation_gate_records_decision_and_keeps_original_arguments(proje
     assert 'Existing prerequisites: {"outcome": "FEASIBLE"}' in resumed["request"]["args"]
     finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     if workflow == "deliver":
-        assert finished["request"]["step_id"] == "rehearse-uat"
+        assert finished["request"]["step_id"] == "verify-deliverable"
     else:
         assert finished["request"]["step_id"] == "verify"
 
@@ -1368,7 +1378,7 @@ def test_implementation_requires_a_fresh_verdict_for_each_question(project, work
     assert driver.next()["request"] == restored
     finished = driver.reply("resume-implement", result={"outcome": "COMPLETE"})
     if workflow == "deliver":
-        assert finished["request"]["step_id"] == "rehearse-uat"
+        assert finished["request"]["step_id"] == "verify-deliverable"
     else:
         assert finished["request"]["step_id"] == "verify"
 
@@ -1948,6 +1958,53 @@ def test_refactor_convergence_remediation_requires_human_for_scope_change(projec
     assert "T008" in gate["gate"]["message"]
     stopped = driver.answer("convergence-scope-decision", "reject")
     assert stopped["type"] != "request"
+
+
+@pytest.mark.parametrize("bad_mode", ["bare_outcome", "missing_converge_layer", "stale_report"])
+def test_deliver_engine_blocks_invalid_exit_and_recovers_without_rerunning_tests(project, bad_mode):
+    import json
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    exit_fx = stage_deliver_exit(project)
+    state_path = project / exit_fx["state_path"]
+    state_data = json.loads(state_path.read_text(encoding="utf-8"))
+    original_bytes = state_path.read_bytes()
+
+    if bad_mode == "missing_converge_layer":
+        state_data["domain_result"]["required_verifications"] = [
+            item for item in state_data["domain_result"]["required_verifications"]
+            if not (item["layer"] == "INTEGRATION" and item["condition_ref"] in {"FR-001", "UAT-001/PC1"})
+        ]
+        state_path.write_text(json.dumps(state_data), encoding="utf-8")
+    elif bad_mode == "stale_report":
+        state_data["test_reports"][0]["digest"] = "sha256:" + "0" * 64
+        state_path.write_text(json.dumps(state_data), encoding="utf-8")
+
+    driver = Driver(project, "deliver", {"spec": "specs/001-wrong-char-retry/v1/spec.md takeover"})
+    driver.reply("verify-authorization", result=exit_fx["auth"])
+    driver.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})
+    driver.reply("verify-deliverable", result=exit_fx["deliverable"])
+    driver.reply("converge", result=exit_fx["converge"])
+
+    if bad_mode == "bare_outcome":
+        halted = driver.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE"})
+        assert halted["status"] == "failed" and halted["type"] == "resume"
+        assert RunState.load(driver.run, project).current_step_id == "verify-deliver-exit"
+        return
+
+    halted = driver.reply("handoff-acceptance", result=exit_fx["handoff"], evidence=[exit_fx["state_path"]])
+    assert halted["status"] == "failed" and halted["type"] == "resume"
+    assert RunState.load(driver.run, project).current_step_id == "verify-deliver-exit"
+
+    # Retrying without fixing the state still blocks at verify-deliver-exit.
+    driver.engine().resume(driver.run)
+    still = driver.next()
+    assert still["status"] == "failed" and still["type"] == "resume"
+
+    # Fixing the state file on disk (no test rerun) lets verify-deliver-exit pass.
+    state_path.write_bytes(original_bytes)
+    driver.engine().resume(driver.run)
+    assert driver.next()["type"] == "done"
 
 
 def test_explore_research_can_report_an_early_block_without_an_artifact(project):

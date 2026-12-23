@@ -376,7 +376,7 @@ def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
     for check, code in zip(del_bad["out_of_bounds_checks"], expected_codes):
         res = contract_check.check_ownership(matrix, **check)
         assert not res["valid"] and code in _violation_codes(res), (check, res)
-    assert "INSUFFICIENT_VERIFICATION_EVIDENCE" in _violation_codes(
+    assert "INVALID_VERIFICATION_SCHEMA" in _violation_codes(
         contract_check.check_state(project, del_bad["missing_evidence_for_ready"])
     )
     unknown_se = contract_check.check_state(project, del_bad["unknown_side_effect_state"])
@@ -1006,3 +1006,357 @@ def test_experiment_candidate_requires_verified_digest_map(tmp_path: Path, bad_d
     result = contract_check.find_experiment_evidence(root, target_refs=("FR-001",))
     assert not any(candidate["candidate_valid"] for candidate in result["candidates"])
     assert result["violations"] or result["candidates"][0]["violations"]
+
+
+# --- #75 layered verification and the READY_FOR_ACCEPTANCE exit ---------------------------------
+
+_UNIT = "tests.unit.test_retry"
+_INTEG = "tests.integration.test_retry_flow"
+_READY_CASES = [
+    (_UNIT, "test_retry_presents_only_wrong_items", "PASSED"),
+    (_UNIT, "test_original_score_unchanged", "PASSED"),
+    (_UNIT, "test_retry_entry_hidden_when_all_correct", "PASSED"),
+    (_INTEG, "test_retry_flow_end_to_end", "PASSED"),
+    (_INTEG, "test_retry_resubmit_after_lost_response_is_idempotent", "PASSED"),
+]
+_JUNIT_CHILD = {"PASSED": "", "FAILED": '<failure message="assert"/>', "SKIPPED": "<skipped/>", "ERROR": "<error/>"}
+
+
+def _junit_xml(cases: list[tuple[str, str, str]]) -> str:
+    rows = "".join(
+        f'<testcase classname="{cls}" name="{name}">{_JUNIT_CHILD[status]}</testcase>'
+        for cls, name, status in cases
+    )
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<testsuites><testsuite name="pytest">{rows}</testsuite></testsuites>\n'
+
+
+def _install_report(
+    project: Path,
+    cases: list[tuple[str, str, str]] | None = None,
+    *,
+    filename: str = "run.xml",
+    report_id: str = "RUN-001",
+    raw: str | None = None,
+) -> dict:
+    import hashlib
+
+    path = project / "test-results" / filename
+    path.parent.mkdir(exist_ok=True)
+    data = (raw if raw is not None else _junit_xml(cases if cases is not None else _READY_CASES)).encode("utf-8")
+    path.write_bytes(data)
+    return {
+        "report_id": report_id,
+        "path": f"test-results/{filename}",
+        "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+        "product_version": "1.0.0",
+        "contract_revision": "v1",
+        "entrypoint": "python -m pytest tests -q --junitxml=test-results/" + filename,
+    }
+
+
+def _ready_state() -> dict:
+    return deepcopy(_load_fixture("deliver_valid.json")["state_ready_for_acceptance"])
+
+
+def _verifications(state: dict) -> list[dict]:
+    return state["domain_result"]["required_verifications"]
+
+
+def test_ready_for_acceptance_accepts_complete_native_results(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    assert contract_check.check_state(project, state)["valid"]
+
+    # Native test output alone is enough: no EVD, screenshot or report is required.
+    native_only = deepcopy(state)
+    native_only["evidence_records"] = []
+    native_only["test_reports"] = [_install_report(project)]
+    for item in _verifications(native_only):
+        if item["layer"] == "DELIVERABLE":
+            item.pop("evidence_refs")
+            item["tests"] = [f"{_INTEG}::test_retry_flow_end_to_end"]
+    assert contract_check.check_state(project, native_only)["valid"]
+
+    # Suites may run separately; the union must cover the scope.
+    unit_cases = [case for case in _READY_CASES if case[0] == _UNIT]
+    integration_cases = [case for case in _READY_CASES if case[0] == _INTEG]
+    split = deepcopy(state)
+    split["test_reports"] = [
+        _install_report(project, unit_cases, filename="unit.xml", report_id="RUN-001"),
+        _install_report(project, integration_cases, filename="integration.xml", report_id="RUN-002"),
+    ]
+    assert contract_check.check_state(project, split)["valid"]
+
+    # A failing run is rejected; after the fix the same state is accepted again.
+    broken_cases = [
+        (cls, name, "FAILED" if name == "test_original_score_unchanged" else status)
+        for cls, name, status in _READY_CASES
+    ]
+    state["test_reports"] = [_install_report(project, broken_cases)]
+    assert "REQUIRED_VERIFICATION_FAILED" in _violation_codes(contract_check.check_state(project, state))
+    state["test_reports"] = [_install_report(project)]
+    assert contract_check.check_state(project, state)["valid"]
+
+
+def _drop_required_item(project: Path, state: dict) -> None:
+    state["domain_result"]["required_verifications"] = [
+        item for item in _verifications(state) if item["condition_ref"] != "FR-002"
+    ]
+
+
+def _unrelated_results(project: Path, state: dict) -> None:
+    # Passing results exist, but none of them is the test the required item names.
+    for item in _verifications(state):
+        if item["layer"] == "UNIT":
+            item["tests"] = ["tests.unit.test_other::test_unrelated"]
+
+
+def _unrelated_evidence(project: Path, state: dict) -> None:
+    state["evidence_records"][0]["subject"]["target_refs"] = ["FR-009"]
+
+
+def _wrong_report_version(project: Path, state: dict) -> None:
+    state["test_reports"] = [{**_install_report(project), "product_version": "0.9.0"}]
+
+
+def _wrong_report_revision(project: Path, state: dict) -> None:
+    state["test_reports"] = [{**_install_report(project), "contract_revision": "v2"}]
+
+
+def _wrong_evidence_revision(project: Path, state: dict) -> None:
+    state["evidence_records"][0]["version_binding"]["contract_ref"]["revision"] = "v2"
+
+
+def _wrong_evidence_version(project: Path, state: dict) -> None:
+    state["evidence_records"][0]["version_binding"]["product_version"]["version_id"] = "0.9.0"
+
+
+def _skipped_only(project: Path, state: dict) -> None:
+    cases = [
+        (cls, name, "SKIPPED" if name == "test_original_score_unchanged" else status)
+        for cls, name, status in _READY_CASES
+    ]
+    state["test_reports"] = [_install_report(project, cases)]
+
+
+def _conflicting_status(project: Path, state: dict) -> None:
+    cases = [*_READY_CASES, (_UNIT, "test_original_score_unchanged", "FAILED")]
+    state["test_reports"] = [_install_report(project, cases)]
+
+
+def _empty_suite(project: Path, state: dict) -> None:
+    state["test_reports"] = [_install_report(project, [])]
+
+
+def _tampered_report(project: Path, state: dict) -> None:
+    report = _install_report(project)
+    (project / report["path"]).write_text(_junit_xml(_READY_CASES[:2]), encoding="utf-8")
+    state["test_reports"] = [report]
+
+
+def _doctype_report(project: Path, state: dict) -> None:
+    raw = '<?xml version="1.0"?>\n<!DOCTYPE r [<!ENTITY x "y">]>\n<testsuites/>\n'
+    state["test_reports"] = [_install_report(project, raw=raw)]
+
+
+def _manual_unit_evidence(project: Path, state: dict) -> None:
+    state["evidence_records"][0]["method"]["kind"] = "manual_observation"
+    for item in _verifications(state):
+        if item["condition_ref"] == "UAT-002/PC1":
+            item.pop("tests")
+            item["evidence_refs"] = ["EVD-010"]
+
+
+def _no_deliverable(project: Path, state: dict) -> None:
+    state["domain_result"]["required_verifications"] = [
+        item for item in _verifications(state) if item["layer"] != "DELIVERABLE"
+    ]
+
+
+def _human_approved(project: Path, state: dict) -> None:
+    state["human_decision_state"] = "APPROVED"
+    state["domain_result"]["human_decision_state"] = "APPROVED"
+
+
+def _missing_product_version(project: Path, state: dict) -> None:
+    del state["product_version"]
+
+
+def _failed_evidence(project: Path, state: dict) -> None:
+    state["evidence_records"][0]["execution_status"] = "FAILED"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "code"),
+    [
+        (_drop_required_item, "MISSING_REQUIRED_VERIFICATION"),
+        (_unrelated_results, "MISSING_REQUIRED_VERIFICATION"),
+        (_unrelated_evidence, "MISSING_REQUIRED_VERIFICATION"),
+        (_wrong_report_version, "VERSION_MISMATCH"),
+        (_wrong_report_revision, "WRONG_VERSION_REFERENCE"),
+        (_wrong_evidence_version, "VERSION_MISMATCH"),
+        (_wrong_evidence_revision, "WRONG_VERSION_REFERENCE"),
+        (_skipped_only, "REQUIRED_VERIFICATION_SKIPPED"),
+        (_conflicting_status, "CONFLICTING_VERIFICATION_RESULTS"),
+        (_empty_suite, "MISSING_REQUIRED_VERIFICATION"),
+        (_tampered_report, "STALE_TEST_REPORT"),
+        (_doctype_report, "UNSAFE_TEST_REPORT"),
+        (_manual_unit_evidence, "AGENT_DEPENDENT_VERIFICATION"),
+        (_no_deliverable, "MISSING_DELIVERABLE_VERIFICATION"),
+        (_human_approved, "HUMAN_DECISION_NOT_PENDING"),
+        (_missing_product_version, "INVALID_VERIFICATION_SCHEMA"),
+        (_failed_evidence, "REQUIRED_VERIFICATION_FAILED"),
+    ],
+)
+def test_ready_for_acceptance_rejects_incomplete_or_mismatched_verification(
+    tmp_path: Path, mutate, code: str,
+) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    state["test_reports"] = [_install_report(project)]
+    assert contract_check.check_state(project, state)["valid"]
+    mutate(project, state)
+    result = contract_check.check_state(project, state)
+    assert not result["valid"], result
+    assert code in _violation_codes(result), result
+
+
+def test_ready_for_acceptance_rejects_one_required_pass_and_one_fail_through_the_cli(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    state["test_reports"] = [_install_report(project)]
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    assert _run_validator(project, "check-state", "--state", "state.json").returncode == 0
+
+    state["test_reports"] = [_install_report(project, [
+        (cls, name, "FAILED" if name == "test_retry_flow_end_to_end" else status)
+        for cls, name, status in _READY_CASES
+    ])]
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    rejected = _run_validator(project, "check-state", "--state", "state.json")
+    assert rejected.returncode == 1, rejected.stdout
+    assert "REQUIRED_VERIFICATION_FAILED" in _violation_codes(json.loads(rejected.stdout))
+
+
+def test_ready_state_matches_the_scenario_state_schema() -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((CONTRACTS_DIR / "scenario-state.schema.json").read_text(encoding="utf-8"))
+    state = _ready_state()
+    jsonschema.validate(state, schema)
+    incomplete = deepcopy(state)
+    del incomplete["product_version"]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(incomplete, schema)
+    approved = deepcopy(state)
+    approved["human_decision_state"] = "APPROVED"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(approved, schema)
+
+
+def test_ready_for_acceptance_checks_condition_level_scope_and_contract_scoped_conflicts(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    state["test_reports"] = [_install_report(project)]
+    assert contract_check.check_state(project, state)["valid"]
+
+    # Condition-level scope entry without its own passing verification must fail.
+    detailed = deepcopy(state)
+    detailed["domain_result"]["scope"]["included"].append("UAT-001/PC2")
+    res_detail = contract_check.check_state(project, detailed)
+    assert not res_detail["valid"]
+    assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(res_detail)
+
+    # Failed evidence from another contract/revision on the same build must NOT conflict.
+    other_contract = deepcopy(state)
+    unrelated = deepcopy(other_contract["evidence_records"][0])
+    unrelated["evidence_id"] = "EVD-099"
+    unrelated["execution_status"] = "FAILED"
+    unrelated["subject"] = {"object_kind": "requirement", "object_id": "FR-001", "target_refs": ["FR-001"]}
+    unrelated["version_binding"]["contract_ref"] = {
+        "contract_id": "unrelated-feature",
+        "revision": "v2",
+        "content_digests": unrelated["version_binding"]["contract_ref"]["content_digests"],
+    }
+    other_contract["evidence_records"].append(unrelated)
+    assert contract_check.check_state(project, other_contract)["valid"]
+
+    # Failed evidence from the SAME contract/revision/build MUST still conflict.
+    same_contract = deepcopy(other_contract)
+    same_contract["evidence_records"][-1]["version_binding"]["contract_ref"] = deepcopy(
+        same_contract["evidence_records"][0]["version_binding"]["contract_ref"]
+    )
+    res_conflict = contract_check.check_state(project, same_contract)
+    assert not res_conflict["valid"]
+    assert "CONFLICTING_VERIFICATION_RESULTS" in _violation_codes(res_conflict)
+
+
+def test_ready_for_acceptance_enforces_independent_converge_baseline_layers(tmp_path: Path) -> None:
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    baseline = {
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "product_version": "1.0.0",
+        "included": list(state["domain_result"]["scope"]["included"]),
+        "excluded": [],
+        "required_conditions": [
+            {"condition_ref": item["condition_ref"], "layer": item["layer"]}
+            for item in state["domain_result"]["required_verifications"]
+        ],
+    }
+    (project / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (project / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
+    assert _run_validator(project, "check-state", "--state", "state.json", "--baseline", "baseline.json").returncode == 0
+
+    dropped = deepcopy(state)
+    dropped["domain_result"]["required_verifications"] = [
+        item for item in dropped["domain_result"]["required_verifications"]
+        if not (item["layer"] == "INTEGRATION" and item["condition_ref"] in {"FR-001", "UAT-001/PC1"})
+    ]
+    (project / "dropped.json").write_text(json.dumps(dropped), encoding="utf-8")
+    rejected = _run_validator(project, "check-state", "--state", "dropped.json", "--baseline", "baseline.json")
+    assert rejected.returncode == 1, rejected.stdout
+    assert "MISSING_REQUIRED_VERIFICATION" in _violation_codes(json.loads(rejected.stdout))
+
+
+def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    project = _copy_ref_product(tmp_path)
+    state = _ready_state()
+    (project / "deliver-state.json").write_text(json.dumps(state), encoding="utf-8")
+    validator = Path(__file__).resolve().parents[1] / "scripts" / "python" / "contract_check.py"
+
+    def run_exit(auth, deliverable, converge, handoff, evidence):
+        env = {
+            **os.environ,
+            "SDD_DELIVER_AUTHORIZATION": json.dumps(auth),
+            "SDD_DELIVER_DELIVERABLE": json.dumps(deliverable),
+            "SDD_DELIVER_CONVERGE": json.dumps(converge),
+            "SDD_DELIVER_HANDOFF": json.dumps(handoff),
+            "SDD_DELIVER_HANDOFF_EVIDENCE": json.dumps(evidence),
+        }
+        return subprocess.run(
+            [sys.executable, str(validator), "check-deliver-exit", "--project-root", str(project), "--json"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+
+    auth = {"outcome": "AUTHORIZED", "scope": state["domain_result"]["scope"]}
+    deliverable = {"outcome": "DELIVERABLE_READY", "product_version": "1.0.0"}
+    converge = {
+        "outcome": "CONVERGED",
+        "required_conditions": [
+            {"condition_ref": i["condition_ref"], "layer": i["layer"]}
+            for i in state["domain_result"]["required_verifications"]
+        ],
+    }
+    handoff = {"outcome": "READY_FOR_ACCEPTANCE", "human_decision_state": "PENDING", "state_path": "deliver-state.json"}
+
+    assert run_exit(auth, deliverable, converge, handoff, ["deliver-state.json"]).returncode == 0
+    assert run_exit(auth, deliverable, converge, {"outcome": "READY_FOR_ACCEPTANCE"}, ["deliver-state.json"]).returncode == 1
+    assert run_exit(auth, deliverable, converge, handoff, ["other.txt"]).returncode == 1
+    assert run_exit(auth, {"outcome": "DELIVERABLE_READY", "product_version": "2.0.0"}, converge, handoff, ["deliver-state.json"]).returncode == 1
+    assert run_exit(auth, deliverable, {"outcome": "CONVERGED", "required_conditions": []}, handoff, ["deliver-state.json"]).returncode == 1

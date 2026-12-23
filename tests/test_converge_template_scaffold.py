@@ -66,7 +66,7 @@ def test_converge_scaffold_reuses_existing_tasks_before_appending():
     for clause in (
         "**Existing task map**",
         "Reuse an existing unchecked task",
-        "Reuse the exactly one existing `[UAT]` task",
+        "Reuse a legacy `[UAT]` task when one already covers the work",
         "`append_build` findings",
         "`existing_tasks_pending`",
         "repeated symptoms MUST NOT become duplicate tasks",
@@ -81,5 +81,23 @@ def test_converge_scaffold_only_appends_build_tasks():
     assert "- [ ] T042 [BUILD]" in text
     assert "corrective or refactoring `[BUILD]` task" in text
     assert "All appended Convergence tasks MUST use `[BUILD]`" in text
-    assert "Never append a new `[UAT]` task" in text
+    assert "Never append a `[UAT]` task" in text
+    assert "Never append a new `[UAT]` task" not in text
     assert "[BUILD|UAT]" not in text
+
+
+def test_converge_audits_layered_verification_results():
+    text = _normalized_template()
+    for clause in (
+        "**Verification map**",
+        "an objective condition with no test case at its required layer",
+        "a required test that depends on an Agent",
+        "filtered, skipped, or executed zero times",
+        "bound to another build, contract revision, or changed source (stale)",
+        "a test double or direct driver that bypasses the boundary",
+        "without real rendered verification",
+        "Reuse results that are still valid",
+        "Never rewrite the UAT baseline in Converge",
+    ):
+        assert clause in text, f"converge.md is missing verification audit rule: {clause!r}"
+    assert "Never infer that a new UAT execution task is needed" not in text
