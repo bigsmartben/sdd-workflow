@@ -66,6 +66,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "work_kind",
             "explore_dir",
             "allow_legacy_uat",
+            "allowed_legacy_uat_ids",
         }
     ),
     "task_completion": frozenset(
@@ -83,12 +84,25 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "test_reports",
             "written_paths",
             "allow_legacy_uat",
+            "allowed_legacy_uat_ids",
         }
     ),
     "experiment_exit": frozenset(
         {"explore_dir", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
     "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
+    "remediation_exit": frozenset(
+        {
+            "primary_outcome",
+            "fix_auth",
+            "fix_auth_request_id",
+            "expanded_auth",
+            "deliverable",
+            "converge",
+            "handoff",
+            "handoff_evidence",
+        }
+    ),
 }
 
 #: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
@@ -193,7 +207,10 @@ def _dispatch_check(
             evidence_records=_coerce_list(resolved_inputs.get("evidence_records"), "evidence_records"),
             test_reports=_coerce_list(resolved_inputs.get("test_reports"), "test_reports"),
             written_paths=_coerce_list(resolved_inputs.get("written_paths"), "written_paths"),
-            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", False)),
+            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", True)),
+            allowed_legacy_uat_ids=_coerce_list(
+                resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
+            ),
         )
     if check_name == "experiment_exit":
         exp_inputs = dict(resolved_inputs)
@@ -203,6 +220,8 @@ def _dispatch_check(
         return module.check_experiment_exit(project_root, inputs=exp_inputs)
     if check_name == "refactor_exit":
         return module.check_refactor_exit(project_root, inputs=resolved_inputs)
+    if check_name == "remediation_exit":
+        return module.check_remediation_exit(project_root, inputs=resolved_inputs)
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 

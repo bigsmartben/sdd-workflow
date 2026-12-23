@@ -335,3 +335,102 @@ def test_implement_template_forbids_default_select_all() -> None:
     assert "select every unchecked task" not in text.lower()
     assert "EMPTY_TASK_SELECTION" in text
     assert "--explore-dir" in text and "--bug-package" in text
+
+
+def _write_junit_report(project: Path, rel: str, status: str, *, version: str = "1.0.1", revision: str = "v1") -> dict:
+    child = {"PASSED": "", "FAILED": '<failure message="boom"/>', "SKIPPED": "<skipped/>"}[status]
+    raw = (
+        f'<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<testsuites><testsuite name="pytest"><testcase classname="t.mod" name="test_one">{child}</testcase></testsuite></testsuites>\n'
+    ).encode("utf-8")
+    target = project / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(raw)
+    return {
+        "report_id": f"R-{status}",
+        "path": rel,
+        "format": "junit-xml",
+        "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+        "product_version": version,
+        "contract_revision": revision,
+        "entrypoint": f"pytest --junitxml={rel}",
+    }
+
+
+def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    tasks_rel = "specs/001-orig/tasks.md"
+    tasks_file = proj / tasks_rel
+    tasks_file.parent.mkdir(parents=True)
+    tasks_file.write_text(
+        "- [X] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
+        encoding="utf-8",
+    )
+
+    skipped = _write_junit_report(proj, "reports/skip.xml", "SKIPPED")
+    res_skip = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[skipped],
+    )
+    assert res_skip["valid"] is False
+    codes = {v["code"] for v in res_skip["violations"]}
+    assert "REQUIRED_VERIFICATION_SKIPPED" in codes
+    assert "MISSING_REQUIRED_VERIFICATION" in codes
+
+    failed = _write_junit_report(proj, "reports/fail.xml", "FAILED")
+    res_fail = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[failed],
+    )
+    assert res_fail["valid"] is False
+    assert "REQUIRED_VERIFICATION_FAILED" in {v["code"] for v in res_fail["violations"]}
+
+    passed = _write_junit_report(proj, "reports/pass.xml", "PASSED")
+    res_pass = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        product_version="1.0.1", contract_revision="v1", test_reports=[passed],
+    )
+    assert res_pass["valid"] is True, res_pass
+
+
+def test_check_tasks_preserves_legacy_uat_and_blocks_new_ones(tmp_path: Path) -> None:
+    sys.path.insert(0, str(SCRIPTS))
+    import contract_check
+
+    proj = _init_project(tmp_path)
+    tasks_rel = "specs/001-orig/tasks.md"
+    tasks_file = proj / tasks_rel
+    tasks_file.parent.mkdir(parents=True)
+    tasks_file.write_text(
+        "- [ ] T001 [BUILD] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
+        "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
+        encoding="utf-8",
+    )
+
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"],
+    )["valid"] is True
+
+    disallowed = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allow_legacy_uat=False,
+    )
+    assert disallowed["valid"] is False
+    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in disallowed["violations"]}
+
+    assert contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allowed_legacy_uat_ids=["T002"],
+    )["valid"] is True
+
+    tasks_file.write_text(
+        tasks_file.read_text(encoding="utf-8")
+        + "- [ ] T003 [UAT] Newly added UAT | Refs: UAT-002 | Depends: T001 | Done when: forbidden\n",
+        encoding="utf-8",
+    )
+    new_uat = contract_check.check_tasks(
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allowed_legacy_uat_ids=["T002"],
+    )
+    assert new_uat["valid"] is False
+    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in new_uat["violations"]}

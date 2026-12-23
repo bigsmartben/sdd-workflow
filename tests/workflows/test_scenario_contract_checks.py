@@ -461,4 +461,3 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     assert "CONTENT_DIGEST_MISMATCH" in blocked.stderr
     assert before == {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
     assert list((project / "specs").glob("*")) == ([unrelated] if with_unrelated_feature else [])
-

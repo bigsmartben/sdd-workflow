@@ -3157,6 +3157,7 @@ def check_tasks(
     contract_revision: str | None = None,
     written_paths: list[str] | None = None,
     allow_legacy_uat: bool = True,
+    allowed_legacy_uat_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Validate task DAG integrity, deduplication, explicit assignment, and completion evidence."""
     violations: list[dict[str, str]] = []
@@ -3176,6 +3177,7 @@ def check_tasks(
         violations.append(_violation("EMPTY_TASKS_FILE", rel, "tasks.md defines no valid checklist tasks."))
         return _result(violations, mode=mode)
 
+    allowed_uat_set = set(allowed_legacy_uat_ids) if allowed_legacy_uat_ids is not None else None
     by_id: dict[str, dict[str, Any]] = {}
     seen_gaps: dict[tuple[str, frozenset[str], str], str] = {}
     for task in parsed:
@@ -3188,8 +3190,11 @@ def check_tasks(
         ttype = task["task_type"]
         if ttype not in _VALID_TASK_TYPES:
             violations.append(_violation("INVALID_TASK_TYPE", loc, f"Unknown task type {ttype!r} on {tid!r}."))
-        elif ttype == "UAT" and not allow_legacy_uat:
-            violations.append(_violation("FORBIDDEN_UAT_TASK", loc, f"New task graphs must not contain [UAT] task {tid!r}."))
+        elif ttype == "UAT":
+            if not allow_legacy_uat:
+                violations.append(_violation("FORBIDDEN_UAT_TASK", loc, f"New task graphs must not contain [UAT] task {tid!r}."))
+            elif allowed_uat_set is not None and tid not in allowed_uat_set:
+                violations.append(_violation("FORBIDDEN_UAT_TASK", loc, f"Newly added [UAT] task {tid!r} is forbidden; only preserved legacy [UAT] entries are allowed."))
         if ttype == "RESEARCH" and task["mode"] not in _VALID_RESEARCH_MODES:
             violations.append(_violation("INVALID_RESEARCH_MODE", loc, f"RESEARCH task {tid!r} requires Mode in {sorted(_VALID_RESEARCH_MODES)}."))
         if ttype != "RESEARCH" and task["mode"] is not None:
@@ -3306,11 +3311,22 @@ def check_tasks(
                 else:
                     valid_ev[ev_data["evidence_id"]] = ev_data
         report_results = _load_test_reports(project_root, test_reports, product_version, contract_revision, violations)
+        has_failed_report_test = False
         for test_id, statuses in report_results.items():
             if "FAILED" in statuses:
+                has_failed_report_test = True
                 violations.append(
                     _violation("CONFLICTING_VERIFICATION_RESULTS" if "PASSED" in statuses else "REQUIRED_VERIFICATION_FAILED", "test_reports", f"Test {test_id!r} failed on the target build.")
                 )
+        passing_report_tests = {
+            test_id
+            for test_id, statuses in report_results.items()
+            if "PASSED" in statuses and "FAILED" not in statuses
+        }
+        if report_results and not passing_report_tests and not has_failed_report_test:
+            violations.append(
+                _violation("REQUIRED_VERIFICATION_SKIPPED", "test_reports", "Recorded test_reports contain no passing test cases (all tests were skipped).")
+            )
         for tid in completed_list:
             if tid not in assigned_set:
                 violations.append(_violation("UNASSIGNED_TASK_COMPLETED", f"completed_tasks.{tid}", f"Cannot complete unassigned task {tid!r}."))
@@ -3326,9 +3342,9 @@ def check_tasks(
                     violations.append(
                         _violation("UNSATISFIED_TASK_DEPENDENCY", f"completed_tasks.{tid}", f"Task {tid!r} cannot be completed before dependency {dep!r}.")
                     )
-            if not valid_ev and not report_results:
+            if not valid_ev and not passing_report_tests:
                 violations.append(
-                    _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"Task {tid!r} completion lacks matching verified evidence or test_reports.")
+                    _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"Task {tid!r} completion lacks matching verified evidence or passing test_reports.")
                 )
             elif valid_ev:
                 covered = any(
@@ -3336,9 +3352,9 @@ def check_tasks(
                     or bool(set(task["refs"]) & set(ev.get("subject", {}).get("target_refs") or []))
                     for ev in valid_ev.values()
                 )
-                if not covered and not report_results:
+                if not covered and not passing_report_tests:
                     violations.append(
-                        _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"No verified evidence record matches task {tid!r} or its refs.")
+                        _violation("MISSING_REQUIRED_VERIFICATION", f"completed_tasks.{tid}", f"No verified evidence record or passing test report matches task {tid!r} or its refs.")
                     )
 
         if work_kind == "EXPERIMENT" or explore_dir:
@@ -3475,6 +3491,189 @@ def check_deliver_exit(
     state_res = check_state(project_root, state_data, verify_files=True, deliver_baseline=baseline)
     violations.extend(state_res["violations"])
     return _result(violations, contract_id=contract_id, contract_revision=revision, product_version=baseline["product_version"])
+
+
+def _has_valid_before_after_regression(
+    project_root: Path,
+    state_data: dict[str, Any],
+    finding_id: str,
+    product_version: str | None,
+) -> bool:
+    dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
+    referenced_ids: set[str] = set()
+    for item in dr.get("required_verifications") or ():
+        if isinstance(item, dict) and isinstance(item.get("evidence_refs"), list):
+            for eid in item["evidence_refs"]:
+                if isinstance(eid, str) and EVIDENCE_RE.fullmatch(eid):
+                    referenced_ids.add(eid)
+    for ev in state_data.get("evidence_records") or ():
+        if not isinstance(ev, dict):
+            continue
+        eid = ev.get("evidence_id")
+        if eid not in referenced_ids or ev.get("evidence_kind") != "REGRESSION_CHECK" or ev.get("execution_status") != "PASSED":
+            continue
+        subject = ev.get("subject") if isinstance(ev.get("subject"), dict) else {}
+        if finding_id not in (subject.get("target_refs") or ()):
+            continue
+        method = ev.get("method") if isinstance(ev.get("method"), dict) else {}
+        if method.get("kind") != "automated_test" or method.get("reproducible") is not True:
+            continue
+        ba = (ev.get("actual_result") or {}).get("before_after") if isinstance(ev.get("actual_result"), dict) else None
+        if not isinstance(ba, dict):
+            continue
+        before_ver = ba.get("before_product_version")
+        after_ver = ba.get("after_product_version")
+        if (
+            ba.get("before_status") != "FAILED"
+            or ba.get("after_status") != "PASSED"
+            or ba.get("comparable_conditions") is not True
+            or not isinstance(before_ver, str) or not before_ver.strip()
+            or not isinstance(after_ver, str) or not after_ver.strip()
+            or before_ver == after_ver
+            or (product_version is not None and after_ver != product_version)
+        ):
+            continue
+        if check_evidence(project_root, ev, product_version=product_version, verify_files=True)["valid"]:
+            return True
+    return False
+
+
+def check_remediation_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read-only engine gate verifying standalone BUG and CONVERGE remediation exits."""
+    violations: list[dict[str, str]] = []
+    primary_outcome = _load_text_input(inputs, "primary_outcome", "SDD_REMEDIATION_PRIMARY_OUTCOME").strip()
+    fix_auth = _load_json_input(inputs, "fix_auth", "SDD_REMEDIATION_FIX_AUTH", dict, violations, optional=True)
+    fix_auth_request_id = _load_text_input(inputs, "fix_auth_request_id", "SDD_REMEDIATION_FIX_AUTH_REQUEST_ID").strip()
+    expanded_auth = _load_json_input(inputs, "expanded_auth", "SDD_REMEDIATION_EXPANDED_AUTH", dict, violations, optional=True)
+    deliverable = _load_json_input(inputs, "deliverable", "SDD_REMEDIATION_DELIVERABLE", dict, violations)
+    converge = _load_json_input(inputs, "converge", "SDD_REMEDIATION_CONVERGE", dict, violations)
+    handoff = _load_json_input(inputs, "handoff", "SDD_REMEDIATION_HANDOFF", dict, violations)
+    handoff_evidence = _load_json_input(inputs, "handoff_evidence", "SDD_REMEDIATION_HANDOFF_EVIDENCE", list, violations)
+    if violations or deliverable is None or converge is None or handoff is None or handoff_evidence is None:
+        return _result(violations)
+
+    handoff_outcome = handoff.get("outcome")
+    if handoff_outcome not in {"READY_FOR_ACCEPTANCE", "VERIFIED"}:
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "handoff.outcome", f"Expected READY_FOR_ACCEPTANCE or VERIFIED, got {handoff_outcome!r}."))
+        return _result(violations)
+
+    product_version = deliverable.get("product_version")
+    if not isinstance(product_version, str) or not product_version.strip():
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "DELIVERABLE_READY must report the verified build product_version."))
+        product_version = None
+
+    if converge.get("outcome") != "CONVERGED":
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "converge.outcome", f"Expected CONVERGED, got {converge.get('outcome')!r}."))
+        return _result(violations)
+
+    state_data = _check_evidence_state_path(project_root, handoff, handoff_evidence, "handoff", violations)
+    if state_data is None:
+        return _result(violations)
+
+    dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
+    if state_data.get("scenario") not in {"deliver", "accept", "sdd"} or dr.get("outcome") != handoff_outcome:
+        violations.append(
+            _violation("INVALID_STATE_SCHEMA", "state", f"Remediation exit state must declare scenario in ('deliver', 'accept', 'sdd') and domain_result.outcome={handoff_outcome!r}.")
+        )
+        return _result(violations)
+
+    if product_version is not None and state_data.get("product_version") != product_version:
+        violations.append(
+            _violation("VERSION_MISMATCH", "product_version", f"State build {state_data.get('product_version')!r} does not match verified deliverable build {product_version!r}.")
+        )
+
+    state_res = check_state(project_root, state_data, verify_files=True)
+    violations.extend(state_res["violations"])
+
+    if primary_outcome == "BUG":
+        if not isinstance(fix_auth, dict) or fix_auth.get("outcome") != "FIX_AUTHORIZED":
+            violations.append(_violation("UNAUTHORIZED_FIX", "fix_auth", "Standalone BUG exit requires FIX_AUTHORIZED human scope."))
+
+    effective_findings = _effective_accept_findings(fix_auth, fix_auth_request_id, expanded_auth)
+    active_expanded = (
+        isinstance(expanded_auth, dict)
+        and bool(fix_auth_request_id)
+        and expanded_auth.get("base_authorization_request") == fix_auth_request_id
+        and isinstance(expanded_auth.get("excluded"), list)
+    )
+    raw_excluded = expanded_auth.get("excluded") if active_expanded else (fix_auth.get("excluded") if isinstance(fix_auth, dict) else None)
+    excluded_findings = [str(x) for x in raw_excluded if isinstance(x, str) and x.strip()] if isinstance(raw_excluded, list) else []
+
+    if primary_outcome == "BUG" and isinstance(fix_auth, dict) and fix_auth.get("outcome") == "FIX_AUTHORIZED" and not effective_findings:
+        violations.append(_violation("MISSING_REQUIRED_VERIFICATION", "fix_auth.included", "FIX_AUTHORIZED must name at least one authorized F-### finding."))
+
+    scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
+    state_included = list(scope.get("included") or [])
+    state_included_set = set(state_included)
+    if effective_findings:
+        eff_set = set(effective_findings)
+        for ref in state_included:
+            if FINDING_RE.fullmatch(ref) and ref not in eff_set:
+                violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "domain_result.scope.included", f"Finding {ref!r} is outside authorized fix scope."))
+    for exc_ref in excluded_findings:
+        if exc_ref in state_included_set:
+            violations.append(_violation("OUT_OF_AUTHORIZED_SCOPE", "domain_result.scope.included", f"Excluded scope item {exc_ref!r} cannot appear in verified exit scope."))
+    for fid in effective_findings:
+        if fid not in state_included_set:
+            violations.append(_violation("MISSING_REQUIRED_VERIFICATION", "domain_result.scope.included", f"Authorized finding {fid!r} is missing from verified exit scope."))
+        elif dr.get("outcome") == "READY_FOR_ACCEPTANCE" and not _has_valid_before_after_regression(project_root, state_data, fid, product_version):
+            violations.append(
+                _violation("INVALID_BEFORE_AFTER_EVIDENCE", f"domain_result.scope.included.{fid}", f"Finding {fid!r} requires a reproducible before-fix FAILED / after-fix PASSED REGRESSION_CHECK bound to build {product_version!r}.")
+            )
+
+    req_ver_items = dr.get("required_verifications") if isinstance(dr.get("required_verifications"), list) else []
+    covered_exact: dict[str, set[str]] = {}
+    human_exact: set[str] = set()
+    not_applicable_exact: set[str] = set()
+    for item in req_ver_items:
+        if not isinstance(item, dict):
+            continue
+        cond_ref, layer = item.get("condition_ref"), item.get("layer")
+        if not isinstance(cond_ref, str) or not cond_ref.strip() or layer not in VERIFICATION_LAYERS:
+            continue
+        tests, ev_refs, reason = item.get("tests", []), item.get("evidence_refs", []), item.get("not_applicable_reason")
+        if layer == "HUMAN_JUDGMENT":
+            if not tests and not ev_refs and reason is None:
+                human_exact.add(cond_ref)
+        elif layer == "INTEGRATION" and reason is not None and not tests and not ev_refs:
+            not_applicable_exact.add(cond_ref)
+        elif tests or ev_refs:
+            covered_exact.setdefault(cond_ref, set()).add(layer)
+
+    required_conditions = converge.get("required_conditions")
+    if not isinstance(required_conditions, list) or not required_conditions:
+        violations.append(_violation("MISSING_REQUIRED_VERIFICATION", "converge.required_conditions", "Converge must supply a non-empty required_conditions list."))
+    else:
+        for idx, entry in enumerate(required_conditions):
+            prefix = f"converge.required_conditions[{idx}]"
+            if not isinstance(entry, dict):
+                violations.append(_violation("INVALID_VERIFICATION_SCHEMA", prefix, "Required condition entry must be an object."))
+                continue
+            cond_ref = entry.get("condition_ref")
+            layer = entry.get("layer")
+            not_applicable = entry.get("not_applicable", False)
+            if (
+                not isinstance(cond_ref, str) or not cond_ref.strip()
+                or layer not in VERIFICATION_LAYERS
+                or not isinstance(not_applicable, bool)
+                or (not_applicable and layer != "INTEGRATION")
+            ):
+                violations.append(_violation("INVALID_VERIFICATION_SCHEMA", prefix, "Required condition entry needs condition_ref and a valid layer (not_applicable is INTEGRATION only)."))
+                continue
+            if layer == "HUMAN_JUDGMENT":
+                if cond_ref not in human_exact:
+                    violations.append(_violation("MISSING_REQUIRED_VERIFICATION", prefix, f"Audited HUMAN_JUDGMENT condition {cond_ref!r} is missing from required_verifications."))
+            elif layer == "INTEGRATION" and not_applicable:
+                if layer not in covered_exact.get(cond_ref, set()) and cond_ref not in not_applicable_exact:
+                    violations.append(_violation("MISSING_REQUIRED_VERIFICATION", prefix, f"Audited INTEGRATION condition {cond_ref!r} has neither a passing verification nor a valid not_applicable_reason."))
+            elif layer not in covered_exact.get(cond_ref, set()):
+                violations.append(_violation("MISSING_REQUIRED_VERIFICATION", prefix, f"Audited {layer} verification for {cond_ref!r} is missing or failed."))
+
+    return _result(violations, primary_outcome=primary_outcome, outcome=handoff_outcome, product_version=product_version)
 
 
 def check_state(
@@ -4025,6 +4224,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_deliver_exit = subparsers.add_parser("check-deliver-exit", help="Read-only Deliver exit check bound to authorization, deliverable, Converge, and handoff state.")
     add_common(p_deliver_exit)
 
+    p_remediation_exit = subparsers.add_parser("check-remediation-exit", help="Read-only remediation exit check for standalone BUG and CONVERGE routes.")
+    add_common(p_remediation_exit)
+
     p_accept_repair_exit = subparsers.add_parser("check-accept-repair-exit", help="Read-only Accept repair verification check bound to authorized findings and target build.")
     add_common(p_accept_repair_exit)
 
@@ -4155,6 +4357,8 @@ def main(argv: list[str] | None = None) -> int:
             payload = check_state(root, state_data, verify_files=args.verify_files, deliver_baseline=baseline)
         elif args.command == "check-deliver-exit":
             payload = check_deliver_exit(root)
+        elif args.command == "check-remediation-exit":
+            payload = check_remediation_exit(root)
         elif args.command == "check-accept-repair-exit":
             payload = check_accept_repair_exit(root)
         elif args.command == "check-accept-entry-readiness":

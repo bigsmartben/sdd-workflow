@@ -729,3 +729,147 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     assert any(re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-accept-repair-exit" and rec.get("status") == "completed" for sid, rec in step_results.items())
     assert any(re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-accept-exit" and rec.get("status") == "completed" for sid, rec in step_results.items())
 
+
+def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: Path) -> None:
+    tasks_rel = _write_tasks_file(
+        project,
+        "bugs/BUG-EXIT-BAD/tasks.md",
+        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    ev_rel = _write_task_evidence(
+        project,
+        "bugs/BUG-EXIT-BAD/EVD-501.json",
+        evidence_id="EVD-501",
+        evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "T001"],
+        product_version="1.0.1",
+        object_kind="finding",
+        object_id="F-001",
+    )
+    bogus = project / "bogus-bug.txt"
+    bogus.write_text("not a state file", encoding="utf-8")
+
+    bad = UnifiedDriver(project, "Fix standalone F-001")
+    bad.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
+    bad.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
+    bad.answer("approve-all")
+    bad.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
+    bad.reply("tasks", result={"outcome": "TASKS_READY"})
+    bad.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "BUG_FIX"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
+    bad.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
+    bad.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    halted = bad.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "state_path": bogus.name}, evidence=[bogus.name])
+    assert halted["status"] == "failed"
+    assert "validate-remediation-exit" in halted["error"]
+
+
+def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(project: Path) -> None:
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    fx = stage_accept_exit(project, findings=("F-001",), product_version="1.0.1", signoff_key="item_signoff", prefix="sbug")
+    tasks_rel = _write_tasks_file(
+        project,
+        "bugs/BUG-EXIT-OK/tasks.md",
+        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    ev_rel = _write_task_evidence(
+        project,
+        "bugs/BUG-EXIT-OK/EVD-501.json",
+        evidence_id="EVD-501",
+        evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "T001"],
+        product_version="1.0.1",
+        object_kind="finding",
+        object_id="F-001",
+    )
+
+    good = UnifiedDriver(project, "Fix standalone F-001 verified")
+    good.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
+    good.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
+    good.answer("approve-all")
+    good.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
+    good.reply("tasks", result={"outcome": "TASKS_READY"})
+    good.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "BUG_FIX"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
+    good.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
+    good.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    good.reply("handoff-acceptance", result=fx["verified"], evidence=[fx["verified_path"]])
+    done = good.reply("evaluate-cycle", result={"outcome": "READY_FOR_ACCEPTANCE", "round": 1, "progress": {"step": "done"}})
+    assert done["type"] == "done" and done["status"] == "completed"
+    step_results = json.loads(good.state_path.read_text(encoding="utf-8"))["step_results"]
+    assert any(
+        re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-remediation-exit"
+        and rec.get("status") == "completed"
+        for sid, rec in step_results.items()
+    )
+
+
+def test_unified_sdd_standalone_converge_remediation_blocks_arbitrary_evidence(project: Path) -> None:
+    fx = stage_deliver_exit(project, state_name="sconv-bad-state.json")
+    tasks_rel = _write_tasks_file(
+        project,
+        "specs/001-wrong-char-retry/v1/tasks.md",
+        ["- [ ] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
+    )
+    ev_rel = _write_task_evidence(
+        project,
+        "specs/001-wrong-char-retry/v1/EVD-502.json",
+        evidence_id="EVD-502",
+        evidence_kind="REGRESSION_CHECK",
+        target_refs=["FR-001", "T001"],
+        product_version="1.0.0",
+    )
+    bogus = project / "bogus-conv.txt"
+    bogus.write_text("not a state file", encoding="utf-8")
+
+    bad = UnifiedDriver(project, "Audit and remediate FR-001")
+    bad.reply("classify-goal", result={"outcome": "CONVERGE", "context_kind": "feature"})
+    bad.reply("converge-standalone", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "g-1"})
+    bad.reply("tasks", result={"outcome": "TASKS_READY"})
+    bad.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "REMEDIATION"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
+    bad.reply("verify-deliverable", result=fx["deliverable"])
+    bad.reply("converge", result=fx["converge"])
+    halted = bad.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "state_path": bogus.name}, evidence=[bogus.name])
+    assert halted["status"] == "failed"
+    assert "validate-remediation-exit" in halted["error"]
+
+
+def test_unified_sdd_standalone_converge_remediation_passes_exit_guard(project: Path) -> None:
+    fx = stage_deliver_exit(project, state_name="sconv-state.json")
+    tasks_rel = _write_tasks_file(
+        project,
+        "specs/001-wrong-char-retry/v1/tasks.md",
+        ["- [ ] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
+    )
+    ev_rel = _write_task_evidence(
+        project,
+        "specs/001-wrong-char-retry/v1/EVD-502.json",
+        evidence_id="EVD-502",
+        evidence_kind="REGRESSION_CHECK",
+        target_refs=["FR-001", "T001"],
+        product_version="1.0.0",
+    )
+
+    good = UnifiedDriver(project, "Audit and remediate FR-001 valid")
+    good.reply("classify-goal", result={"outcome": "CONVERGE", "context_kind": "feature"})
+    good.reply("converge-standalone", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "g-1"})
+    good.reply("tasks", result={"outcome": "TASKS_READY"})
+    good.reply("assign-tasks", result={"outcome": "TASKS_ASSIGNED", "tasks_path": tasks_rel, "assigned_tasks": ["T001"], "excluded_tasks": [], "work_kind": "REMEDIATION"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUILD] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
+    good.reply("verify-deliverable", result=fx["deliverable"])
+    good.reply("converge", result=fx["converge"])
+    good.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
+    done = good.reply("evaluate-cycle", result={"outcome": "READY_FOR_ACCEPTANCE", "round": 1, "progress": {"step": "done"}})
+    assert done["type"] == "done" and done["status"] == "completed"
+    step_results = json.loads(good.state_path.read_text(encoding="utf-8"))["step_results"]
+    assert any(
+        re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-remediation-exit"
+        and rec.get("status") == "completed"
+        for sid, rec in step_results.items()
+    )

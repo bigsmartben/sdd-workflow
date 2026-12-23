@@ -1322,6 +1322,24 @@ steps:
                       verify_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
                       verify_request_id: "{{ steps.handoff-acceptance.output.request.request_id }}"
 
+              - id: remediation-exit-guard
+                type: if
+                condition: >-
+                  {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['DELIVER', 'ACCEPT']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.record-fix-authorization.output.result | get('outcome')) != 'FIX_AUTHORIZED')) }}
+                then:
+                  - id: validate-remediation-exit
+                    type: validate
+                    check: remediation_exit
+                    inputs:
+                      primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
+                      fix_auth: "{{ (steps.record-fix-authorization.output.result | default('')) | to_json }}"
+                      fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+                      expanded_auth: "{{ (steps.resumed-record-expanded-authorization.output.result | default(steps.record-expanded-authorization.output.result) | default('')) | to_json }}"
+                      deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
+                      converge: "{{ steps.converge.output.result | to_json }}"
+                      handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                      handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+
               - id: validate-delivered-governance
                 type: validate
                 check: engineering_governance
