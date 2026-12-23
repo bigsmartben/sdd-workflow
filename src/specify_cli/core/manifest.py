@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..file_helper import FileHelper
 from .file_changes import after_file_change, atomic_write_bytes, before_file_change
 
 OWNERSHIP_MODES = frozenset({"whole", "partial", "shared"})
@@ -690,20 +691,13 @@ class CoreManifest(IntegrationManifest):
             ),
         }
         path = self.manifest_path
+        rel_path = path.relative_to(self.project_root)
         content = json.dumps(data, indent=2) + "\n"
         before_file_change(path)
-        _ensure_safe_manifest_destination(self.project_root, path)
-        fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-        temp_path = Path(temp_name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(content)
-            temp_path.chmod(0o644)
-            _ensure_safe_manifest_destination(self.project_root, path)
-            os.replace(temp_path, path)
-            after_file_change(path)
-        finally:
-            temp_path.unlink(missing_ok=True)
+        with FileHelper(self.project_root) as files:
+            files.mkdir(rel_path.parent, parents=True, exist_ok=True)
+            files.write_text(rel_path, content, mode=0o644)
+        after_file_change(path)
         return path
 
     @classmethod
@@ -722,7 +716,10 @@ class CoreManifest(IntegrationManifest):
             else:
                 manifest._ownership_modes.setdefault(relative, "shared")
         try:
-            raw = json.loads(manifest.manifest_path.read_text(encoding="utf-8"))
+            with FileHelper(manifest.project_root) as files:
+                raw = json.loads(
+                    files.read_text(manifest.manifest_path.relative_to(manifest.project_root))
+                )
         except (OSError, ValueError):
             raw = {}
         if isinstance(raw, dict):

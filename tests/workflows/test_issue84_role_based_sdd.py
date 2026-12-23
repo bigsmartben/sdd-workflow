@@ -671,7 +671,36 @@ steps:
     )
     assert st2.status is RunStatus.FAILED
     assert "budget" in (st2.error or "").lower()
+    assert st2.budget.get("exhausted") is True
     assert st2.budget.get("remaining_state") is not None
+
+    # Reloaded checkpoint and CLI payload must preserve exhausted and remaining_state.
+    from specify_cli.workflows._commands import _workflow_run_payload
+
+    reloaded_exhausted = RunState.load(st.run_id, project)
+    assert reloaded_exhausted.budget.get("exhausted") is True
+    assert reloaded_exhausted.budget.get("remaining_state") == st2.budget["remaining_state"]
+    payload = _workflow_run_payload(reloaded_exhausted)
+    assert payload["budget"]["exhausted"] is True
+    assert payload["budget"]["remaining_state"] == st2.budget["remaining_state"]
+
+    # Negative: malformed exhausted / remaining_state in checkpoint are rejected.
+    state_file = project / ".sdd" / "workflows" / "runs" / st.run_id / "state.json"
+    orig_text = state_file.read_text(encoding="utf-8")
+    try:
+        bad_ex = json.loads(orig_text)
+        bad_ex["budget"]["exhausted"] = "yes"
+        state_file.write_text(json.dumps(bad_ex), encoding="utf-8")
+        with pytest.raises(ValueError, match="budget\\.exhausted"):
+            RunState.load(st.run_id, project)
+
+        bad_rem = json.loads(orig_text)
+        bad_rem["budget"]["remaining_state"] = ["not-a-dict"]
+        state_file.write_text(json.dumps(bad_rem), encoding="utf-8")
+        with pytest.raises(ValueError, match="budget\\.remaining_state"):
+            RunState.load(st.run_id, project)
+    finally:
+        state_file.write_text(orig_text, encoding="utf-8")
 
 
 def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_path: Path) -> None:
@@ -1263,3 +1292,38 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
     done_cl = cl_blocked.reply("cleanup-plan", result={"outcome": "BLOCKED", "summary": "dirty tree"})
     assert done_cl["type"] == "done" and done_cl["status"] == "completed"
 
+
+def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project: Path) -> None:
+    """Pre-task inventory SCOPE_EXPANSION_REQUIRED must evaluate to EXIT_TO_UPSTREAM and hit upstream-reentry-gate."""
+    # Direct validator positive & negative cases
+    pos = contract_check.evaluate_cycle_state(
+        project,
+        inputs={
+            "work_kind": "DELIVER",
+            "engineering_ran": True,
+            "planning_outcome": "SCOPE_EXPANSION_REQUIRED",
+        },
+    )
+    assert pos["outcome"] == "EXIT_TO_UPSTREAM"
+
+    neg = contract_check.evaluate_cycle_state(
+        project,
+        inputs={
+            "work_kind": "DELIVER",
+            "engineering_ran": True,
+            "planning_outcome": "BLOCKED",
+        },
+    )
+    assert neg["outcome"] == "BLOCKED"
+
+    # End-to-end unified workflow: inventory-gaps -> SCOPE_EXPANSION_REQUIRED skips Stages 05-07 and pauses at gate
+    fx = stage_deliver_exit(project)
+    driver = UnifiedDriver(project, "Deliver needing pre-task scope expansion")
+    driver.reply("classify-goal", result={"outcome": "DELIVER"})
+    driver.answer("approve")
+    driver.reply("record-authorization", result=fx["auth"])
+    gate = driver.reply("inventory-gaps", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
+    assert gate["type"] == "gate"
+    assert gate["gate"]["step_id"] == "upstream-reentry-gate"
+    assert "sdd-planner" not in driver.dispatched_roles()
+    assert "sdd-implement" not in driver.dispatched_roles()

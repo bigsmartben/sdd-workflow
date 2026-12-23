@@ -52,7 +52,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
             role_args.extend(["--role", request["role"]])
             if request.get("mode"):
                 role_args.extend(["--mode", request["mode"]])
-            role_args.extend(["--role-evidence", f"{host}:{request['role']}:{request['request_id']}"])
+            role_args.extend(["--role-evidence", f"native:{request['role']}:{request['request_id']}:{host}"])
         return workflow(
             "complete", run, "--request", request["request_id"],
             "--status", "completed", *role_args, "--evidence", "evd.txt", *args,

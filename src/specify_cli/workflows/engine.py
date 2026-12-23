@@ -1057,7 +1057,18 @@ class RunState:
                 isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1
             ):
                 raise ValueError("Invalid run state: 'budget.max_steps' must be a positive integer or null")
-            state.budget = {"steps_executed": steps_exec, "max_steps": max_steps}
+            budget: dict[str, Any] = {"steps_executed": steps_exec, "max_steps": max_steps}
+            if "exhausted" in raw_budget:
+                exhausted = raw_budget["exhausted"]
+                if not isinstance(exhausted, bool):
+                    raise ValueError("Invalid run state: 'budget.exhausted' must be a boolean")
+                budget["exhausted"] = exhausted
+            if "remaining_state" in raw_budget:
+                remaining_state = raw_budget["remaining_state"]
+                if not isinstance(remaining_state, dict):
+                    raise ValueError("Invalid run state: 'budget.remaining_state' must be a JSON object")
+                budget["remaining_state"] = dict(remaining_state)
+            state.budget = budget
 
         inputs_path = runs_dir / "inputs.json"
         if "inputs" not in state_data and inputs_path.exists():

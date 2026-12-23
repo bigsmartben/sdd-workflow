@@ -79,7 +79,7 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
             result={"outcome": "DELIVER", "context_kind": "feature"},
             invoked_role="sdd-analyst",
             invoked_mode="CLASSIFY",
-            role_evidence="harness:sdd-analyst:req1",
+            role_evidence=f"harness:codex:{req['role']}:{req['request_id']}:sess-1",
         ),
     )
     assert paused.status is RunStatus.PAUSED

@@ -5888,7 +5888,7 @@ def evaluate_cycle_state(
     if not governance_valid:
         outcome = "GOVERNANCE_DRIFT"
     elif (
-        planning_outcome in {"NEEDS_CLARIFICATION", "SPEC_ISSUES", "CONTRACT_CONFLICT"}
+        planning_outcome in {"NEEDS_CLARIFICATION", "SPEC_ISSUES", "CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}
         or (qa_task_review_outcome == "CRITICAL_ISSUES" and qa_defect_source in {"SPEC", "ARCHITECTURE"})
         or implement_outcome in {"NEEDS_DECISION", "SCOPE_EXCEEDED", "CONTRACT_CONFLICT"}
         or converge_outcome in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}

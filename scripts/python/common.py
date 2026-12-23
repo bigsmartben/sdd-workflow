@@ -200,8 +200,10 @@ def _prototype_required(spec: str) -> bool:
             fence = opening[1]
             continue
         if re.match(r"^#{1,6}\s", line):
-            in_contract = line.rstrip() in (
-                "## Prototype Contract", "## Prototype Contract *(mandatory)*",
+            heading = line.rstrip()
+            in_contract = heading == "## Prototype Contract" or (
+                heading.startswith("## Prototype Contract *(")
+                and heading.endswith(")*")
             )
             if in_contract:
                 if seen_contract:
