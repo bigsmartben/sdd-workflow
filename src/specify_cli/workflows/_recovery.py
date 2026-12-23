@@ -15,6 +15,7 @@ SIDE_EFFECT_FREE_STEP_TYPES = frozenset(
         "command",
         "prompt",
         "gate",
+        "validate",
         "if",
         "switch",
         "while",

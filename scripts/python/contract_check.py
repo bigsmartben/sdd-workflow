@@ -11,6 +11,7 @@ import re
 import stat
 import sys
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
@@ -2463,6 +2464,59 @@ def _load_json_env(env_name: str, expected_type: type, violations: list[dict[str
     return parsed
 
 
+def _load_json_input(
+    inputs: Mapping[str, Any] | None,
+    key: str,
+    env_name: str,
+    expected_type: type,
+    violations: list[dict[str, str]],
+    *,
+    optional: bool = False,
+) -> Any:
+    """Read a structured validation input from an in-process mapping or env var."""
+    if inputs is None:
+        return _load_optional_json_env(env_name, expected_type, violations) if optional else _load_json_env(env_name, expected_type, violations)
+    label = key
+    if key not in inputs:
+        if optional:
+            return None
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", label, f"Missing required workflow input {label}."))
+        return None
+    raw = inputs[key]
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        if optional:
+            return None
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", label, f"Missing required workflow input {label}."))
+        return None
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", label, f"{label} is not valid JSON: {exc}"))
+            return None
+    else:
+        parsed = raw
+    if optional and (parsed is None or parsed == ""):
+        return None
+    if not isinstance(parsed, expected_type):
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", label, f"{label} must be a {expected_type.__name__}."))
+        return None
+    return parsed
+
+
+def _load_text_input(
+    inputs: Mapping[str, Any] | None,
+    key: str,
+    env_name: str,
+) -> str:
+    if inputs is None:
+        return os.getenv(env_name) or ""
+    raw = inputs.get(key)
+    if raw is None:
+        return ""
+    return raw if isinstance(raw, str) else str(raw)
+
+
 def _check_evidence_state_path(
     project_root: Path,
     result_obj: dict[str, Any],
@@ -2557,19 +2611,23 @@ def _bind_accept_contract(
         )
 
 
-def check_accept_repair_exit(project_root: Path) -> dict[str, Any]:
+def check_accept_repair_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Read-only engine gate verifying Accept repair verification before leaving the repair phase."""
     violations: list[dict[str, str]] = []
-    prepare = _load_optional_json_env("SDD_ACCEPT_PREPARE", dict, violations)
-    fix_auth = _load_json_env("SDD_ACCEPT_FIX_AUTH", dict, violations)
-    fix_auth_request_id = (os.getenv("SDD_ACCEPT_FIX_AUTH_REQUEST_ID") or "").strip()
-    expanded_auth = _load_optional_json_env("SDD_ACCEPT_EXPANDED_AUTH", dict, violations)
-    verify = _load_json_env("SDD_ACCEPT_VERIFY", dict, violations)
-    verify_evidence = _load_json_env("SDD_ACCEPT_VERIFY_EVIDENCE", list, violations)
-    verify_request_id = (os.getenv("SDD_ACCEPT_VERIFY_REQUEST_ID") or "").strip()
-    reverify = _load_optional_json_env("SDD_ACCEPT_REVERIFY", dict, violations)
-    reverify_evidence = _load_optional_json_env("SDD_ACCEPT_REVERIFY_EVIDENCE", list, violations)
-    reverify_prompt = os.getenv("SDD_ACCEPT_REVERIFY_PROMPT") or ""
+    prepare = _load_json_input(inputs, "prepare", "SDD_ACCEPT_PREPARE", dict, violations, optional=True)
+    fix_auth = _load_json_input(inputs, "fix_auth", "SDD_ACCEPT_FIX_AUTH", dict, violations)
+    fix_auth_request_id = _load_text_input(inputs, "fix_auth_request_id", "SDD_ACCEPT_FIX_AUTH_REQUEST_ID").strip()
+    expanded_auth = _load_json_input(inputs, "expanded_auth", "SDD_ACCEPT_EXPANDED_AUTH", dict, violations, optional=True)
+    verify = _load_json_input(inputs, "verify", "SDD_ACCEPT_VERIFY", dict, violations)
+    verify_evidence = _load_json_input(inputs, "verify_evidence", "SDD_ACCEPT_VERIFY_EVIDENCE", list, violations)
+    verify_request_id = _load_text_input(inputs, "verify_request_id", "SDD_ACCEPT_VERIFY_REQUEST_ID").strip()
+    reverify = _load_json_input(inputs, "reverify", "SDD_ACCEPT_REVERIFY", dict, violations, optional=True)
+    reverify_evidence = _load_json_input(inputs, "reverify_evidence", "SDD_ACCEPT_REVERIFY_EVIDENCE", list, violations, optional=True)
+    reverify_prompt = _load_text_input(inputs, "reverify_prompt", "SDD_ACCEPT_REVERIFY_PROMPT")
     if violations or fix_auth is None or verify is None or verify_evidence is None:
         return _result(violations)
 
@@ -2624,19 +2682,23 @@ def _leading_gate_token(choice: str) -> str:
     return re.split(r"[\s:,;]+", stripped, maxsplit=1)[0].lower()
 
 
-def check_accept_exit(project_root: Path) -> dict[str, Any]:
+def check_accept_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Read-only engine gate verifying Accept closeout against real gate choices and state."""
     violations: list[dict[str, str]] = []
-    prepare = _load_optional_json_env("SDD_ACCEPT_PREPARE", dict, violations)
-    feedback_choice = (os.getenv("SDD_ACCEPT_FEEDBACK_CHOICE") or "").strip()
-    signoff_choice = (os.getenv("SDD_ACCEPT_SIGNOFF_CHOICE") or "").strip()
-    fix_auth = _load_optional_json_env("SDD_ACCEPT_FIX_AUTH", dict, violations)
-    fix_auth_request_id = (os.getenv("SDD_ACCEPT_FIX_AUTH_REQUEST_ID") or "").strip()
-    expanded_auth = _load_optional_json_env("SDD_ACCEPT_EXPANDED_AUTH", dict, violations)
-    round_result = _load_optional_json_env("SDD_ACCEPT_ROUND", dict, violations)
-    record_signoff = _load_optional_json_env("SDD_ACCEPT_RECORD_SIGNOFF", dict, violations)
-    closeout = _load_json_env("SDD_ACCEPT_CLOSEOUT", dict, violations)
-    closeout_evidence = _load_json_env("SDD_ACCEPT_CLOSEOUT_EVIDENCE", list, violations)
+    prepare = _load_json_input(inputs, "prepare", "SDD_ACCEPT_PREPARE", dict, violations, optional=True)
+    feedback_choice = _load_text_input(inputs, "feedback_choice", "SDD_ACCEPT_FEEDBACK_CHOICE").strip()
+    signoff_choice = _load_text_input(inputs, "signoff_choice", "SDD_ACCEPT_SIGNOFF_CHOICE").strip()
+    fix_auth = _load_json_input(inputs, "fix_auth", "SDD_ACCEPT_FIX_AUTH", dict, violations, optional=True)
+    fix_auth_request_id = _load_text_input(inputs, "fix_auth_request_id", "SDD_ACCEPT_FIX_AUTH_REQUEST_ID").strip()
+    expanded_auth = _load_json_input(inputs, "expanded_auth", "SDD_ACCEPT_EXPANDED_AUTH", dict, violations, optional=True)
+    round_result = _load_json_input(inputs, "round", "SDD_ACCEPT_ROUND", dict, violations, optional=True)
+    record_signoff = _load_json_input(inputs, "record_signoff", "SDD_ACCEPT_RECORD_SIGNOFF", dict, violations, optional=True)
+    closeout = _load_json_input(inputs, "closeout", "SDD_ACCEPT_CLOSEOUT", dict, violations)
+    closeout_evidence = _load_json_input(inputs, "closeout_evidence", "SDD_ACCEPT_CLOSEOUT_EVIDENCE", list, violations)
     if violations or closeout is None or closeout_evidence is None:
         return _result(violations)
 
@@ -2738,14 +2800,18 @@ def check_accept_exit(project_root: Path) -> dict[str, Any]:
     return _result(violations, outcome=outcome)
 
 
-def check_deliver_exit(project_root: Path) -> dict[str, Any]:
+def check_deliver_exit(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Read-only engine gate verifying Deliver's READY_FOR_ACCEPTANCE against authorization, deliverable, and Converge."""
     violations: list[dict[str, str]] = []
-    auth = _load_json_env("SDD_DELIVER_AUTHORIZATION", dict, violations)
-    deliverable = _load_json_env("SDD_DELIVER_DELIVERABLE", dict, violations)
-    converge = _load_json_env("SDD_DELIVER_CONVERGE", dict, violations)
-    handoff = _load_json_env("SDD_DELIVER_HANDOFF", dict, violations)
-    handoff_evidence = _load_json_env("SDD_DELIVER_HANDOFF_EVIDENCE", list, violations)
+    auth = _load_json_input(inputs, "authorization", "SDD_DELIVER_AUTHORIZATION", dict, violations)
+    deliverable = _load_json_input(inputs, "deliverable", "SDD_DELIVER_DELIVERABLE", dict, violations)
+    converge = _load_json_input(inputs, "converge", "SDD_DELIVER_CONVERGE", dict, violations)
+    handoff = _load_json_input(inputs, "handoff", "SDD_DELIVER_HANDOFF", dict, violations)
+    handoff_evidence = _load_json_input(inputs, "handoff_evidence", "SDD_DELIVER_HANDOFF_EVIDENCE", list, violations)
     if violations or auth is None or deliverable is None or converge is None or handoff is None or handoff_evidence is None:
         return _result(violations)
 
