@@ -39,6 +39,9 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "reverify_prompt",
         }
     ),
+    "accept_entry_readiness": frozenset(
+        {"prepare", "engineering_exit_path", "engineering_exit_state"}
+    ),
     "accept_exit": frozenset(
         {
             "prepare",
@@ -166,6 +169,8 @@ def _dispatch_check(
         return module.check_deliver_exit(project_root, inputs=resolved_inputs)
     if check_name == "accept_repair_exit":
         return module.check_accept_repair_exit(project_root, inputs=resolved_inputs)
+    if check_name == "accept_entry_readiness":
+        return module.check_accept_entry_readiness(project_root, inputs=resolved_inputs)
     if check_name == "accept_exit":
         return module.check_accept_exit(project_root, inputs=resolved_inputs)
     if check_name in {"task_assignment", "task_completion"}:

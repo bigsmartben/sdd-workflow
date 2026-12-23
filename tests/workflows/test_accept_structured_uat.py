@@ -98,15 +98,22 @@ def test_no_deviation_feedback_goes_to_human_conclusion_without_triage(project, 
         aborted = driver.answer("confirm", "reject")
         assert aborted["status"] == "aborted" and aborted["type"] == "none"
         return
-    record = driver.answer("confirm", choice)["request"]
-    assert record["step_id"] == "record-signoff" and "verify-authorization" in record["prompt"]
     if choice == "pause":
+        record = driver.answer("confirm", choice)["request"]
+        assert record["step_id"] == "record-signoff" and "verify-authorization" in record["prompt"]
         closeout = driver.reply("record-signoff", result={"outcome": "PAUSED"})["request"]
         assert closeout["step_id"] == "closeout"
         assert driver.reply("closeout", result={"outcome": "PAUSED"})["type"] == "done"
         return
     key = {"signoff-release": "release_signoff", "signoff-batch": "batch_signoff", "signoff-item": "item_signoff"}[choice]
+    choice_text = {
+        "signoff-release": "signoff-release",
+        "signoff-batch": "signoff-batch UAT-001, UAT-002",
+        "signoff-item": "signoff-item UAT-001 exclude UAT-002",
+    }[choice]
     fx = stage_accept_exit(project, findings=("F-001",), signoff_key=key, prefix=f"nd-{choice}")
+    record = driver.answer("confirm", choice_text)["request"]
+    assert record["step_id"] == "record-signoff" and "verify-authorization" in record["prompt"]
     closeout = driver.reply("record-signoff", result=fx["record_signoff"])["request"]
     assert closeout["step_id"] == "closeout"
     assert driver.reply("closeout", result=fx["accepted"], evidence=[fx["accepted_path"]])["type"] == "done"
@@ -426,6 +433,7 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
         return {
             "scenario": "accept", "execution_status": "completed", "product_version": "1.0.1",
             "human_decision_state": "APPROVED", "human_decision": decision,
+            "engineering_exit_ref": "mini-eng-exit.json",
             "uat_progress": [
                 {"uat_id": uat_id, "status": "ACCEPTED", "product_version": "1.0.1"} for uat_id in ("UAT-001", "UAT-002")
             ],
@@ -440,6 +448,60 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
             },
         }
 
+    eng_exit = {
+        "scenario": "deliver",
+        "execution_status": "completed",
+        "product_version": "1.0.1",
+        "human_decision_state": "PENDING",
+        "test_reports": [_report(proj, "after-1.0.1.xml", "RUN-A1", "1.0.1", "AFTER_FIX")],
+        "evidence_records": [
+            {
+                "schema_version": "1.0",
+                "evidence_id": "EVD-900",
+                "evidence_kind": "UAT_EXECUTION",
+                "subject": {"object_kind": "uat_scenario", "object_id": "UAT-001", "target_refs": ["UAT-001", "UAT-002"]},
+                "version_binding": {
+                    "product_version": {"version_id": "1.0.1"},
+                    "contract_ref": {
+                        "contract_id": "mini-retry",
+                        "revision": "v1",
+                        "content_digests": {
+                            "specs/001-mini/v1/spec.md": _digest(spec),
+                            "specs/001-mini/v1/uat.md": _digest(uat),
+                        },
+                    },
+                    "source_digests": {},
+                },
+                "environment": {
+                    "os": "Windows 11",
+                    "runtime": "Python 3.14",
+                    "deployment_target": "local",
+                    "data_profile": "synthetic",
+                    "contains_sensitive_data": False,
+                },
+                "input": {"summary": "mini-retry run", "sample_refs": [], "parameters": {}},
+                "method": {"kind": "live_product_run", "command_or_steps": "pytest", "reproducible": True},
+                "recorded_at": "2026-12-23T00:00:00Z",
+                "execution_status": "PASSED",
+                "actual_result": {"summary": "live build verified", "metrics": {}, "artifacts": []},
+                "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+            }
+        ],
+        "domain_result": {
+            "outcome": "READY_FOR_ACCEPTANCE",
+            "scope": {
+                "object_id": "mini-retry", "contract_revision": "v1",
+                "included": ["UAT-001", "UAT-002"], "excluded": [],
+            },
+            "required_verifications": [
+                {"condition_ref": "UAT-001", "layer": "UNIT", "tests": [f1]},
+                {"condition_ref": "UAT-002", "layer": "UNIT", "tests": [f2]},
+                {"condition_ref": "UAT-001", "layer": "DELIVERABLE", "evidence_refs": ["EVD-900"]},
+            ],
+            "human_decision_state": "PENDING",
+        },
+    }
+    (proj / "mini-eng-exit.json").write_text(json.dumps(eng_exit), encoding="utf-8")
     (proj / "mini-verified.json").write_text(json.dumps(repaired("VERIFIED")), encoding="utf-8")
     (proj / "mini-accepted.json").write_text(json.dumps(accepted()), encoding="utf-8")
 
@@ -488,9 +550,10 @@ def test_independent_sample_project_repairs_with_one_native_run_and_signs_off(tm
             capture_output=True, text=True, check=False,
         ).returncode
 
-    assert ownership("sdd-triage", "scenario_progress", "append") == 0
-    assert ownership("sdd-triage", "runtime_continuation_pointers", "write") == 1
-    assert ownership("sdd-triage", "acceptance_signoff", "write") == 1
+    assert ownership("sdd-bug", "scenario_progress", "append") == 0
+    assert ownership("sdd-bug", "runtime_continuation_pointers", "write") == 1
+    assert ownership("sdd-bug", "acceptance_signoff", "write") == 1
+    assert ownership("sdd-triage", "scenario_progress", "append") == 1
     assert uat.read_bytes() == uat_before
 
 

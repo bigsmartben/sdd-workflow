@@ -560,6 +560,14 @@ steps:
             type: if
             condition: "{{ steps.prepare-acceptance.output.result.outcome == 'CONTRACT_UAT' }}"
             then:
+              - id: validate-accept-entry
+                type: validate
+                check: accept_entry_readiness
+                inputs:
+                  prepare: "{{ steps.prepare-acceptance.output.result | to_json }}"
+                  engineering_exit_path: "{{ steps.prepare-acceptance.output.result.engineering_exit_path | default('') }}"
+                  engineering_exit_state: "{{ (steps.prepare-acceptance.output.result.engineering_exit_state | default('')) | to_json }}"
+
               - id: present-uat-scenarios
                 type: prompt
                 require_evidence: true

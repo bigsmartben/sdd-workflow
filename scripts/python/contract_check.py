@@ -110,6 +110,17 @@ SCENARIO_OUTCOMES: dict[str, frozenset[str]] = {
     "refactor": frozenset(
         {"REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET", "BLOCKED", "NEEDS_EVIDENCE", "NEEDS_DECISION"}
     ),
+    "sdd": frozenset(
+        {
+            "FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE",
+            "CONTRACT_APPROVED", "DRAFT_SAVED", "REVISION_REQUESTED", "ABANDONED",
+            "READY_FOR_ACCEPTANCE", "COMPLETE", "PARTIAL", "CONTRACT_CONFLICT",
+            "VERIFIED", "READY_FOR_REACCEPTANCE", "ACCEPTED", "FIX_REQUIRED", "NO_FIX_REQUIRED", "PAUSED",
+            "REFACTOR_VERIFIED", "PHASE_COMPLETED", "ALREADY_SATISFIED", "REGRESSION_DETECTED", "TARGET_NOT_MET",
+            "CONVERGED", "REMEDIATION_SPEC_READY", "REMEDIATION_REQUIRED", "NEEDS_REACCEPTANCE", "READY_FOR_SIGNOFF", "SIGNED_OFF",
+            "NEEDS_CLARIFICATION", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED", "DEFERRED",
+        }
+    ),
 }
 CONCLUSIVE_OUTCOMES = frozenset(
     {
@@ -2394,6 +2405,145 @@ def _check_uat_progress(
     return entries
 
 
+def _verify_engineering_exit_prerequisite(
+    project_root: Path,
+    *,
+    exit_path: str | None,
+    exit_state_inline: Any,
+    expected_version: str | None,
+    expected_contract_id: str | None,
+    expected_revision: str | None,
+    requested_included: list[str] | tuple[str, ...] = (),
+    verify_files: bool = True,
+    violations: list[dict[str, str]],
+) -> dict[str, Any] | None:
+    """Require a live, current-version, scope-matched READY_FOR_ACCEPTANCE engineering exit."""
+    exit_data: dict[str, Any] | None = None
+    if isinstance(exit_path, str) and exit_path.strip():
+        try:
+            rel = validate_rel_path(exit_path.strip())
+            loaded = load_strict_json(checked_cli_file(project_root, rel))
+            if not isinstance(loaded, dict):
+                violations.append(
+                    _violation("INVALID_STATE_SCHEMA", "engineering_exit_ref", "Engineering exit state file must contain a JSON object.")
+                )
+                return None
+            exit_data = loaded
+        except (OSError, UnicodeDecodeError, ContractIOError, ValueError) as exc:
+            violations.append(
+                _violation("MISSING_ENGINEERING_EXIT", "engineering_exit_ref", f"Cannot load engineering exit state {exit_path!r}: {exc}")
+            )
+            return None
+    elif isinstance(exit_state_inline, dict):
+        exit_data = exit_state_inline
+    else:
+        violations.append(
+            _violation(
+                "MISSING_ENGINEERING_EXIT",
+                "engineering_exit_ref",
+                "CONTRACT_UAT and ACCEPTED require a live READY_FOR_ACCEPTANCE engineering exit state.",
+            )
+        )
+        return None
+
+    exit_dr = exit_data.get("domain_result") if isinstance(exit_data.get("domain_result"), dict) else {}
+    if exit_data.get("execution_status") != "completed" or exit_dr.get("outcome") != "READY_FOR_ACCEPTANCE":
+        violations.append(
+            _violation(
+                "MISSING_ENGINEERING_EXIT",
+                "engineering_exit_ref",
+                "Engineering exit prerequisite must have execution_status='completed' and domain_result.outcome='READY_FOR_ACCEPTANCE'.",
+            )
+        )
+        return exit_data
+
+    exit_res = check_state(project_root, exit_data, verify_files=verify_files)
+    for v in exit_res["violations"]:
+        violations.append(_violation(v["code"], f"engineering_exit.{v['path']}", v["message"]))
+
+    exit_version = exit_data.get("product_version")
+    if isinstance(expected_version, str) and expected_version.strip() and exit_version != expected_version:
+        violations.append(
+            _violation(
+                "VERSION_MISMATCH",
+                "engineering_exit.product_version",
+                f"Engineering exit build {exit_version!r} does not match acceptance build {expected_version!r}.",
+            )
+        )
+
+    exit_scope = exit_dr.get("scope") if isinstance(exit_dr.get("scope"), dict) else {}
+    exit_cid = exit_scope.get("contract_id") or exit_scope.get("object_id")
+    exit_rev = exit_scope.get("contract_revision")
+    if isinstance(expected_contract_id, str) and expected_contract_id.strip() and exit_cid != expected_contract_id:
+        violations.append(
+            _violation(
+                "CONTRACT_MISMATCH",
+                "engineering_exit.domain_result.scope.contract_id",
+                f"Engineering exit contract {exit_cid!r} does not match {expected_contract_id!r}.",
+            )
+        )
+    if isinstance(expected_revision, str) and expected_revision.strip() and exit_rev != expected_revision:
+        violations.append(
+            _violation(
+                "WRONG_VERSION_REFERENCE",
+                "engineering_exit.domain_result.scope.contract_revision",
+                f"Engineering exit revision {exit_rev!r} does not match {expected_revision!r}.",
+            )
+        )
+
+    exit_included = set(exit_scope.get("included") or ())
+    exit_excluded = set(exit_scope.get("excluded") or ())
+    for item in requested_included:
+        if item in exit_excluded or (exit_included and item not in exit_included):
+            violations.append(
+                _violation(
+                    "OUT_OF_AUTHORIZED_SCOPE",
+                    "engineering_exit.domain_result.scope.included",
+                    f"Accepted item {item!r} is outside the READY_FOR_ACCEPTANCE engineering exit scope.",
+                )
+            )
+    return exit_data
+
+
+def check_accept_entry_readiness(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify a live, current-version READY_FOR_ACCEPTANCE exit before contract UAT begins."""
+    violations: list[dict[str, str]] = []
+    prepare = _load_json_input(inputs, "prepare", "SDD_ACCEPT_PREPARE", dict, violations, optional=True)
+    exit_path = _load_text_input(inputs, "engineering_exit_path", "SDD_ENGINEERING_EXIT_PATH").strip() or None
+    exit_state_inline = _load_json_input(
+        inputs, "engineering_exit_state", "SDD_ENGINEERING_EXIT_STATE", dict, violations, optional=True
+    )
+    if violations:
+        return _result(violations)
+    prep_outcome = prepare.get("outcome") if isinstance(prepare, dict) else "CONTRACT_UAT"
+    if prep_outcome != "CONTRACT_UAT":
+        return _result(violations, skipped=True, outcome=prep_outcome)
+    if exit_path is None and isinstance(prepare, dict):
+        raw = prepare.get("engineering_exit_path") or prepare.get("engineering_exit_ref")
+        if isinstance(raw, str) and raw.strip():
+            exit_path = raw.strip()
+    if exit_state_inline is None and isinstance(prepare, dict):
+        raw_state = prepare.get("engineering_exit_state")
+        if isinstance(raw_state, dict):
+            exit_state_inline = raw_state
+
+    _verify_engineering_exit_prerequisite(
+        project_root,
+        exit_path=exit_path,
+        exit_state_inline=exit_state_inline,
+        expected_version=prepare.get("product_version") if isinstance(prepare, dict) else None,
+        expected_contract_id=prepare.get("contract_id") if isinstance(prepare, dict) else None,
+        expected_revision=prepare.get("contract_revision") if isinstance(prepare, dict) else None,
+        verify_files=True,
+        violations=violations,
+    )
+    return _result(violations, outcome=prep_outcome)
+
+
 def _check_accepted_state(
     project_root: Path,
     state_data: dict[str, Any],
@@ -2464,6 +2614,17 @@ def _check_accepted_state(
         if unresolved:
             bad("UNRESOLVED_ACCEPTANCE_ITEMS", "domain_result", f"RELEASE acceptance cannot leave unresolved items ({', '.join(unresolved)}).")
             bad("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Unresolved, deferred or blocked items remain.")
+    _verify_engineering_exit_prerequisite(
+        project_root,
+        exit_path=state_data.get("engineering_exit_ref") if isinstance(state_data.get("engineering_exit_ref"), str) else None,
+        exit_state_inline=state_data.get("engineering_exit_state") if isinstance(state_data.get("engineering_exit_state"), dict) else None,
+        expected_version=product_version,
+        expected_contract_id=contract_id or object_id,
+        expected_revision=revision,
+        requested_included=included,
+        verify_files=verify_files,
+        violations=violations,
+    )
 
 
 
@@ -2661,8 +2822,8 @@ def check_accept_repair_exit(
     if state_data is None:
         return _result(violations)
     dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
-    if state_data.get("scenario") != "accept" or dr.get("outcome") != "VERIFIED":
-        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Repair exit state must declare scenario='accept' and domain_result.outcome='VERIFIED'."))
+    if state_data.get("scenario") not in {"accept", "sdd"} or dr.get("outcome") not in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
+        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Repair exit state must declare scenario='accept' (or 'sdd') and outcome VERIFIED or READY_FOR_ACCEPTANCE."))
         return _result(violations)
     state_res = check_state(project_root, state_data, verify_files=True)
     violations.extend(state_res["violations"])
@@ -2693,12 +2854,40 @@ _ACCEPT_SIGNOFF_CHOICE_GRANULARITY = {
     "signoff-release": "RELEASE",
 }
 
+_SCOPE_TOKEN_RE = re.compile(r"\b(?:(?:UAT|FR|SC|F|US)-[0-9]+|US[0-9]+)\b", re.IGNORECASE)
+_EXCLUDED_CLAUSE_RE = re.compile(r"\b(?:exclude|excluding|defer|deferred)\b", re.IGNORECASE)
+_SINGLE_PASS_GRANULARITY_RE = re.compile(
+    r"(?:\[\s*(item|batch|release)\s*\]|\bgranularity\s*=\s*(item|batch|release)\b|\b(item|batch|release)\b)",
+    re.IGNORECASE,
+)
+
 
 def _leading_gate_token(choice: str) -> str:
     stripped = choice.strip()
     if not stripped:
         return ""
     return re.split(r"[\s:,;]+", stripped, maxsplit=1)[0].lower()
+
+
+def _parse_signoff_choice(choice: str, *, single_pass: bool) -> tuple[str | None, list[str], list[str], bool]:
+    """Parse raw human signoff choice into (granularity, included, excluded, has_explicit_scope)."""
+    stripped = choice.strip()
+    token = _leading_gate_token(stripped)
+    remainder = stripped[len(token):].strip() if token else ""
+    parts = _EXCLUDED_CLAUSE_RE.split(remainder, maxsplit=1)
+    inc_text = parts[0]
+    exc_text = parts[1] if len(parts) > 1 else ""
+    included = list(dict.fromkeys(m.upper() for m in _SCOPE_TOKEN_RE.findall(inc_text)))
+    excluded = list(dict.fromkeys(m.upper() for m in _SCOPE_TOKEN_RE.findall(exc_text)))
+    has_excluded_clause = len(parts) > 1
+    if single_pass:
+        if token != "confirm-and-signoff":
+            return None, included, excluded, bool(included or excluded or has_excluded_clause)
+        gran_match = _SINGLE_PASS_GRANULARITY_RE.search(inc_text)
+        granularity = next((g.upper() for g in gran_match.groups() if g), None) if gran_match else None
+        return granularity, included, excluded, bool(granularity or included or excluded or has_excluded_clause)
+    granularity = _ACCEPT_SIGNOFF_CHOICE_GRANULARITY.get(token)
+    return granularity, included, excluded, bool(included or excluded or has_excluded_clause)
 
 
 def check_accept_exit(
@@ -2718,14 +2907,21 @@ def check_accept_exit(
     record_signoff = _load_json_input(inputs, "record_signoff", "SDD_ACCEPT_RECORD_SIGNOFF", dict, violations, optional=True)
     closeout = _load_json_input(inputs, "closeout", "SDD_ACCEPT_CLOSEOUT", dict, violations)
     closeout_evidence = _load_json_input(inputs, "closeout_evidence", "SDD_ACCEPT_CLOSEOUT_EVIDENCE", list, violations)
+    exit_path_input = _load_text_input(inputs, "engineering_exit_path", "SDD_ENGINEERING_EXIT_PATH").strip() or None
+    exit_state_input = _load_json_input(
+        inputs, "engineering_exit_state", "SDD_ENGINEERING_EXIT_STATE", dict, violations, optional=True
+    )
     if violations or closeout is None or closeout_evidence is None:
         return _result(violations)
 
     outcome = closeout.get("outcome")
     if outcome == "ACCEPTED":
-        expected_granularity: str | None = None
-        if signoff_choice:
-            expected_granularity = _ACCEPT_SIGNOFF_CHOICE_GRANULARITY.get(_leading_gate_token(signoff_choice))
+        single_pass = not bool(signoff_choice)
+        raw_choice = feedback_choice if single_pass else signoff_choice
+        expected_granularity, choice_included, choice_excluded, has_explicit_scope = _parse_signoff_choice(
+            raw_choice, single_pass=single_pass
+        )
+        if not single_pass:
             if expected_granularity is None:
                 violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", f"Gate choice {signoff_choice!r} does not grant explicit acceptance signoff."))
             elif not isinstance(round_result, dict) or round_result.get("outcome") != "READY_FOR_SIGNOFF":
@@ -2741,23 +2937,89 @@ def check_accept_exit(
         if state_data is None:
             return _result(violations)
         dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
-        if state_data.get("scenario") != "accept" or dr.get("outcome") != "ACCEPTED":
-            violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Closeout ACCEPTED state must declare scenario='accept' and domain_result.outcome='ACCEPTED'."))
+        if state_data.get("scenario") not in {"accept", "sdd"} or dr.get("outcome") != "ACCEPTED":
+            violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Closeout ACCEPTED state must declare scenario='accept' (or 'sdd') and domain_result.outcome='ACCEPTED'."))
             return _result(violations)
+        if exit_path_input and not state_data.get("engineering_exit_ref"):
+            state_data = {**state_data, "engineering_exit_ref": exit_path_input}
+        if exit_state_input and not state_data.get("engineering_exit_state"):
+            state_data = {**state_data, "engineering_exit_state": exit_state_input}
         state_res = check_state(project_root, state_data, verify_files=True)
         violations.extend(state_res["violations"])
         _bind_accept_contract(prepare, state_data, violations)
 
         scope = dr.get("scope") if isinstance(dr.get("scope"), dict) else {}
-        if expected_granularity is not None and scope.get("signoff_granularity") != expected_granularity:
+        dec = state_data.get("human_decision") if isinstance(state_data.get("human_decision"), dict) else {}
+        dec_scope = dec.get("scope") if isinstance(dec.get("scope"), dict) else {}
+        state_gran = scope.get("signoff_granularity")
+        dec_gran = dec_scope.get("signoff_granularity")
+        state_inc = [str(x).upper() for x in (scope.get("included") or ())]
+        state_exc = [str(x).upper() for x in (scope.get("excluded") or ())]
+        dec_inc = [str(x).upper() for x in (dec_scope.get("included") or ())]
+        dec_exc = [str(x).upper() for x in (dec_scope.get("excluded") or ())]
+
+        if dec_gran != state_gran:
+            violations.append(
+                _violation("SIGNOFF_SCOPE_MISMATCH", "human_decision.scope.signoff_granularity", f"Decision granularity {dec_gran!r} does not match state granularity {state_gran!r}.")
+            )
+            violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Decision and state granularity diverge."))
+        if set(dec_inc) != set(state_inc) or set(dec_exc) != set(state_exc):
+            violations.append(
+                _violation("SIGNOFF_SCOPE_MISMATCH", "human_decision.scope", f"Decision scope ({dec_inc} / excl {dec_exc}) does not match state scope ({state_inc} / excl {state_exc}).")
+            )
+            violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Decision and state scopes diverge."))
+
+        if expected_granularity is not None and (state_gran != expected_granularity or dec_gran != expected_granularity):
             violations.append(
                 _violation(
                     "SIGNOFF_SCOPE_INSUFFICIENT",
                     "domain_result.scope.signoff_granularity",
-                    f"Gate choice {signoff_choice!r} requires granularity {expected_granularity!r}, got {scope.get('signoff_granularity')!r}.",
+                    f"Gate choice {raw_choice!r} requires granularity {expected_granularity!r}, got state={state_gran!r} decision={dec_gran!r}.",
                 )
             )
             violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Claimed signoff granularity does not match the human gate choice."))
+
+        if not single_pass:
+            if expected_granularity == "RELEASE" and choice_excluded:
+                violations.append(
+                    _violation("SIGNOFF_SCOPE_INSUFFICIENT", "confirm-signoff", f"signoff-release cannot contain excluded items {choice_excluded!r}.")
+                )
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", "RELEASE signoff choice excludes items."))
+            elif expected_granularity == "ITEM" and len(choice_included) != 1:
+                violations.append(
+                    _violation("SIGNOFF_SCOPE_MISMATCH", "confirm-signoff", f"signoff-item requires exactly one explicit target ID in the choice, got {choice_included!r}.")
+                )
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", "ITEM signoff choice does not name a single item."))
+            elif expected_granularity == "BATCH" and len(choice_included) < 1:
+                violations.append(
+                    _violation("SIGNOFF_SCOPE_MISMATCH", "confirm-signoff", "signoff-batch requires explicit target IDs in the human choice.")
+                )
+                violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "confirm-signoff", "BATCH signoff choice omits target IDs."))
+        else:
+            if not has_explicit_scope and (state_gran != "RELEASE" or state_exc or dec_exc):
+                violations.append(
+                    _violation("UNVERIFIED_HUMAN_ACCEPTANCE", "collect-uat-feedback", "Bare confirm-and-signoff is only valid for RELEASE signoff with no exclusions; specify [item]/[batch] and exact IDs otherwise.")
+                )
+
+        if choice_included and (set(choice_included) != set(dec_inc) or set(choice_included) != set(state_inc)):
+            violations.append(
+                _violation(
+                    "SIGNOFF_SCOPE_MISMATCH",
+                    "domain_result.scope.included",
+                    f"Raw choice included {choice_included!r} must match both decision ({dec_inc!r}) and state ({state_inc!r}).",
+                )
+            )
+            violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Signoff target IDs do not match the human choice."))
+        if choice_excluded and (set(choice_excluded) != set(dec_exc) or set(choice_excluded) != set(state_exc)):
+            violations.append(
+                _violation(
+                    "SIGNOFF_SCOPE_MISMATCH",
+                    "domain_result.scope.excluded",
+                    f"Raw choice excluded {choice_excluded!r} must match both decision ({dec_exc!r}) and state ({state_exc!r}).",
+                )
+            )
+            violations.append(_violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision", "Signoff exclusions do not match the human choice."))
+
         expected_version = (
             round_result.get("product_version")
             if isinstance(round_result, dict) and isinstance(round_result.get("product_version"), str) and round_result["product_version"].strip()
@@ -2768,7 +3030,6 @@ def check_accept_exit(
                 _violation("VERSION_MISMATCH", "product_version", f"State build {state_data.get('product_version')!r} does not match round build {expected_version!r}.")
             )
         if isinstance(record_signoff, dict) and isinstance(record_signoff.get("decision_id"), str):
-            dec = state_data.get("human_decision") if isinstance(state_data.get("human_decision"), dict) else {}
             if dec.get("decision_id") != record_signoff["decision_id"]:
                 violations.append(
                     _violation("UNVERIFIED_HUMAN_ACCEPTANCE", "human_decision.decision_id", f"Expected decision {record_signoff['decision_id']!r}, got {dec.get('decision_id')!r}.")
@@ -2780,7 +3041,7 @@ def check_accept_exit(
         if state_data is None:
             return _result(violations)
         dr = state_data.get("domain_result") if isinstance(state_data.get("domain_result"), dict) else {}
-        if state_data.get("scenario") != "accept" or dr.get("outcome") not in {"VERIFIED", "READY_FOR_REACCEPTANCE"}:
+        if state_data.get("scenario") not in {"accept", "sdd"} or dr.get("outcome") not in {"VERIFIED", "READY_FOR_REACCEPTANCE"}:
             violations.append(
                 _violation("INVALID_STATE_SCHEMA", "state", "Closeout READY_FOR_REACCEPTANCE state must declare scenario='accept' and outcome VERIFIED or READY_FOR_REACCEPTANCE.")
             )
@@ -3207,8 +3468,8 @@ def check_deliver_exit(
     state_data = _check_evidence_state_path(project_root, handoff, handoff_evidence, "handoff", violations)
     if state_data is None:
         return _result(violations)
-    if state_data.get("scenario") != "deliver" or (state_data.get("domain_result") or {}).get("outcome") != "READY_FOR_ACCEPTANCE":
-        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Deliver exit state must declare scenario='deliver' and domain_result.outcome='READY_FOR_ACCEPTANCE'."))
+    if state_data.get("scenario") not in {"deliver", "sdd"} or (state_data.get("domain_result") or {}).get("outcome") != "READY_FOR_ACCEPTANCE":
+        violations.append(_violation("INVALID_STATE_SCHEMA", "state", "Deliver exit state must declare scenario='deliver' (or 'sdd') and domain_result.outcome='READY_FOR_ACCEPTANCE'."))
         return _result(violations)
 
     state_res = check_state(project_root, state_data, verify_files=True, deliver_baseline=baseline)
@@ -3305,7 +3566,7 @@ def check_state(
     if scenario == "accept" or "uat_progress" in state_data:
         _check_uat_progress(state_data, domain_result, state_data.get("product_version"), violations)
     if (
-        scenario == "accept"
+        scenario in {"accept", "sdd"}
         and isinstance(domain_result, dict)
         and domain_result.get("deliver_exit_satisfied") is True
     ):
@@ -3767,6 +4028,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_accept_repair_exit = subparsers.add_parser("check-accept-repair-exit", help="Read-only Accept repair verification check bound to authorized findings and target build.")
     add_common(p_accept_repair_exit)
 
+    p_accept_entry = subparsers.add_parser("check-accept-entry-readiness", help="Read-only check verifying a live, current-version READY_FOR_ACCEPTANCE engineering exit before UAT.")
+    add_common(p_accept_entry)
+    p_accept_entry.add_argument("--prepare", help="Optional prepare JSON path")
+    p_accept_entry.add_argument("--engineering-exit-path", help="Project-relative READY_FOR_ACCEPTANCE state JSON path")
+
     p_accept_exit = subparsers.add_parser("check-accept-exit", help="Read-only Accept closeout check bound to real human gate choices, build, contract, and state.")
     add_common(p_accept_exit)
 
@@ -3891,6 +4157,13 @@ def main(argv: list[str] | None = None) -> int:
             payload = check_deliver_exit(root)
         elif args.command == "check-accept-repair-exit":
             payload = check_accept_repair_exit(root)
+        elif args.command == "check-accept-entry-readiness":
+            entry_inputs: dict[str, Any] = {}
+            if args.prepare:
+                entry_inputs["prepare"] = load_strict_json(checked_cli_file(root, args.prepare))
+            if args.engineering_exit_path:
+                entry_inputs["engineering_exit_path"] = args.engineering_exit_path
+            payload = check_accept_entry_readiness(root, inputs=entry_inputs or None)
         elif args.command == "check-accept-exit":
             payload = check_accept_exit(root)
         elif args.command == "check-tasks":

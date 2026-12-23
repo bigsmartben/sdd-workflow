@@ -631,3 +631,102 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
         for sid, rec in step_results.items()
     ), f"validate-deliver-exit was skipped on round 2: {sorted(step_results)}"
 
+
+def test_unified_sdd_accept_entry_blocks_missing_engineering_exit(project: Path) -> None:
+    driver = UnifiedDriver(project, "Accept wrong-char-retry@v1")
+    driver.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature"})
+    halted = driver.reply(
+        "prepare-acceptance",
+        result={
+            "outcome": "CONTRACT_UAT",
+            "product_version": "1.0.1",
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+        },
+    )
+    assert halted["status"] == "failed"
+    assert "MISSING_ENGINEERING_EXIT" in halted["error"]
+
+
+def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(project: Path) -> None:
+    from tests.workflows._exit_fixtures import stage_accept_exit
+
+    fx = stage_accept_exit(project, findings=("F-001",), product_version="1.0.1", signoff_key="item_signoff", prefix="uacc")
+    tasks_rel = _write_tasks_file(
+        project,
+        "bugs/BUG-ACC-1/tasks.md",
+        ["- [ ] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    driver = UnifiedDriver(project, "Accept wrong-char-retry@v1 on 1.0.1")
+    driver.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature"})
+    driver.reply("prepare-acceptance", result=fx["prepare"])
+    # validate-accept-entry passes automatically because fx["prepare"]["engineering_exit_path"] is live!
+    driver.reply("present-uat-scenarios", result={"outcome": "SCENARIOS_READY"})
+    driver.answer("report-deviations")
+    driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
+    assert driver.next()["request"]["skill"] == "sdd-bug"
+    driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
+    driver.answer("approve-all")
+    driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []})
+    assert driver.next()["request"]["skill"] == "sdd-tasks"
+    driver.reply("tasks", result={"outcome": "TASKS_READY"})
+    driver.reply(
+        "assign-tasks",
+        result={
+            "outcome": "TASKS_ASSIGNED",
+            "tasks_path": tasks_rel,
+            "assigned_tasks": ["T001"],
+            "excluded_tasks": [],
+            "work_kind": "BUG_FIX",
+        },
+    )
+    _write_tasks_file(
+        project,
+        tasks_rel,
+        ["- [X] T001 [BUILD] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    ev_rel = _write_task_evidence(
+        project,
+        "bugs/BUG-ACC-1/EVD-401.json",
+        evidence_id="EVD-401",
+        evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "T001"],
+        product_version="1.0.1",
+        object_kind="finding",
+        object_id="F-001",
+    )
+    driver.reply(
+        "implement",
+        result={
+            "outcome": "COMPLETE",
+            "completed_tasks": ["T001"],
+            "product_version": "1.0.1",
+            "evidence_records": [ev_rel],
+        },
+    )
+    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
+    driver.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    driver.reply("handoff-acceptance", result=fx["verified"], evidence=[fx["verified_path"]])
+    driver.reply(
+        "evaluate-cycle",
+        result={"outcome": "NEEDS_REACCEPTANCE", "round": 1, "product_version": "1.0.1", "progress": {"step": "reaccept"}},
+    )
+    # Round 2: re-acceptance with exact item signoff
+    driver.reply("prepare-acceptance", result=fx["prepare"])
+    driver.reply("present-uat-scenarios", result={"outcome": "SCENARIOS_READY"})
+    driver.answer("pass-batch")
+    driver.reply("record-uat-feedback", result={"outcome": "NO_DEVIATIONS"})
+    gate = driver.reply(
+        "evaluate-cycle",
+        result={"outcome": "READY_FOR_SIGNOFF", "round": 2, "product_version": "1.0.1", "progress": {"step": "signoff"}},
+    )
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "confirm-signoff"
+    driver.answer("signoff-item UAT-001 exclude UAT-002")
+    driver.reply("record-signoff", result=fx["record_signoff"])
+    done = driver.reply("closeout-accept", result=fx["accepted"], evidence=[fx["accepted_path"]])
+    assert done["type"] == "done" and done["status"] == "completed"
+    step_results = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]
+    assert any(re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-accept-entry" and rec.get("status") == "completed" for sid, rec in step_results.items())
+    assert any(re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-accept-repair-exit" and rec.get("status") == "completed" for sid, rec in step_results.items())
+    assert any(re.sub(r":\d+$", "", sid).split(":")[-1] == "validate-accept-exit" and rec.get("status") == "completed" for sid, rec in step_results.items())
+

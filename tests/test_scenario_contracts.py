@@ -1634,12 +1634,35 @@ def test_accepted_requires_and_accepts_a_matching_verified_signoff(
 def _accepted_state(decision: str, human_state: str, *, progress: bool = True) -> dict:
     dec = deepcopy(_load_fixture("accept_valid.json")[decision])
     scope = dec["scope"]
+    eng_exit = deepcopy(_load_fixture("deliver_valid.json")["state_ready_for_acceptance"])
+    eng_exit["product_version"] = "1.0.1"
+    eng_exit["test_reports"][0]["product_version"] = "1.0.1"
+    eng_exit["evidence_records"][0]["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    eng_exit["domain_result"]["scope"] = {
+        "object_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "included": list(scope["included"]),
+        "excluded": list(scope["excluded"]),
+    }
+    deliv_ref = next((r for r in scope["included"] if r.startswith("UAT-")), scope["included"][0])
+    eng_exit["domain_result"]["required_verifications"] = [
+        {
+            "condition_ref": ref,
+            "layer": "UNIT",
+            "tests": ["tests.unit.test_retry::test_retry_presents_only_wrong_items"],
+        }
+        for ref in scope["included"]
+        if ref.startswith(("FR-", "SC-", "UAT-"))
+    ] + [
+        {"condition_ref": deliv_ref, "layer": "DELIVERABLE", "evidence_refs": ["EVD-010"]}
+    ]
     state = {
         "scenario": "accept",
         "execution_status": "completed",
         "product_version": "1.0.1",
         "human_decision_state": human_state,
         "human_decision": dec,
+        "engineering_exit_state": eng_exit,
         "domain_result": {
             "outcome": "ACCEPTED",
             "scope": {
@@ -2054,7 +2077,11 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
     assert run_cli("check-accept-repair-exit", {**base_repair, "SDD_ACCEPT_VERIFY": json.dumps({"outcome": "VERIFIED"})}).returncode == 1
 
     # Accept exit positive for RELEASE, BATCH, ITEM, READY_FOR_REACCEPTANCE, PAUSED
-    for choice, fx in (("signoff-release", fx_rel), ("signoff-batch", fx_batch), ("signoff-item", fx_item)):
+    for choice, fx in (
+        ("signoff-release", fx_rel),
+        ("signoff-batch UAT-001, UAT-002", fx_batch),
+        ("signoff-item UAT-001 exclude UAT-002", fx_item),
+    ):
         env = {
             "SDD_ACCEPT_PREPARE": json.dumps(fx["prepare"]),
             "SDD_ACCEPT_SIGNOFF_CHOICE": choice,
@@ -2064,6 +2091,58 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
             "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx["accepted_path"]]),
         }
         assert run_cli("check-accept-exit", env).returncode == 0, choice
+
+    # Forged signoff-item UAT-001 recorded as UAT-002 is rejected
+    bad_item = json.loads((project / fx_item["accepted_path"]).read_text(encoding="utf-8"))
+    bad_item["domain_result"]["scope"]["included"] = ["UAT-002"]
+    bad_item["human_decision"]["scope"]["included"] = ["UAT-002"]
+    (project / "bad-item.json").write_text(json.dumps(bad_item), encoding="utf-8")
+    bad_item_res = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_SIGNOFF_CHOICE": "signoff-item UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "READY_FOR_SIGNOFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_RECORD_SIGNOFF": json.dumps(fx_item["record_signoff"]),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "ACCEPTED", "state_path": "bad-item.json"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["bad-item.json"]),
+    })
+    assert bad_item_res.returncode == 1
+    assert {"SIGNOFF_SCOPE_MISMATCH", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_item_res.stdout))
+
+    # Single-pass confirm-and-signoff [item] UAT-001 recorded as UAT-002 or RELEASE is rejected
+    bad_sp_target = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_item["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff [item] UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_item["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps({"outcome": "ACCEPTED", "state_path": "bad-item.json"}),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps(["bad-item.json"]),
+    })
+    assert bad_sp_target.returncode == 1
+    assert {"SIGNOFF_SCOPE_MISMATCH", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_sp_target.stdout))
+
+    bad_sp_rel = run_cli("check-accept-exit", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+        "SDD_ACCEPT_FEEDBACK_CHOICE": "confirm-and-signoff [item] UAT-001",
+        "SDD_ACCEPT_ROUND": json.dumps({"outcome": "SIGNED_OFF", "product_version": fx_rel["signoff_version"]}),
+        "SDD_ACCEPT_CLOSEOUT": json.dumps(fx_rel["accepted"]),
+        "SDD_ACCEPT_CLOSEOUT_EVIDENCE": json.dumps([fx_rel["accepted_path"]]),
+    })
+    assert bad_sp_rel.returncode == 1
+    assert {"SIGNOFF_SCOPE_INSUFFICIENT", "UNVERIFIED_HUMAN_ACCEPTANCE"} <= _violation_codes(json.loads(bad_sp_rel.stdout))
+
+    # Engineering exit readiness prerequisite rejects missing, stale, old-version, and out-of-scope exits
+    assert run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps(fx_rel["prepare"]),
+    }).returncode == 0
+    missing_eng = run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps({"outcome": "CONTRACT_UAT", "product_version": "1.0.1", "contract_id": "wrong-char-retry", "contract_revision": "v1"}),
+    })
+    assert missing_eng.returncode == 1
+    assert "MISSING_ENGINEERING_EXIT" in _violation_codes(json.loads(missing_eng.stdout))
+    old_eng = run_cli("check-accept-entry-readiness", {
+        "SDD_ACCEPT_PREPARE": json.dumps({**fx_rel["prepare"], "product_version": "2.0.0"}),
+    })
+    assert old_eng.returncode == 1
+    assert "VERSION_MISMATCH" in _violation_codes(json.loads(old_eng.stdout))
 
     # Forged RELEASE under signoff-item choice is rejected
     bad_gran = {

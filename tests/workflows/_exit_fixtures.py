@@ -125,12 +125,54 @@ def stage_accept_exit(
     dec = deepcopy(json.loads((FIXTURES_DIR / "accept_valid.json").read_text(encoding="utf-8"))[signoff_key])
     scope = dec["scope"]
     human_state = "APPROVED" if dec["verdict"] == "APPROVE" else "PARTIAL_APPROVED"
+    # Stage a live READY_FOR_ACCEPTANCE engineering exit state matching the accepted build/scope.
+    eng_exit_path = f"{prefix}-engineering-exit-{dec['target']['version']}.json"
+    eng_template = deepcopy(
+        json.loads((FIXTURES_DIR / "deliver_valid.json").read_text(encoding="utf-8"))[
+            "state_ready_for_acceptance"
+        ]
+    )
+    eng_ver = dec["target"]["version"]
+    eng_exit_state = eng_template
+    eng_exit_state["product_version"] = eng_ver
+    eng_exit_state["test_reports"] = [
+        {
+            "report_id": "RUN-A1",
+            "path": f"test-results/{after_file}",
+            "format": "junit-xml",
+            "digest": after_digest,
+            "product_version": eng_ver,
+            "contract_revision": dec["target"]["contract_revision"],
+            "entrypoint": f"python -m pytest tests -q --junitxml=test-results/{after_file}",
+        }
+    ]
+    eng_exit_state["evidence_records"][0]["version_binding"]["product_version"]["version_id"] = eng_ver
+    eng_exit_state["domain_result"]["scope"] = {
+        "object_id": dec["target"]["object_id"],
+        "contract_revision": dec["target"]["contract_revision"],
+        "included": list(scope["included"]),
+        "excluded": list(scope["excluded"]),
+    }
+    test_names = [
+        f"tests.unit.test_retry::test_{f.lower().replace('-', '_')}_reg" for f in findings
+    ]
+    deliv_ref = next((r for r in scope["included"] if r.startswith("UAT-")), scope["included"][0])
+    eng_exit_state["domain_result"]["required_verifications"] = [
+        {"condition_ref": ref, "layer": "UNIT", "tests": test_names}
+        for ref in scope["included"]
+        if ref.startswith(("FR-", "SC-", "UAT-"))
+    ] + [
+        {"condition_ref": deliv_ref, "layer": "DELIVERABLE", "evidence_refs": ["EVD-010"]}
+    ]
+    (project / eng_exit_path).write_text(json.dumps(eng_exit_state), encoding="utf-8")
+
     accepted_state = {
         "scenario": "accept",
         "execution_status": "completed",
         "product_version": dec["target"]["version"],
         "human_decision_state": human_state,
         "human_decision": dec,
+        "engineering_exit_ref": eng_exit_path,
         "uat_progress": [
             {
                 "uat_id": ref,
@@ -163,7 +205,9 @@ def stage_accept_exit(
             "product_version": product_version,
             "contract_id": "wrong-char-retry",
             "contract_revision": "v1",
+            "engineering_exit_path": eng_exit_path,
         },
+        "engineering_exit_path": eng_exit_path,
         "verified": {"outcome": "VERIFIED", "state_path": verified_path},
         "verified_path": verified_path,
         "reaccept": {"outcome": "READY_FOR_REACCEPTANCE", "human_decision_state": "PENDING", "state_path": reaccept_path},
