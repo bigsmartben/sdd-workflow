@@ -53,7 +53,8 @@ required) ∩ request scope (plus non-empty Engine assignment for
   `research_conclusion`, and `research_evidence[].verified_citation` strictly on `assigned_tasks`;
   runtime continuation pointers (`assigned_tasks`, `current_batch`, `run_id`, `cursor`, `resume_from`) are forbidden.
   All writes go through controlled locked atomic field-level updates (`sdd core update` or
-  `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`),
+  `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`;
+  `APPROVED` contract freeze transitions are exclusively handled via pinned Core `sdd core update --kind contract ... --gate-id <gate2_id>` with cryptographic Gate 2 signature and live digest verification),
   and scoped reads use by-ID projection (`sdd core read` or `contract_check.py read-artifact`).
 - **`specs/<feature>/acceptance.md`**: Main Agent transcribes verbatim human
   feedback; `sdd-analyst` (`speckit.bug(TRIAGE)`) appends `F-###` findings,

@@ -1514,122 +1514,8 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
     fin_req = fin_action["request"]
     assert fin_req["step_id"].split(":")[-1] == "finalize-review"
 
-    # 5b. Missing gate_id -> rejected without writing
-    for fn in (update_artifact, dc.standalone_update_artifact):
-        r_no_gate = fn(
-            proj,
-            artifact_kind="contract",
-            rel_path=crel,
-            actor="speckit.specify",
-            role="sdd-analyst",
-            mode="AUTHOR",
-            patch={"lifecycle_state": "APPROVED"},
-            expected_digest=draft_digest,
-            run_id=driver.run,
-            request_id=fin_req["request_id"],
-        )
-        assert r_no_gate["valid"] is False
-        assert "MISSING_GATE_RECORD" in {v["code"] for v in r_no_gate["violations"]}
-        assert cpath.read_bytes() == draft_bytes
-
-    # 5c. Wrong gate (citing Gate 1 confirm-requirements ID) -> rejected without writing
-    for fn in (update_artifact, dc.standalone_update_artifact):
-        r_wrong_gate = fn(
-            proj,
-            artifact_kind="contract",
-            rel_path=crel,
-            actor="speckit.specify",
-            role="sdd-analyst",
-            mode="AUTHOR",
-            patch={"lifecycle_state": "APPROVED"},
-            expected_digest=draft_digest,
-            run_id=driver.run,
-            request_id=fin_req["request_id"],
-            gate_id=g1_id,
-        )
-        assert r_wrong_gate["valid"] is False
-        assert "GATE_BINDING_MISMATCH" in {v["code"] for v in r_wrong_gate["violations"]}
-        assert cpath.read_bytes() == draft_bytes
-
-    # 5d. Smuggling a content edit alongside lifecycle_state='APPROVED' -> rejected without writing
-    for fn in (
-        lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
-        lambda **kw: dc.standalone_update_artifact(proj, **kw),
-    ):
-        r_smuggle = fn(
-            artifact_kind="contract",
-            rel_path=crel,
-            actor="speckit.specify",
-            role="sdd-analyst",
-            mode="AUTHOR",
-            patch={"lifecycle_state": "APPROVED", "title": "Mutated after Gate 2"},
-            expected_digest=draft_digest,
-            run_id=driver.run,
-            request_id=fin_req["request_id"],
-            gate_id=g2_id,
-        )
-        assert r_smuggle["valid"] is False
-        assert "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in r_smuggle["violations"]}
-        assert cpath.read_bytes() == draft_bytes
-
-    # 5e. Modifying external prototype.html or uat.json on disk after Gate 2 -> rejected (verify_digests=True!)
-    proto_orig = ppath.read_bytes()
-    ppath.write_bytes(proto_orig + b"<!-- modified after gate 2 -->\n")
-    try:
-        for fn in (
-            lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
-            lambda **kw: dc.standalone_update_artifact(proj, **kw),
-        ):
-            r_mod_proto = fn(
-                artifact_kind="contract",
-                rel_path=crel,
-                actor="speckit.specify",
-                role="sdd-analyst",
-                mode="AUTHOR",
-                patch={"lifecycle_state": "APPROVED"},
-                expected_digest=draft_digest,
-                run_id=driver.run,
-                request_id=fin_req["request_id"],
-                gate_id=g2_id,
-            )
-            assert r_mod_proto["valid"] is False
-            assert "CONTENT_DIGEST_MISMATCH" in {v["code"] for v in r_mod_proto["violations"]}
-            assert cpath.read_bytes() == draft_bytes
-    finally:
-        ppath.write_bytes(proto_orig)
-
-    # 5f. Modifying draft contract.json after Gate 2 -> rejected with STALE_GATE_DIGEST even with fresh expected_digest
-    mutated_draft = deepcopy(draft_doc)
-    mutated_draft["title"] = "Edited post-Gate2"
-    cpath.write_bytes(dc.canonical_json_bytes(mutated_draft))
-    mutated_bytes = cpath.read_bytes()
-    mutated_digest = _sha256_file(cpath)
-    try:
-        for fn in (
-            lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
-            lambda **kw: dc.standalone_update_artifact(proj, **kw),
-        ):
-            r_stale_draft = fn(
-                artifact_kind="contract",
-                rel_path=crel,
-                actor="speckit.specify",
-                role="sdd-analyst",
-                mode="AUTHOR",
-                patch={"lifecycle_state": "APPROVED"},
-                expected_digest=mutated_digest,
-                run_id=driver.run,
-                request_id=fin_req["request_id"],
-                gate_id=g2_id,
-            )
-            assert r_stale_draft["valid"] is False
-            assert "STALE_GATE_DIGEST" in {v["code"] for v in r_stale_draft["violations"]}
-            assert cpath.read_bytes() == mutated_bytes
-    finally:
-        cpath.write_bytes(draft_bytes)
-
-    # 5g. Core re-verifies OpenSSH sshsig cryptographically: untrusted external anchor rejects freeze without writing
-    attacker = create_gate_test_authority(tmp_path / "attacker_anchor", signer="attacker@example.test")
-    r_untrusted = update_artifact(
+    # 5b. Standalone freeze MUST ALWAYS be rejected (CORE_FREEZE_REQUIRED) — never bypasses SSH signature verification
+    st_freeze = dc.standalone_update_artifact(
         proj,
         artifact_kind="contract",
         rel_path=crel,
@@ -1640,15 +1526,12 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         expected_digest=draft_digest,
         run_id=driver.run,
         request_id=fin_req["request_id"],
-        gate_id=g2_id,
-        gate_trust_anchor=attacker.trust_anchor,
     )
-    assert r_untrusted["valid"] is False
-    assert "UNVERIFIED_GATE_PROVENANCE" in {v["code"] for v in r_untrusted["violations"]}
+    assert st_freeze["valid"] is False
+    assert "CORE_FREEZE_REQUIRED" in {v["code"] for v in st_freeze["violations"]}
     assert cpath.read_bytes() == draft_bytes
 
-    # 5h. Positive Standalone CLI: valid signed Gate 2 freezes contract.json cleanly
-    cli_freeze = subprocess.run(
+    cli_st_freeze = subprocess.run(
         [
             sys.executable,
             str(proj / ".sdd/scripts/python/contract_check.py"),
@@ -1671,8 +1554,6 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             driver.run,
             "--request-id",
             fin_req["request_id"],
-            "--gate-id",
-            g2_id,
             "--patch",
             '{"lifecycle_state":"APPROVED"}',
             "--json",
@@ -1681,14 +1562,21 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         text=True,
         check=False,
     )
-    assert cli_freeze.returncode == 0, cli_freeze.stdout + cli_freeze.stderr
-    assert json.loads(cli_freeze.stdout)["valid"] is True
-    assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+    assert cli_st_freeze.returncode == 1
+    assert "CORE_FREEZE_REQUIRED" in {v["code"] for v in json.loads(cli_st_freeze.stdout)["violations"]}
+    assert cpath.read_bytes() == draft_bytes
 
-    # 5i. Positive Core: restore draft and freeze via Core update_artifact with real external Ed25519 trust anchor,
-    # then complete finalize-review and confirm #87 Gate 3 (authorize-post-freeze-delivery) remains intact!
-    cpath.write_bytes(draft_bytes)
-    core_freeze = update_artifact(
+    # Standalone CLI no longer accepts --gate-id
+    cli_st_gate_flag = subprocess.run(
+        [sys.executable, str(proj / ".sdd/scripts/python/contract_check.py"), "update-artifact", "--gate-id", g2_id],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_st_gate_flag.returncode != 0
+
+    # 5c. Core freeze with missing gate_id -> rejected without writing
+    r_no_gate = update_artifact(
         proj,
         artifact_kind="contract",
         rel_path=crel,
@@ -1699,11 +1587,152 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         expected_digest=draft_digest,
         run_id=driver.run,
         request_id=fin_req["request_id"],
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert r_no_gate["valid"] is False
+    assert "MISSING_GATE_RECORD" in {v["code"] for v in r_no_gate["violations"]}
+    assert cpath.read_bytes() == draft_bytes
+
+    # 5d. Core freeze citing Gate 1 confirm-requirements ID -> rejected without writing
+    r_wrong_gate = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED"},
+        expected_digest=draft_digest,
+        run_id=driver.run,
+        request_id=fin_req["request_id"],
+        gate_id=g1_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert r_wrong_gate["valid"] is False
+    assert "GATE_BINDING_MISMATCH" in {v["code"] for v in r_wrong_gate["violations"]}
+    assert cpath.read_bytes() == draft_bytes
+
+    # 5e. Core freeze smuggling a content edit alongside lifecycle_state='APPROVED' -> rejected without writing
+    r_smuggle = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED", "title": "Mutated after Gate 2"},
+        expected_digest=draft_digest,
+        run_id=driver.run,
+        request_id=fin_req["request_id"],
         gate_id=g2_id,
         gate_trust_anchor=driver.gate_trust_anchor,
     )
-    assert core_freeze["valid"] is True and core_freeze["changed"] is True
-    assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+    assert r_smuggle["valid"] is False
+    assert "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in r_smuggle["violations"]}
+    assert cpath.read_bytes() == draft_bytes
+
+    # 5f. Modifying external prototype.html on disk after Gate 2 -> rejected (verify_digests=True!)
+    proto_orig = ppath.read_bytes()
+    ppath.write_bytes(proto_orig + b"<!-- modified after gate 2 -->\n")
+    try:
+        r_mod_proto = update_artifact(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=draft_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+            gate_id=g2_id,
+            gate_trust_anchor=driver.gate_trust_anchor,
+        )
+        assert r_mod_proto["valid"] is False
+        assert "CONTENT_DIGEST_MISMATCH" in {v["code"] for v in r_mod_proto["violations"]}
+        assert cpath.read_bytes() == draft_bytes
+    finally:
+        ppath.write_bytes(proto_orig)
+
+    # 5g. Modifying draft contract.json after Gate 2 -> rejected with STALE_GATE_DIGEST even with fresh expected_digest
+    mutated_draft = deepcopy(draft_doc)
+    mutated_draft["title"] = "Edited post-Gate2"
+    cpath.write_bytes(dc.canonical_json_bytes(mutated_draft))
+    mutated_bytes = cpath.read_bytes()
+    mutated_digest = _sha256_file(cpath)
+    try:
+        r_stale_draft = update_artifact(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=mutated_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+            gate_id=g2_id,
+            gate_trust_anchor=driver.gate_trust_anchor,
+        )
+        assert r_stale_draft["valid"] is False
+        assert "STALE_GATE_DIGEST" in {v["code"] for v in r_stale_draft["violations"]}
+        assert cpath.read_bytes() == mutated_bytes
+    finally:
+        cpath.write_bytes(draft_bytes)
+
+    # 5h. Real installed Core CLI (`sdd core update`) enforces external OS trust anchor:
+    #     absent anchor and untrusted/invalid signer both reject without writing!
+    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+
+    missing_anchor = tmp_path / "nonexistent-anchor-dir" / "gate-allowed-signers"
+    attacker = create_gate_test_authority(tmp_path / "attacker_anchor", signer="attacker@example.test")
+    core_cli_args = [
+        "core",
+        "update",
+        "--kind",
+        "contract",
+        "--path",
+        crel,
+        "--actor",
+        "speckit.specify",
+        "--role",
+        "sdd-analyst",
+        "--mode",
+        "AUTHOR",
+        "--expected-digest",
+        draft_digest,
+        "--run-id",
+        driver.run,
+        "--request-id",
+        fin_req["request_id"],
+        "--gate-id",
+        g2_id,
+        "--patch",
+        '{"lifecycle_state":"APPROVED"}',
+        "--json",
+    ]
+    with patch.object(Path, "cwd", return_value=proj):
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=missing_anchor):
+            r_absent_cli = CliRunner().invoke(app, core_cli_args)
+            assert r_absent_cli.exit_code == 1
+            assert "UNVERIFIED_GATE_PROVENANCE" in {v["code"] for v in json.loads(r_absent_cli.stdout)["violations"]}
+            assert cpath.read_bytes() == draft_bytes
+
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=attacker.trust_anchor):
+            r_untrusted_cli = CliRunner().invoke(app, core_cli_args)
+            assert r_untrusted_cli.exit_code == 1
+            assert "UNVERIFIED_GATE_PROVENANCE" in {v["code"] for v in json.loads(r_untrusted_cli.stdout)["violations"]}
+            assert cpath.read_bytes() == draft_bytes
+
+        # 5i. Positive Core CLI (`sdd core update`) with valid external Ed25519 trust anchor freezes cleanly
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
+            r_ok_cli = CliRunner().invoke(app, core_cli_args)
+            assert r_ok_cli.exit_code == 0, r_ok_cli.output
+            core_freeze = json.loads(r_ok_cli.stdout)
+            assert core_freeze["valid"] is True and core_freeze["changed"] is True
+            assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
 
     # Update REVIEW_APPROVAL DEC to bind newly frozen contract.json digest + Gate 2 and complete finalize-review
     rev_path = proj / fx["review_approval_path"]
@@ -1721,3 +1750,194 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         },
     )
     assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-post-freeze-delivery"
+
+
+def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_gate_mutation(tmp_path: Path) -> None:
+    """Every freeze-capable Gate 2 reapproval binds exact validated contract_digest/content_digests and rejects missing/stale bindings."""
+    import yaml
+
+    from specify_cli import app
+    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _all_steps
+
+    # 1. Static structural invariant: all 5 freeze-capable Gate 2 steps in workflow.yml bind contract_digest + content_digests
+    wf_doc = yaml.safe_load((REPO_ROOT / "workflows" / "sdd" / "workflow.yml").read_text(encoding="utf-8"))
+    steps_by_id = {s["id"]: s for s in _all_steps(wf_doc["steps"]) if isinstance(s, dict) and "id" in s}
+    for gate_step_id in (
+        "review-prototype",
+        "review-spec-summary",
+        "reapprove-after-reverify",
+        "upstream-reapprove-prototype",
+        "upstream-reapprove-spec",
+    ):
+        binding = steps_by_id[gate_step_id]["binding"]
+        assert "contract_digest" in binding and "content_digests" in binding, gate_step_id
+
+    # 2. Runtime reapproval regression: DELIVER with DRAFT contract -> NEEDS_SPEC_REVIEW -> qa-reverify-spec
+    #    -> validate-reverify-contract -> reapprove-after-reverify -> record-reapproval-after-reverify (no extra human gate)
+    proj = tmp_path / "reapprove_proj"
+    proj.mkdir()
+    core_install(proj, source="test-pin-88")
+    fx = stage_deliver_exit(proj)
+
+    crel = fx["contract_path"]
+    cpath = proj / crel
+    urel = "specs/001-wrong-char-retry/v1/uat.json"
+    upath = proj / urel
+    prel = "specs/001-wrong-char-retry/v1/prototype.html"
+    ppath = proj / prel
+
+    draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
+    draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["content_digests"] = {
+        prel: _sha256_file(ppath),
+        urel: _sha256_file(upath),
+    }
+    cpath.write_bytes(dc.canonical_json_bytes(draft_doc))
+    draft_bytes = cpath.read_bytes()
+    draft_digest = _sha256_file(cpath)
+
+    driver = UnifiedDriver(proj, "Re-approve unapproved v1 before delivery")
+    qa_req = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "DELIVER",
+            "context_kind": "feature",
+            "contract_path": crel,
+            "contract_revision": "v1",
+        },
+    )
+    assert qa_req["type"] == "request" and qa_req["request"]["step_id"].split(":")[-1] == "qa-reverify-spec"
+
+    reapprove_gate = driver.reply("qa-reverify-spec", result={"outcome": "PASS"})
+    assert reapprove_gate["type"] == "gate"
+    assert reapprove_gate["gate"]["step_id"].split(":")[-1] == "reapprove-after-reverify"
+    assert reapprove_gate["gate"]["binding"]["contract_digest"] == draft_digest
+    assert reapprove_gate["gate"]["binding"]["content_digests"] == draft_doc["content_digests"]
+    reapprove_gid = reapprove_gate["gate"]["gate_id"]
+
+    rec_action = driver.answer("confirm-spec")
+    rec_req = rec_action["request"]
+    assert rec_req["step_id"].split(":")[-1] == "record-reapproval-after-reverify"
+
+    # Negative A: Post-reapproval draft edit at SAME v1 (passing fresh expected_digest) MUST fail with STALE_GATE_DIGEST
+    edited = deepcopy(draft_doc)
+    edited["title"] = "Mutated after reapproval"
+    cpath.write_bytes(dc.canonical_json_bytes(edited))
+    edited_bytes = cpath.read_bytes()
+    edited_digest = _sha256_file(cpath)
+    try:
+        r_stale = update_artifact(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=edited_digest,
+            run_id=driver.run,
+            request_id=rec_req["request_id"],
+            gate_id=reapprove_gid,
+            gate_trust_anchor=driver.gate_trust_anchor,
+        )
+        assert r_stale["valid"] is False
+        assert "STALE_GATE_DIGEST" in {v["code"] for v in r_stale["violations"]}
+        assert cpath.read_bytes() == edited_bytes
+    finally:
+        cpath.write_bytes(draft_bytes)
+
+    # Negative B: Missing contract_digest/content_digests in Gate 2 binding MUST fail closed (MISSING_GATE_DIGEST_BINDING)
+    state_path = proj / ".sdd" / "workflows" / "runs" / driver.run / "state.json"
+    state_orig = state_path.read_bytes()
+    state_obj = json.loads(state_orig.decode("utf-8"))
+
+    def _strip_digest_binding(obj: object) -> None:
+        if isinstance(obj, dict):
+            if obj.get("gate_id") == reapprove_gid and isinstance(obj.get("binding"), dict):
+                obj["binding"].pop("contract_digest", None)
+                obj["binding"].pop("content_digests", None)
+                new_bd = dc.sha256_bytes(dc._compact_canonical_json_bytes(obj["binding"]))
+                obj["binding_digest"] = new_bd
+                if isinstance(obj.get("provenance"), dict):
+                    obj["provenance"]["binding_digest"] = new_bd
+            for v in obj.values():
+                _strip_digest_binding(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                _strip_digest_binding(item)
+
+    _strip_digest_binding(state_obj)
+    state_path.write_bytes(dc.canonical_json_bytes(state_obj))
+    try:
+        r_missing_dig = update_artifact(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=draft_digest,
+            run_id=driver.run,
+            request_id=rec_req["request_id"],
+            gate_id=reapprove_gid,
+            gate_trust_anchor=driver.gate_trust_anchor,
+        )
+        assert r_missing_dig["valid"] is False
+        assert "MISSING_GATE_DIGEST_BINDING" in {v["code"] for v in r_missing_dig["violations"]}
+        assert cpath.read_bytes() == draft_bytes
+    finally:
+        state_path.write_bytes(state_orig)
+
+    # Negative C: Standalone update_artifact MUST NOT freeze reapproved contract
+    r_st = dc.standalone_update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED"},
+        expected_digest=draft_digest,
+        run_id=driver.run,
+        request_id=rec_req["request_id"],
+    )
+    assert r_st["valid"] is False
+    assert "CORE_FREEZE_REQUIRED" in {v["code"] for v in r_st["violations"]}
+    assert cpath.read_bytes() == draft_bytes
+
+    # Positive: Installed Core CLI (`sdd core update`) with valid external Ed25519 trust anchor freezes cleanly
+    with patch.object(Path, "cwd", return_value=proj):
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
+            r_cli = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "update",
+                    "--kind",
+                    "contract",
+                    "--path",
+                    crel,
+                    "--actor",
+                    "speckit.specify",
+                    "--role",
+                    "sdd-analyst",
+                    "--mode",
+                    "AUTHOR",
+                    "--expected-digest",
+                    draft_digest,
+                    "--run-id",
+                    driver.run,
+                    "--request-id",
+                    rec_req["request_id"],
+                    "--gate-id",
+                    reapprove_gid,
+                    "--patch",
+                    '{"lifecycle_state":"APPROVED"}',
+                    "--json",
+                ],
+            )
+            assert r_cli.exit_code == 0, r_cli.output
+            assert json.loads(r_cli.stdout)["valid"] is True
+            assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"

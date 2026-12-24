@@ -619,6 +619,13 @@ steps:
               type: if
               condition: "{{ steps.qa-reverify-spec.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
               then:
+                - id: validate-reverify-contract
+                  type: validate
+                  check: validate_contract
+                  inputs:
+                    strict: false
+                    contract_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_path') | default('') }}"
+
                 - id: reapprove-after-reverify
                   type: gate
                   record_decisions: true
@@ -627,7 +634,9 @@ steps:
                   binding:
                     stage: review_reapproval
                     contract_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_path') | default('') }}"
-                    contract_revision: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_revision') | default('') }}"
+                    contract_revision: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_revision') | default(steps.validate-reverify-contract.output.data | get('contract_revision')) | default('') }}"
+                    contract_digest: "{{ steps.validate-reverify-contract.output.data | get('contract_digest') | default('') }}"
+                    content_digests: "{{ steps.validate-reverify-contract.output.data | get('content_digests') | default('') }}"
                   message: |-
                     [Mandatory Choice 2/3 — Specification Re-Approval (Freeze Only)]
                     Independent QA re-verification finished ({{ steps.qa-reverify-spec.output.result.outcome }}):
@@ -646,7 +655,9 @@ steps:
                       require_evidence: true
                       outcomes: [APPROVED, BLOCKED]
                       prompt: >-
-                        Main Agent verbatim transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
+                        Main Agent verbatim freeze (via pinned Core `sdd core update --kind contract ...
+                        --run-id ... --request-id ... --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`
+                        if still draft) and transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
                         (never DELIVERY_AUTHORIZATION) bound to gate decision
                         {{ steps.reapprove-after-reverify.output.last_decision | to_json }} and live
                         contract digests. Return `contract_path` and `review_approval_path` ONLY.
@@ -1536,8 +1547,9 @@ steps:
                               - On defer -> return DRAFT_SAVED.
                               - On abandon -> mark only active draft ABANDONED and return ABANDONED.
                               - On confirm-prototype or confirm-spec with PASS or non-blocking ISSUES_FOUND:
-                                freeze the active contract revision and persist DEC-### JSON files strictly
-                                transcribing the active Gate 2 human choice:
+                                freeze the active contract revision strictly via pinned Core
+                                (`sdd core update --kind contract --path <contract.json> --actor speckit.specify --mode AUTHOR --expected-digest <sha256> --run-id <run_id> --request-id <request_id> --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`)
+                                and persist DEC-### JSON files strictly transcribing the active Gate 2 human choice:
                                 `review_approval_path` (REVIEW_APPROVAL with source.gate_id, source.choice,
                                 source.prompt_digest, source.binding_digest, source.selection_channel,
                                 source.verification_method, source.signer, source.attestation_sha256, and
@@ -4030,6 +4042,13 @@ steps:
                     type: if
                     condition: "{{ steps.upstream-qa-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
                     then:
+                      - id: validate-upstream-draft-contract
+                        type: validate
+                        check: validate_contract
+                        inputs:
+                          strict: false
+                          contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
+
                       # Step A: Re-Approval (Freeze Only — NEVER authorizes delivery!)
                       - id: upstream-reapprove-dispatch
                         type: if
@@ -4046,7 +4065,9 @@ steps:
                               prototype_applicability: REQUIRED
                               prototype_path: "{{ steps.upstream-revise-spec.output.result | get('prototype_path') | default('prototype.html') }}"
                               contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
-                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default('') }}"
+                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default(steps.validate-upstream-draft-contract.output.data | get('contract_revision')) | default('') }}"
+                              contract_digest: "{{ steps.validate-upstream-draft-contract.output.data | get('contract_digest') | default('') }}"
+                              content_digests: "{{ steps.validate-upstream-draft-contract.output.data | get('content_digests') | default('') }}"
                             message: |-
                               [Mandatory Choice 2/3 — Upstream Revised Prototype Re-Approval (Freeze Only)]
                               Updated prototype: {{ steps.upstream-revise-spec.output.result | get('prototype_path') | default('prototype.html') }}
@@ -4067,7 +4088,9 @@ steps:
                               prototype_applicability: NOT_APPLICABLE
                               prototype_reason: "{{ steps.upstream-revise-spec.output.result | get('prototype_reason') | default('No UI/interaction changes.') }}"
                               contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
-                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default('') }}"
+                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default(steps.validate-upstream-draft-contract.output.data | get('contract_revision')) | default('') }}"
+                              contract_digest: "{{ steps.validate-upstream-draft-contract.output.data | get('contract_digest') | default('') }}"
+                              content_digests: "{{ steps.validate-upstream-draft-contract.output.data | get('content_digests') | default('') }}"
                             message: |-
                               [Mandatory Choice 2/3 — Upstream Revised Specification Re-Approval (Freeze Only)]
                               Changes: {{ steps.upstream-revise-spec.output.result | get('summary') | default('Revised specification addressing upstream exit.') }}
@@ -4088,7 +4111,9 @@ steps:
                             require_evidence: true
                             outcomes: [APPROVED, BLOCKED]
                             prompt: >-
-                              Main Agent verbatim transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
+                              Main Agent verbatim freeze (strictly via pinned Core `sdd core update --kind contract ...
+                              --run-id ... --request-id ... --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`)
+                              and transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
                               (never DELIVERY_AUTHORIZATION) for the revised upstream specification bound to
                               prototype_reapproval={{ steps.upstream-reapprove-prototype.output.last_decision | default('') | to_json }} /
                               spec_reapproval={{ steps.upstream-reapprove-spec.output.last_decision | default('') | to_json }}

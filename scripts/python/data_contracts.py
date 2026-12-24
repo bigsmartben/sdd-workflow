@@ -1756,28 +1756,42 @@ def _verify_freeze_gate2_binding(
             )
         )
 
-    # If Gate 2 bound the exact draft contract_digest or content_digests, enforce exact match
+    # Require exact reviewed draft contract_digest and external content_digests on EVERY freeze-capable Gate 2
     bound_contract_digest = binding.get("contract_digest")
-    if isinstance(bound_contract_digest, str) and bound_contract_digest.strip():
-        if bound_contract_digest.strip() != previous_digest:
-            violations.append(
-                _violation(
-                    "STALE_GATE_DIGEST",
-                    "gate_decision.binding.contract_digest",
-                    f"Draft contract.json changed after Gate 2 approval: gate bound {bound_contract_digest!r}, live draft is {previous_digest!r}.",
-                )
+    if not isinstance(bound_contract_digest, str) or not bound_contract_digest.strip():
+        violations.append(
+            _violation(
+                "MISSING_GATE_DIGEST_BINDING",
+                "gate_decision.binding.contract_digest",
+                f"Gate 2 record {gate_id!r} must bind the exact reviewed draft contract_digest before freezing.",
             )
+        )
+    elif bound_contract_digest.strip() != previous_digest:
+        violations.append(
+            _violation(
+                "STALE_GATE_DIGEST",
+                "gate_decision.binding.contract_digest",
+                f"Draft contract.json changed after Gate 2 approval: gate bound {bound_contract_digest!r}, live draft is {previous_digest!r}.",
+            )
+        )
     bound_content_digests = binding.get("content_digests")
-    if isinstance(bound_content_digests, dict) and bound_content_digests:
-        cur_digests = current_doc.get("content_digests")
-        if cur_digests != bound_content_digests:
-            violations.append(
-                _violation(
-                    "STALE_GATE_DIGEST",
-                    "gate_decision.binding.content_digests",
-                    "External content_digests in contract.json changed after Gate 2 approval.",
-                )
+    cur_digests = current_doc.get("content_digests")
+    if not isinstance(bound_content_digests, dict) or not bound_content_digests:
+        violations.append(
+            _violation(
+                "MISSING_GATE_DIGEST_BINDING",
+                "gate_decision.binding.content_digests",
+                f"Gate 2 record {gate_id!r} must bind the exact reviewed external content_digests before freezing.",
             )
+        )
+    elif cur_digests != bound_content_digests:
+        violations.append(
+            _violation(
+                "STALE_GATE_DIGEST",
+                "gate_decision.binding.content_digests",
+                "External content_digests in contract.json changed after Gate 2 approval.",
+            )
+        )
 
     # Check prototype applicability & path match
     cur_proto = current_doc.get("prototype") if isinstance(current_doc.get("prototype"), Mapping) else {}
@@ -1913,27 +1927,34 @@ def _verify_freeze_gate2_binding(
             )
         ]
 
-    # When Core supplies cryptographic verification (or external trust anchor is provided), re-verify sshsig!
-    if verify_gate_attestation_fn is not None:
-        try:
-            verify_gate_attestation_fn(
-                att_rel.strip(),
-                run_id=run_id,
-                gate_id=gate_id,
-                step_id=att_step_id,
-                choice=expected_choice,
-                expected_prompt_digest=verified_gate.get("prompt_digest"),
-                expected_binding=binding,
-                expected_binding_digest=expected_binding_digest,
+    # Cryptographic Gate 2 signature verification via Core is mandatory (never skippable)
+    if verify_gate_attestation_fn is None:
+        return [
+            _violation(
+                "CORE_FREEZE_REQUIRED",
+                "lifecycle_state",
+                "Contract freeze (lifecycle_state='APPROVED') requires cryptographic Gate 2 verification through the pinned Core CLI (`sdd core update --kind contract ... --gate-id <gate2_id>`); standalone script freeze is disabled.",
             )
-        except Exception as exc:
-            return [
-                _violation(
-                    "UNVERIFIED_GATE_PROVENANCE",
-                    att_rel,
-                    f"Cryptographic Gate 2 signature verification failed: {exc}",
-                )
-            ]
+        ]
+    try:
+        verify_gate_attestation_fn(
+            att_rel.strip(),
+            run_id=run_id,
+            gate_id=gate_id,
+            step_id=att_step_id,
+            choice=expected_choice,
+            expected_prompt_digest=verified_gate.get("prompt_digest"),
+            expected_binding=binding,
+            expected_binding_digest=expected_binding_digest,
+        )
+    except Exception as exc:
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Cryptographic Gate 2 signature verification failed: {exc}",
+            )
+        ]
 
     return []
 
@@ -2502,6 +2523,18 @@ def prepare_controlled_update(
         and isinstance(patch, Mapping)
         and patch.get("lifecycle_state") == "APPROVED"
     )
+    if is_freeze_transition and verify_gate_attestation_fn is None:
+        return {
+            "valid": False,
+            "path": norm,
+            "violations": [
+                _violation(
+                    "CORE_FREEZE_REQUIRED",
+                    "lifecycle_state",
+                    "Contract freeze (lifecycle_state='APPROVED') requires cryptographic Gate 2 verification through the pinned Core CLI (`sdd core update --kind contract ... --gate-id <gate2_id>`); standalone script freeze is disabled.",
+                )
+            ],
+        }
 
     roles_raw = cc.load_roles_raw(project_root) or {}
     effective_mode = mode
@@ -3084,10 +3117,13 @@ def standalone_update_artifact(
     run_id: str | None = None,
     request_id: str | None = None,
     authorization_path: str | None = None,
-    gate_id: str | None = None,
-    verify_gate_attestation_fn=None,
 ) -> dict[str, Any]:
-    """Perform a locked, validated, atomic field-level update in standalone script mode."""
+    """Perform a locked, validated, atomic field-level update in standalone script mode.
+
+    Freezing ``contract.json`` to ``APPROVED`` is intentionally disabled in standalone
+    mode so cryptographic OpenSSH Gate 2 verification runs strictly through pinned Core
+    (``sdd core update``).
+    """
     try:
         norm = validate_rel_path(rel_path)
     except DataContractError as exc:
@@ -3123,8 +3159,8 @@ def standalone_update_artifact(
                 run_id=run_id,
                 request_id=request_id,
                 authorization_path=authorization_path,
-                gate_id=gate_id,
-                verify_gate_attestation_fn=verify_gate_attestation_fn,
+                gate_id=None,
+                verify_gate_attestation_fn=None,
             )
             if not prepared["valid"]:
                 return prepared

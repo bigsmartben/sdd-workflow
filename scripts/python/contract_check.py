@@ -7193,10 +7193,16 @@ def validate_contract_check(
             if isinstance(contract_doc, dict) and isinstance(contract_doc.get("content_digests"), dict)
             else {}
         )
+        contract_rev = (
+            str(contract_doc.get("revision") or "")
+            if isinstance(contract_doc, dict)
+            else ""
+        )
         return _result(
             [],
             outcome="VALID",
             contract_path=contract_path,
+            contract_revision=contract_rev,
             contract_digest=contract_digest,
             content_digests=ext_digests,
             confirmed_requirements_gate_id=confirmed_gate_id,
@@ -7518,7 +7524,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_read.add_argument("--no-deps", action="store_true", help="Omit dependency summaries for tasks")
     p_read.add_argument("--no-summary", action="store_true", help="Omit summary section for contract")
 
-    p_update = subparsers.add_parser("update-artifact", help="Apply a locked, validated, field-level atomic update to a versioned JSON contract.")
+    p_update = subparsers.add_parser(
+        "update-artifact",
+        help="Apply a locked, validated, field-level atomic update to a versioned JSON contract (APPROVED contract freezes require pinned Core `sdd core update --gate-id`).",
+    )
     add_common(p_update)
     p_update.add_argument("--kind", required=True, choices=["tasks", "uat", "contract"])
     p_update.add_argument("--path", required=True, help="Project-relative JSON artifact path")
@@ -7534,7 +7543,6 @@ def _build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("--run-id", help="Active workflow run ID for request verification")
     p_update.add_argument("--request-id", help="Active pending request ID")
     p_update.add_argument("--authorization", help="Project-relative DEC JSON path")
-    p_update.add_argument("--gate-id", help="Verified signed Gate 2 gate_id authorizing APPROVED contract freeze")
 
     return parser
 
@@ -7744,7 +7752,6 @@ def main(argv: list[str] | None = None) -> int:
                 run_id=args.run_id,
                 request_id=args.request_id,
                 authorization_path=args.authorization,
-                gate_id=args.gate_id,
             )
         else:  # pragma: no cover
             raise ContractIOError(f"Unsupported command: {args.command}")
