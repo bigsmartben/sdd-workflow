@@ -183,6 +183,9 @@ run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
 - `NEEDS_CLARIFICATION`: critical environment, version, expectation, or
   contract identification is required before classification.
 - `BLOCKED`: input is empty/unusable or templates/tools cannot execute safely.
+- **Human-facing `summary`**: list reproduced symptoms, root-cause impact,
+  proposed `F-###` fix scope/exclusions, and risks concisely for human triage
+  without requiring raw `bug-package.json` reading (available on demand).
 
 ## Guardrails
 

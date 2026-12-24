@@ -17,6 +17,11 @@
 
 ## Requirement Summary & Delivery Obligations *(mandatory)*
 
+<!-- Requirement Summary is the human-facing requirement contract presented during
+     Requirement Confirmation. The Obligation table and remaining sections below
+     serve as internal Agent/program contracts (available on demand; not mandatory
+     human reading when prototype.html or a decision summary is reviewed). -->
+
 - **Background**: [Business or system context prompting this requirement]
 - **Goal**: [Primary desired outcome in user or system terms]
 - **Current Problem**: [Observed gap, pain point, or baseline limitation]
@@ -39,6 +44,9 @@
 - **Dual Baselines / Reproduction / Isolation**: [Applicable `BEHAVIOR_BASELINE`/`REFACTOR_TARGET_CHECK`, `F-###` repro baseline, `tests/explore/<EXP-###>-<slug>/` isolation, or `None`]
 
 ## Human Approval & Authorization References
+
+<!-- REVIEW_APPROVAL (freeze only) and DELIVERY_AUTHORIZATION (autonomous delivery)
+     are strictly separate DEC-### records from independent human gate choices. -->
 
 - **`REVIEW_APPROVAL`**: [DEC-### path and digest binding, or `PENDING`]
 - **`GOVERNANCE_DECISION`**: [DEC-### path if upper-tier governance/architecture changes apply, or `NOT_REQUIRED`]

@@ -30,11 +30,12 @@ def _state_file(project_dir: Path, run_id: str) -> Path:
 class FakeHarness:
     """Executes step requests and gate decisions through the public CLI."""
 
-    def __init__(self, project_dir: Path, verdict: str = "approve"):
+    def __init__(self, project_dir: Path, verdict: str = "authorize-delivery"):
         self.project_dir = project_dir
         self.verdict = verdict
         self.executed: list[str] = []
         self._exit_fx: dict | None = None
+        self._last_gate: dict | None = None
 
     def _deliver_exit_fx(self) -> dict:
         if self._exit_fx is None:
@@ -78,6 +79,16 @@ class FakeHarness:
         if status == "completed":
             if step_base in exit_steps:
                 exit_fx = self._deliver_exit_fx()
+                if step_base == "record-authorization" and self._last_gate is not None:
+                    from tests.workflows._exit_fixtures import bind_decision_to_gate
+
+                    bind_decision_to_gate(
+                        self.project_dir,
+                        exit_fx["authorization_path"],
+                        self._last_gate,
+                        self.verdict,
+                        run_id=payload["run_id"],
+                    )
                 result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
@@ -129,21 +140,29 @@ class FakeHarness:
         return _json(result)
 
     def drive(self, payload: dict) -> dict:
-        while payload["status"] == "paused":
-            if "request" in payload:
-                payload = self.complete(payload)
-            else:
-                gate = payload["gate"]
-                assert gate["step_id"].endswith("authorize-delivery")
-                result = _invoke(
-                    self.project_dir,
-                    [
+        from unittest.mock import patch
+        from specify_cli.workflows.step.gate import attestation as att_mod
+        from tests.workflows._exit_fixtures import get_test_gate_authority
+
+        authority = get_test_gate_authority()
+        with patch.object(att_mod, "default_gate_trust_anchor", return_value=authority.trust_anchor):
+            while payload["status"] == "paused":
+                if "request" in payload:
+                    payload = self.complete(payload)
+                else:
+                    gate = payload["gate"]
+                    assert gate["step_id"].endswith("authorize-delivery")
+                    self._last_gate = gate
+                    cmd = [
                         "workflow", "resume", payload["run_id"],
                         "--gate-response", f"{gate['gate_id']}={self.verdict}",
-                        "--json",
-                    ],
-                )
-                payload = _json(result)
+                    ]
+                    if gate.get("require_provenance"):
+                        att = authority.attest(self.project_dir, payload["run_id"], gate, self.verdict)
+                        cmd.extend(["--gate-source", att["attestation_path"]])
+                    cmd.append("--json")
+                    result = _invoke(self.project_dir, cmd)
+                    payload = _json(result)
         return payload
 
 

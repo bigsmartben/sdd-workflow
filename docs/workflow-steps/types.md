@@ -9,7 +9,7 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 | --- | --- | --- |
 | `command` | `command`, `input`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request a logical operation from the Harness |
 | `prompt` | `prompt`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request free-form work from the Harness |
-| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `on_reject` | Wait for an operator's decision |
+| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `strict_choice`, `require_provenance`, `binding`, `on_reject` | Wait for an operator's decision |
 | `validate` | `check`, `inputs` | Run an allowlisted read-only deterministic contract check |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
 | `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
@@ -74,15 +74,35 @@ asks for a free-text response, with a named rejection in `options`. Such a gate
 reports `allow_text: true` and records the non-empty single-line response in `output.choice`.
 The default `on_reject: abort` stops the run. `skip` proceeds and
 `retry` pauses again; a retry consumes a bound rejection by resetting that
-input to `""`. If it has an enum, include `""`. The canonical `review-spec`
-gate aborts on rejection. Verdict-bound gates cannot run inside fan-out.
+input to `""`. If it has an enum, include `""`. Verdict-bound gates cannot run inside fan-out.
 
 Use `record_decisions: true` for a gate that can ask distinct questions in a
 loop. It returns a `gate_id` for the pending occurrence. Submit only its
 answer with `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json`.
 A stale ID or invalid answer leaves the checkpoint untouched. The gate
-keeps accepted choices in `output.decisions` with their question and ID.
-These gates cannot use `verdict_input` or execute inside fan-out.
+keeps accepted choices in `output.decisions` (and latest choice in
+`output.last_decision`). These gates cannot use `verdict_input` or execute
+inside fan-out.
+
+For mandatory human confirmation or authorization gates, add:
+
+- `strict_choice: true` (incompatible with `allow_text: true`): requires an
+  exact, case-sensitive match against `options` (rejecting natural language,
+  empty replies, numeric indices, and multi-value strings in both CLI and
+  interactive terminal prompts).
+- `require_provenance: true` (requires `record_decisions: true`): always pauses
+  rather than reading raw TTY/PTY stdin, and requires `--gate-source
+  <attestation.json>` pointing to a canonical project-relative
+  `sdd_gate_attestation` JSON envelope signed via OpenSSH `sshsig` (namespace
+  `sdd-workflow-gate-v1`) and verified against the external OS-home
+  `gate-allowed-signers` trust anchor outside the project root. Self-asserted
+  inline tokens, unsigned workspace JSON files, untrusted keys, and raw TTY
+  input are rejected without mutating `state.json`.
+- `binding`: optional structured mapping persisted with the gate alongside
+  `binding_digest` (`sha256:...`) and folded into `prompt_digest` (`sha256:...`),
+  cryptographically signed in the attestation payload and cross-checked by
+  downstream `validate` steps against recorded `DEC-###` decisions.
+  At most one `--gate-response` is accepted per `workflow resume` call.
 
 ## Validate step
 

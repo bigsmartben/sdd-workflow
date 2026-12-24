@@ -25,8 +25,17 @@ can register step types or expression functions.
   instructions (including `next_role` / `target_role`) disguised as domain
   results. With `require_evidence` enabled, `evidence_optional_for` can allow
   selected declared outcomes to settle without an artifact. `gate` prompts only
-  in interactive mode or reads a declared verdict input (zero `gate` steps are
-  permitted inside Stages 05–07 of `workflows/sdd/workflow.yml`); `validate`
+  in interactive mode or reads a declared verdict input / `--gate-response`
+  (zero `gate` steps are permitted inside Stages 05–07 of
+  `workflows/sdd/workflow.yml`); mandatory gates can declare
+  `strict_choice: true` (exact case-sensitive option matching only, incompatible
+  with `allow_text: true`), `require_provenance: true` (always pausing rather
+  than accepting raw TTY/PTY stdin, requiring a cryptographically signed
+  `sdd_gate_attestation` JSON file via `--gate-source` verified via OpenSSH
+  `ssh-keygen -Y verify` in namespace `sdd-workflow-gate-v1` against the
+  external OS-home `gate-allowed-signers` trust anchor outside `project_root`,
+  and persisting `prompt_digest`, `binding`, `binding_digest`, and `provenance`
+  in `state.json`), and at most one `--gate-response` per `resume`. `validate`
   executes a fixed allowlist of read-only deterministic checks reusing the
   packaged `contract_check.py` (including `verify_authorization`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,

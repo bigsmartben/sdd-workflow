@@ -723,3 +723,451 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
     assert [v["path"] for v in bug_bad.output["violations"] if v["code"] == "INVALID_BEFORE_AFTER_EVIDENCE"] == [
         "completed_tasks.T002",
     ]
+
+
+def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_binding(tmp_path: Path) -> None:
+    """Issue #87: REVIEW_APPROVAL and DELIVERY_AUTHORIZATION must come from distinct persisted Engine gates."""
+    from specify_cli.workflows.step.gate import compute_gate_prompt_digest
+    from tests.workflows._exit_fixtures import stage_deliver_exit, stage_human_decision
+
+    fx = stage_deliver_exit(tmp_path)
+    run_id = "run-issue87-bind"
+    run_dir = tmp_path / ".sdd" / "workflows" / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    g_review_id = "gate-rev-001"
+    g_auth_id = "gate-auth-002"
+    rev_digest = compute_gate_prompt_digest(
+        step_id="review-prototype",
+        message="Confirm prototype",
+        options=["confirm-prototype", "revise-prototype", "pause"],
+    )
+    auth_digest = compute_gate_prompt_digest(
+        step_id="authorize-post-freeze-delivery",
+        message="Authorize delivery",
+        options=["authorize-delivery", "select-partial-scope", "defer-delivery", "reject"],
+    )
+
+    rev_att_sha = "sha256:" + "1" * 64
+    auth_att_sha = "sha256:" + "2" * 64
+    rev_record = {
+        "gate_id": g_review_id,
+        "choice": "confirm-prototype",
+        "question": "Confirm prototype",
+        "prompt_digest": rev_digest,
+        "provenance": {
+            "channel": "native_select",
+            "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
+            "prompt_digest": rev_digest,
+            "harness": "codex",
+            "gate_id": g_review_id,
+            "interaction_id": "turn-rev",
+            "reference": f"sshsig:{g_review_id}:.sdd/attestations/rev.json",
+        },
+    }
+    auth_record = {
+        "gate_id": g_auth_id,
+        "choice": "authorize-delivery",
+        "question": "Authorize delivery",
+        "prompt_digest": auth_digest,
+        "provenance": {
+            "channel": "native_select",
+            "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
+            "prompt_digest": auth_digest,
+            "harness": "codex",
+            "gate_id": g_auth_id,
+            "interaction_id": "turn-auth",
+            "reference": f"sshsig:{g_auth_id}:.sdd/attestations/auth.json",
+        },
+    }
+    (run_dir / "state.json").write_text(
+        json.dumps({
+            "run_id": run_id,
+            "workflow_id": "sdd",
+            "checkpoint_schema": 3,
+            "status": "running",
+            "step_results": {
+                "review-prototype": {"type": "gate", "status": "completed", "output": {"choice": "confirm-prototype", "last_decision": rev_record, "decisions": [rev_record]}},
+                "authorize-post-freeze-delivery": {"type": "gate", "status": "completed", "output": {"choice": "authorize-delivery", "last_decision": auth_record, "decisions": [auth_record]}},
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    target_files = [
+        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/prototype.html",
+        "specs/001-wrong-char-retry/v1/uat.md",
+    ]
+    rev_dec = stage_human_decision(
+        tmp_path,
+        decision_id="DEC-871",
+        decision_kind="REVIEW_APPROVAL",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001", "FR-002"],
+        rel_path="decisions/DEC-871-review.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": rev_record["provenance"]["reference"],
+            "gate_id": g_review_id,
+            "choice": "confirm-prototype",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
+            "harness": "codex",
+            "prompt_digest": rev_digest,
+        },
+    )
+    # 1. Negative: DELIVERY_AUTHORIZATION sharing the same gate_id as REVIEW_APPROVAL -> COMBINED_DECISION_FORBIDDEN
+    combined_dec = stage_human_decision(
+        tmp_path,
+        decision_id="DEC-872",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001"],
+        prerequisites=["DEC-871"],
+        rel_path="decisions/DEC-872-combined.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": rev_record["provenance"]["reference"],
+            "gate_id": g_review_id,
+            "choice": "confirm-prototype",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
+            "harness": "codex",
+            "prompt_digest": rev_digest,
+        },
+    )
+    step = ValidateStep()
+    ctx = StepContext(project_root=str(tmp_path), run_id=run_id)
+    combined_res = step.execute(
+        {
+            "id": "v-combined",
+            "type": "validate",
+            "check": "verify_authorization",
+            "inputs": {
+                "required_kind": "DELIVERY_AUTHORIZATION",
+                "contract_path": fx["contract_path"],
+                "review_approval_path": rev_dec,
+                "authorization_path": combined_dec,
+                "gate_decision": json.dumps(auth_record),
+                "expected_choices": '["authorize-delivery"]',
+                "require_gate_binding": True,
+                "require_gate_provenance": True,
+            },
+        },
+        ctx,
+    )
+    assert combined_res.status is StepStatus.FAILED
+    assert combined_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION", combined_res.output
+    assert "COMBINED_DECISION_FORBIDDEN" in {v["code"] for v in combined_res.output["data"]["violations"]}
+
+    # 2. Negative: Forged gate_id not present in Engine state.json -> GATE_RECORD_NOT_FOUND
+    forged_record = dict(auth_record, gate_id="gate-forged-999")
+    forged_dec = stage_human_decision(
+        tmp_path,
+        decision_id="DEC-873",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001"],
+        prerequisites=["DEC-871"],
+        rel_path="decisions/DEC-873-forged.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": "sshsig:gate-forged-999:.sdd/attestations/forged.json",
+            "gate_id": "gate-forged-999",
+            "choice": "authorize-delivery",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
+            "harness": "codex",
+            "prompt_digest": auth_digest,
+        },
+    )
+    forged_res = step.execute(
+        {
+            "id": "v-forged",
+            "type": "validate",
+            "check": "verify_authorization",
+            "inputs": {
+                "required_kind": "DELIVERY_AUTHORIZATION",
+                "contract_path": fx["contract_path"],
+                "review_approval_path": rev_dec,
+                "authorization_path": forged_dec,
+                "gate_decision": json.dumps(forged_record),
+                "expected_choices": '["authorize-delivery"]',
+                "require_gate_binding": True,
+                "require_gate_provenance": True,
+            },
+        },
+        ctx,
+    )
+    assert forged_res.status is StepStatus.FAILED
+    assert forged_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION"
+    assert "GATE_RECORD_NOT_FOUND" in {v["code"] for v in forged_res.output["data"]["violations"]}
+
+    # 3. Negative: Partial authorization claiming ALL or exceeding REVIEW_APPROVAL scope fails
+    bad_partial_dec = stage_human_decision(
+        tmp_path,
+        decision_id="DEC-874",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        verdict="PARTIAL_APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["ALL"],
+        excluded=["FR-002"],
+        prerequisites=["DEC-871"],
+        rel_path="decisions/DEC-874-partial-all.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": auth_record["provenance"]["reference"],
+            "gate_id": g_auth_id,
+            "choice": "authorize-delivery",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
+            "harness": "codex",
+            "prompt_digest": auth_digest,
+        },
+    )
+    bad_partial_res = step.execute(
+        {
+            "id": "v-partial-all",
+            "type": "validate",
+            "check": "verify_authorization",
+            "inputs": {
+                "required_kind": "DELIVERY_AUTHORIZATION",
+                "contract_path": fx["contract_path"],
+                "review_approval_path": rev_dec,
+                "authorization_path": bad_partial_dec,
+                "gate_decision": json.dumps(auth_record),
+                "expected_choices": '["authorize-delivery"]',
+                "require_gate_binding": True,
+                "require_gate_provenance": True,
+            },
+        },
+        ctx,
+    )
+    assert bad_partial_res.status is StepStatus.FAILED
+    assert bad_partial_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION"
+
+    # 4. Positive: Distinct persisted Engine gates for REVIEW_APPROVAL and DELIVERY_AUTHORIZATION pass
+    valid_dec = stage_human_decision(
+        tmp_path,
+        decision_id="DEC-875",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        verdict="PARTIAL_APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001"],
+        excluded=["FR-002"],
+        prerequisites=["DEC-871"],
+        rel_path="decisions/DEC-875-valid.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": auth_record["provenance"]["reference"],
+            "gate_id": g_auth_id,
+            "choice": "authorize-delivery",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
+            "harness": "codex",
+            "prompt_digest": auth_digest,
+        },
+    )
+    ok_res = step.execute(
+        {
+            "id": "v-valid",
+            "type": "validate",
+            "check": "verify_authorization",
+            "inputs": {
+                "required_kind": "DELIVERY_AUTHORIZATION",
+                "contract_path": fx["contract_path"],
+                "review_approval_path": rev_dec,
+                "authorization_path": valid_dec,
+                "gate_decision": json.dumps(auth_record),
+                "expected_choices": '["authorize-delivery"]',
+                "require_gate_binding": True,
+                "require_gate_provenance": True,
+                "expected_scope": '["FR-001"]',
+                "expected_excluded": '["FR-002"]',
+            },
+        },
+        ctx,
+    )
+    assert ok_res.status is StepStatus.COMPLETED
+    assert ok_res.output["data"]["outcome"] == "AUTHORIZED", ok_res.output
+
+
+def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusions(tmp_path: Path) -> None:
+    """Issue #87: validate_contract blocks unconfirmed requirements and excluded scope creep."""
+    from specify_cli.workflows.step.gate import compute_gate_prompt_digest
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    fx = stage_deliver_exit(tmp_path)
+    run_id = "run-issue87-contract"
+    run_dir = tmp_path / ".sdd" / "workflows" / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    req_gate_id = "gate-req-001"
+    req_digest = compute_gate_prompt_digest(
+        step_id="confirm-requirements",
+        message="Confirm requirements",
+        options=["confirm-requirements", "revise-requirements", "pause"],
+    )
+    req_att_sha = "sha256:" + "3" * 64
+    req_record = {
+        "gate_id": req_gate_id,
+        "choice": "confirm-requirements",
+        "question": "Confirm requirements",
+        "prompt_digest": req_digest,
+        "binding": {"stage": "requirement_confirmation", "scope_excluded": ["FR-999"]},
+        "provenance": {
+            "channel": "native_select",
+            "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": req_att_sha,
+            "prompt_digest": req_digest,
+            "harness": "codex",
+            "gate_id": req_gate_id,
+            "interaction_id": "turn-req",
+            "reference": f"sshsig:{req_gate_id}:.sdd/attestations/req.json",
+        },
+    }
+    excl_gate_id = "gate-req-excl"
+    excl_record = {
+        **req_record,
+        "gate_id": excl_gate_id,
+        "binding": {"stage": "requirement_confirmation", "scope_excluded": ["FR-001"]},
+        "provenance": {
+            **req_record["provenance"],
+            "gate_id": excl_gate_id,
+            "reference": f"sshsig:{excl_gate_id}:.sdd/attestations/req-excl.json",
+        },
+    }
+    (run_dir / "state.json").write_text(
+        json.dumps({
+            "run_id": run_id,
+            "workflow_id": "sdd",
+            "checkpoint_schema": 3,
+            "status": "running",
+            "step_results": {
+                "confirm-requirements": {"type": "gate", "status": "completed", "output": {"choice": "confirm-requirements", "last_decision": req_record, "decisions": [req_record, excl_record]}},
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    step = ValidateStep()
+    ctx = StepContext(project_root=str(tmp_path), run_id=run_id)
+
+    # 1. Missing confirmed requirements gate fails when required
+    missing = step.execute(
+        {
+            "id": "vc-missing",
+            "type": "validate",
+            "check": "validate_contract",
+            "inputs": {
+                "contract_path": fx["contract_path"],
+                "require_confirmed_requirements": True,
+            },
+        },
+        ctx,
+    )
+    assert missing.status is StepStatus.FAILED
+
+    # 2. Stale prompt_digest fails
+    stale_rec = dict(req_record, prompt_digest="sha256:" + "1" * 64)
+    stale = step.execute(
+        {
+            "id": "vc-stale",
+            "type": "validate",
+            "check": "validate_contract",
+            "inputs": {
+                "contract_path": fx["contract_path"],
+                "require_confirmed_requirements": True,
+                "confirmed_requirements_gate": json.dumps(stale_rec),
+            },
+        },
+        ctx,
+    )
+    assert stale.status is StepStatus.FAILED
+    assert "STALE_GATE_DIGEST" in {v["code"] for v in stale.output["violations"]}
+
+    # 3. Excluded item from confirmed requirements appearing in contract scope fails with EXCLUDED_SCOPE_VIOLATION
+    excluded_hit = step.execute(
+        {
+            "id": "vc-excl",
+            "type": "validate",
+            "check": "validate_contract",
+            "inputs": {
+                "contract_path": fx["contract_path"],
+                "strict": True,
+                "require_confirmed_requirements": True,
+                "confirmed_requirements_gate": json.dumps(excl_record),
+            },
+        },
+        ctx,
+    )
+    assert excluded_hit.status is StepStatus.FAILED
+    assert "EXCLUDED_SCOPE_VIOLATION" in {v["code"] for v in excluded_hit.output["violations"]}
+
+    # 4. Valid confirmed requirements gate passes and returns confirmed_requirements_gate_id
+    ok = step.execute(
+        {
+            "id": "vc-ok",
+            "type": "validate",
+            "check": "validate_contract",
+            "inputs": {
+                "contract_path": fx["contract_path"],
+                "require_confirmed_requirements": True,
+                "confirmed_requirements_gate": json.dumps(req_record),
+            },
+        },
+        ctx,
+    )
+    assert ok.status is StepStatus.COMPLETED, ok.error
+    assert ok.output["data"]["confirmed_requirements_gate_id"] == req_gate_id

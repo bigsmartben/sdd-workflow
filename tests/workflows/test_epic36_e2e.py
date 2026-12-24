@@ -19,6 +19,8 @@ from specify_cli.workflows.engine import RunState, WorkflowEngine
 from specify_cli.workflows.handoff import HandoffError, build_outcome
 from specify_cli.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import (
+    bind_decision_to_gate,
+    get_test_gate_authority,
     stage_accept_exit,
     stage_deliver_exit,
     stage_human_decision,
@@ -103,10 +105,16 @@ def _write_evd(
 class _E2ERunner:
     def __init__(self, root: Path, goal: str) -> None:
         self.root = root
-        self.engine = WorkflowEngine(root, allow_gate_prompt=False)
+        self.authority = get_test_gate_authority()
+        self.engine = WorkflowEngine(
+            root,
+            allow_gate_prompt=False,
+            gate_trust_anchor=self.authority.trust_anchor,
+        )
         definition = self.engine.load_workflow("sdd")
         self.state = self.engine.execute(definition, {"goal": goal})
         self.run_id = self.state.run_id
+        self.last_gate: dict | None = None
 
     def next(self) -> dict:
         return next_action(RunState.load(self.run_id, self.root))
@@ -155,9 +163,16 @@ class _E2ERunner:
     def gate(self, choice: str) -> dict:
         action = self.next()
         assert action["type"] == "gate", action
+        gate = action["gate"]
+        self.last_gate = gate
+        source = (
+            self.authority.attest(self.root, self.run_id, gate, choice)["attestation_path"]
+            if gate.get("require_provenance")
+            else None
+        )
         self.engine.resume(
             self.run_id,
-            gate_response=GateResponse(action["gate"]["gate_id"], choice),
+            gate_response=GateResponse(gate["gate_id"], choice, source=source),
         )
         return self.next()
 
@@ -236,14 +251,15 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])
     assert explore.reply("archive-experiment", result={"outcome": "FEASIBLE"})["type"] == "done"
 
-    # 2. SPECIFY
+    # 2. SPECIFY (spec-only: Requirement Confirmation -> Spec/Prototype Review -> Freeze; zero delivery auth or tasks)
     specify = _E2ERunner(proj, "Wrong-char retry contract v1")
-    specify.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature"})
-    specify.reply("specify", result={"outcome": "DRAFT_READY"})
+    specify.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature", "requires_engineering": False})
+    specify.gate("confirm-requirements")
+    specify.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
     specify.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     specify.reply("qa-spec-review", result={"outcome": "PASS"})
     specify.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
-    specify.gate("approve")
+    specify.gate("confirm-prototype")
     assert specify.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})["type"] == "done"
     assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implement" not in specify.dispatched_roles()
 
@@ -252,7 +268,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     deliv_tasks = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.md", checked=False)
     deliver = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/spec.md")
     deliver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
-    deliver.gate("approve")
+    deliver.gate("authorize-delivery")
+    assert deliver.last_gate is not None
+    bind_decision_to_gate(proj, deliver_exit["authorization_path"], deliver.last_gate, "authorize-delivery", run_id=deliver.run_id)
     deliver.reply("record-authorization", result=deliver_exit["auth"])
     deliver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     deliver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": deliv_tasks, "work_kind": "DELIVER"})
@@ -448,9 +466,22 @@ def test_e2e_03_interruption_and_cross_session_recovery(tmp_path: Path) -> None:
         )
     assert (proj / ".sdd/workflows/runs" / run_id / "state.json").read_bytes() == before
 
-    engine3 = WorkflowEngine(proj, allow_gate_prompt=False)
+    authority = get_test_gate_authority()
+    engine3 = WorkflowEngine(
+        proj,
+        allow_gate_prompt=False,
+        gate_trust_anchor=authority.trust_anchor,
+    )
     assert engine3.resume(run_id).status is RunStatus.PAUSED
-    after_gate = engine3.resume(run_id, gate_response=GateResponse(gate_action["gate"]["gate_id"], "approve"))
+    att = authority.attest(proj, run_id, gate_action["gate"], "authorize-delivery")
+    after_gate = engine3.resume(
+        run_id,
+        gate_response=GateResponse(
+            gate_action["gate"]["gate_id"],
+            "authorize-delivery",
+            source=att["attestation_path"],
+        ),
+    )
     assert after_gate.status is RunStatus.PAUSED
     assert next_action(RunState.load(run_id, proj))["request"]["step_id"].split(":")[-1] == "record-authorization"
 
@@ -516,7 +547,9 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     dlv_fx = stage_deliver_exit(proj, state_name="neg-dlv-state.json")
     dlv = _E2ERunner(proj, "Conflicting contract spec")
     dlv.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
-    dlv.gate("approve")
+    dlv.gate("authorize-delivery")
+    assert dlv.last_gate is not None
+    bind_decision_to_gate(proj, dlv_fx["authorization_path"], dlv.last_gate, "authorize-delivery", run_id=dlv.run_id)
     dlv.reply("record-authorization", result=dlv_fx["auth"])
     # CONTRACT_CONFLICT exits engineering loop cleanly to outside upstream-reentry-gate!
     conflict = dlv.reply("inventory-gaps", result={"outcome": "CONTRACT_CONFLICT"})
@@ -551,7 +584,9 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.md", checked=False)
     e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/spec.md")
     e2e.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
-    e2e.gate("approve")
+    e2e.gate("authorize-delivery")
+    assert e2e.last_gate is not None
+    bind_decision_to_gate(proj, dlv_fx["authorization_path"], e2e.last_gate, "authorize-delivery", run_id=e2e.run_id)
     e2e.reply("record-authorization", result=dlv_fx["auth"])
     e2e.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})

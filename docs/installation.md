@@ -35,7 +35,8 @@ Open the target project in your Harness and invoke `sdd-init`. It:
    target Harness directly from `.sdd/contracts/roles.json`, retires unmodified
    legacy vertical Skill copies (including `sdd-tasks`), preserves custom user
    Skills/Roles/YAML, and verifies discovery and handoff (including real
-   `role`, `mode`, and `role_evidence` reporting).
+   `role`, `mode`, `role_evidence`, and strict-choice `--gate-source`
+   provenance reporting).
 
 The project stores its pin and engine invocation (`uvx --from <pinned-source> sdd`)
 in `.sdd/core.json`. Project scripts run Python 3.11+ via `uv run --no-project`,
@@ -48,7 +49,7 @@ without modifying the host project's Python environment.
 | Codex CLI | `.codex/agents/<role>.toml` | TOML Role definitions with optional model/reasoning settings |
 | AGY | `.agents/agents/<role>.md` | Markdown Role definitions; never fabricates unsupported reasoning-effort fields |
 | CodeBuddy | `.codebuddy/agents/<role>.md` | Markdown Role definitions with tool/permission boundaries |
-| GitHub Copilot CLI | `.github/agents/<role>.md` | Markdown Role definitions with `infer: true` and repository instruction inheritance |
+| GitHub Copilot CLI | `.github/agents/<role>.md` | Markdown Role definitions with `include-custom-instructions: true`, `user-invocable: true`, and `reasoning-effort` |
 
 Run `sdd-init` separately for each Harness used on the repository. Re-running
 `sdd-init` is idempotent and produces zero duplicate registrations. See

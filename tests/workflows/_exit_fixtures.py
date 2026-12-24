@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import atexit
+from copy import deepcopy
+from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import json
-import shutil
-from copy import deepcopy
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from typing import Any
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
@@ -224,6 +231,233 @@ def _sha256_path(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@dataclass(frozen=True)
+class GateTestAuthority:
+    """Real OpenSSH Ed25519 keypair + external allowed_signers trust anchor for tests."""
+
+    root: Path
+    signer: str
+    private_key: Path
+    public_key: Path
+    trust_anchor: Path
+
+    def attest(
+        self,
+        project: Path,
+        run_id: str,
+        gate: dict[str, Any],
+        choice: str,
+        *,
+        rel_path: str | None = None,
+        channel: str = "native_select",
+        harness: str = "test-harness",
+        interaction_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Sign a real OpenSSH sshsig ``sdd_gate_attestation`` JSON file for *gate*."""
+        from specify_cli.workflows.step.gate import create_gate_attestation
+
+        gid = gate["gate_id"]
+        out_rel = rel_path or f".sdd/attestations/gate-{gid}.json"
+        return create_gate_attestation(
+            project_root=project,
+            run_id=run_id,
+            gate_id=gid,
+            choice=choice,
+            signer=self.signer,
+            key_path=self.private_key,
+            output_rel_path=out_rel,
+            channel=channel,
+            harness=harness,
+            interaction_id=interaction_id or f"int-{gid[:8]}",
+            trust_anchor=self.trust_anchor,
+        )
+
+
+def create_gate_test_authority(
+    directory: Path,
+    *,
+    signer: str = "human-reviewer@example.test",
+) -> GateTestAuthority:
+    """Generate a real Ed25519 keypair and mode-0600 allowed_signers file in *directory*."""
+    directory.mkdir(parents=True, exist_ok=True)
+    private_key = directory / "id_ed25519"
+    public_key = directory / "id_ed25519.pub"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(private_key)],
+        check=True,
+        capture_output=True,
+    )
+    pub_text = public_key.read_text(encoding="utf-8").strip()
+    trust_anchor = directory / "gate-allowed-signers"
+    trust_anchor.write_text(f"{signer} {pub_text}\n", encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(private_key, 0o600)
+        os.chmod(trust_anchor, 0o600)
+    return GateTestAuthority(
+        root=directory,
+        signer=signer,
+        private_key=private_key,
+        public_key=public_key,
+        trust_anchor=trust_anchor,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_test_gate_authority() -> GateTestAuthority:
+    """Session-cached external Ed25519 test authority kept outside any pytest project root."""
+    temp_root = Path(tempfile.mkdtemp(prefix="sdd-test-gate-authority-"))
+    atexit.register(shutil.rmtree, temp_root, ignore_errors=True)
+    return create_gate_test_authority(temp_root)
+
+
+def sign_gate_attestation(
+    project: Path,
+    run_id: str,
+    gate: dict[str, Any],
+    choice: str,
+    *,
+    authority: GateTestAuthority | None = None,
+    rel_path: str | None = None,
+    client: str = "codex",
+    channel: str = "native_select",
+    interaction_id: str | None = None,
+) -> dict[str, Any]:
+    """Create a real signed ``sdd_gate_attestation`` JSON file for a paused gate."""
+    auth = authority or get_test_gate_authority()
+    return auth.attest(
+        project,
+        run_id,
+        gate,
+        choice,
+        rel_path=rel_path,
+        channel=channel,
+        harness=client,
+        interaction_id=interaction_id,
+    )
+
+
+def _find_persisted_gate_decision(project: Path, run_id: str, gate_id: str) -> dict[str, Any] | None:
+    state_path = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
+    if not state_path.is_file():
+        return None
+    data = json.loads(state_path.read_text(encoding="utf-8"))
+    for entry in (data.get("step_results") or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        output = entry.get("output") or {}
+        if not isinstance(output, dict):
+            continue
+        last_dec = output.get("last_decision")
+        if isinstance(last_dec, dict) and last_dec.get("gate_id") == gate_id:
+            return last_dec
+        for dec in output.get("decisions") or []:
+            if isinstance(dec, dict) and dec.get("gate_id") == gate_id:
+                return dec
+    return None
+
+
+def bind_decision_to_gate(
+    project: Path,
+    decision_rel_path: str,
+    gate: dict[str, Any],
+    choice: str,
+    *,
+    run_id: str | None = None,
+    attestation: dict[str, Any] | None = None,
+    client: str = "codex",
+    channel: str = "native_select",
+    interaction_id: str | None = None,
+    verdict: str | None = None,
+    included: list[str] | tuple[str, ...] | None = None,
+    excluded: list[str] | tuple[str, ...] | None = None,
+    prerequisites: list[str] | tuple[str, ...] | None = None,
+    decision_id: str | None = None,
+) -> str:
+    """Bind an on-disk DEC-### JSON record to a real persisted cryptographically attested gate."""
+    path = project / decision_rel_path
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    gid = gate["gate_id"]
+    persisted = _find_persisted_gate_decision(project, run_id, gid) if run_id else None
+    prov = (persisted or {}).get("provenance") if isinstance(persisted, dict) else None
+
+    if isinstance(prov, dict):
+        source: dict[str, Any] = {
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": prov["reference"],
+            "gate_id": gid,
+            "step_id": persisted.get("step_id") or gate.get("step_id", ""),
+            "choice": persisted.get("choice") or choice,
+            "selection_channel": prov["channel"],
+            "verification_method": prov["verification_method"],
+            "signer": prov["signer"],
+            "attestation_sha256": prov["attestation_sha256"],
+            "harness": prov["harness"],
+            "interaction_id": prov["interaction_id"],
+        }
+        prompt_digest = persisted.get("prompt_digest") or prov.get("prompt_digest") or gate.get("prompt_digest")
+        if prompt_digest:
+            source["prompt_digest"] = prompt_digest
+        binding_digest = persisted.get("binding_digest") or prov.get("binding_digest") or gate.get("binding_digest")
+        if binding_digest:
+            source["binding_digest"] = binding_digest
+    elif isinstance(attestation, dict):
+        att_path = attestation["attestation_path"]
+        source = {
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": f"sshsig:{gid}:{att_path}",
+            "gate_id": gid,
+            "step_id": attestation.get("step_id") or gate.get("step_id", ""),
+            "choice": attestation.get("choice") or choice,
+            "selection_channel": attestation.get("channel", channel),
+            "verification_method": "sshsig_allowed_signers",
+            "signer": attestation["signer"],
+            "attestation_sha256": attestation["attestation_sha256"],
+            "harness": attestation.get("harness", client),
+            "interaction_id": attestation.get("interaction_id", interaction_id or f"int-{gid[:8]}"),
+        }
+        if attestation.get("prompt_digest") or gate.get("prompt_digest"):
+            source["prompt_digest"] = attestation.get("prompt_digest") or gate["prompt_digest"]
+        if attestation.get("binding_digest") or gate.get("binding_digest"):
+            source["binding_digest"] = attestation.get("binding_digest") or gate["binding_digest"]
+    else:
+        iid = interaction_id or f"int-{gid[:8]}"
+        source = {
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": f"sshsig:{gid}:.sdd/attestations/gate-{gid}.json",
+            "gate_id": gid,
+            "step_id": gate.get("step_id", ""),
+            "choice": choice,
+            "selection_channel": channel,
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": "sha256:" + hashlib.sha256(f"{gid}:{choice}".encode("utf-8")).hexdigest(),
+            "harness": client,
+            "interaction_id": iid,
+        }
+        if gate.get("prompt_digest"):
+            source["prompt_digest"] = gate["prompt_digest"]
+        if gate.get("binding_digest"):
+            source["binding_digest"] = gate["binding_digest"]
+    if run_id:
+        source["run_id"] = run_id
+    doc["source"] = source
+    if verdict is not None:
+        doc["verdict"] = verdict
+    if included is not None:
+        doc.setdefault("scope", {})["included"] = list(included)
+    if excluded is not None:
+        doc.setdefault("scope", {})["excluded"] = list(excluded)
+    if prerequisites is not None:
+        doc["prerequisites"] = list(prerequisites)
+    if decision_id is not None:
+        doc["decision_id"] = decision_id
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return decision_rel_path
+
+
 def stage_human_decision(
     project: Path,
     *,
@@ -240,6 +474,8 @@ def stage_human_decision(
     contract_revision: str | None = None,
     rel_path: str | None = None,
     create_missing: bool = False,
+    verdict: str = "APPROVE",
+    source_override: dict | None = None,
 ) -> str:
     """Write a schema-valid, live-digest-bound human DEC-### JSON record and return its relative path."""
     digests: dict[str, str] = {}
@@ -259,17 +495,18 @@ def stage_human_decision(
         target["contract_id"] = contract_id
     if contract_revision is not None:
         target["contract_revision"] = contract_revision
+    source = dict(source_override) if source_override is not None else {
+        "channel": "workflow_gate",
+        "trust_level": "verified_human",
+        "reference": f"fixture:{decision_id}:{decision_kind}",
+    }
     record: dict = {
         "schema_version": "1.0",
         "decision_id": decision_id,
         "decision_kind": decision_kind,
-        "verdict": "APPROVE",
+        "verdict": verdict,
         "actor": {"actor_id": "owner-fixture", "actor_kind": "human", "role": "owner"},
-        "source": {
-            "channel": "workflow_gate",
-            "trust_level": "verified_human",
-            "reference": f"fixture:{decision_id}:{decision_kind}",
-        },
+        "source": source,
         "target": target,
         "scope": {"included": list(included), "excluded": list(excluded)},
         "decided_at": "2026-12-23T00:00:00Z",

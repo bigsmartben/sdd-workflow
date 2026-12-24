@@ -233,3 +233,35 @@ def test_missing_project_roles_json_fails_explicitly(lab):
     (lab.root / ".sdd/contracts/roles.json").unlink()
     with pytest.raises(ValueError, match="roles\\.json"):
         verify._expected_operation_and_role(lab, "specify")
+
+
+@pytest.mark.parametrize(
+    ("case", "gate_step", "choice"),
+    [
+        ("HC-001", "review-cycle:review-prototype:0", "confirm-prototype"),
+        ("HC-001", "review-cycle:review-spec-summary:0", "confirm-spec"),
+        ("HC-003", "authorize-delivery", "authorize-delivery"),
+        ("HC-004", "review-cycle:review-prototype:0", "reject"),
+    ],
+)
+def test_verify_accepts_issue87_gate_names_and_choices(lab, case, gate_step, choice):
+    trace = fixture(lab, case)
+    state_path = ".sdd/workflows/runs/r1/state.json"
+    state = json.loads(lab.read_bytes(state_path))
+    # Replace legacy gate step with Issue #87 gate name/choice
+    for old_key in list(state["step_results"]):
+        if "review-spec" in old_key or old_key == "authorize-delivery":
+            del state["step_results"][old_key]
+    if case == "HC-004":
+        state["status"] = "paused"
+        state["current_step_id"] = gate_step
+        state["step_results"][gate_step] = {"output": {"choice": None}}
+        lab.write_text("waiting.json", json.dumps(state))
+        state["status"] = "aborted"
+        state["step_results"][gate_step] = {"output": {"choice": choice}}
+        trace["observed"]["human_choice"] = choice
+    else:
+        state["step_results"][gate_step] = {"output": {"choice": choice}}
+    lab.write_bytes(state_path, json.dumps(state).encode())
+    result = evaluate(lab, trace)
+    assert result["enabled"] == [case], result

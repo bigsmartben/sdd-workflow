@@ -113,6 +113,21 @@ def workflow_next(
             cli.console.print(f"Options: {options}")
         if gate_id := gate.get("gate_id"):
             response = f"--gate-response {cli._escape_markup(gate_id)}=<choice>"
+            if gate.get("require_provenance"):
+                from .step.gate import default_gate_trust_anchor
+
+                if gate.get("trust_anchor_configured") is False:
+                    anchor = cli._escape_markup(str(default_gate_trust_anchor()))
+                    cli.console.print(
+                        f"[yellow]Trust anchor not configured at {anchor}[/yellow]: "
+                        "configure trusted human/Harness signers outside the project root before resuming."
+                    )
+                cli.console.print(
+                    "Attest out-of-band: [cyan]workflow attest "
+                    f"{rid} --gate {cli._escape_markup(gate_id)} --choice <choice> "
+                    "--signer <principal> --key <external-ssh-key> --output <attestation.json>[/cyan]"
+                )
+                response += " --gate-source <attestation.json>"
         else:
             response = "--input <name>=<choice>"
         cli.console.print(f"Decide with: [cyan]workflow resume {rid} {response}[/cyan]")

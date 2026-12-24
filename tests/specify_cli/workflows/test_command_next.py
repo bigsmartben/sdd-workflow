@@ -61,9 +61,14 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
     return json.loads(result.stdout)
 
 
-def test_interrupted_harness_continues_from_next(project_dir):
+def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
     """After every pause a fresh Harness session recovers the action from ``next``."""
     from specify_cli.core.install import core_install
+    from specify_cli.workflows.step.gate import attestation as att_mod
+    from tests.workflows._exit_fixtures import get_test_gate_authority
+
+    authority = get_test_gate_authority()
+    monkeypatch.setattr(att_mod, "default_gate_trust_anchor", lambda: authority.trust_anchor)
 
     core_install(project_dir, source="test-pin")
     run = json.loads(
@@ -74,6 +79,7 @@ def test_interrupted_harness_continues_from_next(project_dir):
     )
     run_id = run["run_id"]
     seen = []
+    gates_seen = []
     while True:
         action = _next(project_dir, run_id)
         seen.append(action["type"])
@@ -81,29 +87,56 @@ def test_interrupted_harness_continues_from_next(project_dir):
             assert action["request"] == run.get("request") or run.get("request") is None
             run = _complete(project_dir, run_id, action["request"])
         elif action["type"] == "gate":
-            assert action["gate"]["options"] == [
-                "approve",
-                "approve-and-authorize",
-                "approve-partial",
-                "request-changes",
-                "defer",
-                "abandon",
-                "reject",
-            ]
-            gate_id = action["gate"]["gate_id"]
+            gate = action["gate"]
+            step_base = gate["step_id"].split(":")[-1]
+            gates_seen.append(step_base)
+            assert gate["strict_choice"] is True
+            assert gate["require_provenance"] is True
+            assert gate["trust_anchor_configured"] is True
+            assert gate["attestation_namespace"] == "sdd-workflow-gate-v1"
+            assert gate.get("prompt_digest", "").startswith("sha256:")
+            assert gate.get("binding_digest", "").startswith("sha256:")
+            if step_base == "confirm-requirements":
+                assert gate["options"] == ["confirm-requirements", "revise-requirements", "pause", "reject"]
+                choice = "confirm-requirements"
+            elif step_base == "review-prototype":
+                assert gate["options"] == [
+                    "confirm-prototype",
+                    "revise-prototype",
+                    "return-to-requirements",
+                    "defer",
+                    "abandon",
+                    "reject",
+                ]
+                choice = "confirm-prototype"
+            elif step_base == "authorize-post-freeze-delivery":
+                assert gate["options"] == [
+                    "authorize-delivery",
+                    "select-partial-scope",
+                    "defer-delivery",
+                    "reject",
+                ]
+                choice = "defer-delivery"
+            else:
+                raise AssertionError(f"Unexpected gate step: {step_base}")
+            gate_id = gate["gate_id"]
+            att = authority.attest(project_dir, run_id, gate, choice)
             run = json.loads(
                 _invoke(
                     project_dir,
                     [
                         "workflow", "resume", run_id,
-                        "--gate-response", f"{gate_id}=approve", "--json",
+                        "--gate-response", f"{gate_id}={choice}",
+                        "--gate-source", att["attestation_path"],
+                        "--json",
                     ],
                 ).stdout
             )
         else:
             break
-    # classify-goal -> specify -> qa-checklist-design -> qa-spec-review -> qa-checklist-record -> review-spec gate -> finalize-review -> done
-    assert seen == ["request", "request", "request", "request", "request", "gate", "request", "done"]
+    # classify-goal -> confirm-requirements gate -> specify -> qa-checklist-design -> qa-spec-review -> qa-checklist-record -> review-prototype gate -> finalize-review -> authorize-post-freeze-delivery gate (defer-delivery) -> done
+    assert gates_seen == ["confirm-requirements", "review-prototype", "authorize-post-freeze-delivery"]
+    assert seen == ["request", "gate", "request", "request", "request", "request", "gate", "request", "gate", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

@@ -61,6 +61,7 @@ CONTRACT_LIFECYCLE_STATES = frozenset(
 )
 DECISION_KINDS = frozenset(
     {
+        "REQUIREMENT_CONFIRMATION",
         "REVIEW_APPROVAL",
         "DELIVERY_AUTHORIZATION",
         "FIX_AUTHORIZATION",
@@ -69,6 +70,9 @@ DECISION_KINDS = frozenset(
         "GOVERNANCE_DECISION",
     }
 )
+VERIFIED_GATE_SELECTION_CHANNELS = frozenset({"native_select", "text_code", "human_cli"})
+GATE_ATTESTATION_METHOD = "sshsig_allowed_signers"
+GATE_ATTESTATION_NAMESPACE = "sdd-workflow-gate-v1"
 DECISION_VERDICTS = frozenset(
     {"APPROVE", "PARTIAL_APPROVE", "REJECT", "REQUEST_CHANGES", "DEFER", "ABANDON"}
 )
@@ -795,6 +799,34 @@ def verify_authorization(
                     f"Decision source (channel={channel!r}, trust_level={trust!r}) is not a verified human authority.",
                 )
             )
+        for str_key in ("run_id", "gate_id", "step_id", "choice", "harness", "interaction_id", "signer"):
+            if str_key in source and (not isinstance(source[str_key], str) or not source[str_key].strip()):
+                violations.append(
+                    _violation("INVALID_DECISION_SCHEMA", f"source.{str_key}", f"source.{str_key} must be a non-empty string.")
+                )
+        if "selection_channel" in source and source["selection_channel"] not in VERIFIED_GATE_SELECTION_CHANNELS:
+            violations.append(
+                _violation(
+                    "UNAUTHORIZED_DECISION_SOURCE",
+                    "source.selection_channel",
+                    f"Invalid selection_channel {source['selection_channel']!r}; expected one of {sorted(VERIFIED_GATE_SELECTION_CHANNELS)}.",
+                )
+            )
+        if "verification_method" in source and source["verification_method"] != GATE_ATTESTATION_METHOD:
+            violations.append(
+                _violation(
+                    "UNAUTHORIZED_DECISION_SOURCE",
+                    "source.verification_method",
+                    f"Invalid verification_method {source['verification_method']!r}; expected {GATE_ATTESTATION_METHOD!r}.",
+                )
+            )
+        for digest_key in ("prompt_digest", "binding_digest", "attestation_sha256"):
+            if digest_key in source and (
+                not isinstance(source[digest_key], str) or not DIGEST_RE.fullmatch(source[digest_key])
+            ):
+                violations.append(
+                    _violation("INVALID_DECISION_SCHEMA", f"source.{digest_key}", f"source.{digest_key} must be a sha256 digest.")
+                )
 
     if decision_data.get("superseded_by"):
         violations.append(
@@ -851,17 +883,21 @@ def verify_authorization(
             target_digests = {str(k): str(v) for k, v in raw_digests.items()}
 
     scope = decision_data.get("scope")
+    included: list[str] = []
+    excluded: list[str] = []
     if not isinstance(scope, dict):
         violations.append(_violation("INVALID_DECISION_SCHEMA", "scope", "Decision scope must be an object."))
     else:
-        included = scope.get("included")
-        excluded = scope.get("excluded")
-        if not isinstance(included, list) or not included or not all(isinstance(x, str) and x.strip() for x in included):
+        raw_included = scope.get("included")
+        raw_excluded = scope.get("excluded")
+        if not isinstance(raw_included, list) or not raw_included or not all(isinstance(x, str) and x.strip() for x in raw_included):
             violations.append(_violation("INVALID_DECISION_SCHEMA", "scope.included", "scope.included must be a non-empty list of strings."))
-            included = []
-        if not isinstance(excluded, list) or not all(isinstance(x, str) and x.strip() for x in excluded):
+        else:
+            included = list(raw_included)
+        if not isinstance(raw_excluded, list) or not all(isinstance(x, str) and x.strip() for x in raw_excluded):
             violations.append(_violation("INVALID_DECISION_SCHEMA", "scope.excluded", "scope.excluded must be a list of strings."))
-            excluded = []
+        else:
+            excluded = list(raw_excluded)
         overlap = sorted(set(included) & set(excluded))
         if overlap:
             violations.append(_violation("CONFLICTING_AUTHORIZATION_SCOPE", "scope", f"Scope items appear in both included and excluded: {overlap}."))
@@ -915,6 +951,9 @@ def verify_authorization(
                 p.get("decision_id"): p for p in prerequisites if isinstance(p, dict) and p.get("decision_id")
             }
             matched_review = False
+            auth_source = source if isinstance(source, dict) else {}
+            auth_ref = auth_source.get("reference")
+            auth_gate_id = auth_source.get("gate_id")
             for pid in prereq_ids:
                 p_doc = prereq_by_id.get(pid)
                 if p_doc is None:
@@ -946,7 +985,65 @@ def verify_authorization(
                         )
                     )
                 else:
-                    matched_review = True
+                    p_source = p_doc.get("source") if isinstance(p_doc.get("source"), dict) else {}
+                    p_ref = p_source.get("reference")
+                    p_gate_id = p_source.get("gate_id")
+                    combined_violation = False
+                    if isinstance(auth_ref, str) and auth_ref and auth_ref == p_ref:
+                        violations.append(
+                            _violation(
+                                "COMBINED_DECISION_FORBIDDEN",
+                                f"prerequisites.{pid}.source.reference",
+                                f"DELIVERY_AUTHORIZATION {decision_id!r} cannot share source.reference with REVIEW_APPROVAL {pid!r}; separate human choices are required.",
+                            )
+                        )
+                        combined_violation = True
+                    if isinstance(auth_gate_id, str) and auth_gate_id and auth_gate_id == p_gate_id:
+                        violations.append(
+                            _violation(
+                                "COMBINED_DECISION_FORBIDDEN",
+                                f"prerequisites.{pid}.source.gate_id",
+                                f"DELIVERY_AUTHORIZATION {decision_id!r} cannot share source.gate_id {auth_gate_id!r} with REVIEW_APPROVAL {pid!r}; separate human choices are required.",
+                            )
+                        )
+                        combined_violation = True
+                    p_scope = p_doc.get("scope") if isinstance(p_doc.get("scope"), dict) else {}
+                    rev_included = [x for x in (p_scope.get("included") or []) if isinstance(x, str)]
+                    rev_excluded = [x for x in (p_scope.get("excluded") or []) if isinstance(x, str)]
+                    scope_violation = False
+                    excluded_overlap = sorted(set(included) & set(rev_excluded))
+                    if excluded_overlap:
+                        violations.append(
+                            _violation(
+                                "CONFLICTING_AUTHORIZATION_SCOPE",
+                                "scope.included",
+                                f"DELIVERY_AUTHORIZATION {decision_id!r} includes items excluded by REVIEW_APPROVAL {pid!r}: {excluded_overlap}.",
+                            )
+                        )
+                        scope_violation = True
+                    if rev_included and "ALL" not in rev_included:
+                        if "ALL" in included:
+                            violations.append(
+                                _violation(
+                                    "OUT_OF_APPROVED_SCOPE",
+                                    "scope.included",
+                                    f"DELIVERY_AUTHORIZATION {decision_id!r} cannot claim 'ALL' when REVIEW_APPROVAL {pid!r} approved a subset.",
+                                )
+                            )
+                            scope_violation = True
+                        else:
+                            extra_items = sorted(set(included) - set(rev_included))
+                            if extra_items:
+                                violations.append(
+                                    _violation(
+                                        "OUT_OF_APPROVED_SCOPE",
+                                        "scope.included",
+                                        f"DELIVERY_AUTHORIZATION {decision_id!r} includes items not approved in REVIEW_APPROVAL {pid!r}: {extra_items}.",
+                                    )
+                                )
+                                scope_violation = True
+                    if not combined_violation and not scope_violation:
+                        matched_review = True
             if not matched_review:
                 violations.append(
                     _violation("MISSING_REVIEW_APPROVAL", "prerequisites", "No valid REVIEW_APPROVAL prerequisite matches target version and digests.")
@@ -5620,10 +5717,383 @@ def compute_task_assignment(
     )
 
 
+def _load_run_gate_record(
+    project_root: Path,
+    run_id: str,
+    gate_id: str,
+) -> dict[str, Any] | None:
+    """Read-only lookup of an Engine-persisted completed gate decision by *gate_id*."""
+    if not run_id or not gate_id or "/" in run_id or "\\" in run_id or ".." in run_id:
+        return None
+    rel = f".sdd/workflows/runs/{run_id}/state.json"
+    try:
+        state_file = checked_regular_file(project_root, validate_rel_path(rel))
+        state = load_strict_json(state_file)
+    except (OSError, ValueError, ContractIOError):
+        return None
+    if not isinstance(state, dict):
+        return None
+
+    def _match_output(rec: Any) -> dict[str, Any] | None:
+        if not isinstance(rec, dict) or rec.get("type") != "gate" or rec.get("status") != "completed":
+            return None
+        out = rec.get("output")
+        if not isinstance(out, dict):
+            return None
+        decisions = out.get("decisions")
+        if isinstance(decisions, list):
+            for entry in reversed(decisions):
+                if isinstance(entry, dict) and entry.get("gate_id") == gate_id:
+                    return dict(entry)
+        if out.get("gate_id") == gate_id:
+            synthesized: dict[str, Any] = {
+                "gate_id": gate_id,
+                "choice": out.get("choice"),
+                "question": out.get("message"),
+            }
+            for key in ("prompt_digest", "binding", "provenance"):
+                if key in out:
+                    synthesized[key] = out[key]
+            return synthesized
+        return None
+
+    execution = state.get("execution")
+    if isinstance(execution, dict):
+        stack: list[Any] = [execution.get("sequence")]
+        while stack:
+            seq = stack.pop()
+            if not isinstance(seq, dict):
+                continue
+            nodes = seq.get("nodes")
+            if not isinstance(nodes, list):
+                continue
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                found = _match_output(node.get("result"))
+                if found is not None:
+                    return found
+                children = node.get("children")
+                if isinstance(children, list):
+                    stack.extend(children)
+
+    step_results = state.get("step_results")
+    if isinstance(step_results, dict):
+        for rec in step_results.values():
+            found = _match_output(rec)
+            if found is not None:
+                return found
+    return None
+
+
+def _verify_gate_record_binding(
+    project_root: Path,
+    *,
+    gate_decision: Any,
+    run_id: str | None,
+    require_provenance: bool,
+    expected_choices: tuple[str, ...] = (),
+    partial_choices: tuple[str, ...] = (),
+    expected_scope: tuple[str, ...] | None = None,
+    expected_excluded: tuple[str, ...] = (),
+    auth_doc: dict[str, Any] | None = None,
+    contract_path: str = "",
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Validate a gate decision record against Engine persistence and optional DEC document."""
+    violations: list[dict[str, str]] = []
+    if not isinstance(gate_decision, dict):
+        violations.append(
+            _violation("MISSING_GATE_RECORD", "gate_decision", "Persisted human gate decision record is required.")
+        )
+        return None, violations
+    gate_id = gate_decision.get("gate_id")
+    choice = gate_decision.get("choice")
+    if not isinstance(gate_id, str) or not gate_id.strip():
+        violations.append(
+            _violation("MISSING_GATE_RECORD", "gate_decision.gate_id", "Gate decision record is missing 'gate_id'.")
+        )
+        return None, violations
+    if not isinstance(choice, str) or not choice.strip():
+        violations.append(
+            _violation("MISSING_GATE_RECORD", "gate_decision.choice", "Gate decision record is missing 'choice'.")
+        )
+        return None, violations
+
+    authoritative: dict[str, Any] = dict(gate_decision)
+    if run_id:
+        persisted = _load_run_gate_record(project_root, run_id, gate_id)
+        if persisted is None:
+            violations.append(
+                _violation(
+                    "GATE_RECORD_NOT_FOUND",
+                    "gate_decision.gate_id",
+                    f"Gate ID {gate_id!r} was not found as a completed gate in run {run_id!r} checkpoint.",
+                )
+            )
+            return None, violations
+        if persisted.get("choice") != choice:
+            violations.append(
+                _violation(
+                    "GATE_BINDING_MISMATCH",
+                    "gate_decision.choice",
+                    f"Supplied gate choice {choice!r} does not match persisted choice {persisted.get('choice')!r}.",
+                )
+            )
+        if (
+            persisted.get("prompt_digest") is not None
+            and gate_decision.get("prompt_digest") is not None
+            and persisted.get("prompt_digest") != gate_decision.get("prompt_digest")
+        ):
+            violations.append(
+                _violation(
+                    "STALE_GATE_DIGEST",
+                    "gate_decision.prompt_digest",
+                    "Supplied gate prompt_digest does not match persisted checkpoint.",
+                )
+            )
+        authoritative = persisted
+
+    prov = authoritative.get("provenance")
+    if require_provenance:
+        persisted_prompt_digest = authoritative.get("prompt_digest")
+        persisted_binding_digest = authoritative.get("binding_digest")
+        if (
+            not isinstance(prov, dict)
+            or prov.get("trust_level") != "verified_human"
+            or prov.get("channel") not in VERIFIED_GATE_SELECTION_CHANNELS
+            or prov.get("verification_method") != GATE_ATTESTATION_METHOD
+            or prov.get("namespace") != GATE_ATTESTATION_NAMESPACE
+            or prov.get("gate_id") != gate_id
+            or not isinstance(prov.get("signer"), str)
+            or not prov["signer"].strip()
+            or not isinstance(prov.get("reference"), str)
+            or not prov["reference"].strip()
+            or not isinstance(prov.get("harness"), str)
+            or not prov["harness"].strip()
+            or not isinstance(prov.get("interaction_id"), str)
+            or not prov["interaction_id"].strip()
+            or not isinstance(prov.get("attestation_sha256"), str)
+            or not DIGEST_RE.fullmatch(prov["attestation_sha256"])
+            or (
+                isinstance(persisted_prompt_digest, str)
+                and persisted_prompt_digest
+                and prov.get("prompt_digest") != persisted_prompt_digest
+            )
+            or (
+                isinstance(persisted_binding_digest, str)
+                and persisted_binding_digest
+                and prov.get("binding_digest") != persisted_binding_digest
+            )
+        ):
+            violations.append(
+                _violation(
+                    "UNVERIFIED_GATE_PROVENANCE",
+                    "gate_decision.provenance",
+                    f"Gate {gate_id!r} lacks cryptographically verified human selection provenance.",
+                )
+            )
+
+    persisted_choice = str(authoritative.get("choice") or "")
+    if expected_choices and persisted_choice not in expected_choices:
+        violations.append(
+            _violation(
+                "INVALID_GATE_CHOICE",
+                "gate_decision.choice",
+                f"Gate choice {persisted_choice!r} does not authorize this transition (expected one of {list(expected_choices)}).",
+            )
+        )
+
+    if auth_doc is not None:
+        dec_source = auth_doc.get("source") if isinstance(auth_doc.get("source"), dict) else {}
+        dec_gate_id = dec_source.get("gate_id")
+        dec_ref = str(dec_source.get("reference") or "")
+        if dec_gate_id != gate_id:
+            violations.append(
+                _violation(
+                    "GATE_BINDING_MISMATCH",
+                    "source.gate_id",
+                    f"Decision source.gate_id {dec_gate_id!r} does not match persisted gate_id {gate_id!r}.",
+                )
+            )
+        if gate_id not in dec_ref:
+            violations.append(
+                _violation(
+                    "GATE_BINDING_MISMATCH",
+                    "source.reference",
+                    f"Decision source.reference {dec_ref!r} must bind persisted gate_id {gate_id!r}.",
+                )
+            )
+        persisted_digest = authoritative.get("prompt_digest")
+        if isinstance(persisted_digest, str) and persisted_digest:
+            if dec_source.get("prompt_digest") != persisted_digest:
+                violations.append(
+                    _violation(
+                        "STALE_GATE_DIGEST",
+                        "source.prompt_digest",
+                        f"Decision source.prompt_digest {dec_source.get('prompt_digest')!r} does not match persisted gate prompt_digest {persisted_digest!r}.",
+                    )
+                )
+        persisted_binding_digest = authoritative.get("binding_digest")
+        if isinstance(persisted_binding_digest, str) and persisted_binding_digest:
+            if dec_source.get("binding_digest") is not None and dec_source.get("binding_digest") != persisted_binding_digest:
+                violations.append(
+                    _violation(
+                        "STALE_GATE_DIGEST",
+                        "source.binding_digest",
+                        f"Decision source.binding_digest {dec_source.get('binding_digest')!r} does not match persisted gate binding_digest {persisted_binding_digest!r}.",
+                    )
+                )
+        if dec_source.get("choice") is not None or require_provenance:
+            if dec_source.get("choice") != persisted_choice:
+                violations.append(
+                    _violation(
+                        "GATE_CHOICE_MISMATCH",
+                        "source.choice",
+                        f"Decision source.choice {dec_source.get('choice')!r} does not match persisted gate choice {persisted_choice!r}.",
+                    )
+                )
+        if isinstance(prov, dict):
+            if dec_source.get("selection_channel") is not None:
+                if dec_source.get("selection_channel") != prov.get("channel"):
+                    violations.append(
+                        _violation(
+                            "GATE_BINDING_MISMATCH",
+                            "source.selection_channel",
+                            f"Decision selection_channel {dec_source.get('selection_channel')!r} does not match persisted channel {prov.get('channel')!r}.",
+                        )
+                    )
+            if dec_source.get("verification_method") is not None or require_provenance:
+                if dec_source.get("verification_method") != prov.get("verification_method"):
+                    violations.append(
+                        _violation(
+                            "UNVERIFIED_GATE_PROVENANCE",
+                            "source.verification_method",
+                            f"Decision verification_method {dec_source.get('verification_method')!r} does not match persisted method {prov.get('verification_method')!r}.",
+                        )
+                    )
+            if dec_source.get("signer") is not None or require_provenance:
+                if dec_source.get("signer") != prov.get("signer"):
+                    violations.append(
+                        _violation(
+                            "GATE_BINDING_MISMATCH",
+                            "source.signer",
+                            f"Decision signer {dec_source.get('signer')!r} does not match persisted signer {prov.get('signer')!r}.",
+                        )
+                    )
+            if dec_source.get("attestation_sha256") is not None or require_provenance:
+                if dec_source.get("attestation_sha256") != prov.get("attestation_sha256"):
+                    violations.append(
+                        _violation(
+                            "GATE_BINDING_MISMATCH",
+                            "source.attestation_sha256",
+                            f"Decision attestation_sha256 {dec_source.get('attestation_sha256')!r} does not match persisted attestation_sha256 {prov.get('attestation_sha256')!r}.",
+                        )
+                    )
+
+        scope_obj = auth_doc.get("scope") if isinstance(auth_doc.get("scope"), dict) else {}
+        dec_included = [x for x in (scope_obj.get("included") or []) if isinstance(x, str)]
+        dec_excluded = [x for x in (scope_obj.get("excluded") or []) if isinstance(x, str)]
+        verdict = auth_doc.get("verdict")
+        if partial_choices and persisted_choice in partial_choices:
+            if verdict != "PARTIAL_APPROVE":
+                violations.append(
+                    _violation(
+                        "PARTIAL_VERDICT_REQUIRED",
+                        "verdict",
+                        f"Partial gate choice {persisted_choice!r} requires verdict='PARTIAL_APPROVE', got {verdict!r}.",
+                    )
+                )
+            if expected_scope is not None:
+                if not expected_scope:
+                    violations.append(
+                        _violation(
+                            "EMPTY_PARTIAL_SCOPE",
+                            "scope.included",
+                            "Partial authorization requires a non-empty displayed scope set.",
+                        )
+                    )
+                elif set(dec_included) != set(expected_scope):
+                    violations.append(
+                        _violation(
+                            "PARTIAL_SCOPE_MISMATCH",
+                            "scope.included",
+                            f"Decision scope.included {dec_included} does not match displayed partial scope {list(expected_scope)}.",
+                        )
+                    )
+            if expected_excluded:
+                conflict = sorted(set(dec_included) & set(expected_excluded))
+                if conflict:
+                    violations.append(
+                        _violation(
+                            "CONFLICTING_AUTHORIZATION_SCOPE",
+                            "scope.included",
+                            f"Decision includes explicitly excluded items: {conflict}.",
+                        )
+                    )
+        elif partial_choices and expected_choices and persisted_choice in expected_choices:
+            if verdict != "APPROVE":
+                violations.append(
+                    _violation(
+                        "FULL_VERDICT_REQUIRED",
+                        "verdict",
+                        f"Full gate choice {persisted_choice!r} requires verdict='APPROVE', got {verdict!r}.",
+                    )
+                )
+
+        binding = authoritative.get("binding") if isinstance(authoritative.get("binding"), dict) else {}
+        bound_rev = binding.get("contract_revision")
+        target_obj = auth_doc.get("target") if isinstance(auth_doc.get("target"), dict) else {}
+        if isinstance(bound_rev, str) and bound_rev.strip():
+            actual_rev = target_obj.get("contract_revision") or target_obj.get("version")
+            if actual_rev != bound_rev.strip():
+                violations.append(
+                    _violation(
+                        "VERSION_MISMATCH",
+                        "target.contract_revision",
+                        f"Decision targets {actual_rev!r}, but gate displayed revision {bound_rev.strip()!r}.",
+                    )
+                )
+        bound_contract = binding.get("contract_path")
+        if isinstance(bound_contract, str) and bound_contract.strip() and contract_path:
+            if bound_contract.strip() != contract_path:
+                violations.append(
+                    _violation(
+                        "GATE_BINDING_MISMATCH",
+                        "contract_path",
+                        f"Decision binds contract {contract_path!r}, but gate displayed {bound_contract.strip()!r}.",
+                    )
+                )
+        bound_excluded = binding.get("scope_excluded")
+        if isinstance(bound_excluded, list):
+            excluded_items = {x for x in bound_excluded if isinstance(x, str) and x.strip()}
+            overlap = sorted(set(dec_included) & excluded_items)
+            if overlap:
+                violations.append(
+                    _violation(
+                        "CONFLICTING_AUTHORIZATION_SCOPE",
+                        "scope.included",
+                        f"Decision includes items excluded in the gate binding: {overlap}.",
+                    )
+                )
+        if dec_excluded and expected_scope is not None:
+            conflict = sorted(set(dec_excluded) & set(expected_scope))
+            if conflict:
+                violations.append(
+                    _violation(
+                        "CONFLICTING_AUTHORIZATION_SCOPE",
+                        "scope.excluded",
+                        f"Decision excludes items selected in the displayed scope: {conflict}.",
+                    )
+                )
+
+    return authoritative, violations
+
+
 def verify_authorization_check(
     project_root: Path,
     *,
     inputs: Mapping[str, Any],
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Deterministic Stage 01/04/05 authorization and baseline check.
 
@@ -5631,10 +6101,15 @@ def verify_authorization_check(
     every Main-Agent-recorded ``DEC-###`` file on disk. Returns ``valid=True``
     with a deterministic routing ``outcome`` (``AUTHORIZED``,
     ``NEEDS_AUTHORIZATION``, ``NEEDS_SPEC_REVIEW``, ``NEEDS_SPEC``, or
-    ``GOVERNANCE_DRIFT``) so the workflow switches deterministically.
+    ``GOVERNANCE_DRIFT``) so the workflow switches deterministically. When
+    ``require_gate_binding`` is enabled on post-gate checks, tampered,
+    unprovenanced, combined, or out-of-scope records fail closed with
+    ``valid=False`` and exact violation codes.
     """
     required_kind = str(inputs.get("required_kind") or "DELIVERY_AUTHORIZATION").strip()
     require_contract = _coerce_bool_strict(inputs.get("require_contract"), True)
+    require_gate_binding = _coerce_bool_strict(inputs.get("require_gate_binding"), False)
+    require_gate_provenance = _coerce_bool_strict(inputs.get("require_gate_provenance"), require_gate_binding)
     expected_gov = inputs.get("expected_governance_fingerprint")
     if isinstance(expected_gov, str) and expected_gov.strip():
         gov = check_engineering_governance(project_root, expected=expected_gov.strip())
@@ -5650,6 +6125,15 @@ def verify_authorization_check(
     review_path = str(inputs.get("review_approval_path") or "").strip()
     auth_path = str(inputs.get("authorization_path") or "").strip()
     requested_scope = tuple(_coerce_str_list(inputs.get("requested_scope"), "requested_scope"))
+    expected_choices = tuple(_coerce_str_list(inputs.get("expected_choices"), "expected_choices"))
+    partial_choices = tuple(_coerce_str_list(inputs.get("partial_choices"), "partial_choices"))
+    expected_scope = (
+        tuple(_coerce_str_list(inputs.get("expected_scope"), "expected_scope"))
+        if "expected_scope" in inputs and inputs.get("expected_scope") not in (None, "")
+        else None
+    )
+    expected_excluded = tuple(_coerce_str_list(inputs.get("expected_excluded"), "expected_excluded"))
+    gate_decision = inputs.get("gate_decision")
 
     contract_doc: dict[str, Any] | None = None
     if contract_path:
@@ -5679,7 +6163,7 @@ def verify_authorization_check(
             )
 
     prereqs: list[dict[str, Any]] = []
-    if review_path:
+    if review_path and required_kind != "REVIEW_APPROVAL":
         try:
             review_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(review_path)))
         except (OSError, ValueError, ContractIOError) as exc:
@@ -5700,6 +6184,13 @@ def verify_authorization_check(
         prereqs.append(review_doc)
 
     if not auth_path:
+        if require_gate_binding:
+            return _result(
+                [_violation("MISSING_AUTHORIZATION", "authorization_path", f"No {required_kind} record supplied after human gate.")],
+                outcome="NEEDS_AUTHORIZATION",
+                contract_path=contract_path,
+                summary=f"No {required_kind} record supplied; human authorization is required.",
+            )
         return _result(
             [],
             outcome="NEEDS_AUTHORIZATION",
@@ -5710,10 +6201,11 @@ def verify_authorization_check(
     try:
         auth_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(auth_path)))
     except (OSError, ValueError, ContractIOError) as exc:
+        v = [_violation("MISSING_AUTHORIZATION", auth_path, str(exc))]
         return _result(
-            [],
+            v if require_gate_binding else [],
             outcome="NEEDS_AUTHORIZATION",
-            details=[_violation("MISSING_AUTHORIZATION", auth_path, str(exc))],
+            details=v,
             summary=f"Authorization record {auth_path!r} is missing or unreadable.",
         )
 
@@ -5743,13 +6235,41 @@ def verify_authorization_check(
     )
     if not ac["valid"]:
         return _result(
-            [],
+            list(ac["violations"]) if require_gate_binding else [],
             outcome="NEEDS_AUTHORIZATION",
             details=ac["violations"],
             summary=f"{required_kind} record failed verification; re-authorization is required.",
         )
 
+    gate_record_verified: dict[str, Any] | None = None
+    if require_gate_binding or gate_decision not in (None, ""):
+        gate_record_verified, gate_violations = _verify_gate_record_binding(
+            project_root,
+            gate_decision=gate_decision,
+            run_id=run_id,
+            require_provenance=require_gate_provenance,
+            expected_choices=expected_choices,
+            partial_choices=partial_choices,
+            expected_scope=expected_scope,
+            expected_excluded=expected_excluded,
+            auth_doc=auth_doc,
+            contract_path=contract_path,
+        )
+        if gate_violations:
+            return _result(
+                gate_violations,
+                outcome="NEEDS_AUTHORIZATION",
+                details=gate_violations,
+                summary=f"{required_kind} failed Engine gate binding verification.",
+            )
+
     scope_obj = auth_doc.get("scope") or {}
+    extra: dict[str, Any] = {}
+    if gate_record_verified is not None:
+        extra["gate_id"] = gate_record_verified.get("gate_id")
+        extra["gate_choice"] = gate_record_verified.get("choice")
+        if gate_record_verified.get("prompt_digest"):
+            extra["prompt_digest"] = gate_record_verified["prompt_digest"]
     return _result(
         [],
         outcome="AUTHORIZED",
@@ -5764,6 +6284,7 @@ def verify_authorization_check(
         included=list(scope_obj.get("included") or []),
         excluded=list(scope_obj.get("excluded") or []),
         summary=f"Verified {required_kind} ({auth_doc.get('decision_id')}).",
+        **extra,
     )
 
 
@@ -6033,20 +6554,153 @@ def evaluate_cycle_state(
     )
 
 
+def _select_active_author_result(inputs: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Select the most recent AUTHOR output for the current review cycle."""
+    base_author = inputs.get("author_result") if isinstance(inputs.get("author_result"), dict) else {}
+    previous_author = (
+        inputs.get("previous_author_result")
+        if isinstance(inputs.get("previous_author_result"), dict) and inputs.get("previous_author_result")
+        else {}
+    )
+    repair_result = inputs.get("repair_result") if isinstance(inputs.get("repair_result"), dict) else {}
+    revise_result = inputs.get("revise_result") if isinstance(inputs.get("revise_result"), dict) else {}
+    same_confirm_gate = _coerce_bool_strict(inputs.get("same_confirm_gate"), False)
+    repair_active = _coerce_bool_strict(inputs.get("repair_active"), False)
+    revise_active = _coerce_bool_strict(inputs.get("revise_active"), False)
+
+    prior_context = previous_author or base_author
+    carry_keys = (
+        "contract_path",
+        "uat_path",
+        "previous_contract_path",
+        "prototype_applicability",
+        "prototype_path",
+        "prototype_reason",
+        "contract_revision",
+        "requires_engineering",
+    )
+    if same_confirm_gate and repair_active and repair_result:
+        selected = dict(repair_result)
+        for key in carry_keys:
+            if key not in selected and key in prior_context:
+                selected[key] = prior_context[key]
+        return selected, True
+    if same_confirm_gate and revise_active and revise_result:
+        selected = dict(revise_result)
+        for key in carry_keys:
+            if key not in selected and key in prior_context:
+                selected[key] = prior_context[key]
+        return selected, True
+    if same_confirm_gate and previous_author:
+        return dict(previous_author), True
+    return dict(base_author), False
+
+
 def validate_contract_check(
     project_root: Path,
     *,
     inputs: Mapping[str, Any],
+    run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Deterministic read-only Stage 03 contract structure & digest check."""
-    contract_path = str(inputs.get("contract_path") or "").strip()
+    """Deterministic read-only Stage 03 contract structure, confirmed-requirement scope & digest check."""
     strict = bool(inputs.get("strict", False))
+    require_confirmed = _coerce_bool_strict(inputs.get("require_confirmed_requirements"), False)
+    confirmed_gate = inputs.get("confirmed_requirements_gate")
+    author_result, used_updated_author = _select_active_author_result(inputs)
+    if used_updated_author:
+        contract_path = str(author_result.get("contract_path") or inputs.get("contract_path") or "").strip()
+        uat_path = str(author_result.get("uat_path") or inputs.get("uat_path") or "").strip()
+        prev_path = str(
+            author_result.get("previous_contract_path") or inputs.get("previous_contract_path") or ""
+        ).strip()
+    else:
+        contract_path = str(inputs.get("contract_path") or author_result.get("contract_path") or "").strip()
+        uat_path = str(inputs.get("uat_path") or author_result.get("uat_path") or "").strip()
+        prev_path = str(
+            inputs.get("previous_contract_path") or author_result.get("previous_contract_path") or ""
+        ).strip()
+
+    req_violations: list[dict[str, str]] = []
+    confirmed_excluded: set[str] = set()
+    confirmed_gate_id = ""
+    if require_confirmed or confirmed_gate not in (None, ""):
+        verified_gate, gate_violations = _verify_gate_record_binding(
+            project_root,
+            gate_decision=confirmed_gate,
+            run_id=run_id,
+            require_provenance=True,
+            expected_choices=("confirm-requirements",),
+        )
+        if gate_violations:
+            return _result(
+                gate_violations,
+                outcome="GAPS_FOUND",
+                details=gate_violations,
+                confirmed_requirements_gate_id="",
+                active_author_result=author_result,
+                summary="Confirmed requirement gate verification failed.",
+            )
+        assert verified_gate is not None
+        gate_id = str(verified_gate.get("gate_id") or "")
+        confirmed_gate_id = gate_id
+        prompt_digest = str(verified_gate.get("prompt_digest") or "")
+        if isinstance(author_result.get("confirmed_gate_id"), str) and author_result["confirmed_gate_id"].strip():
+            if author_result["confirmed_gate_id"].strip() != gate_id:
+                req_violations.append(
+                    _violation(
+                        "STALE_REQUIREMENT_CONFIRMATION",
+                        "author_result.confirmed_gate_id",
+                        f"Author draft cites gate {author_result['confirmed_gate_id']!r}, expected current confirmed gate {gate_id!r}.",
+                    )
+                )
+        if isinstance(author_result.get("confirmed_prompt_digest"), str) and author_result["confirmed_prompt_digest"].strip():
+            if prompt_digest and author_result["confirmed_prompt_digest"].strip() != prompt_digest:
+                req_violations.append(
+                    _violation(
+                        "STALE_REQUIREMENT_CONFIRMATION",
+                        "author_result.confirmed_prompt_digest",
+                        "Author draft cites a stale confirmed requirement prompt_digest.",
+                    )
+                )
+        binding = verified_gate.get("binding") if isinstance(verified_gate.get("binding"), dict) else {}
+        raw_excluded = binding.get("scope_excluded")
+        if isinstance(raw_excluded, list):
+            confirmed_excluded = {x.strip() for x in raw_excluded if isinstance(x, str) and x.strip()}
+        raw_author_inc = author_result.get("scope_included")
+        if not isinstance(raw_author_inc, list):
+            raw_author_inc = author_result.get("included_scope")
+        if confirmed_excluded and isinstance(raw_author_inc, list):
+            overlap = sorted(
+                {x.strip() for x in raw_author_inc if isinstance(x, str) and x.strip()} & confirmed_excluded
+            )
+            if overlap:
+                req_violations.append(
+                    _violation(
+                        "EXCLUDED_SCOPE_VIOLATION",
+                        "author_result.scope_included",
+                        f"Author draft includes items explicitly excluded at requirement confirmation: {overlap}.",
+                    )
+                )
+
     if not contract_path:
-        return _result([], outcome="NO_CONTRACT_JSON", summary="No Feature contract.json required for this context.")
+        if req_violations:
+            return _result(
+                req_violations if strict else [],
+                outcome="GAPS_FOUND",
+                details=req_violations,
+                confirmed_requirements_gate_id=confirmed_gate_id,
+                active_author_result=author_result,
+                summary="Author draft violates confirmed requirement scope or confirmation binding.",
+            )
+        return _result(
+            [],
+            outcome="NO_CONTRACT_JSON",
+            confirmed_requirements_gate_id=confirmed_gate_id,
+            active_author_result=author_result,
+            summary="No Feature contract.json required for this context.",
+        )
     try:
         contract_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(contract_path)))
-        uat_path = str(inputs.get("uat_path") or "").strip()
-        prev_path = str(inputs.get("previous_contract_path") or "").strip()
         uat_data = None
         uat_md = None
         if uat_path:
@@ -6061,8 +6715,14 @@ def validate_contract_check(
             else None
         )
     except (OSError, ValueError, ContractIOError) as exc:
-        v = [_violation("CONTRACT_READ_ERROR", contract_path, str(exc))]
-        return _result(v if strict else [], outcome="GAPS_FOUND", details=v)
+        v = [*req_violations, _violation("CONTRACT_READ_ERROR", contract_path, str(exc))]
+        return _result(
+            v if strict else [],
+            outcome="GAPS_FOUND",
+            details=v,
+            confirmed_requirements_gate_id=confirmed_gate_id,
+            active_author_result=author_result,
+        )
 
     checked = validate_contract(
         project_root,
@@ -6072,13 +6732,37 @@ def validate_contract_check(
         previous_contract=prev_doc,
         verify_digests=True,
     )
-    if checked["valid"]:
-        return _result([], outcome="VALID", contract_path=contract_path)
+    all_violations = [*req_violations, *list(checked["violations"])]
+    if confirmed_excluded and isinstance(contract_doc.get("ids"), dict):
+        contract_ids: set[str] = set()
+        for bucket in ("stories", "requirements", "success_criteria", "uats"):
+            vals = contract_doc["ids"].get(bucket)
+            if isinstance(vals, list):
+                contract_ids.update(x.strip() for x in vals if isinstance(x, str) and x.strip())
+        overlap = sorted(contract_ids & confirmed_excluded)
+        if overlap:
+            all_violations.append(
+                _violation(
+                    "EXCLUDED_SCOPE_VIOLATION",
+                    "ids",
+                    f"Contract includes IDs explicitly excluded at requirement confirmation: {overlap}.",
+                )
+            )
+    if not all_violations:
+        return _result(
+            [],
+            outcome="VALID",
+            contract_path=contract_path,
+            confirmed_requirements_gate_id=confirmed_gate_id,
+            active_author_result=author_result,
+        )
     return _result(
-        list(checked["violations"]) if strict else [],
+        all_violations if strict else [],
         outcome="GAPS_FOUND",
         contract_path=contract_path,
-        details=list(checked["violations"]),
+        details=all_violations,
+        confirmed_requirements_gate_id=confirmed_gate_id,
+        active_author_result=author_result,
     )
 
 

@@ -210,6 +210,22 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
         detail["gate_id"] = output["gate_id"]
     if output.get("allow_text") is True:
         detail["allow_text"] = True
+    if output.get("strict_choice") is True:
+        detail["strict_choice"] = True
+    if output.get("require_provenance") is True:
+        from .step.gate import ATTESTATION_NAMESPACE, is_gate_trust_anchor_configured
+
+        detail["require_provenance"] = True
+        detail["attestation_namespace"] = ATTESTATION_NAMESPACE
+        project_root = getattr(state, "project_root", None)
+        if project_root is not None:
+            detail["trust_anchor_configured"] = is_gate_trust_anchor_configured(project_root)
+    if "prompt_digest" in output:
+        detail["prompt_digest"] = output["prompt_digest"]
+    if "binding" in output:
+        detail["binding"] = output["binding"]
+    if "binding_digest" in output:
+        detail["binding_digest"] = output["binding_digest"]
     if scope_path:
         detail["scope_path"] = scope_path
     return detail
@@ -525,6 +541,7 @@ def _stdout_to_stderr_when(active: bool):
 def register(app: typer.Typer) -> None:
     """Attach the workflow command group to the root Typer app."""
     from . import (  # noqa: F401 -- register handlers
+        command_attest,
         command_complete,
         command_definition,
         command_info,

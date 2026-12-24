@@ -16,29 +16,37 @@ The Harness starts the engine using the `source` value in
 uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Add a keyboard shortcut to save drafts' --json
 ```
 
-`sdd-workflow` runs `speckit.specify` (`CLASSIFY` then `AUTHOR`) via
-`sdd-analyst`, runs independent `sdd-qa` review (`speckit.checklist` and
-`speckit.analyze`), and pauses at Stage 04 (`review-spec` / `review-spec-only`)
-so you can review `spec.md`, applicable `prototype.html`, and expectation-only
-`uat.md` without starting development. After `CONTRACT_APPROVED` and verified
-`DELIVERY_AUTHORIZATION`, run `deliver`:
+`sdd-workflow` runs `speckit.specify(CLASSIFY)` via `sdd-analyst` and pauses
+at **Requirement Confirmation** (`confirm-requirements`) so you confirm the
+concise requirement summary before any specification or prototype is written.
+After you confirm, `sdd-analyst` authors the internal specification contract
+(`spec.md`, `contract.json`, expectation-only `uat.md`, and applicable
+`prototype.html`) and `sdd-qa` reviews it independently (`speckit.checklist`
+and `speckit.analyze`). The workflow then pauses at **Prototype / Non-UI Spec
+Review** (`review-prototype` or `review-spec-summary`) so you experience the
+prototype or review the concise summary and **freeze the specification only**
+(`REVIEW_APPROVAL`) — without having to read internal engineering files. When
+engineering is requested, a third separate gate (`authorize-post-freeze-delivery`)
+asks for independent **Delivery Authorization** (full scope, two-step partial
+scope, or defer). To deliver an already frozen contract in a later session:
 
 ```bash
 uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/spec.md' --json
 ```
 
-`sdd-workflow` verifies the recorded human `DELIVERY_AUTHORIZATION` decision
-file, dispatches `speckit.tasks` (`sdd-planner`) and `speckit.implement`
-(`sdd-implement`), runs independent `speckit.converge(VERIFY)` (`sdd-qa`) into
-isolated `evidence/qa/` records, converges remaining gaps, and hands off
-`READY_FOR_ACCEPTANCE`.
+`sdd-workflow` verifies the Engine-bound human `DELIVERY_AUTHORIZATION` decision
+file (separate from `REVIEW_APPROVAL`), dispatches `speckit.tasks`
+(`sdd-planner`) and `speckit.implement` (`sdd-implement`), runs independent
+`speckit.converge(VERIFY)` (`sdd-qa`) into isolated `evidence/qa/` records,
+converges remaining gaps, and hands off `READY_FOR_ACCEPTANCE`.
 
 If interrupted, use `workflow next <run-id> --json` with the same pin.
 The [CLI reference](workflows/cli.md) shows how the Harness reports each result
-(including structured `--role-evidence`) and resumes a gate. Retired vertical
-Skills (such as `sdd-tasks`, `sdd-checklist`, and `sdd-analyze`) are no longer
-distributed; invoke capabilities through `sdd-workflow` or the owning native
-Role with its `speckit.*` Command module.
+(including structured `--role-evidence`) and resumes strict-choice gates with
+`--gate-response` and `--gate-source`. Retired vertical Skills (such as
+`sdd-tasks`, `sdd-checklist`, and `sdd-analyze`) are no longer distributed; invoke
+capabilities through `sdd-workflow` or the owning native Role with its
+`speckit.*` Command module.
 
 ## Other entry points
 

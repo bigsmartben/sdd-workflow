@@ -18,6 +18,34 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Human-interaction minimization & separate mandatory gates (Issue #87)
+
+Issue #87 stays backward-compatible with `checkpoint_schema: 3`, existing
+`sdd workflow` commands, `request_id` handoff, and historical `DEC-###` files
+(`human-decision.schema.json` remains `1.0` with additive `REQUIREMENT_CONFIRMATION`
+and optional `source` provenance fields):
+
+- **Three separate mandatory strict-choice gates**: new runs under
+  `workflows/sdd/workflow.yml` enforce `confirm-requirements` before `AUTHOR`,
+  freeze-only `review-prototype` / `review-spec-summary` (`REVIEW_APPROVAL`
+  only; combined `approve-and-authorize` is removed), and separate
+  `DELIVERY_AUTHORIZATION` (`authorize-post-freeze-delivery`,
+  `authorize-delivery`, `authorize-after-reverify`, `authorize-upstream-delivery`,
+  plus two-step partial-scope confirmation).
+- **Cryptographic gate provenance (`--gate-source`)**: strict-choice mandatory
+  gates require `--gate-source <attestation.json>` pointing to a signed
+  `sdd_gate_attestation` JSON file (`sshsig`, namespace `sdd-workflow-gate-v1`)
+  verified against the external OS-home `gate-allowed-signers` allowlist
+  outside the project root (created by a trusted Harness signer or out-of-band
+  via `sdd workflow attest`), alongside a single `--gate-response
+  "<gate_id>=<exact-option>"`. Self-asserted inline tokens, unsigned workspace
+  JSON receipts, and raw TTY/PTY stdin are rejected; when no external trust
+  anchor is configured, the run stays `PAUSED` and surfaces the capability
+  boundary. Non-strict custom gates and recovery `retry`/`abort` gates continue
+  working unchanged.
+- **In-flight runs**: already-started v3 runs continue using their saved
+  workflow snapshot; new runs automatically use the updated `workflow.yml`.
+
 ## In-place switch to Role-based SDD (`checkpoint_schema: 3`, Issue #84)
 
 This release switches Core in place to **one** runtime project Skill

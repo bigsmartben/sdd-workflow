@@ -221,7 +221,7 @@ def test_handoff_rejects_wrong_role_mode_missing_evidence_and_routing_pollution(
 
 
 def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_loop_gates(project: Path) -> None:
-    """E2E-01 + NFR-09 + NFR-14: Single approve-and-authorize drives Stages 01-07 with zero in-loop gates."""
+    """E2E-01 + #87: Three independent strict gates (confirm-requirements -> review-prototype -> authorize-post-freeze-delivery) with zero in-loop gates."""
     fx = stage_deliver_exit(project)
     tasks_rel = _write_tasks_file(
         project,
@@ -229,27 +229,81 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
         ["- [ ] T001 [FEATURE] Add favorites toggle | Refs: FR-001 | Depends: none | Done when: test passes"],
     )
     driver = UnifiedDriver(project, "Add favorites feature, analyze and implement it")
-    driver.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature"})
-    driver.reply("specify", result={"outcome": "DRAFT_READY"})
+    # Gate 1/3: Independent Requirement Confirmation (even on direct SPECIFY classification)
+    req_gate = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "prototype_applicability": "REQUIRED",
+            "requirement_summary": {
+                "goal": "Add favorites toggle",
+                "scope_included": ["FR-001", "FR-002", "SC-001", "UAT-001"],
+                "scope_excluded": ["FR-099"],
+                "version_basis": "v1",
+            },
+        },
+    )
+    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
+    assert req_gate["gate"]["strict_choice"] is True and req_gate["gate"]["require_provenance"] is True
+    spec_req = driver.answer("confirm-requirements")["request"]
+    assert spec_req["role"] == "sdd-analyst" and spec_req["operation"] == "speckit.specify" and spec_req["mode"] == "AUTHOR"
+
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html",
+            "contract_path": fx["contract_path"],
+            "contract_revision": "v1",
+            "confirmed_gate_id": req_gate["gate"]["gate_id"],
+            "confirmed_prompt_digest": req_gate["gate"]["prompt_digest"],
+        },
+    )
     driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
-    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-spec"
-    assert "approve-and-authorize" in gate["gate"]["options"]
-    driver.answer("approve-and-authorize")
+    # Gate 2/3: Prototype Review (Freeze ONLY — never combined with delivery authorization!)
+    proto_gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert proto_gate["type"] == "gate" and proto_gate["gate"]["step_id"] == "review-prototype"
+    assert "approve-and-authorize" not in proto_gate["gate"]["options"]
+    assert "approve-partial" not in proto_gate["gate"]["options"]
+    driver.answer("confirm-prototype")
+    driver.bind_decision(fx["review_approval_path"], "confirm-prototype", gate_step="review-prototype")
 
-    # Single reply binds REVIEW_APPROVAL + DELIVERY_AUTHORIZATION -> enters Stage 05 directly with ZERO authorize-delivery gate!
-    next_after_review = driver.reply(
+    # finalize-review freezes specification ONLY -> pauses at separate Gate 3/3 (authorize-post-freeze-delivery)
+    auth_gate = driver.reply(
         "finalize-review",
         result={
             "outcome": "CONTRACT_APPROVED",
             "contract_path": fx["contract_path"],
             "review_approval_path": fx["review_approval_path"],
+        },
+    )
+    assert auth_gate["type"] == "gate" and auth_gate["gate"]["step_id"] == "authorize-post-freeze-delivery"
+    assert auth_gate["gate"]["strict_choice"] is True and auth_gate["gate"]["require_provenance"] is True
+    assert "sdd-planner" not in driver.dispatched_roles()
+    assert "sdd-implement" not in driver.dispatched_roles()
+
+    # Gate 3/3: Independent Delivery Authorization (separate gate_id & provenance from REVIEW_APPROVAL)
+    rec_auth_req = driver.answer("authorize-delivery")["request"]
+    assert rec_auth_req["step_id"].endswith("record-post-freeze-authorization")
+    driver.bind_decision(
+        fx["authorization_path"],
+        "authorize-delivery",
+        gate_step="authorize-post-freeze-delivery",
+    )
+    next_after_auth = driver.reply(
+        "record-post-freeze-authorization",
+        result={
+            "outcome": "AUTHORIZED",
+            "contract_path": fx["contract_path"],
+            "review_approval_path": fx["review_approval_path"],
             "authorization_path": fx["authorization_path"],
         },
     )
-    assert next_after_review["type"] == "request"
-    assert next_after_review["request"]["step_id"].endswith("inventory-gaps")
+    assert next_after_auth["type"] == "request"
+    assert next_after_auth["request"]["step_id"].endswith("inventory-gaps")
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
@@ -281,13 +335,13 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
 
-    # Exactly ONE human gate fired across the entire analyze+deliver lifecycle (review-spec)
+    # Exactly THREE independent human gates fired (all before Stage 05), ZERO inside Stages 05-07!
     state_json = json.loads(driver.state_path.read_text(encoding="utf-8"))
     gates_fired = [
         sid for sid, rec in state_json["step_results"].items()
         if isinstance(rec, dict) and isinstance(rec.get("output"), dict) and "choice" in rec["output"]
     ]
-    assert gates_fired == ["review-spec"]
+    assert gates_fired == ["confirm-requirements", "review-prototype", "authorize-post-freeze-delivery"]
 
 
 def test_e2e_05_readonly_audit_with_deviations_and_unauthorized_fix_stops_outside_engineering(project: Path) -> None:
@@ -331,7 +385,8 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
     )
     driver = UnifiedDriver(project, "Deliver with QA planning gap and later scope expansion")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
-    driver.answer("approve")
+    driver.answer("authorize-delivery")
+    driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -369,7 +424,7 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
 
 
 def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(project: Path) -> None:
-    """Approved ARCHITECTURE governance runs PROPOSE -> Analyst AUTHOR -> QA -> APPLIED, re-baselines, creates 0 tasks."""
+    """Approved ARCHITECTURE governance runs Requirement Confirmation -> PROPOSE -> AUTHOR -> QA -> Spec Review -> APPLIED, re-baselines, creates 0 tasks."""
     const_path = project / ".sdd" / "memory" / "constitution.md"
     const_path.parent.mkdir(parents=True, exist_ok=True)
     if not const_path.exists():
@@ -386,7 +441,16 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
         rel_path="decisions/DEC-401-gov.json",
     )
     driver = UnifiedDriver(project, "Update system blueprint and delivery phase governance")
-    arch_req = driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_constitution_amendment": True})["request"]
+    req_gate = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "ARCHITECTURE",
+            "requires_constitution_amendment": True,
+            "requires_engineering": False,
+        },
+    )
+    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
+    arch_req = driver.answer("confirm-requirements")["request"]
     assert arch_req["role"] == "sdd-architect" and arch_req["operation"] == "speckit.architect" and arch_req["mode"] == "PROPOSE"
     const_req = driver.reply(
         "propose-architecture",
@@ -398,8 +462,10 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
     assert spec_req["request"]["step_id"].endswith("qa-checklist-design")
     driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
-    driver.answer("approve-and-authorize")
+    rev_gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert rev_gate["type"] == "gate" and rev_gate["gate"]["step_id"] == "review-spec-summary"
+    driver.answer("confirm-spec")
+    driver.bind_decision(gov_dec, "confirm-spec", gate_step="review-spec-summary")
 
     apply_const = driver.reply(
         "finalize-review",
@@ -422,7 +488,8 @@ def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(proje
     fx = stage_deliver_exit(project)
     driver = UnifiedDriver(project, "Deliver already implemented feature")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
-    driver.answer("approve")
+    driver.answer("authorize-delivery")
+    driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
     verify_req = driver.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})["request"]
     assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "speckit.converge" and verify_req["mode"] == "VERIFY"
@@ -599,7 +666,8 @@ def test_e2e_07_nfr08_nfr10_recovery_retry_no_progress_and_persistent_budget(pro
     )
     stalled = UnifiedDriver(project, "No progress loop test")
     stalled.reply("classify-goal", result={"outcome": "DELIVER"})
-    stalled.answer("approve")
+    stalled.answer("authorize-delivery")
+    stalled.bind_decision(fx["authorization_path"], "authorize-delivery")
     stalled.reply("record-authorization", result=fx["auth"])
     stalled.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -719,7 +787,8 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         )
         d = UnifiedDriver(root, "Deterministic replay check")
         d.reply("classify-goal", result={"outcome": "DELIVER"})
-        d.answer("approve")
+        d.answer("authorize-delivery")
+        d.bind_decision(fx["authorization_path"], "authorize-delivery")
         d.reply("record-authorization", result={**fx["auth"], "scope": {**fx["auth"]["scope"], "included": ["FR-001"], "excluded": ["FR-099"]}})
         d.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
         d.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -892,7 +961,7 @@ def test_b1_self_reported_scope_without_dec_cannot_enter_engineering(project: Pa
     driver = UnifiedDriver(project, "Deliver unapproved spec")
     gate = driver.reply("classify-goal", result={"outcome": "DELIVER"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "authorize-delivery"
-    driver.answer("approve")
+    driver.answer("authorize-delivery")
     nxt = driver.reply(
         "record-authorization",
         result={"outcome": "AUTHORIZED", "scope": {"object_id": "unapproved", "included": ["ALL"], "excluded": []}},
@@ -1142,16 +1211,18 @@ def test_evaluate_cycle_canonical_fingerprint_partial_loop_and_stale_resume_guar
 
 
 def test_e2e_02_spec_only_no_engineering_authorization_or_tasks(project: Path) -> None:
-    """E2E-02: Spec-only goal uses review-spec-only with zero Planner/Implementer calls or auth options."""
+    """E2E-02: Spec-only goal confirms requirements and freezes via review-spec-summary with zero Planner/Implementer calls or auth options."""
     driver = UnifiedDriver(project, "Only clarify member points requirements, do not implement")
-    driver.reply("classify-goal", result={"outcome": "SPECIFY", "requires_engineering": False})
-    driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False})
+    req_gate = driver.reply("classify-goal", result={"outcome": "SPECIFY", "requires_engineering": False})
+    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
+    driver.answer("confirm-requirements")
+    driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "NOT_APPLICABLE"})
     driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-spec-review", result={"outcome": "PASS"})
     gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
-    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-spec-only"
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-spec-summary"
     assert "approve-and-authorize" not in gate["gate"]["options"]
-    driver.answer("approve")
+    driver.answer("confirm-spec")
     done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
@@ -1229,7 +1300,8 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
     # 1. TASK_REVIEW CRITICAL_ISSUES with defect_source=SPEC exits to upstream-reentry-gate (does NOT loop Planner)
     d_spec = UnifiedDriver(project, "Deliver hitting spec defect in TASK_REVIEW")
     d_spec.reply("classify-goal", result={"outcome": "DELIVER"})
-    d_spec.answer("approve")
+    d_spec.answer("authorize-delivery")
+    d_spec.bind_decision(fx["authorization_path"], "authorize-delivery")
     d_spec.reply("record-authorization", result=fx["auth"])
     d_spec.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     d_spec.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -1256,6 +1328,7 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
         rel_path="decisions/DEC-602-expanded.json",
     )
     d_spec.answer("authorize-expanded-scope")
+    d_spec.bind_decision(expanded_dec, "authorize-expanded-scope")
     replan = d_spec.reply(
         "record-expanded-authorization",
         result={
@@ -1330,7 +1403,8 @@ def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project:
     fx = stage_deliver_exit(project)
     driver = UnifiedDriver(project, "Deliver needing pre-task scope expansion")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
-    driver.answer("approve")
+    driver.answer("authorize-delivery")
+    driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
     gate = driver.reply("inventory-gaps", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
     assert gate["type"] == "gate"

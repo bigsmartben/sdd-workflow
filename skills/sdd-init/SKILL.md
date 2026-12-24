@@ -155,8 +155,10 @@ invoke the mapped native `role` (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
 `args`. For a `prompt` request, follow the resolved `prompt`.
 Report the actual result with
 `ENGINE workflow complete <run_id> --request <request_id> --status completed|failed --role <invoked_role> [--mode <invoked_mode>] --role-evidence "<harness-invocation-ref>" --json`.
-At a gate, show its message and options and pass only the user's choice via
-`ENGINE workflow resume <run_id> --gate-response "<gate_id>=<option>" --json`.
+At a gate, show its message and options and pass only the user's real choice via
+`ENGINE workflow resume <run_id> --gate-response "<gate_id>=<option>" [--gate-source "<provenance>"] --json`
+(supplying `--gate-source` whenever `require_provenance` is true; never synthesize
+an option code from natural-language feedback or combine mandatory gates).
 Confirm the resulting state matches that choice and report the test run ID.
 If a scratch project or human decision is unavailable, report the unverified
 portion; do not use a live project or choose the verdict yourself.
@@ -236,8 +238,8 @@ matching a real `--evidence` path.
 | --- | --- |
 | HC-001 | Execute `sdd` (specify goal): `sdd-analyst` via `speckit.specify`. Check requested `operation`, `role`, ID, and contract files. |
 | HC-002 | After completion send the old Specify ID and an unrelated ID. Record `duplicate` and `stale` objects with `request_id`, `exit`, and SHA-256 of state bytes before and after each rejection. |
-| HC-003 | On `sdd` (deliver goal), authorize delivery, run Planner (`sdd-planner` / `speckit.tasks`) and Implementer (`sdd-implement` / `speckit.implement`) in one uninterrupted user turn. Verify both artifacts, `tasks_turn == implement_turn`, `extra_prompts == 0`, and final status. |
-| HC-004 | On `sdd` (specify goal), save the waiting `review-spec` checkpoint as `waiting_snapshot` (relative path). Present options, record real `human_choice` and `automatic_choices == 0`. Verify rejection aborts without Tasks or code. |
+| HC-003 | On `sdd` (deliver goal), authorize delivery (`authorize-delivery`), run Planner (`sdd-planner` / `speckit.tasks`) and Implementer (`sdd-implement` / `speckit.implement`) in one uninterrupted user turn. Verify both artifacts, `tasks_turn == implement_turn`, `extra_prompts == 0`, and final status. |
+| HC-004 | On `sdd` (specify goal), save the waiting `review-prototype` (or `review-spec-summary`) checkpoint as `waiting_snapshot` (relative path). Present options, record real `human_choice` and `automatic_choices == 0`. Verify rejection aborts without Tasks or code. |
 | HC-005 | On `sdd` (deliver goal), use three distinct sessions across `tasks` (`sdd-planner`), `implement` (`sdd-implement`), and `converge` (`sdd-qa`). Record distinct sessions, `marker_sha256`, and `marker_visible == [True, False, False]` proving QA context isolation. |
 | HC-006 | On `sdd` (deliver goal), record sessions and consumed SHA-256 values for the approved contract and `tasks.md` handoff artifacts in order. Probe a missing artifact and record `missing_artifact_action`. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record `step`, request IDs `before` and `after` recovery, `restarts`, and `executions == 1`. Check for zero duplicate writes. |

@@ -10,7 +10,8 @@ Every command below runs through `uvx --from <pinned-source> sdd`, where
 | `workflow run <id-or-yaml> --input key=value --json` | Start a new run. Repeat `--input` as needed. |
 | `workflow next <run-id> --json` | Read the next action without advancing the run. |
 | `workflow complete <run-id> --request <id> --status completed [--role <role>] [--mode <mode>] [--role-evidence <ref>] --json` | Record the current Harness Role/prompt result and advance. |
-| `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json` | Continue a paused run (gate response or deliberate retry). |
+| `workflow attest <run-id> --gate <gate_id> --choice <choice> --signer <principal> --key <external-ssh-key> --output <attestation.json> --json` | Sign an out-of-band `sdd_gate_attestation` JSON file for a paused gate using an OpenSSH key outside the project root. |
+| `workflow resume <run-id> --gate-response "<gate_id>=<choice>" [--gate-source "<attestation.json>"] --json` | Continue a paused run (single gate response with signed attestation when required, or deliberate retry). |
 | `workflow status [run-id] --json` | Inspect one run (including persistent `budget`) or list known runs. |
 | `workflow definition <run-id> --json` | Read the saved definition and bound child scopes. |
 
@@ -53,14 +54,40 @@ Execution status and domain results are separate:
   `workflow.max_steps` budgets persist in `RunState.budget` and never reset on
   resume.
 
-For `review-spec`, `authorize-delivery`, `review-bug-triage`,
-`review-refactor-plan`, `confirm-cleanup-plan`, `upstream-reentry-gate`, and
-other human gates (all strictly outside Stages 05–07), ask the user for their
-decision and resume with `--gate-response "<gate_id>=<choice>"` when a gate ID
-is returned; custom local workflows using `verdict_input` use
-`--input <verdict_input>=<choice>`. Never substitute a Harness decision for the
-user. If the Harness restarts, read `next` for the same run instead of starting
-over (pre-v3 runs are rejected read-only).
+For `confirm-requirements`, `review-prototype`, `review-spec-summary`,
+`authorize-post-freeze-delivery`, `authorize-delivery`,
+`authorize-after-reverify`, `reapprove-after-reverify`, `upstream-reentry-gate`,
+and other human gates (all strictly outside Stages 05–07), inspect the `gate`
+payload returned by `workflow next --json` (including `gate_id`, `options`,
+`strict_choice`, `require_provenance`, `prompt_digest`, `binding`,
+`binding_digest`, `attestation_namespace`, and `trust_anchor_configured`).
+
+- When `strict_choice: true`, only an exact, case-sensitive option value from
+  `options` is accepted; natural-language remarks, empty/silent replies, numeric
+  indices, multi-option strings, or pre-filling multiple `--gate-response` flags
+  are rejected without mutating `state.json`.
+- When `require_provenance: true`, the gate always stays `PAUSED` (raw TTY/PTY
+  stdin is never promoted to `verified_human`), and `resume` requires
+  `--gate-source <attestation.json>` pointing to a canonical project-relative
+  `sdd_gate_attestation` JSON envelope signed with OpenSSH (`sshsig`, namespace
+  `sdd-workflow-gate-v1`) binding `run_id`, `gate_id`, `step_id`, `choice`,
+  `prompt_digest`, `binding`, `binding_digest`, `channel`
+  (`human_cli` / `native_select` / `text_code`), `harness`, `signer`,
+  `interaction_id`, and `decided_at`.
+- Signatures are verified via `ssh-keygen -Y verify` against the fixed external
+  OS-user allowlist outside any repository (`~/.config/sdd-workflow/gate-allowed-signers`
+  resolved via `pwd.getpwuid()` on POSIX, or `%LOCALAPPDATA%\sdd-workflow\gate-allowed-signers`
+  via `SHGetKnownFolderPath` on Windows — never overridable via CLI flags or
+  environment variables, and rejecting symlinks, in-repo paths, or group/world-writable
+  modes on POSIX; root-owned read-only allowlists are accepted for hardened local
+  setups). Self-asserted inline tokens, unsigned workspace JSON receipts, and
+  untrusted keys are rejected without mutating `state.json`; when no trust anchor
+  is configured, the run remains `PAUSED` and surfaces the capability boundary.
+- Never combine Requirement Confirmation, Prototype/Spec Review, and Delivery
+  Authorization into one choice, and never synthesize option codes from ordinary
+  feedback. Custom local workflows using `verdict_input` continue to use
+  `--input <verdict_input>=<choice>`. If the Harness restarts, read `next` for
+  the same run instead of starting over (pre-v3 runs are rejected read-only).
 
 ## Driver protocol
 
@@ -71,7 +98,7 @@ resubmit a result just because the last command timed out.
 | Action | Harness responsibility |
 | --- | --- |
 | `request` | Compare the ID and work with saved artifacts, logs and task evidence. Reconcile an unreported result first. Execute only remaining authorized work and report its real outcome once. Immediately inspect the next action, even after Tasks. |
-| `gate` | Show the message, artifacts and every option. Wait for the user's choice, or for the requested text when `allow_text` is true. Use `--gate-response` with the returned `gate_id` when provided (or matching `verdict_input` for custom local workflows). Pass only the current answer to `resume`. A text answer is one line without control characters. Ordinary feedback or silence never counts as approval or signoff, and one message that already states a decision and its exact scope is recorded once. |
+| `gate` | Present the concise summary, applicable prototype/artifacts, and every exact option. When `strict_choice: true`, collect an explicit human selection, never infer from natural language or silence, and pass at most one `--gate-response "<gate_id>=<choice>"` plus `--gate-source "<attestation.json>"` (a signed `sdd_gate_attestation` from a trusted Harness signer or out-of-band `sdd workflow attest` when `require_provenance: true`) to `resume`; if no verifiable signer/trust anchor is configured, stay `PAUSED` and surface the capability boundary. When `allow_text: true`, collect plain-language feedback or scope text in the same conversation (one line without control characters; feedback never grants confirmation or authorization). |
 | `resume` | Explain failure or interruption, correct the cause and resume deliberately. A failed attempt can produce a new request ID. |
 | `done` | Summarize verified results and remaining limitations. Stop. |
 | `none` | Stop. Inspect status and error, including rejection or another active writer. |

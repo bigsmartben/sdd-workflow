@@ -461,3 +461,198 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     assert "CONTENT_DIGEST_MISMATCH" in blocked.stderr
     assert before == {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
     assert list((project / "specs").glob("*")) == ([unrelated] if with_unrelated_feature else [])
+
+
+def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisions(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    from tests.workflows._exit_fixtures import stage_deliver_exit, stage_human_decision
+
+    proj = tmp_path / "issue87_cli_proj"
+    proj.mkdir()
+    core_install(proj, source="example-pin")
+    fx = stage_deliver_exit(proj)
+    validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
+    target_files = [
+        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/prototype.html",
+        "specs/001-wrong-char-retry/v1/uat.md",
+    ]
+
+    # 1. REQUIREMENT_CONFIRMATION with cryptographic provenance passes CLI verification
+    req_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-901",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=[target_files[0]],
+        included=["FR-001", "FR-002"],
+        rel_path="decisions/DEC-901-req.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": "sshsig:gate-req-901:.sdd/attestations/req-901.json",
+            "gate_id": "gate-req-901",
+            "choice": "confirm-requirements",
+            "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": "sha256:" + "1" * 64,
+            "harness": "codex",
+            "prompt_digest": "sha256:" + "a" * 64,
+        },
+    )
+    req_ok = subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(proj / req_dec),
+            "--required-kind", "REQUIREMENT_CONFIRMATION",
+            "--object-id", "wrong-char-retry", "--version", "v1",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert req_ok.returncode == 0, req_ok.stdout + req_ok.stderr
+
+    # 1b. Retired terminal_tty selection_channel is rejected by verify-authorization
+    tty_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-9011",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=[target_files[0]],
+        included=["FR-001", "FR-002"],
+        rel_path="decisions/DEC-9011-tty.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": "terminal:tty:gate-tty-901",
+            "gate_id": "gate-tty-901",
+            "choice": "confirm-requirements",
+            "selection_channel": "terminal_tty",
+            "harness": "terminal",
+            "prompt_digest": "sha256:" + "a" * 64,
+        },
+    )
+    tty_bad = subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(proj / tty_dec),
+            "--required-kind", "REQUIREMENT_CONFIRMATION",
+            "--object-id", "wrong-char-retry", "--version", "v1",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert tty_bad.returncode == 1
+    assert "UNAUTHORIZED_DECISION_SOURCE" in tty_bad.stdout
+
+    # 2. REVIEW_APPROVAL and DELIVERY_AUTHORIZATION sharing one gate_id fail with COMBINED_DECISION_FORBIDDEN
+    shared_src = {
+        "channel": "workflow_gate",
+        "trust_level": "verified_human",
+        "reference": "sshsig:gate-shared-902:.sdd/attestations/shared-902.json",
+        "gate_id": "gate-shared-902",
+        "choice": "confirm-prototype",
+        "selection_channel": "native_select",
+        "verification_method": "sshsig_allowed_signers",
+        "signer": "human-reviewer@example.test",
+        "attestation_sha256": "sha256:" + "2" * 64,
+        "harness": "codex",
+        "prompt_digest": "sha256:" + "b" * 64,
+    }
+    rev_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-902",
+        decision_kind="REVIEW_APPROVAL",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001", "FR-002"],
+        rel_path="decisions/DEC-902-rev.json",
+        source_override=shared_src,
+    )
+    combined_deliv = stage_human_decision(
+        proj,
+        decision_id="DEC-903",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001"],
+        prerequisites=["DEC-902"],
+        rel_path="decisions/DEC-903-combined.json",
+        source_override=shared_src,
+    )
+    bad = subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(proj / combined_deliv),
+            "--prerequisite", str(proj / rev_dec),
+            "--required-kind", "DELIVERY_AUTHORIZATION",
+            "--object-id", "wrong-char-retry", "--version", "v1",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert bad.returncode == 1
+    assert "COMBINED_DECISION_FORBIDDEN" in bad.stdout
+
+    # 3. Separate gate_id and source.reference pass CLI verification
+    separate_deliv = stage_human_decision(
+        proj,
+        decision_id="DEC-904",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=target_files,
+        included=["FR-001"],
+        prerequisites=["DEC-902"],
+        rel_path="decisions/DEC-904-separate.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": "sshsig:gate-auth-904:.sdd/attestations/auth-904.json",
+            "gate_id": "gate-auth-904",
+            "choice": "authorize-delivery",
+            "selection_channel": "human_cli",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": "sha256:" + "3" * 64,
+            "harness": "human-cli",
+            "prompt_digest": "sha256:" + "c" * 64,
+        },
+    )
+    good = subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(proj / separate_deliv),
+            "--prerequisite", str(proj / rev_dec),
+            "--required-kind", "DELIVERY_AUTHORIZATION",
+            "--object-id", "wrong-char-retry", "--version", "v1",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert good.returncode == 0, good.stdout + good.stderr
+    assert json.loads(good.stdout)["valid"] is True
+    assert Path(proj / fx["contract_path"]).is_file()

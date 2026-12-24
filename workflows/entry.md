@@ -74,16 +74,49 @@ arguments, never evaluate a string as a shell command.
        execution, tool, or protocol failure report
        `--status failed --role <invoked_role> --mode <invoked_mode> --error "<reason>"`.
        Read `next` even after nonzero exit or lost reply.
-   - **gate** — Present the message, evidence, scope, exclusions, and all
-     options. Wait for a real human reply. When `allow_text: true`, collect the
-     requested text or named rejection on one line without newlines or control
-     characters. Never treat silence, ordinary feedback, or passing automated
-     checks as approval or signoff. When one clear human reply explicitly covers
-     multiple distinct decisions and exact scopes, record those decisions
-     without re-asking. Submit via
-     `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`
-     (or `--input "<verdict_input>=<choice>"` if no `gate_id`), rebind, and
-     immediately inspect `next`.
+   - **gate** — Present ONLY the human-facing decision context (message,
+     requirement summary or experienceable `prototype.html` when applicable,
+     scope, exclusions, version/changes, and every current valid option) without
+     forcing the user to read internal engineering contracts (`spec.md`,
+     `tasks.md`, `uat.md`, or checklists) unless explicitly requested. Wait for
+     a real human reply.
+     - **Mandatory strict-choice gates (`strict_choice: true`)** — Requirement
+       confirmation, prototype/specification review confirmation, and delivery
+       authorization are three **separate, independent choices**. NEVER combine
+       them or bind multiple decisions from a single reply. Prefer the Harness's
+       native selection UI (`native_select`) or out-of-band human CLI
+       attestation (`human_cli`); in a text-only channel, display each exact
+       option code and accept ONLY a single exact match (`text_code`) for the
+       current `gate_id`. Ordinary natural-language feedback (even "looks good",
+       "agree", "go ahead", or "fix this then start coding") MUST NEVER be
+       inferred, rewritten, or synthesized into a confirming/authorizing option
+       code; keep feedback for the revise/clarify path and re-present the exact
+       options.
+     - **Cryptographic provenance (`require_provenance: true`)** — Self-asserted
+       inline tokens, unsigned workspace JSON files, and raw TTY/PTY stdin are
+       **never** accepted as `verified_human`. Resuming requires a signed
+       `sdd_gate_attestation` JSON file (`sshsig`, namespace
+       `sdd-workflow-gate-v1`) verified against the external OS-home
+       `gate-allowed-signers` trust anchor outside the project root (created by
+       a trusted Harness signer or out-of-band by the human via
+       `ENGINE workflow attest`). If the current Harness has no configured
+       external trust anchor or verifiable human-selection signer, stay paused
+       (`SDD_PAUSED`) and surface the capability boundary rather than
+       fabricating credentials.
+     - **Ordinary/text gates (`allow_text: true`, `strict_choice` absent)** —
+       Collect the requested single-line text feedback or named option without
+       newlines or control characters. Never treat silence, ordinary feedback,
+       or passing automated checks as approval or signoff. Outside the three
+       mandatory strict-choice gates, when one clear human reply explicitly
+       covers an allowed single-pass confirmation (such as UAT feedback with
+       exact version/scope signoff), record it verbatim without re-asking.
+     - **Submit gate response**: Submit ONLY for the current pending `gate_id`
+       (never pre-fill future gates or reuse stale IDs) via
+       `ENGINE workflow resume <run_id> --gate-response "<gate_id>=<choice>" --json`
+       (adding `--gate-source "<attestation.json>"` pointing to a signed
+       `sdd_gate_attestation` whenever `require_provenance: true`, or
+       `--input "<verdict_input>=<choice>"` if no `gate_id`), rebind, and
+       immediately inspect `next`.
    - **resume** — Explain the error or interruption. Retry deliberately with
      `ENGINE workflow resume <run_id> --json` only after resolving the cause and
      verifying side effects.

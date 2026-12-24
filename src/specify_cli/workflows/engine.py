@@ -27,7 +27,7 @@ import yaml
 from ._yaml import fast_safe_dump, fast_safe_load
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
-from .step.gate import GateResponse, resolve_choice
+from .step.gate import GateResponse, resolve_choice, validate_gate_source
 
 
 # -- Safe parsing ---------------------------------------------------------
@@ -451,6 +451,14 @@ def _validate_steps(
             if inside_fan_out and step_config.get("record_decisions") is True:
                 errors.append(
                     f"Gate step {step_id!r}: 'record_decisions' is not supported inside fan-out templates."
+                )
+            if inside_fan_out and step_config.get("strict_choice") is True:
+                errors.append(
+                    f"Gate step {step_id!r}: 'strict_choice' is not supported inside fan-out templates."
+                )
+            if inside_fan_out and step_config.get("require_provenance") is True:
+                errors.append(
+                    f"Gate step {step_id!r}: 'require_provenance' is not supported inside fan-out templates."
                 )
             verdict_input = step_config.get("verdict_input")
             if isinstance(verdict_input, str) and verdict_input:
@@ -1126,10 +1134,15 @@ class WorkflowEngine:
     """Orchestrator that loads, validates, and executes workflow definitions."""
 
     def __init__(
-        self, project_root: Path | None = None, *, allow_gate_prompt: bool = True,
+        self,
+        project_root: Path | None = None,
+        *,
+        allow_gate_prompt: bool = True,
+        gate_trust_anchor: Path | None = None,
     ) -> None:
         self.project_root = project_root or Path(".")
         self.allow_gate_prompt = allow_gate_prompt
+        self.gate_trust_anchor = gate_trust_anchor
         self.on_step_start: Any = None  # Callable[[str, str], None] | None
         # Serializes on_step_start so a concurrent fan-out can't interleave the
         # callback's output (the CLI sets it to a console.print lambda). Uncontended
@@ -1467,7 +1480,9 @@ class WorkflowEngine:
                 raise ValueError(
                     f"Run {run_id!r} has no pending gate matching the response."
                 )
-            gate_response = self._validate_gate_response(state, gate_response)
+            gate_response = self._validate_gate_response(
+                state, gate_response, trust_anchor=self.gate_trust_anchor
+            )
 
         # Load the workflow definition — try the persisted copy in the
         # run directory first so resume works even if the original
@@ -1710,7 +1725,12 @@ class WorkflowEngine:
         state.error = error
 
     @staticmethod
-    def _validate_gate_response(state: RunState, response: GateResponse) -> GateResponse:
+    def _validate_gate_response(
+        state: RunState,
+        response: GateResponse,
+        *,
+        trust_anchor: Path | None = None,
+    ) -> GateResponse:
         recovery = getattr(state, "recovery", None)
         if (
             state.status == RunStatus.PAUSED
@@ -1735,14 +1755,64 @@ class WorkflowEngine:
         active = active_step(state.execution) if state.execution is not None else None
         record = (active[1].get("result") or {}) if active is not None else {}
         output = record.get("output", {})
-        if record.get("type") != "gate" or not response.gate_id or output.get("gate_id") != response.gate_id:
+        if (
+            active is None
+            or record.get("type") != "gate"
+            or record.get("status") != "paused"
+            or not response.gate_id
+            or output.get("gate_id") != response.gate_id
+        ):
             raise ValueError("The gate response does not match the pending gate. Read workflow next.")
         if not isinstance(response.choice, str):
             raise ValueError("A gate response must be text.")
-        choice = resolve_choice(response.choice, output["options"], output.get("allow_text", False))
+        strict_choice = bool(output.get("strict_choice", False))
+        require_provenance = bool(output.get("require_provenance", False))
+        allow_text = False if strict_choice else bool(output.get("allow_text", False))
+        choice = resolve_choice(
+            response.choice,
+            output["options"],
+            allow_text,
+            strict_choice=strict_choice,
+        )
         if choice is None:
+            if strict_choice:
+                raise ValueError(
+                    "Invalid gate response. Strict choice requires an exact displayed option value "
+                    "without extra text, case changes, numeric indices, or multiple values."
+                )
             raise ValueError("Invalid gate response. Submit a displayed option or the requested text.")
-        return GateResponse(response.gate_id, choice)
+        provenance: dict[str, Any] | None = None
+        if require_provenance and not response.source:
+            raise ValueError(
+                "This gate requires a cryptographically signed human-selection attestation via "
+                "--gate-source <attestation.json> verified against the external trust anchor. "
+                "The run remains PAUSED until an out-of-band attested choice is supplied."
+            )
+        if response.source is not None:
+            provenance = validate_gate_source(
+                response.source,
+                run_id=state.run_id,
+                gate_id=response.gate_id,
+                step_id=active[2],
+                choice=choice,
+                expected_prompt_digest=output.get("prompt_digest"),
+                expected_binding=(
+                    output.get("binding") if isinstance(output.get("binding"), dict) else None
+                ),
+                expected_binding_digest=(
+                    output.get("binding_digest")
+                    if isinstance(output.get("binding_digest"), str)
+                    else None
+                ),
+                project_root=state.project_root,
+                trust_anchor=trust_anchor,
+            )
+        return GateResponse(
+            response.gate_id,
+            choice,
+            source=response.source,
+            provenance=provenance,
+        )
 
     def _resolve_inputs(
         self,

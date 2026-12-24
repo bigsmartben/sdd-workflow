@@ -192,12 +192,17 @@ the owner's explicit decision (`GOVERNANCE_DECISION`) before `APPLY` but no
 
 ## `speckit.specify` (`sdd-analyst`)
 
-Classifies intent (`CLASSIFY`, read-only) and creates or updates the unified
-requirement specification contract (`AUTHOR`) from a natural-language
-description. Analyst writes the business requirements, delivery obligations
-(`OBL-###`), and success criteria in `spec.md` first. Under
-`## Prototype Contract`, use one of two forms (mandatory only for `FEATURE`,
-`PROTOTYPE`, and `DEMO` specifications).
+Classifies intent (`CLASSIFY`, read-only) and emits a concise human-facing
+`requirement_summary` (goal, included/excluded scope, constraints, expected
+outcome, open items, version basis) so the user completes **Requirement
+Confirmation** (`confirm-requirements`) before any specification or prototype is
+authored. After confirmation, `AUTHOR` creates or updates the unified internal
+requirement specification contract (`spec.md`, `contract.json`, expectation-only
+`uat.md`) for Agent/Engine verification, plus a self-contained `prototype.html`
+for human review whenever UI or interaction changes. Analyst writes the business
+requirements, delivery obligations (`OBL-###`), and success criteria in `spec.md`
+first. Under `## Prototype Contract`, use one of two forms (mandatory only for
+`FEATURE`, `PROTOTYPE`, and `DEMO` specifications).
 
 For any new or changed interface, interaction or state:
 

@@ -23,6 +23,7 @@
     },
     "decision_kind": {
       "enum": [
+        "REQUIREMENT_CONFIRMATION",
         "REVIEW_APPROVAL",
         "DELIVERY_AUTHORIZATION",
         "FIX_AUTHORIZATION",
@@ -63,7 +64,32 @@
         "trust_level": {
           "enum": ["verified_human", "unverified", "automated", "silent_default"]
         },
-        "reference": {"type": "string", "minLength": 1}
+        "reference": {"type": "string", "minLength": 1},
+        "run_id": {"type": "string", "minLength": 1},
+        "gate_id": {"type": "string", "minLength": 1},
+        "step_id": {"type": "string", "minLength": 1},
+        "choice": {"type": "string", "minLength": 1},
+        "selection_channel": {
+          "enum": ["native_select", "text_code", "human_cli"]
+        },
+        "prompt_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "binding_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "verification_method": {
+          "enum": ["sshsig_allowed_signers"]
+        },
+        "signer": {"type": "string", "minLength": 1},
+        "attestation_sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "harness": {"type": "string", "minLength": 1},
+        "interaction_id": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },
