@@ -31,14 +31,17 @@ def _parse_json_option(raw: str | None, file_rel: str | None, root: Path, label:
 
 @core_app.command("read")
 def core_read(
-    kind: str = typer.Option(..., "--kind", help="Artifact kind: tasks, uat, or contract."),
-    artifact_path: str = typer.Option(..., "--path", help="Project-relative path to JSON artifact."),
+    kind: str = typer.Option(..., "--kind", help="Artifact kind: tasks, uat, contract, or domain-rules."),
+    artifact_path: str = typer.Option("", "--path", help="Project-relative path to JSON artifact (optional for domain-rules)."),
     item_id: list[str] | None = typer.Option(None, "--id", help="Target task_id or uat_id (repeatable)."),
     story_id: list[str] | None = typer.Option(None, "--story-id", help="Target story_id for contract."),
     req_id: list[str] | None = typer.Option(None, "--req-id", help="Target req_id for contract."),
     sc_id: list[str] | None = typer.Option(None, "--sc-id", help="Target sc_id for contract."),
     obligation_id: list[str] | None = typer.Option(None, "--obligation-id", help="Target obligation_id for contract."),
     anchor: list[str] | None = typer.Option(None, "--anchor", help="Target prototype anchor for contract."),
+    scope_id: list[str] | None = typer.Option(None, "--scope-id", help="Target scope_id for contract."),
+    domain_id: list[str] | None = typer.Option(None, "--domain-id", help="Target domain_id for contract or domain-rules."),
+    requirement_type: list[str] | None = typer.Option(None, "--requirement-type", help="Target requirement_type for domain-rules."),
     authorized_ref: list[str] | None = typer.Option(None, "--authorized-ref", help="Authorized ref scope filter."),
     excluded_ref: list[str] | None = typer.Option(None, "--excluded-ref", help="Excluded ref scope filter."),
     no_deps: bool = typer.Option(False, "--no-deps", help="Omit dependency summaries for tasks."),
@@ -60,6 +63,9 @@ def core_read(
         sc_ids=list(sc_id) if sc_id else None,
         obligation_ids=list(obligation_id) if obligation_id else None,
         anchors=list(anchor) if anchor else None,
+        scope_ids=list(scope_id) if scope_id else None,
+        domain_ids=list(domain_id) if domain_id else None,
+        requirement_types=list(requirement_type) if requirement_type else None,
     )
     emit_json(result)
     if not result.get("valid"):

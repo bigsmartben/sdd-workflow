@@ -17,12 +17,17 @@ Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`CLASSIF
 
 - **`CLASSIFY` (strictly read-only — zero file writes)**:
   - Inspect existing repository contracts (`specs/`), `refactors/`, `bugs/`, `tests/explore/`, `acceptance.md`, upper-tier governance (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`), and build/version bindings without creating a Feature, editing `.sdd/feature.json`, or modifying any file.
-  - Classify the user intent into one primary entry outcome (`SPECIFY`, `ARCHITECTURE`, `RESEARCH`, `REFACTOR`, `BUG`, `DELIVER`, `AUDIT`, `ACCEPT`, `ALIGN`, `CLEANUP`, `NEEDS_CLARIFICATION`, `VERSION_MISMATCH`, `DEFERRED`, `PAUSED`, `BLOCKED`).
-  - Populate a concise, human-presentable unified **`requirement_summary`** reusing the `summary` object structure from `spec-template.json`: `background`, `goal`, `current_problem`, `scope_included` (explicitly included capabilities/items), `scope_excluded` (concrete exclusions / out-of-scope items), `constraints`, `expected_outcome`, `open_items`, and `version_basis` (target contract/revision/build baseline). Use plain end-user language so the human can review and confirm requirements without reading internal engineering files.
-  - Identify all applicable Requirement Types (`ARCHITECTURE/GOVERNANCE`, `FEATURE`, `BUGFIX`, `REFACTOR`, `RESEARCH`, `PROTOTYPE`, `DEMO`), combined **Delivery Obligations** (each tagged `UNCONDITIONAL`, `CONDITIONAL`, or `UNAUTHORIZED` with preconditions — e.g., research + runnable demo + conditional feature integration), `context_kind` (`feature`, `experiment`, `bug`, `refactor`, `architecture`, or `none`), `requires_engineering` (`true` / `false`), `audit_fix_requested` (`true` / `false`), `requires_architect_proposal` (`true` / `false`), `prototype_applicability` (`REQUIRED` or `NOT_APPLICABLE` when determinable), and exact version/baseline status. Never auto-switch a mismatched build to a newer draft.
+  - Load `.sdd/contracts/domain-rules.json` on demand via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules` (never read `.sdd/memory/domain.md`) to classify across **all three dimensions**:
+    1. **Entry**: one primary entry outcome (`SPECIFY`, `ARCHITECTURE`, `RESEARCH`, `REFACTOR`, `BUG`, `DELIVER`, `AUDIT`, `ACCEPT`, `ALIGN`, `CLEANUP`, `NEEDS_CLARIFICATION`, `VERSION_MISMATCH`, `DEFERRED`, `PAUSED`, `BLOCKED`).
+    2. **Requirement Types** (multi-label, non-1:1 with work packages): `FEATURE`, `PROTOTYPE`, `ARCHITECTURE/GOVERNANCE`, `BUGFIX`, `REFACTOR`, `RESEARCH`, `DEMO`.
+    3. **Vertical Domains** (multi-label): match against the 12 built-in domains (`DOM-WEB-UI` .. `DOM-PAYMENT`) using positive signals AND exclusion/negative-signal rules (e.g., repository having a payment module or user saying "do not touch payment" must NOT activate `DOM-PAYMENT`). When a request falls outside all built-in domains, preserve it under a `DOM-CUSTOM-*` fallback rather than silently dropping it.
+  - Populate a concise, human-presentable unified **`requirement_summary`** reusing the `summary` object structure from `spec-template.json`: `background`, `goal`, `current_problem`, `scope_included` (explicitly included capabilities/items), `scope_excluded` (concrete exclusions / out-of-scope items), `constraints`, `expected_outcome`, `open_items`, and `version_basis` (target contract/revision/build baseline). Use plain end-user language so the human can review and confirm requirements without reading internal engineering files or internal rule IDs.
+  - Output `scope_items` (`SCOPE-###`), `requirement_types`, `matched_domains`, `domain_rules_version`, combined **Delivery Obligations** (`delivery_obligations` with canonical `obligation_id`, `kind`, `summary`, `status` in `UNCONDITIONAL`/`CONDITIONAL`/`UNAUTHORIZED`/`DEFERRED`, `preconditions`, `verification_layers`, `authorization_scope`, `requires_engineering`, `scope_refs`, `requirement_types`, `domain_ids`, `depends_on`, `target_refs` — e.g., research + runnable demo + conditional feature integration), `context_kind` (`feature`, `experiment`, `bug`, `refactor`, `architecture`, or `none`), `requires_engineering` (`true` / `false`), `audit_fix_requested` (`true` / `false`), `requires_architect_proposal` (`true` / `false`), `prototype_applicability` (`REQUIRED` or `NOT_APPLICABLE` when determinable), and exact version/baseline status. Never auto-switch a mismatched build to a newer draft.
   - Stop immediately after returning the structured JSON classification result.
-- **`AUTHOR` (draft authoring / revision / baseline)**:
-  - Must consume the human-confirmed Requirement Summary (`confirmed_requirements`, `confirmed_gate_id`, `confirmed_prompt_digest`, confirmed `scope_included`, `scope_excluded`, `constraints`, and `version_basis`) when provided — NEVER ignore confirmed scope or regenerate solely from the raw original `goal`, and NEVER include explicitly excluded items.
+- **`AUTHOR` (draft authoring / revision / baseline / Clarify sync)**:
+  - Must consume the human-confirmed Requirement Summary (`confirmed_requirements`, `confirmed_gate_id`, `confirmed_prompt_digest`, confirmed `scope_included`, `scope_excluded`, `scope_items`, `requirement_types`, `delivery_obligations`, `matched_domains`, `constraints`, and `version_basis`) when provided — NEVER ignore confirmed scope or regenerate solely from the raw original `goal`, NEVER drop confirmed obligations or requirement types, and NEVER include explicitly excluded items.
+  - Load only the matched domains/rules from `.sdd/contracts/domain-rules.json` on demand (`--domain-id` / `--requirement-type`). Populate `domain_rules_version`, `summary.version_basis`, `scope_items`, `delivery_obligations` (with canonical `obligation_id`, `verification_layers`, `depends_on`, `scope_refs`, `domain_ids`), `domain_assessments`, `cross_domain_conditions`, and `open_decisions` in `contract.json` (v2.0). Never read `.sdd/memory/domain.md`.
+  - When invoked to synchronize after `__SPECKIT_COMMAND_CLARIFY__` (`sync_targets`), update `contract.json`, applicable `prototype.html`, `uat.json`, `delivery_obligations`, `domain_assessments`, `cross_domain_conditions`, and external `content_digests` atomically, and transition synchronized `clarifications[].sync_status` from `"PENDING_SPECIFY_SYNC"` to `"SYNCED"`.
   - Authors internal machine-verifiable requirement contracts as versioned JSON (`contract.json` v2.0 conforming to `requirement-contract.schema.json`, expectation-only `uat.json` v1.0 conforming to `uat-expectation.schema.json`, and author self-check `checklists/requirements.md`, which never substitutes for independent QA review by `sdd-qa`) plus the experienceable `prototype.html` whenever UI or interaction changes apply (`REQUIRED`). Never write dual `spec.md` or `uat.md` files alongside the JSON contracts.
   - Keep `contract.json`, `uat.json`, and checklists complete as internal Agent/program contracts without requiring humans to read them during specification review; users review UI features via `prototype.html` and non-UI changes via the confirmed Requirement Summary plus explicit `NOT_APPLICABLE` reason.
   - Record `content_digests` inside `contract.json` ONLY for external sibling artifacts (`uat.json` and applicable `prototype.html`); NEVER include `contract.json` itself in its own `content_digests` (external human `DEC-###` records bind the live digest of frozen `contract.json` + external artifacts). Use `sdd core update` or `contract_check.py update-artifact` (with `expected_digest`) for atomic schema-validated draft writes to `contract.json` and `uat.json` (and `sdd core read` / `contract_check.py read-artifact` when reading specific existing IDs); freezing `contract.json` to `APPROVED` is strictly routed through pinned Core `sdd core update --kind contract ... --run-id ... --request-id ... --gate-id <gate2_id>` after verified signed Gate 2 approval.
@@ -108,14 +113,14 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
         - Identify actors, actions, data and constraints.
         - Inspect the current repository to understand the target product, existing behavior, constraints, and affected users before inferring UI details. Distinguish requested changes from behavior that must be preserved.
         - Do not invent existing screens, fields, actions, or workflows. Never use generic defaults to infer what the current app does.
-    3. For unclear aspects:
-        - Make informed guesses based on context and industry standards
-        - Only mark with [NEEDS CLARIFICATION: specific question] if:
-            - The choice significantly impacts feature scope or user experience
-            - Multiple reasonable interpretations exist with different implications
+    3. For unclear aspects (Unified Question Budget from `.sdd/contracts/domain-rules.json`):
+        - Verify observable repository/contract facts first; make informed guesses based on context and industry standards ONLY for non-critical reasonable defaults (recorded in `assumptions[]`).
+        - Record critical unresolved decisions (scope, permission/privacy, monetary/data consistency, workflow state, external contract, cross-domain conflicts) in `open_decisions[]` (`severity: "CRITICAL"`, `status: "OPEN"`) and mark with `[NEEDS CLARIFICATION: specific question]` whenever:
+            - The choice significantly impacts feature scope, safety/security/compliance, or user experience
+            - Multiple reasonable interpretations or cross-domain conflicts exist with different implications
             - No reasonable default exists
-        - **LIMIT: Maximum 3 [NEEDS CLARIFICATION] markers total**
-        - Prioritize clarifications by impact: scope > security/privacy > user experience > technical details
+        - **Unified Question Budget**: Ask at most 5 merged, prioritized questions per round across bounded clarification rounds (never silently guess or default-pass critical unresolved items when budget is reached; non-critical deferrables require explicit `reason`, `impact`, and `revisit_condition`).
+        - Prioritize clarifications by Risk x Uncertainty: scope & safety/financial > security/privacy > cross-domain/state consistency > user experience > non-functional limits.
     4. Fill User Scenarios & Testing section
        For internal changes, describe an observable caller or operator compatibility scenario. If no clear scenario exists: ERROR "Cannot determine user scenarios"
     5. Generate Functional Requirements
@@ -126,7 +131,7 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
         - Draft the structured business requirements (`stories`, `requirements`, `success_criteria`, `entities`, `edge_cases`, `assumptions`, `delivery_obligations`, `summary`) using `SPEC_TEMPLATE_CONTENT` (`spec-template.json`). The business scope must stand on its own. Defer actual prototype links and `prototype.anchors` mappings until the HTML exists.
     7. Decide prototype applicability and write `CONTRACT_FILE` (`contract.json`) with the complete v2.0 schema fields and mandatory `prototype` contract object (`applicability` uses exact English enum values even with an override):
         - `prototype.applicability: "REQUIRED"` for any new or changed user interface or interaction, including a single control, layout, feedback or state change. A refactor with UI changes still requires a prototype. Mixed features require it for the affected UI.
-        - `prototype.applicability: "NOT_APPLICABLE"` only when there is no such change (for example, behavior-preserving refactoring or an internal data migration). Include a concrete non-empty `prototype.reason`, set `prototype.path: null`, `prototype.design_basis: null`, and `prototype.anchors: []`. If an old `prototype.html` remains, stop and report the conflict without deleting it. Skip to step 10.
+        - `prototype.applicability: "NOT_APPLICABLE"` only when there is no such change (for example, behavior-preserving refactoring, CLI-only JSON output, or an internal data migration). Include a concrete non-empty `prototype.reason` and omit `prototype.path`, `prototype.design_basis`, and `prototype.anchors` (do not set null or empty placeholders). If an old `prototype.html` remains, stop and report the conflict without deleting it. Skip to step 10.
         - If the scope is unclear, clarify before proceeding. Missing designs, missing access or time pressure cannot justify an exemption.
     8. **Required before drafting any prototype HTML** (REQUIRED only)
         - Locate the target screen or closest comparable flow. Inspect its components, tokens, typography, spacing, colors, terminology, responsive layout and interaction states. Record repository-relative paths and observations in working context only. If no relevant UI exists after inspection, identify any reusable design system. Classify the target UI independently of repository age. A reusable UI baseline makes it Brownfield, even for a new screen. Without one it is Greenfield, even in an existing backend repository.
@@ -247,10 +252,10 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
         3. Re-run validation until all items pass (max 3 iterations)
         4. If still failing after 3 iterations, document remaining issues in checklist notes and warn user
 
-    - **If [NEEDS CLARIFICATION] markers remain**:
-        1. Extract all [NEEDS CLARIFICATION: ...] markers from the spec
-        2. **LIMIT CHECK**: If more than 3 markers exist, keep only the 3 most critical (by scope/security/UX impact) and make informed guesses for the rest
-        3. For each clarification needed (max 3), present options to user in this format:
+    - **If [NEEDS CLARIFICATION] markers or CRITICAL open decisions remain**:
+        1. Extract all `[NEEDS CLARIFICATION: ...]` markers and `CRITICAL` `open_decisions` from the spec
+        2. **UNIFIED BUDGET CHECK**: Present at most 5 prioritized, merged questions per round (sorted by Risk x Uncertainty; never guess or silently drop remaining critical decisions — return `NEEDS_CLARIFICATION` until every critical item is resolved or explicitly paused/deferred within policy)
+        3. For each clarification needed (max 5 per round), present options to user in this format:
 
            ```markdown
            ## Question [N]: [Topic]
@@ -332,7 +337,7 @@ Keep the completion message concise and user-facing. Report validation failures 
 
 - Use stable `UAT-###` identifiers without recycling retired IDs
 - Each UAT describes a user-observable journey, not an implementation or unit test
-- Include requirement IDs for every scenario. Prototype refs must be exact anchors for UI contract scenarios and `N/A` otherwise
+- Include requirement IDs for every scenario. Prototype refs must be exact anchors for UI contract scenarios and `[]` otherwise
 - Record only expected results, pass criteria, and optional subjective cues reserved for human judgment
 - Never write execution status, actual results, evidence, deviations, or human signoffs into `uat.json`
 
@@ -342,7 +347,7 @@ When creating this spec from a user prompt:
 
 1. **Make informed guesses**: Use context, industry standards, and common patterns to fill gaps
 2. **Document assumptions**: Record reasonable defaults in the Assumptions section
-3. **Limit clarifications**: Maximum 3 [NEEDS CLARIFICATION] markers - use only for critical decisions that:
+3. **Apply the Unified Question Budget**: Max 5 prioritized, merged questions per round (never guess or default-pass critical decisions; use `[NEEDS CLARIFICATION]` / `open_decisions` for critical decisions that:
    - Significantly impact feature scope or user experience
    - Have multiple reasonable interpretations with different implications
    - Lack any reasonable default
@@ -397,8 +402,9 @@ run, write `tasks.json` or product code, or emit routing fields (`next_skill`,
     `BUG`, `DELIVER`, `AUDIT`, `ACCEPT`, `ALIGN`, `CLEANUP`, `NEEDS_CLARIFICATION`,
     `VERSION_MISMATCH`, `DEFERRED`, `PAUSED`, or `BLOCKED`.
   - Include `requirement_summary` (`{background, goal, current_problem, scope_included, scope_excluded, constraints, expected_outcome, open_items, version_basis}`),
-    `scope_included`, `scope_excluded`, `constraints`, `open_items`, `version_basis`,
-    `requirement_types`, `obligations` (list of `{id, kind, summary, preconditions, verification_layer, authorization_scope, requires_engineering, target_refs}`),
+    `scope_included`, `scope_excluded`, `scope_items`, `constraints`, `open_items`, `version_basis`,
+    `requirement_types`, `matched_domains`, `domain_rules_version`,
+    `delivery_obligations` (list of `{obligation_id, kind, summary, status, preconditions, verification_layers, authorization_scope, requires_engineering, scope_refs, requirement_types, domain_ids, depends_on, target_refs}`),
     `context_kind`, `requires_engineering`, `audit_fix_requested`,
     `requires_architect_proposal`, `requires_constitution_amendment`,
     `prototype_applicability` (when determinable), and `summary`.

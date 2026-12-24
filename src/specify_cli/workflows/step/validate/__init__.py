@@ -197,13 +197,35 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "strict",
             "confirmed_requirements_gate",
             "author_result",
+            "sync_result",
             "repair_result",
             "revise_result",
             "previous_author_result",
+            "clarify_result",
             "same_confirm_gate",
+            "sync_active",
             "repair_active",
             "revise_active",
             "require_confirmed_requirements",
+        }
+    ),
+    "validate_qa_coverage": frozenset(
+        {
+            "target_kind",
+            "contract_path",
+            "uat_path",
+            "package_path",
+            "confirmed_requirements_gate",
+            "effective_context",
+            "validate_contract_data",
+            "qa_checklist_design_result",
+            "qa_review_result",
+            "qa_review_evidence",
+            "qa_checklist_record_result",
+            "qa_checklist_record_evidence",
+            "require_checklist",
+            "require_coverage_report",
+            "strict",
         }
     ),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
@@ -439,6 +461,7 @@ def _dispatch_check(
             "strict",
             "require_confirmed_requirements",
             "same_confirm_gate",
+            "sync_active",
             "repair_active",
             "revise_active",
         ):
@@ -447,13 +470,38 @@ def _dispatch_check(
         for dict_key in (
             "confirmed_requirements_gate",
             "author_result",
+            "sync_result",
             "repair_result",
             "revise_result",
             "previous_author_result",
+            "clarify_result",
         ):
             if dict_key in vc_inputs:
                 vc_inputs[dict_key] = _coerce_dict(vc_inputs[dict_key], dict_key)
         return module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)
+    if check_name == "validate_qa_coverage":
+        qa_inputs = dict(resolved_inputs)
+        for bool_key, default_val in (
+            ("strict", False),
+            ("require_checklist", True),
+            ("require_coverage_report", False),
+        ):
+            if bool_key in qa_inputs:
+                qa_inputs[bool_key] = _coerce_bool(qa_inputs[bool_key], default_val)
+        for dict_key in (
+            "confirmed_requirements_gate",
+            "effective_context",
+            "validate_contract_data",
+            "qa_checklist_design_result",
+            "qa_review_result",
+            "qa_checklist_record_result",
+        ):
+            if dict_key in qa_inputs:
+                qa_inputs[dict_key] = _coerce_dict(qa_inputs[dict_key], dict_key)
+        for list_key in ("qa_review_evidence", "qa_checklist_record_evidence"):
+            if list_key in qa_inputs:
+                qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
+        return module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
     if check_name == "cleanup_plan_check":
         cp_inputs = dict(resolved_inputs)
         if "planned_paths" in cp_inputs:

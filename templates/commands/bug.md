@@ -30,9 +30,13 @@ producer for defects and acceptance findings. Turn raw observations or resumed
 
 Identify the actual tested `product_version`, runtime environment, and
 applicable approved contract revision (never substituting a newer `v2` draft
-for a `v1` build). Record `F-###`, expected vs actual, reproduction evidence,
+for a `v1` build), consuming the latest clarified requirement context, exclusions,
+and human clarification decisions from `$ARGUMENTS` (and matched entries from
+`.sdd/contracts/domain-rules.json` on demand when domain rules apply; never
+`.sdd/memory/domain.md`). Record `F-###`, expected vs actual, reproduction evidence,
 independent 3D classification, root cause, escape cause, fix boundary,
-re-verification conditions, and authorization reference.
+re-verification conditions, and authorization reference. Never mix `SPEC_CONFORMING`
+requirement changes into `FIX` / `FIX_AUTHORIZATION` scope.
 
 ## Operating Constraints
 

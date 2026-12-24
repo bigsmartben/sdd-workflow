@@ -94,8 +94,8 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKI
    - Reject duplicate or malformed source IDs/anchors.
    - Reject NOT_APPLICABLE if any requirement changes UI or interaction.
      Require at least one requirement per UAT and exact anchors for each
-     scenario exercising the UI contract. Only other scenarios use `N/A`
-     for prototype refs, including in mixed features. Never treat it as an ID.
+     scenario exercising the UI contract. Only other scenarios use `[]`
+     for prototype refs, including in mixed features. Never treat empty arrays as anchor IDs.
    - Resolve every prototype and requirement reference used by a UAT to an
      exact source item.
    - Detect contradictions among a UAT's expected result, referenced

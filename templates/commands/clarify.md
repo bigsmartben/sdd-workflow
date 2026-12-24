@@ -13,21 +13,22 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points across active editable draft specifications (`contract.json`, `DRAFT`/`IN_REVIEW` only) and record confirmed clarifications directly in the editable draft without mutating any `APPROVED` revision or touching `.sdd/memory/domain.md`. When a clarification requires regenerating `prototype.html` or `uat.json`, return the clarification summary so `__SPECKIT_COMMAND_SPECIFY__` synchronizes those artifacts.
+Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points either read-only during Stage 01 pre-draft clarification (without requiring or fabricating a Feature) or across an active editable draft specification (`contract.json`, `DRAFT`/`IN_REVIEW` only). Record confirmed clarifications ONLY in Clarify-authorized fields of the active editable `contract.json` (`clarifications`, `open_decisions`, and requirement/story/entity/edge-case/summary/assumption fields) without mutating any `APPROVED` revision, touching `.sdd/memory/domain.md`, or directly writing `prototype.html`, `uat.json`, `prototype`, `uat`, `delivery_obligations`, or `content_digests`. Whenever a clarification requires updating `prototype.html`, `uat.json`, `prototype`/`uat` applicability, `delivery_obligations`, or `content_digests`, mark the clarification `sync_status: "PENDING_SPECIFY_SYNC"` and return `requires_specify_sync: true` with `sync_targets: [...]` so the Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize those artifacts.
 
 Note: This clarification runs BEFORE `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
 
 Execution steps:
 
-1. Run `{SCRIPT}` from repo root **once** with the frozen-contract requirement
-   enabled. Parse:
-   - `FEATURE_DIR`
-   - `AVAILABLE_DOCS`
-   - Derive `CONTRACT_FILE` (`contract.json`), `PROTOTYPE` (`prototype.html`), and `UAT` (`uat.json`) under `FEATURE_DIR`.
-   - If JSON parsing fails, abort and instruct user to re-run `__SPECKIT_COMMAND_SPECIFY__` or verify feature branch environment.
-   - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
+1. Check whether an active draft contract exists:
+   - **Stage 01 pre-draft clarification (read-only)**: When no active draft `contract.json` exists yet (including standalone Research, Refactor, Bug, Architecture, or combined goals), do **not** fail on missing Feature artifacts and do **not** create or modify any file. Inspect only verifiable repository/contract facts and load `.sdd/contracts/domain-rules.json` on demand via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules` (never `.sdd/memory/domain.md`).
+   - **Active draft clarification**: Run `{SCRIPT}` from repo root **once** with the contract requirement enabled. Parse:
+     - `FEATURE_DIR`
+     - `AVAILABLE_DOCS`
+     - Derive `CONTRACT_FILE` (`contract.json`), `PROTOTYPE` (`prototype.html`), and `UAT` (`uat.json`) under `FEATURE_DIR`.
+     - If JSON parsing fails and a draft contract was required, abort and report `BLOCKED`.
+     - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
+2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints, and load only the matched domain entries from `.sdd/contracts/domain-rules.json` on demand (`--domain-id` / `--requirement-type`). Never read `.sdd/memory/domain.md`. Verify repository facts (existing schemas, APIs, screens, tests, approved contracts) **before** asking the user any factual question.
 
 3. Load and scan `contract.json` (v2.0) and `uat.json` (v1.0) as one contract (use `sdd core read` / `contract_check.py read-artifact` when scoping to specific IDs).
    Include `prototype.html` when `prototype.applicability == "REQUIRED"`. For a
@@ -96,16 +97,19 @@ Execution steps:
    - Clarification would not materially change implementation or validation strategy
    - The item is specifically about implementation method, tech-stack comparison, or task breakdown (note internally)
 
-4. Generate (internally) a prioritized queue of candidate clarification questions (maximum 5). Do NOT output them all at once. Apply these constraints:
-    - Maximum of 5 total questions across the whole session.
+4. Generate (internally) a prioritized queue of candidate clarification questions following the **Unified Question Budget** in `.sdd/contracts/domain-rules.json` (`max_questions_per_round: 5`, bounded rounds, zero silent default-pass on budget exhaustion). Do NOT output them all at once. Apply these constraints:
+    - Maximum of 5 questions per round across bounded clarification rounds.
+    - Verify factual repository/contract/git answers FIRST; never ask the user facts observable in the repo, and never ask the user to choose internal Roles, rule IDs, or implementation plans.
+    - Merge equivalent multi-domain or multi-deliverable questions so the user answers each decision once and its confirmed answer is reused across all affected domains and deliverables.
+    - Simple single-domain non-UI demands (e.g., adding CLI JSON output) must receive zero unrelated UI/payment/mobile/architecture questions.
     - Each question must be answerable with EITHER:
-       - A short multiple‑choice selection (2–5 distinct, mutually exclusive options), OR
-       - A one-word / short‑phrase answer (explicitly constrain: "Answer in <=5 words").
-    - Only include questions whose answers materially impact architecture, data modeling, task decomposition, test design, UX behavior, operational readiness, or compliance validation.
-    - Ensure category coverage balance: attempt to cover the highest impact unresolved categories first; avoid asking two low-impact questions when a single high-impact area (e.g., security posture) is unresolved.
+       - A short multiple-choice selection (2–5 distinct, mutually exclusive options), OR
+       - A one-word / short-phrase answer (explicitly constrain: "Answer in <=5 words").
+    - Only include questions whose answers materially impact scope, safety/security/privacy, monetary/data consistency, workflow state transitions, external contracts, UX behavior, operational readiness, or compliance validation.
+    - Ensure category coverage balance: prioritize by (Risk * Uncertainty), covering critical unresolved boundaries first.
     - Exclude questions already answered, trivial stylistic preferences, or plan-level execution details (unless blocking correctness).
-    - Favor clarifications that reduce downstream rework risk or prevent misaligned acceptance tests.
-    - If more than 5 categories remain unresolved, select the top 5 by (Impact * Uncertainty) heuristic.
+    - If critical unresolved decisions remain after reaching a round's 5-question budget, return `NEEDS_CLARIFICATION` (or `BLOCKED` if budget exhausted with unresolved critical items) — **NEVER** silently default-pass or assume answers for critical scope, permission, money, safety, or conflict decisions.
+    - Non-critical deferrable decisions may be deferred ONLY by recording explicit `reason`, `impact`, and `revisit_condition` in `open_decisions`.
 
 5. Sequential questioning loop (interactive):
     - Present EXACTLY ONE question at a time.
@@ -149,56 +153,35 @@ Execution steps:
     - Never reveal future queued questions in advance.
     - If no valid questions exist at start, immediately report no critical ambiguities.
 
-6. Integration after EACH accepted answer (incremental update approach):
-    - Maintain in-memory representations of all applicable draft artifacts plus
-      their optimistic concurrency anchors (`revision` / `digest`), loaded together at the start.
+6. Integration after EACH accepted answer (incremental update approach, active-draft mode only; skip disk writes in Stage 01 pre-draft mode):
+    - Maintain an in-memory representation of the active editable `contract.json` plus its optimistic concurrency anchor (`expected_digest`), loaded at the start.
     - For each integrated answer in this session:
-       - Append an entry `{date: "YYYY-MM-DD", question: "<question>", answer: "<final answer>"}` to `contract.json.clarifications[]` (no duplicate entries).
-    - Then immediately apply the clarification to the most appropriate structured field(s) in `contract.json`:
+       - Append an entry `{clarification_id: "CLR-###", session_date: "YYYY-MM-DD", question: "<question>", answer: "<final answer>", target_refs: ["..."], scope_refs: ["..."], domain_ids: ["..."], affects_artifacts: [...], sync_status: "SYNCED" | "PENDING_SPECIFY_SYNC"}` to `contract.json.clarifications[]` (no duplicate entries; always use `session_date`, never `date`).
+       - Resolve matching entries in `contract.json.open_decisions[]` (marking `status: "RESOLVED"` with `resolution`, or `status: "DEFERRED"` ONLY for non-critical items with concrete `reason`, `impact`, and `revisit_condition`).
+    - Apply the clarification ONLY to Clarify-authorized fields of `contract.json` via controlled atomic update (`sdd core update --kind contract` or `contract_check.py update-artifact --kind contract` with `expected_digest`, `--actor speckit.clarify`, `--mode CLARIFY`; pass `--run-id` and `--request-id` during workflow runs):
        - Functional ambiguity → Update or add an entry in `requirements[]`.
        - User interaction / actor distinction → Update `stories[]` with clarified role, constraint, or scenario.
        - Data shape / entities → Update `entities[]` preserving ordering; note added constraints succinctly.
        - Non-functional constraint → Add/modify measurable criteria in `success_criteria[]` (convert vague adjective to metric or explicit target).
        - Edge case / negative flow → Add a new entry under `edge_cases[]`.
-       - Terminology conflict → Normalize the canonical term across all affected
-         artifacts; retain an original only if necessary with a single note.
-    - Apply the same requirement decision everywhere it is observable:
-      - Update `contract.json` via controlled atomic update (`sdd core update` or `contract_check.py update-artifact` with `expected_digest`; pass `--run-id` and `--request-id` during workflow runs).
-      - For REQUIRED, recheck the affected screens and scoped design inputs
-        before updating `prototype.html` for the exact visible/interaction/state
-        behavior fixed by that clarification, preserving or deliberately
-        adding stable `data-spec-ref` anchors and updating `contract.json.prototype.anchors` plus `content_digests["prototype.html"]`.
-      - Update `uat.json` via controlled atomic update for user-observable actions, expected results, pass
-        criteria, requirement references, and applicable prototype references
-        without adding execution status, actual results, evidence, deviations,
-        or human signoffs, and refresh `contract.json.content_digests["uat.json"]` (never self-hashing `contract.json`).
-    - If the clarification invalidates an earlier ambiguous statement, replace
-      that statement in every affected artifact instead of duplicating it.
-      Leave no obsolete contradictory text.
-    - Write the contract update as one validation transaction: stage all
-      changed contents, validate with `contract_check.py validate-contract`, then save the
-      affected files atomically. Never save only `contract.json` while leaving a dependent
-      prototype or `uat.json` stale.
+       - Scope/summary/open items → Update `summary` and `open_decisions[]`.
+       - Terminology conflict → Normalize the canonical term across `contract.json` fields; retain an original only if necessary with a single note.
+    - **Strict write boundary & Engine-scheduled Specify sync**:
+      - Clarify MUST NOT write `prototype.html`, `uat.json`, `contract.json.prototype`, `contract.json.uat`, `contract.json.delivery_obligations`, `contract.json.domain_assessments`, `contract.json.cross_domain_conditions`, or `contract.json.content_digests`.
+      - Whenever a clarification changes visible UI/interaction behavior, UAT expectations, prototype/UAT applicability, delivery obligations, domain rule bindings, or external artifact digests, set `sync_status: "PENDING_SPECIFY_SYNC"` on the clarification entry, populate `affects_artifacts`, and return `requires_specify_sync: true` with explicit `sync_targets` (e.g. `["prototype", "uat", "delivery_obligations", "content_digests"]`) so the workflow Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize all dependent artifacts atomically before QA review.
+    - If the clarification invalidates an earlier ambiguous statement inside `contract.json`, replace that statement instead of duplicating it. Leave no obsolete contradictory text.
     - Preserve stable IDs and unrelated sections.
     - Keep each inserted clarification minimal and testable (avoid narrative drift).
 
-7. Validation (performed after EACH write plus final pass):
-   - `contract.json.clarifications[]` contains exactly one entry per accepted answer (no duplicates).
-   - Total asked (accepted) questions ≤ 5.
-   - Updated sections contain no lingering vague placeholders the new answer was meant to resolve.
-   - No contradictory earlier statement remains across the applicable artifacts.
-   - Every changed or newly referenced `data-spec-ref` resolves exactly once in
-     `prototype.html`.
-   - Every changed UAT resolves to an existing requirement. Require exact prototype
-     references for UI contract scenarios and `[]` otherwise. UAT IDs remain unique.
-   - `uat.json` contains zero execution, evidence, deviation, or signoff fields; no
-     PASS/FAIL claim is written by Clarify.
-   - `contract_check.py validate-contract` passes cleanly with updated external `content_digests`.
+7. Validation (performed after write plus final pass, active-draft mode only):
+   - `contract.json.clarifications[]` uses `session_date` and contains exactly one entry per accepted answer (no duplicates), with valid `target_refs`.
+   - Total asked questions in the current round ≤ 5.
+   - Updated sections contain no lingering vague placeholders the new answer was meant to resolve; zero critical `open_decisions` remain `OPEN` when returning `CLARIFIED`.
+   - No contradictory earlier statement remains inside `contract.json`.
+   - When `requires_specify_sync` is `false`, `contract_check.py validate-contract` passes cleanly. When `requires_specify_sync` is `true`, report `sync_targets` cleanly for Engine-scheduled Specify sync (do not directly write `prototype.html`, `uat.json`, or `content_digests`).
    - Terminology consistency: same canonical term used across all updated sections.
 
-8. Write all affected contract artifacts as the single aligned update. If one cannot be validated or
-   written, stop, preserve/report what remains unmodified, and do not claim
-   clarification is complete.
+8. Persist ONLY Clarify-authorized updates to `contract.json` as one atomic write. If the update cannot be validated or written, stop, preserve/report what remains unmodified, and do not claim clarification is complete.
 
 9. **Re-validate Spec Quality Checklist** (if it exists):
    - Check if `FEATURE_DIR/checklists/requirements.md` exists.
@@ -224,11 +207,11 @@ Behavior rules:
 - If no meaningful ambiguities found (or all potential questions would be low-impact), respond: "No critical ambiguities detected worth formal clarification." and return `CLARIFIED`.
 - In Stage 01 pre-draft clarification (when no active draft contract exists yet), emit targeted clarification questions read-only without mutating files and return `NEEDS_CLARIFICATION` (or `CLARIFIED` once resolved).
 - If a draft contract is required by the caller and missing, report `BLOCKED` (do not create a replacement artifact here).
-- Never exceed 5 total asked questions (clarification retries for a single question do not count as new questions).
+- Never exceed 5 asked questions per round (clarification retries for a single question do not count as new questions).
 - Avoid speculative tech stack questions unless the absence blocks functional clarity.
-- Respect user early termination signals ("stop", "done", "proceed").
+- Respect user early termination signals ("stop", "done", "proceed") while STILL blocking default-pass if critical decisions remain unresolved.
 - If no questions asked due to full coverage, output a compact coverage summary (all categories Clear) and return `CLARIFIED`.
-- If quota reached with unresolved high-impact categories remaining, explicitly flag them under Deferred with rationale.
+- If round budget is reached with unresolved critical categories remaining, return `NEEDS_CLARIFICATION` (or `BLOCKED` if round budget is exhausted); NEVER default-pass critical items. Deferrable non-critical items must record `reason`, `impact`, and `revisit_condition`.
 
 Context for prioritization: {ARGS}
 

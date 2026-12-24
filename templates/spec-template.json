@@ -6,6 +6,7 @@
   "revision": "v1",
   "lifecycle_state": "DRAFT",
   "mode": "CREATE",
+  "domain_rules_version": "1.0.0",
   "requirement_types": [
     "FEATURE"
   ],
@@ -23,8 +24,33 @@
       "Applicable Constitution principles, delivery phase, or architecture limits"
     ],
     "expected_outcome": "Observable, verifiable end state",
-    "open_items": []
+    "open_items": [],
+    "version_basis": "v1"
   },
+  "scope_items": [
+    {
+      "scope_id": "SCOPE-001",
+      "summary": "Explicitly included capability",
+      "status": "INCLUDED",
+      "source": "original_goal",
+      "version_basis": "v1",
+      "requirement_types": [
+        "FEATURE"
+      ],
+      "domain_ids": [
+        "DOM-CLI-SDK"
+      ],
+      "obligation_refs": [
+        "OBL-001"
+      ],
+      "target_refs": [
+        "US1",
+        "FR-001",
+        "SC-001",
+        "UAT-001"
+      ]
+    }
+  ],
   "delivery_obligations": [
     {
       "obligation_id": "OBL-001",
@@ -38,6 +64,17 @@
         "UNIT",
         "DELIVERABLE"
       ],
+      "scope_refs": [
+        "SCOPE-001"
+      ],
+      "requirement_types": [
+        "FEATURE"
+      ],
+      "domain_ids": [
+        "DOM-CLI-SDK"
+      ],
+      "depends_on": [],
+      "requires_engineering": true,
       "target_refs": [
         "US1",
         "FR-001",
@@ -47,6 +84,35 @@
       "status": "UNAUTHORIZED"
     }
   ],
+  "domain_assessments": [
+    {
+      "domain_id": "DOM-CLI-SDK",
+      "rules_version": "1.0.0",
+      "scope_refs": [
+        "SCOPE-001"
+      ],
+      "applicability": "APPLICABLE",
+      "rationale": "Replace with explicit matching rationale or NOT_APPLICABLE exclusion basis.",
+      "evidence_basis": [
+        "explicit_request"
+      ],
+      "rule_bindings": [
+        {
+          "rule_id": "DOM-CLI-SDK-001",
+          "severity": "REQUIRED",
+          "applicability": "APPLICABLE",
+          "basis": "Replace with concrete contract basis.",
+          "target_refs": [
+            "FR-001",
+            "SC-001",
+            "UAT-001"
+          ]
+        }
+      ]
+    }
+  ],
+  "cross_domain_conditions": [],
+  "open_decisions": [],
   "domain_specific": {
     "architecture_governance_impact": null,
     "dual_baselines": null,
@@ -54,7 +120,8 @@
     "isolation": null
   },
   "prototype": {
-    "applicability": "PENDING"
+    "applicability": "NOT_APPLICABLE",
+    "reason": "Replace with concrete non-UI exemption reason, or change applicability to REQUIRED with path and anchors."
   },
   "uat": {
     "applicability": "REQUIRED",
@@ -68,6 +135,7 @@
       "narrative": "Describe this user journey in plain language",
       "why_priority": "Explain the value and priority level",
       "independent_test": "How this slice can be tested independently",
+      "user_visible": true,
       "acceptance_scenarios": [
         {
           "given": "initial state",
@@ -83,7 +151,18 @@
       "statement": "System MUST provide the specified capability",
       "story_refs": [
         "US1"
-      ]
+      ],
+      "domain_ids": [
+        "DOM-CLI-SDK"
+      ],
+      "rule_refs": [
+        "DOM-CLI-SDK-001"
+      ],
+      "verification_layers": [
+        "UNIT",
+        "DELIVERABLE"
+      ],
+      "verifiable_condition": "Replace with directly observable pass/fail condition"
     }
   ],
   "success_criteria": [

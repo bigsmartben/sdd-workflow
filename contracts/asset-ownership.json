@@ -208,8 +208,8 @@
         }
       },
       "restrictions": [
-        "May clarify only DRAFT or IN_REVIEW revisions; never mutates APPROVED revisions.",
-        "Synchronizing prototype.html or uat.json belongs to speckit.specify.",
+        "May clarify only DRAFT or IN_REVIEW revisions (and runs strictly read-only when no draft exists yet); never mutates APPROVED revisions.",
+        "Synchronizing delivery_obligations, prototype.html, uat.json, applicability, or content_digests belongs exclusively to speckit.specify (AUTHOR) scheduled by Workflow Engine.",
         "Never alters accepted phase boundaries, creates tasks, or reads .sdd/memory/domain.md."
       ]
     },
@@ -697,7 +697,12 @@
       "reads": [
         "governance.constitution",
         "governance.architecture_assets",
-        "requirement_contract"
+        "governance.core_contracts",
+        "requirement_contract",
+        "delivery_acceptance_records.refactor_packages",
+        "delivery_acceptance_records.bug_packages",
+        "test_assets.research_evidence",
+        "test_assets.explore_notes"
       ],
       "writes": [
         "requirement_contract.checklists.qa_review"
@@ -707,7 +712,12 @@
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
-            "requirement_contract"
+            "governance.core_contracts",
+            "requirement_contract",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.research_evidence",
+            "test_assets.explore_notes"
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"
@@ -720,7 +730,11 @@
         "RECORD_REVIEW": {
           "reads": [
             "governance.constitution",
-            "requirement_contract"
+            "governance.core_contracts",
+            "requirement_contract",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.explore_notes"
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"

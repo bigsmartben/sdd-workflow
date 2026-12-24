@@ -65,6 +65,8 @@ def _violation_codes(result: dict) -> set[str]:
 def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> None:
     expected = {
         "asset-ownership.json",
+        "domain-rules.json",
+        "domain-rules.schema.json",
         "evidence-record.schema.json",
         "human-decision.schema.json",
         "requirement-contract.schema.json",

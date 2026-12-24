@@ -1955,6 +1955,12 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_p
     draft_doc["contract_id"] = "internal-invariant"
     draft_doc["title"] = "Internal Invariant Contract"
     draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["requirement_types"] = ["ARCHITECTURE/GOVERNANCE"]
+    draft_doc["summary"]["scope_included"] = ["Formalize internal invariant"]
+    draft_doc["summary"]["scope_excluded"] = ["UI"]
+    draft_doc["delivery_obligations"][0]["kind"] = "GOVERNANCE"
+    draft_doc["delivery_obligations"][0]["summary"] = "Formalize internal invariant policy."
+    draft_doc["delivery_obligations"][0]["target_refs"] = ["FR-001", "SC-001"]
     draft_doc["prototype"] = {
         "applicability": "NOT_APPLICABLE",
         "reason": "Internal library invariant without UI surfaces.",
@@ -1985,7 +1991,7 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_p
             "prototype_applicability": "NOT_APPLICABLE",
             "requirement_summary": {
                 "goal": "Formalize internal invariant",
-                "scope_included": ["US1"],
+                "scope_included": ["Formalize internal invariant"],
                 "scope_excluded": ["UI"],
                 "constraints": ["No external artifacts"],
                 "expected_outcome": "Frozen internal spec",

@@ -15,7 +15,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`; defaults to `INVESTIGATE`):
 
-- **`INVESTIGATE`**: read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/`.
+- **`INVESTIGATE`**: consume the latest clarified requirement context and human clarification decisions supplied in `$ARGUMENTS` (never regenerating solely from raw unclarified input or ignoring confirmed exclusions/version basis). Load `.sdd/contracts/domain-rules.json` on demand via `read-artifact --kind domain-rules` when domain constraints apply (never `.sdd/memory/domain.md`). Produce read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/` declaring explicit question/hypothesis, falsification/verification criteria, environment/data isolation, and (for Demo) mock boundaries and runnable entry.
 - **`EVALUATE`**: evaluates QA-verified experiment/demo evidence from `tests/explore/<EXP-###>-<slug>/` and concludes `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`, `NEEDS_EVIDENCE`, or `NEEDS_DECISION`. Never writes product code, formal tests, or `tasks.json`.
 - **`ARCHIVE`**: archives QA-verified research conclusions into `tests/explore/<EXP-###>-<slug>/README.md`, recording `demo_runnable`, `user_experienced`, and `user_endorsed` separately (the latter two ONLY from explicit human feedback).
 

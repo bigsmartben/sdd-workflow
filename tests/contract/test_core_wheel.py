@@ -70,6 +70,8 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("contracts/")} == {
         "contracts/asset-ownership.json",
+        "contracts/domain-rules.json",
+        "contracts/domain-rules.schema.json",
         "contracts/evidence-record.schema.json",
         "contracts/human-decision.schema.json",
         "contracts/requirement-contract.schema.json",

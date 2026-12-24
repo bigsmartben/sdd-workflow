@@ -12,7 +12,7 @@
 | **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循环、按固定映射调用原生 Role，并以带来源证明（`--gate-source`）的严格选项呈现真人门禁。 |
 | **六个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师，取代原 `sdd-tasks`）、`sdd-implement`（软件工程师）、`sdd-qa`（独立 QA）、`sdd-cleanup`（显式退役清理执行者）。 |
 | **14 个按需 Command 模块与 5 份专项 Guide** | 安装于 `.sdd/commands/` 与 `.sdd/commands/implement/guides/`（`FEATURE`、`BUGFIX`、`RESEARCH`、`DEMO`、`REFACTOR`），仅由所属 Role 按需加载，不注册为独立业务 Skill 或 Agent。 |
-| **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），强制严格选项门禁与只读确定性 `validate` 检查（`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
+| **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），强制严格选项门禁、多领域特征匹配与 Clarify→Specify 同步、只读确定性 `validate` 检查（`validate_contract`、`validate_qa_coverage`、`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
 
 系统将真人交互收口为两种方式：（1）在当前对话中阅读精简摘要或体验交互原型，并用自然语言提出反馈；（2）在**三个独立、不可合并的强制门禁**上做显式严格选择（绝不从自然语言或沉默自动推断）：
 
@@ -20,7 +20,7 @@
 2. **原型 / 非 UI 规格评审（Prototype / Spec Review）**——有界面变更时直接体验 `prototype.html`，无界面变更（`NOT_APPLICABLE`）时评审精简规格摘要；此步骤**仅冻结规格**（`REVIEW_APPROVAL`），不触发开发。
 3. **独立交付授权（Delivery Authorization）**——在规格冻结后单独选择全量授权、两步法部分范围授权或暂缓开发（`DELIVERY_AUTHORIZATION`）。
 
-工程工件（`contract.json`、只含验收预期的 `uat.json`、`tasks.json`、检查清单、`EVD-###` 与 `DEC-###`）定位为 Agent 与程序间版本化、受 Schema 校验且支持按 ID 按需读取与受控原子更新的内部契约，日常评审无需人类通读工程文档（按需可查）。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
+工程工件（`contract.json`、只含验收预期的 `uat.json`、`tasks.json`、检查清单、`EVD-###` 与 `DEC-###`）定位为 Agent 与程序间版本化、受 Schema 校验且支持按 ID 按需读取（含纯数据版本化 `.sdd/contracts/domain-rules.json` 规则目录，覆盖 7 类需求与首批 12 个垂直领域）及受控原子更新的内部契约，日常评审无需人类通读工程文档（按需可查）。在进入规格冻结或专项工作包授权前，Engine 确定性校验与上下文隔离的独立 QA 会逐维检查已确认范围、交付义务、各适用领域及跨领域条件（每维均须 100% 且无未决关键项/冲突，能检出整域漏判、过期摘要与空证据），同时确保单一非 UI 需求不会附加无关必答题或虚构 HTML。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
 
 ## 用 `sdd-workflow` 表达目标
 
