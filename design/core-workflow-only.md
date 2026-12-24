@@ -123,6 +123,35 @@ Non-Feature work uses isolated task directories without reading or writing
 - Bugs: `bugs/<BUG-or-batch-id>/tasks.json` (keeping stable links to `F-###`)
 - Refactors: `refactors/<REF-###>/<vN>/tasks.json`
 
+## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
+
+Continuing #84, #87, and #88 while preserving the sole `sdd-workflow` Skill,
+six native Roles, fourteen Command modules, five engineering task types, and
+three independent mandatory human gates:
+
+- **Pure-data versioned domain rules catalog**: `contracts/domain-rules.json`
+  (`contracts/domain-rules.schema.json`) defines matching signals, exclusion
+  rules, reusable fact sources, clarification triggers, deliverables, and QA
+  positive/negative checks for 7 Requirement Types and 12 Vertical Domains plus
+  cross-domain rules (`XDOM-*`), `DOM-CUSTOM-*` fallback, and a unified
+  clarification question budget. Loaded on demand via `sdd core read --kind domain-rules`
+  or `contract_check.py read-artifact --kind domain-rules` without touching
+  `.sdd/memory/domain.md` or introducing project-dynamic executable steps.
+- **Clarification & write-boundary integrity**: latest clarified requirement
+  snapshots propagate across all applicable branches (`SPECIFY`, `ARCHITECTURE`,
+  `RESEARCH`, `REFACTOR`, `BUG`, `ACCEPT`, `AUDIT`, `ALIGN`, `CLEANUP`, and
+  upstream re-entry). `speckit.clarify` stays strictly within its field ownership
+  boundary while the Engine schedules `speckit.specify(AUTHOR)` synchronization
+  (`sync-after-clarify`) whenever clarifications impact dependent artifacts.
+- **Independent QA admission (`validate_qa_coverage`)**: before Gate 2 freeze or
+  specialist work-package authorization, deterministic Engine checks verify
+  Layer 1/2 structural and bidirectional confirmed-scope coverage, checklist
+  non-BLOCKED status, non-empty evidence, live digest/revision/rules_version/gate
+  freshness, independent QA domain union (`OMITTED_DOMAIN_DETECTED`), and
+  independent 100% per-dimension coverage without global-average masking. Legacy
+  contracts remain valid under their original version (`UNVERIFIED_LEGACY`, never
+  marked passed on new domain coverage checks).
+
 ## Structured Internal Data Contracts (Issue #88)
 
 SDD's three high-frequency internal data contracts (`contract.json` v2.0,

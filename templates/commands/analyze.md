@@ -16,8 +16,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes strictly read-only in one of two explicit modes:
 
 - **`SPEC_REVIEW` (pre-freeze, zero `tasks.json` required)**:
-  - Audits draft `contract.json` (v2.0), applicable `prototype.html`, expectation-only `uat.json` (v1.0), refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, delivery obligation coverage, and verification design before human review and freeze.
-  - Does **not** require `tasks.json` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `contract.json`.
+  - Audits draft `contract.json` (v2.0), applicable `prototype.html`, expectation-only `uat.json` (v1.0), refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, confirmed scope & delivery obligation coverage, independent vertical-domain and cross-domain rule coverage (loading `.sdd/contracts/domain-rules.json` on demand via `read-artifact`), and verification design before human review and freeze or specialist work-package authorization.
+  - **Independent QA coverage rule**: Independently identify applicable vertical domains and cross-domain rules from the original user intent, confirmed requirements, and repository/package evidence — NEVER passively adopt Author's self-declared domain list as the denominator. Explicitly flag any entire domain omitted by Author (`OMITTED_DOMAIN_DETECTED`), reject unjustified or placeholder exemptions (`NOT_APPLICABLE` requires concrete basis AND `qa_approved_exemption: true`), keep disputed items in the denominator, deduplicate shared check IDs globally while tracking every applicable domain independently, and require 100% coverage in EVERY required dimension (`confirmed_scope`, `delivery_obligations`, each applicable `DOM-*`, `cross_domain`, `acceptance_mapping`) with zero unresolved critical open items or conflicts (never mask a failing dimension behind a global average).
+  - Emit a structured `qa_coverage_report` bound to live `target_digest`, `target_revision`, `rules_version`, and `confirmed_gate_id` (when applicable), with separate non-blocking lists for `optional_gaps`, `deferred_items`, `unauthorized_obligations`, and `conditional_obligations`.
+  - Does **not** require `tasks.json` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `contract.json`. For specialist packages, verify type-specific essentials: Research/Demo (question, falsification/verification criteria, environment/data isolation, mock boundaries, runnable entry), Refactor (explicit included/excluded paths, dual baselines, per-type targets for `COMPOSITE`, stop/recovery conditions), Bug (reproduction evidence, `F-###` boundary, regression criteria, and strict separation of `SPEC_CONFORMING` requirement changes from `FIX` scope).
 - **`TASK_REVIEW` (post-planning, requires `tasks.json`)**:
   - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `contract.json`, `prototype.html`, `uat.json`, and `tasks.json` (or non-Feature work packages and `tasks.json`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
 
@@ -43,7 +45,8 @@ automatically CRITICAL. Never dilute, reinterpret, or silently ignore a principl
 
 ### 1. Initialize Analysis Context (Branch by Mode)
 
-- **Minimal Context & Non-Crawling Guard**: Load ONLY the explicit target artifacts referenced in `$ARGUMENTS` (or returned by `{SCRIPT}`), affected code/tests when reviewing a bug/refactor package, and `.sdd/memory/constitution.md` (if non-template). **Never** inspect `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, or run recursive `find`/`grep` over `.sdd/`. If `{SCRIPT}` fails on an explicit non-Feature artifact path (such as a lightweight bug findings file without `bug-package.json`), audit the explicit artifact paths supplied in `$ARGUMENTS` directly rather than debugging script internals.
+- **Minimal Context & Non-Crawling Guard**: Load ONLY the explicit target artifacts referenced in `$ARGUMENTS` (or returned by `{SCRIPT}`), matched domain entries from `.sdd/contracts/domain-rules.json` via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules`, affected code/tests when reviewing a bug/refactor package, and `.sdd/memory/constitution.md` (if non-template).
+  - **Never** inspect `.sdd/scripts/`, `.sdd/workflows/runs/`, `.sdd/contracts/roles.json`, `.sdd/memory/domain.md`, or run recursive `find`/`grep` over `.sdd/`. If `{SCRIPT}` fails on an explicit non-Feature artifact path (such as a lightweight bug findings file without `bug-package.json`), audit the explicit artifact paths supplied in `$ARGUMENTS` directly rather than debugging script internals.
 
 Run `{SCRIPT}` once from repo root (with matching non-Feature context flags when applicable; add `--require-tasks` **only** in `TASK_REVIEW`; skip if explicit non-Feature target paths are already supplied in `$ARGUMENTS`) and parse JSON paths:
 
@@ -57,14 +60,14 @@ Load only the minimal necessary context from each artifact (prefer `sdd core rea
 
 **From `contract.json` (v2.0):**
 
-- `summary` & `delivery_obligations`
+- `summary`, `domain_rules_version`, `scope_items`, `delivery_obligations`, `domain_assessments`, `cross_domain_conditions`, and `open_decisions`
 - `requirements[]` (`FR-*`) and `success_criteria[]` (`SC-*`)
-- `stories[]`, `entities[]`, `edge_cases[]`
+- `stories[]`, `entities[]`, `edge_cases[]`, `clarifications[]`
 - `prototype` applicability, `reason`, `anchors[]`, and external-only `content_digests`. Flag `NOT_APPLICABLE` with any UI
   change, stale links or anchors, or self-referential digest as a contract conflict. For a valid exemption
   skip HTML and anchor coverage. Require requirement refs for every UAT and
   exact anchors for UI contract scenarios. Only other scenarios may use
-  `N/A` for prototype refs. Exclude that marker from anchor counts.
+  `[]` for prototype refs. Exclude empty arrays from anchor counts.
 
 **From `prototype.html` (REQUIRED only):**
 
@@ -203,7 +206,9 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 Use this heuristic to prioritize findings:
 
 - **CRITICAL**: Violates a constitution MUST, missing frozen contract artifact,
-  unresolved/contradictory UAT-to-source mapping, or requirement with zero
+  omitted confirmed scope or delivery obligation, omitted applicable vertical domain,
+  unresolved critical open item or cross-domain conflict, failing required domain/cross-domain rule,
+  unjustified exemption, unresolved/contradictory UAT-to-source mapping, or requirement with zero
   coverage that blocks P1 behavior
 - **HIGH**: Duplicate/conflicting requirement, ambiguous security/performance
   attribute, uncovered FR/SC/anchor/UAT, missing verification coverage, or a task
@@ -263,7 +268,7 @@ another Role/Skill, ask humans for remediation approval, or emit routing directi
   `"ARCHITECTURE"` (upper-tier boundary/governance conflict).
 - `ISSUES_FOUND`: only LOW/MEDIUM non-blocking findings exist; list affected
   artifacts and factual notes without mutating files.
-- `PASS`: zero consistency, coverage, or boundary defects detected.
+- `PASS` / `ISSUES_FOUND`: zero CRITICAL consistency, coverage, or boundary defects detected; in `SPEC_REVIEW` when domain rules apply, include `qa_coverage_report` (`rules_version`, `target_digest`, `target_revision`, `confirmed_gate_id`, `independent_domains`, `coverage_items` where each item uses exact enum `conclusion` in `"PASS" | "FAIL" | "DISPUTED" | "DEFERRED" | "UNAUTHORIZED" | "CONDITIONAL_PENDING"` — never prose in `conclusion`; put reasoning in `basis` — exact `applicability` in `"APPLICABLE" | "NOT_APPLICABLE"`, `qa_approved_exemption: true` with concrete `not_applicable_reason` only for QA-verified exemptions, `severity` in `"REQUIRED" | "OPTIONAL"`, and concrete `target_refs`, plus `critical_open_count: 0`, `unresolved_conflicts: []`).
 - `NEEDS_CLARIFICATION`: critical ambiguity prevents a reliable quality judgment (`question`, `summary`).
 - `BLOCKED`: required prerequisite artifacts or tooling cannot be inspected (`blockers`, `summary`).
 

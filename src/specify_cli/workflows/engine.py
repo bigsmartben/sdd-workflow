@@ -18,13 +18,14 @@ import threading
 import uuid
 from contextlib import ExitStack
 from contextvars import ContextVar
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from ._yaml import fast_safe_dump, fast_safe_load
+from ._yaml import fast_safe_dump, fast_safe_load, load_cached_yaml
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
 from .step.gate import GateResponse, resolve_choice, validate_gate_source
@@ -41,6 +42,20 @@ def _safe_yaml_load(source: Any, label: str) -> Any:
     """
     try:
         return fast_safe_load(source)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML in {label}: {exc}") from exc
+    except RecursionError:
+        raise ValueError(f"Invalid YAML in {label}: nested too deeply") from None
+
+
+def _safe_cached_yaml_load(source: str, label: str) -> Any:
+    """``load_cached_yaml`` that reports every parse failure as ``ValueError``.
+
+    Returns the cached read-only object graph; callers returning mutable
+    structures MUST ``deepcopy`` it first.
+    """
+    try:
+        return load_cached_yaml(source)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {label}: {exc}") from exc
     except RecursionError:
@@ -102,15 +117,21 @@ class WorkflowDefinition:
     def from_yaml(cls, path: Path) -> WorkflowDefinition:
         """Load a workflow definition from a YAML file."""
         with open(path, encoding="utf-8") as f:
-            data = _safe_yaml_load(f, str(path))
+            data = _safe_cached_yaml_load(f.read(), str(path))
         if not isinstance(data, dict):
             msg = f"Workflow YAML must be a mapping, got {type(data).__name__}."
             raise ValueError(msg)
-        return cls(data, source_path=path)
+        return cls(deepcopy(data), source_path=path)
 
     @classmethod
     def from_string(cls, content: str) -> WorkflowDefinition:
         """Load a workflow definition from a YAML string."""
+        if isinstance(content, str):
+            data = _safe_cached_yaml_load(content, "workflow definition")
+            if not isinstance(data, dict):
+                msg = f"Workflow YAML must be a mapping, got {type(data).__name__}."
+                raise ValueError(msg)
+            return cls(deepcopy(data))
         data = _safe_yaml_load(content, "workflow definition")
         if not isinstance(data, dict):
             msg = f"Workflow YAML must be a mapping, got {type(data).__name__}."
@@ -623,11 +644,15 @@ def checkpoint_uses_retired_shell(state: RunState) -> bool:
     """
     if _execution_contains_step_type(state.execution, "shell"):
         return True
+    from ..file_helper import FileHelper, FileHelperError
+
     try:
-        definition = state.load_definition()
-    except (FileNotFoundError, OSError, ValueError):
-        definition = None
-    if definition is not None and _steps_contain_step_type(definition.steps, "shell"):
+        with FileHelper(state.runs_dir) as run_files:
+            content = run_files.read_text("workflow.yml")
+        raw_def = _safe_cached_yaml_load(content, str(state.definition_path))
+    except (FileNotFoundError, NotADirectoryError, FileHelperError, OSError, ValueError):
+        raw_def = None
+    if isinstance(raw_def, dict) and _steps_contain_step_type(raw_def.get("steps"), "shell"):
         return True
     return False
 
@@ -875,6 +900,7 @@ class RunState:
         # takes _lock first to observe a checkpoint failure atomically, so the
         # order is always _lock -> _log_lock and the two cannot deadlock.
         self._log_lock = threading.Lock()
+        self._persisted_inputs_json: str | None = None
         self.inputs: dict[str, Any] = {}
         self.workflow_dir: str | None = None
         self.created_at = datetime.now(timezone.utc).isoformat()
@@ -973,9 +999,15 @@ class RunState:
             if self.recovery is not None:
                 state_data["recovery"] = self.recovery
             state_data["budget"] = dict(self.budget)
+            inputs_payload = {"inputs": self.inputs}
             try:
                 self._atomic_write_json(runs_dir / "state.json", state_data)
-                self._atomic_write_json(runs_dir / "inputs.json", {"inputs": self.inputs})
+                inputs_key = json.dumps(
+                    inputs_payload, sort_keys=True, ensure_ascii=False
+                )
+                if self._persisted_inputs_json != inputs_key:
+                    self._atomic_write_json(runs_dir / "inputs.json", inputs_payload)
+                    self._persisted_inputs_json = inputs_key
             except Exception as exc:
                 # Only write failures poison the instance. A graceful interrupt
                 # (KeyboardInterrupt) propagates unchanged: during step

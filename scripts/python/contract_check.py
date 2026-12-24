@@ -58,6 +58,13 @@ TEST_RE = re.compile(r"^(?:EXP|TST)-[0-9]{3,}$")
 DECISION_RE = re.compile(r"^DEC-[0-9]{3,}$")
 EVIDENCE_RE = re.compile(r"^EVD-[0-9]{3,}$")
 REFACTOR_RE = re.compile(r"^REF-[0-9]{3,}$")
+SCOPE_ID_RE = re.compile(r"^SCOPE-[0-9]{3,}$")
+OBLIGATION_ID_RE = re.compile(r"^OBL-[0-9]{3,}$")
+DOMAIN_ID_RE = re.compile(r"^DOM-[A-Z0-9-]+$")
+XCOND_ID_RE = re.compile(r"^(?:XCOND|XDOM)-[0-9]{3,}$")
+OPEN_DEC_ID_RE = re.compile(r"^OPEN-[0-9]{3,}$")
+CLR_ID_RE = re.compile(r"^CLR-[0-9]{3,}$")
+_EXTERNAL_STABLE_REF_RE = re.compile(r"^(?:F|EXP|REF|DEC|TST|EVD)-[0-9]{3,}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 RFC3339_RE = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -187,8 +194,23 @@ class ContractIOError(ValueError):
     """Raised when an input file, path, or JSON payload cannot be safely read."""
 
 
-def _violation(code: str, path: str, message: str) -> dict[str, str]:
-    return {"code": code, "path": path, "message": message}
+def _violation(
+    code: str,
+    path: str,
+    message: str,
+    *,
+    target_id: str | None = None,
+    missing: str | None = None,
+    repair_owner: str | None = None,
+) -> dict[str, str]:
+    item: dict[str, str] = {"code": code, "path": path, "message": message}
+    if target_id is not None:
+        item["target_id"] = target_id
+    if missing is not None:
+        item["missing"] = missing
+    if repair_owner is not None:
+        item["repair_owner"] = repair_owner
+    return item
 
 
 def _result(violations: list[dict[str, str]], **extra: Any) -> dict[str, Any]:
@@ -749,6 +771,12 @@ def validate_contract(
                 uat_data = dc.load_strict_json_bytes(raw_uat, uat_path)
             except (OSError, UnicodeDecodeError, ContractIOError, ValueError) as exc:
                 violations.append(_violation("INVALID_UAT_SCHEMA", uat_path, str(exc)))
+    elif uat_data is None and uat_applicable and isinstance(uat_path, str) and uat_path.lower().endswith(".json"):
+        try:
+            raw_uat = checked_regular_file(project_root, uat_path).read_bytes()
+            uat_data = dc.load_strict_json_bytes(raw_uat, uat_path)
+        except (OSError, UnicodeDecodeError, ContractIOError, ValueError):
+            pass
 
     if uat_data is not None:
         seen_uats = _check_json_uat(
@@ -764,6 +792,245 @@ def validate_contract(
         )
         parsed_ids["uats"] = seen_uats
 
+    # Collect extended IDs for scope items, cross-domain conditions, open decisions, clarifications
+    parsed_ids["scope_items"] = set()
+    parsed_ids["cross_domain_conditions"] = set()
+    parsed_ids["open_decisions"] = set()
+    parsed_ids["clarifications"] = set()
+
+    for idx, sc_item in enumerate(contract_data.get("scope_items") or ()):
+        if isinstance(sc_item, dict):
+            sid = sc_item.get("scope_id")
+            if isinstance(sid, str) and sid:
+                if sid in parsed_ids["scope_items"]:
+                    violations.append(
+                        _violation(
+                            "DUPLICATE_ID",
+                            f"scope_items[{idx}].scope_id",
+                            f"Duplicate scope_id: {sid!r}.",
+                            target_id=sid,
+                            missing="unique scope_id",
+                            repair_owner="sdd-analyst (speckit.specify)",
+                        )
+                    )
+                else:
+                    parsed_ids["scope_items"].add(sid)
+
+    for idx, xcond in enumerate(contract_data.get("cross_domain_conditions") or ()):
+        if isinstance(xcond, dict):
+            xcid = xcond.get("condition_id")
+            if isinstance(xcid, str) and xcid:
+                if xcid in parsed_ids["cross_domain_conditions"]:
+                    violations.append(
+                        _violation(
+                            "DUPLICATE_ID",
+                            f"cross_domain_conditions[{idx}].condition_id",
+                            f"Duplicate cross-domain condition_id: {xcid!r}.",
+                            target_id=xcid,
+                            missing="unique condition_id",
+                            repair_owner="sdd-analyst (speckit.specify)",
+                        )
+                    )
+                else:
+                    parsed_ids["cross_domain_conditions"].add(xcid)
+
+    for idx, od in enumerate(contract_data.get("open_decisions") or ()):
+        if isinstance(od, dict):
+            odid = od.get("decision_id")
+            if isinstance(odid, str) and odid:
+                if odid in parsed_ids["open_decisions"]:
+                    violations.append(
+                        _violation(
+                            "DUPLICATE_ID",
+                            f"open_decisions[{idx}].decision_id",
+                            f"Duplicate open decision_id: {odid!r}.",
+                            target_id=odid,
+                            missing="unique decision_id",
+                            repair_owner="sdd-analyst (speckit.clarify)",
+                        )
+                    )
+                else:
+                    parsed_ids["open_decisions"].add(odid)
+
+    for idx, clr in enumerate(contract_data.get("clarifications") or ()):
+        if isinstance(clr, dict):
+            cid = clr.get("clarification_id")
+            if isinstance(cid, str) and cid:
+                if cid in parsed_ids["clarifications"]:
+                    violations.append(
+                        _violation(
+                            "DUPLICATE_ID",
+                            f"clarifications[{idx}].clarification_id",
+                            f"Duplicate clarification_id: {cid!r}.",
+                            target_id=cid,
+                            missing="unique clarification_id",
+                            repair_owner="sdd-analyst (speckit.clarify)",
+                        )
+                    )
+                else:
+                    parsed_ids["clarifications"].add(cid)
+
+    # Load declarative domain rules catalog for requirement-type and domain-rule checks
+    try:
+        domain_catalog = dc.load_domain_rules_catalog(project_root)
+    except Exception:
+        domain_catalog = None
+
+    known_domains: dict[str, dict[str, Any]] = {}
+    known_xdom_rules: dict[str, dict[str, Any]] = {}
+    req_type_rules: dict[str, dict[str, Any]] = {}
+    if isinstance(domain_catalog, dict):
+        for dom in domain_catalog.get("domains") or ():
+            if isinstance(dom, dict) and isinstance(dom.get("domain_id"), str):
+                known_domains[dom["domain_id"]] = dom
+        for xr in domain_catalog.get("cross_domain_rules") or ():
+            if isinstance(xr, dict) and isinstance(xr.get("rule_id"), str):
+                known_xdom_rules[xr["rule_id"]] = xr
+        if isinstance(domain_catalog.get("requirement_types"), dict):
+            req_type_rules = domain_catalog["requirement_types"]
+
+    # 1. Version basis mapping check (summary.version_basis vs revision/supersedes)
+    summary_obj = contract_data.get("summary")
+    if isinstance(summary_obj, dict):
+        vb = summary_obj.get("version_basis")
+        if isinstance(vb, str) and REVISION_RE.fullmatch(vb.strip()):
+            valid_vbs = {str(revision)}
+            sup = contract_data.get("supersedes")
+            if isinstance(sup, str) and sup.strip():
+                valid_vbs.add(sup.strip())
+            if vb.strip() not in valid_vbs:
+                violations.append(
+                    _violation(
+                        "VERSION_BASIS_MISMATCH",
+                        "summary.version_basis",
+                        f"summary.version_basis {vb!r} does not align with contract revision {revision!r} (or supersedes {sup!r}).",
+                        target_id=str(revision),
+                        missing=f"version_basis matching one of {sorted(valid_vbs)}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+        # 2. Unresolved summary.open_items check
+        for idx, open_item in enumerate(summary_obj.get("open_items") or ()):
+            if isinstance(open_item, str) and open_item.strip():
+                violations.append(
+                    _violation(
+                        "UNRESOLVED_OPEN_ITEM",
+                        f"summary.open_items[{idx}]",
+                        f"Unresolved open item remains in contract summary: {open_item.strip()!r}.",
+                        target_id=f"open_items[{idx}]",
+                        missing=open_item.strip(),
+                        repair_owner="sdd-analyst (speckit.clarify)",
+                    )
+                )
+
+    # 3. Structured open_decisions check (critical/high open items, unresolved conflicts, incomplete deferrals)
+    for idx, od in enumerate(contract_data.get("open_decisions") or ()):
+        if not isinstance(od, dict):
+            continue
+        odid = str(od.get("decision_id") or f"open_decisions[{idx}]")
+        od_status = od.get("status")
+        od_sev = od.get("severity")
+        od_kind = od.get("kind")
+        if od_status == "OPEN" and od_kind == "CONFLICT":
+            violations.append(
+                _violation(
+                    "UNRESOLVED_DOMAIN_CONFLICT",
+                    f"open_decisions[{idx}]",
+                    f"Unresolved cross-domain conflict {odid!r}: {od.get('question')!r}.",
+                    target_id=odid,
+                    missing=str(od.get("question") or "conflict resolution"),
+                    repair_owner="sdd-analyst (speckit.clarify)",
+                )
+            )
+        elif od_status == "OPEN" and od_sev in {"CRITICAL", "HIGH"}:
+            violations.append(
+                _violation(
+                    "UNRESOLVED_CRITICAL_DECISION",
+                    f"open_decisions[{idx}]",
+                    f"Unresolved {od_sev} decision {odid!r}: {od.get('question')!r}.",
+                    target_id=odid,
+                    missing=str(od.get("question") or "human decision"),
+                    repair_owner="sdd-analyst (speckit.clarify)",
+                )
+            )
+        elif od_status == "DEFERRED":
+            if not (
+                isinstance(od.get("defer_reason"), str)
+                and od["defer_reason"].strip()
+                and isinstance(od.get("impact"), str)
+                and od["impact"].strip()
+                and isinstance(od.get("revisit_condition"), str)
+                and od["revisit_condition"].strip()
+            ):
+                violations.append(
+                    _violation(
+                        "INCOMPLETE_DEFERRED_ITEM",
+                        f"open_decisions[{idx}]",
+                        f"Deferred decision {odid!r} must declare defer_reason, impact, and revisit_condition.",
+                        target_id=odid,
+                        missing="defer_reason, impact, and revisit_condition",
+                        repair_owner="sdd-analyst (speckit.clarify)",
+                    )
+                )
+        elif od_status == "RESOLVED":
+            if not (isinstance(od.get("resolution"), str) and od["resolution"].strip()):
+                violations.append(
+                    _violation(
+                        "INCOMPLETE_DECISION_RESOLUTION",
+                        f"open_decisions[{idx}].resolution",
+                        f"Resolved decision {odid!r} must record a concrete non-empty resolution.",
+                        target_id=odid,
+                        missing="resolution",
+                        repair_owner="sdd-analyst (speckit.clarify)",
+                    )
+                )
+
+    # 4. Requirement types compatibility with prototype, UAT, and delivery obligations
+    req_types_list = [rt for rt in (contract_data.get("requirement_types") or ()) if isinstance(rt, str)]
+    req_types_set = set(req_types_list)
+    if "PROTOTYPE" in req_types_set and not proto_applicable:
+        violations.append(
+            _violation(
+                "PROTOTYPE_APPLICABILITY_CONFLICT",
+                "prototype.applicability",
+                "requirement_types declares 'PROTOTYPE' but prototype.applicability is NOT_APPLICABLE.",
+                target_id="PROTOTYPE",
+                missing="prototype.applicability='REQUIRED' with valid prototype.html and anchors",
+                repair_owner="sdd-analyst (speckit.specify)",
+            )
+        )
+    if "FEATURE" in req_types_set and not uat_applicable:
+        violations.append(
+            _violation(
+                "MISSING_FEATURE_UAT",
+                "uat.applicability",
+                "requirement_types declares 'FEATURE' but uat.applicability is NOT_APPLICABLE; Feature contracts require expectation-only uat.json.",
+                target_id="FEATURE",
+                missing="uat.applicability='REQUIRED' with valid expectation-only uat.json",
+                repair_owner="sdd-analyst (speckit.specify)",
+            )
+        )
+
+    present_ob_kinds = {
+        ob.get("kind")
+        for ob in (contract_data.get("delivery_obligations") or ())
+        if isinstance(ob, dict) and isinstance(ob.get("kind"), str)
+    }
+    for rt in req_types_list:
+        allowed_kinds = set((req_type_rules.get(rt) or {}).get("allowed_obligation_kinds") or ())
+        if allowed_kinds and not (present_ob_kinds & allowed_kinds):
+            violations.append(
+                _violation(
+                    "UNCOVERED_REQUIREMENT_TYPE",
+                    "delivery_obligations",
+                    f"Declared requirement_type {rt!r} has no compatible delivery obligation (expected kind in {sorted(allowed_kinds)}).",
+                    target_id=rt,
+                    missing=f"delivery obligation with kind in {sorted(allowed_kinds)}",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+
     all_active_ids = (
         parsed_ids["stories"]
         | parsed_ids["requirements"]
@@ -772,6 +1039,476 @@ def validate_contract(
         | parsed_ids["uats"]
         | proto_anchors
     )
+    known_ref_targets = (
+        all_active_ids
+        | parsed_ids["scope_items"]
+        | parsed_ids["cross_domain_conditions"]
+        | parsed_ids["open_decisions"]
+        | parsed_ids["clarifications"]
+    )
+
+    # 5. Delivery obligation preconditions, references, dependency DAG, and deferred metadata
+    ob_deps: dict[str, list[str]] = {}
+    excluded_scope_ids = {
+        s["scope_id"]
+        for s in (contract_data.get("scope_items") or ())
+        if isinstance(s, dict) and s.get("status") == "EXCLUDED" and isinstance(s.get("scope_id"), str)
+    }
+    covered_scope_ids_from_obs: set[str] = set()
+    for idx, ob in enumerate(contract_data.get("delivery_obligations") or ()):
+        if not isinstance(ob, dict):
+            continue
+        oid = str(ob.get("obligation_id") or f"delivery_obligations[{idx}]")
+        ob_status = ob.get("status")
+        if ob_status == "CONDITIONAL":
+            preconds = ob.get("preconditions")
+            if not isinstance(preconds, list) or not [p for p in preconds if isinstance(p, str) and p.strip()]:
+                violations.append(
+                    _violation(
+                        "EMPTY_CONDITIONAL_PRECONDITIONS",
+                        f"delivery_obligations[{idx}].preconditions",
+                        f"Conditional obligation {oid!r} must declare at least one concrete precondition.",
+                        target_id=oid,
+                        missing="non-empty preconditions for CONDITIONAL obligation",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        if ob_status == "DEFERRED":
+            if not (
+                isinstance(ob.get("defer_reason"), str)
+                and ob["defer_reason"].strip()
+                and isinstance(ob.get("revisit_condition"), str)
+                and ob["revisit_condition"].strip()
+            ):
+                violations.append(
+                    _violation(
+                        "INCOMPLETE_DEFERRED_ITEM",
+                        f"delivery_obligations[{idx}]",
+                        f"Deferred obligation {oid!r} must declare defer_reason and revisit_condition.",
+                        target_id=oid,
+                        missing="defer_reason and revisit_condition",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        for tref in ob.get("target_refs") or ():
+            if not isinstance(tref, str):
+                continue
+            if uat_data is None and uat_applicable and not verify_digests and UAT_RE.fullmatch(tref):
+                continue
+            if tref not in known_ref_targets and not _EXTERNAL_STABLE_REF_RE.fullmatch(tref):
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"delivery_obligations[{idx}].target_refs",
+                        f"Obligation {oid!r} references unknown target {tref!r}.",
+                        target_id=oid,
+                        missing=f"target reference {tref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        for sref in ob.get("scope_refs") or ():
+            if not isinstance(sref, str):
+                continue
+            if sref in excluded_scope_ids:
+                violations.append(
+                    _violation(
+                        "EXCLUDED_SCOPE_VIOLATION",
+                        f"delivery_obligations[{idx}].scope_refs",
+                        f"Obligation {oid!r} references EXCLUDED scope item {sref!r}.",
+                        target_id=oid,
+                        missing=f"removal of excluded scope {sref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+            elif parsed_ids["scope_items"] and SCOPE_ID_RE.fullmatch(sref) and sref not in parsed_ids["scope_items"]:
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"delivery_obligations[{idx}].scope_refs",
+                        f"Obligation {oid!r} references unknown scope item {sref!r}.",
+                        target_id=oid,
+                        missing=f"scope reference {sref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+            else:
+                covered_scope_ids_from_obs.add(sref)
+
+        deps = [d for d in (ob.get("depends_on") or ()) if isinstance(d, str)]
+        ob_deps[oid] = deps
+        for dep in deps:
+            if dep == oid:
+                violations.append(
+                    _violation(
+                        "OBLIGATION_DEPENDENCY_CYCLE",
+                        f"delivery_obligations[{idx}].depends_on",
+                        f"Obligation {oid!r} cannot depend on itself.",
+                        target_id=oid,
+                        missing="acyclic obligation dependencies",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+            elif dep not in parsed_ids["obligations"]:
+                violations.append(
+                    _violation(
+                        "DANGLING_OBLIGATION_DEPENDENCY",
+                        f"delivery_obligations[{idx}].depends_on",
+                        f"Obligation {oid!r} depends on unknown obligation {dep!r}.",
+                        target_id=oid,
+                        missing=f"dependency obligation {dep!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+    # Detect cycles across delivery_obligations[].depends_on
+    visit_state: dict[str, int] = {}
+    cycle_reported: set[str] = set()
+
+    def _dfs_ob_cycle(node: str, trail: list[str]) -> None:
+        visit_state[node] = 1
+        for nxt in ob_deps.get(node, ()):
+            if nxt not in ob_deps or nxt == node:
+                continue
+            st = visit_state.get(nxt, 0)
+            if st == 1 and nxt not in cycle_reported:
+                cycle_reported.add(nxt)
+                cycle_nodes = trail[trail.index(nxt):] + [nxt] if nxt in trail else [node, nxt]
+                violations.append(
+                    _violation(
+                        "OBLIGATION_DEPENDENCY_CYCLE",
+                        "delivery_obligations.depends_on",
+                        f"Cyclic obligation dependency detected: {' -> '.join(cycle_nodes)}.",
+                        target_id=nxt,
+                        missing="acyclic delivery obligation graph",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+            elif st == 0:
+                _dfs_ob_cycle(nxt, [*trail, nxt])
+        visit_state[node] = 2
+
+    for oid_node in sorted(ob_deps):
+        if visit_state.get(oid_node, 0) == 0:
+            _dfs_ob_cycle(oid_node, [oid_node])
+
+    # 6. Clarifications reference integrity & pending Specify sync guard
+    for idx, clr in enumerate(contract_data.get("clarifications") or ()):
+        if not isinstance(clr, dict):
+            continue
+        cid = str(clr.get("clarification_id") or f"clarifications[{idx}]")
+        for tref in clr.get("target_refs") or ():
+            if not isinstance(tref, str):
+                continue
+            if (
+                tref not in known_ref_targets
+                and not DOMAIN_ID_RE.fullmatch(tref)
+                and not _EXTERNAL_STABLE_REF_RE.fullmatch(tref)
+            ):
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"clarifications[{idx}].target_refs",
+                        f"Clarification {cid!r} references unknown target {tref!r}.",
+                        target_id=cid,
+                        missing=f"target reference {tref!r}",
+                        repair_owner="sdd-analyst (speckit.clarify)",
+                    )
+                )
+        if clr.get("sync_status") == "PENDING_SPECIFY_SYNC":
+            violations.append(
+                _violation(
+                    "PENDING_SPECIFY_SYNC",
+                    f"clarifications[{idx}].sync_status",
+                    f"Clarification {cid!r} still requires speckit.specify(AUTHOR) synchronization for affected artifacts.",
+                    target_id=cid,
+                    missing="speckit.specify(AUTHOR) artifact synchronization",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+
+    # 7. User-visible stories MUST be covered by UAT (direct US# ref or FR linked to US#)
+    uat_covered_stories: set[str] = set()
+    if isinstance(uat_data, dict):
+        fr_to_stories: dict[str, set[str]] = {}
+        for req in contract_data.get("requirements") or ():
+            if isinstance(req, dict) and isinstance(req.get("req_id"), str):
+                srefs = {s for s in (req.get("story_refs") or ()) if isinstance(s, str)}
+                if srefs:
+                    fr_to_stories[req["req_id"]] = srefs
+        for sc in uat_data.get("scenarios") or ():
+            if not isinstance(sc, dict):
+                continue
+            for rref in sc.get("requirement_refs") or ():
+                if not isinstance(rref, str):
+                    continue
+                if US_RE.fullmatch(rref):
+                    uat_covered_stories.add(rref)
+                elif rref in fr_to_stories:
+                    uat_covered_stories.update(fr_to_stories[rref])
+
+    for idx, story in enumerate(contract_data.get("stories") or ()):
+        if not isinstance(story, dict):
+            continue
+        sid = story.get("story_id")
+        if not isinstance(sid, str) or not sid:
+            continue
+        if story.get("user_visible", True) is False:
+            nvr = story.get("non_visible_reason")
+            if not isinstance(nvr, str) or not nvr.strip() or _PLACEHOLDER_REASON_RE.fullmatch(nvr.strip()):
+                violations.append(
+                    _violation(
+                        "INVALID_STORY_EXEMPTION",
+                        f"stories[{idx}].non_visible_reason",
+                        f"Story {sid!r} declares user_visible=false without a concrete non_visible_reason.",
+                        target_id=sid,
+                        missing="concrete non_visible_reason",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+            continue
+        if not (uat_data is None and uat_applicable and not verify_digests) and sid not in uat_covered_stories:
+            violations.append(
+                _violation(
+                    "UNCOVERED_USER_STORY",
+                    f"stories[{idx}]",
+                    f"User-visible story {sid!r} has no covering UAT scenario in uat.json.",
+                    target_id=sid,
+                    missing=f"UAT scenario covering user-visible story {sid}",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+
+    # 8. Traceable scope_items validation (when declared)
+    summary_included_norm = {
+        s.strip().casefold()
+        for s in (summary_obj.get("scope_included") or ())
+        if isinstance(summary_obj, dict) and isinstance(s, str) and s.strip()
+    }
+    for idx, sc_item in enumerate(contract_data.get("scope_items") or ()):
+        if not isinstance(sc_item, dict):
+            continue
+        sid = str(sc_item.get("scope_id") or f"scope_items[{idx}]")
+        st = sc_item.get("status")
+        if st == "CONDITIONAL" and not (isinstance(sc_item.get("condition"), str) and sc_item["condition"].strip()):
+            violations.append(
+                _violation(
+                    "EMPTY_CONDITIONAL_PRECONDITIONS",
+                    f"scope_items[{idx}].condition",
+                    f"Conditional scope item {sid!r} requires a non-empty condition.",
+                    target_id=sid,
+                    missing="condition for CONDITIONAL scope item",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        if st == "DEFERRED" and not (
+            isinstance(sc_item.get("defer_reason"), str)
+            and sc_item["defer_reason"].strip()
+            and isinstance(sc_item.get("revisit_condition"), str)
+            and sc_item["revisit_condition"].strip()
+        ):
+            violations.append(
+                _violation(
+                    "INCOMPLETE_DEFERRED_ITEM",
+                    f"scope_items[{idx}]",
+                    f"Deferred scope item {sid!r} requires defer_reason and revisit_condition.",
+                    target_id=sid,
+                    missing="defer_reason and revisit_condition",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        if st == "EXCLUDED":
+            sc_sum = sc_item.get("summary")
+            if isinstance(sc_sum, str) and sc_sum.strip().casefold() in summary_included_norm:
+                violations.append(
+                    _violation(
+                        "EXCLUDED_SCOPE_VIOLATION",
+                        f"scope_items[{idx}]",
+                        f"Excluded scope item {sid!r} ({sc_sum!r}) also appears in summary.scope_included.",
+                        target_id=sid,
+                        missing="consistent exclusion without mixing into scope_included",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        for oref in sc_item.get("obligation_refs") or ():
+            if isinstance(oref, str) and oref not in parsed_ids["obligations"]:
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"scope_items[{idx}].obligation_refs",
+                        f"Scope item {sid!r} references unknown obligation {oref!r}.",
+                        target_id=sid,
+                        missing=f"obligation {oref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        for tref in sc_item.get("target_refs") or ():
+            if isinstance(tref, str) and tref not in known_ref_targets and not _EXTERNAL_STABLE_REF_RE.fullmatch(tref):
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"scope_items[{idx}].target_refs",
+                        f"Scope item {sid!r} references unknown target {tref!r}.",
+                        target_id=sid,
+                        missing=f"target reference {tref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+        if st in {"INCLUDED", "CONDITIONAL"}:
+            has_carrier = bool(sc_item.get("obligation_refs")) or bool(sc_item.get("target_refs")) or (sid in covered_scope_ids_from_obs)
+            if not has_carrier:
+                violations.append(
+                    _violation(
+                        "UNCOVERED_SCOPE_ITEM",
+                        f"scope_items[{idx}]",
+                        f"Included scope item {sid!r} has no covering delivery obligation or target reference.",
+                        target_id=sid,
+                        missing="obligation_refs or target_refs covering scope item",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+    # 9. Domain assessments & cross-domain conditions structural integrity (when declared)
+    seen_dom_assessments: set[str] = set()
+    for idx, da in enumerate(contract_data.get("domain_assessments") or ()):
+        if not isinstance(da, dict):
+            continue
+        dom_id = str(da.get("domain_id") or "")
+        if dom_id in seen_dom_assessments:
+            violations.append(
+                _violation(
+                    "DUPLICATE_ID",
+                    f"domain_assessments[{idx}].domain_id",
+                    f"Duplicate domain assessment for {dom_id!r}.",
+                    target_id=dom_id,
+                    missing="unique domain_id per assessment",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        else:
+            seen_dom_assessments.add(dom_id)
+        if known_domains and dom_id and not dom_id.startswith("DOM-CUSTOM-") and dom_id not in known_domains:
+            violations.append(
+                _violation(
+                    "UNKNOWN_DOMAIN_ID",
+                    f"domain_assessments[{idx}].domain_id",
+                    f"Domain {dom_id!r} is not in contracts/domain-rules.json and does not use custom prefix 'DOM-CUSTOM-'.",
+                    target_id=dom_id,
+                    missing="registered domain_id or DOM-CUSTOM-<SLUG>",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        app = da.get("applicability")
+        rationale = da.get("rationale")
+        if app == "NEEDS_CLARIFICATION":
+            violations.append(
+                _violation(
+                    "UNRESOLVED_DOMAIN_ASSESSMENT",
+                    f"domain_assessments[{idx}].applicability",
+                    f"Domain {dom_id!r} applicability is still NEEDS_CLARIFICATION.",
+                    target_id=dom_id,
+                    missing="resolved APPLICABLE or NOT_APPLICABLE domain decision",
+                    repair_owner="sdd-analyst (speckit.clarify)",
+                )
+            )
+        elif app == "NOT_APPLICABLE" and (
+            not isinstance(rationale, str) or not rationale.strip() or _PLACEHOLDER_REASON_RE.fullmatch(rationale.strip())
+        ):
+            violations.append(
+                _violation(
+                    "INVALID_DOMAIN_EXEMPTION",
+                    f"domain_assessments[{idx}].rationale",
+                    f"NOT_APPLICABLE domain {dom_id!r} requires a concrete non-placeholder rationale.",
+                    target_id=dom_id,
+                    missing="concrete exclusion rationale",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        for ridx, rb in enumerate(da.get("rule_bindings") or ()):
+            if not isinstance(rb, dict):
+                continue
+            rid = str(rb.get("rule_id") or f"rule_bindings[{ridx}]")
+            rb_app = rb.get("applicability")
+            rb_sev = rb.get("severity")
+            if rb_app == "NOT_APPLICABLE":
+                nar = rb.get("not_applicable_reason")
+                if not isinstance(nar, str) or not nar.strip() or _PLACEHOLDER_REASON_RE.fullmatch(nar.strip()):
+                    violations.append(
+                        _violation(
+                            "INVALID_RULE_EXEMPTION",
+                            f"domain_assessments[{idx}].rule_bindings[{ridx}].not_applicable_reason",
+                            f"Rule {rid!r} exemption requires a concrete non-placeholder not_applicable_reason.",
+                            target_id=rid,
+                            missing="concrete not_applicable_reason",
+                            repair_owner="sdd-analyst (speckit.specify)",
+                        )
+                    )
+            elif rb_app == "APPLICABLE":
+                trefs = rb.get("target_refs") or []
+                if rb_sev == "REQUIRED" and not trefs:
+                    violations.append(
+                        _violation(
+                            "UNCOVERED_DOMAIN_RULE",
+                            f"domain_assessments[{idx}].rule_bindings[{ridx}].target_refs",
+                            f"Required domain rule {rid!r} has no target_refs binding it to contract/UAT items.",
+                            target_id=rid,
+                            missing=f"target_refs satisfying {rid}",
+                            repair_owner="sdd-analyst (speckit.specify)",
+                        )
+                    )
+                for tref in trefs:
+                    if isinstance(tref, str) and tref not in known_ref_targets and not _EXTERNAL_STABLE_REF_RE.fullmatch(tref):
+                        violations.append(
+                            _violation(
+                                "DANGLING_REFERENCE",
+                                f"domain_assessments[{idx}].rule_bindings[{ridx}].target_refs",
+                                f"Domain rule binding {rid!r} references unknown target {tref!r}.",
+                                target_id=rid,
+                                missing=f"target reference {tref!r}",
+                                repair_owner="sdd-analyst (speckit.specify)",
+                            )
+                        )
+
+    for idx, xcond in enumerate(contract_data.get("cross_domain_conditions") or ()):
+        if not isinstance(xcond, dict):
+            continue
+        xcid = str(xcond.get("condition_id") or f"cross_domain_conditions[{idx}]")
+        xrule = xcond.get("rule_id")
+        if known_xdom_rules and isinstance(xrule, str) and xrule not in known_xdom_rules:
+            violations.append(
+                _violation(
+                    "UNKNOWN_CROSS_DOMAIN_RULE",
+                    f"cross_domain_conditions[{idx}].rule_id",
+                    f"Cross-domain rule_id {xrule!r} is not defined in contracts/domain-rules.json.",
+                    target_id=xcid,
+                    missing=f"valid cross-domain rule_id instead of {xrule!r}",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        trefs = xcond.get("target_refs") or []
+        if not trefs:
+            violations.append(
+                _violation(
+                    "UNCOVERED_CROSS_DOMAIN_CONDITION",
+                    f"cross_domain_conditions[{idx}].target_refs",
+                    f"Cross-domain condition {xcid!r} must bind at least one target reference.",
+                    target_id=xcid,
+                    missing="target_refs for cross-domain condition",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+        for tref in trefs:
+            if isinstance(tref, str) and tref not in known_ref_targets and not _EXTERNAL_STABLE_REF_RE.fullmatch(tref):
+                violations.append(
+                    _violation(
+                        "DANGLING_REFERENCE",
+                        f"cross_domain_conditions[{idx}].target_refs",
+                        f"Cross-domain condition {xcid!r} references unknown target {tref!r}.",
+                        target_id=xcid,
+                        missing=f"target reference {tref!r}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
     for recycled in sorted(all_active_ids & retired_set):
         violations.append(_violation("RETIRED_ID_RECYCLED", "retired_ids", f"Retired ID {recycled!r} cannot be reused in active contract IDs."))
 
@@ -6993,9 +7730,11 @@ def _select_active_author_result(inputs: Mapping[str, Any]) -> tuple[dict[str, A
         if isinstance(inputs.get("previous_author_result"), dict) and inputs.get("previous_author_result")
         else {}
     )
+    sync_result = inputs.get("sync_result") if isinstance(inputs.get("sync_result"), dict) else {}
     repair_result = inputs.get("repair_result") if isinstance(inputs.get("repair_result"), dict) else {}
     revise_result = inputs.get("revise_result") if isinstance(inputs.get("revise_result"), dict) else {}
     same_confirm_gate = _coerce_bool_strict(inputs.get("same_confirm_gate"), False)
+    sync_active = _coerce_bool_strict(inputs.get("sync_active"), False)
     repair_active = _coerce_bool_strict(inputs.get("repair_active"), False)
     revise_active = _coerce_bool_strict(inputs.get("revise_active"), False)
 
@@ -7010,6 +7749,12 @@ def _select_active_author_result(inputs: Mapping[str, Any]) -> tuple[dict[str, A
         "contract_revision",
         "requires_engineering",
     )
+    if sync_active and sync_result:
+        selected = dict(sync_result)
+        for key in carry_keys:
+            if key not in selected and key in prior_context:
+                selected[key] = prior_context[key]
+        return selected, True
     if same_confirm_gate and repair_active and repair_result:
         selected = dict(repair_result)
         for key in carry_keys:
@@ -7027,16 +7772,71 @@ def _select_active_author_result(inputs: Mapping[str, Any]) -> tuple[dict[str, A
     return dict(base_author), False
 
 
+_OBLIGATION_KIND_ALIASES: dict[str, str] = {
+    "SPEC": "FEATURE",
+    "SPECIFICATION": "FEATURE",
+    "CONTRACT": "FEATURE",
+    "UAT": "FEATURE",
+    "UI_PROTOTYPE": "PROTOTYPE",
+    "HTML_PROTOTYPE": "PROTOTYPE",
+    "ARCHITECTURE": "GOVERNANCE",
+    "ARCHITECTURE/GOVERNANCE": "GOVERNANCE",
+    "PROPOSAL": "GOVERNANCE",
+    "DECISION": "GOVERNANCE",
+    "CONSTITUTION": "GOVERNANCE",
+    "BUG": "BUGFIX",
+    "FIX": "BUGFIX",
+    "INVESTIGATION": "RESEARCH",
+    "EXPERIMENT": "RESEARCH",
+    "RUNNABLE_DEMO": "DEMO",
+}
+
+
+def _canonical_obligation_kind(kind: str) -> str:
+    upper = kind.strip().upper()
+    return _OBLIGATION_KIND_ALIASES.get(upper, upper)
+
+
+def _normalize_confirmed_obligations(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        oid = item.get("obligation_id") or item.get("id")
+        kind = item.get("kind")
+        summary = item.get("summary")
+        status = item.get("status")
+        if isinstance(kind, str) and kind.strip():
+            out.append(
+                {
+                    "obligation_id": str(oid).strip() if isinstance(oid, str) and oid.strip() else "",
+                    "kind": _canonical_obligation_kind(kind),
+                    "summary": str(summary).strip() if isinstance(summary, str) else "",
+                    "status": str(status).strip() if isinstance(status, str) else "",
+                }
+            )
+    return out
+
+
 def validate_contract_check(
     project_root: Path,
     *,
     inputs: Mapping[str, Any],
     run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Deterministic read-only Stage 03 contract structure, confirmed-requirement scope & digest check."""
+    """Deterministic read-only Stage 03 contract structure, bidirectional confirmed-scope & digest check."""
     strict = bool(inputs.get("strict", False))
     require_confirmed = _coerce_bool_strict(inputs.get("require_confirmed_requirements"), False)
     confirmed_gate = inputs.get("confirmed_requirements_gate")
+    clarify_result = inputs.get("clarify_result") if isinstance(inputs.get("clarify_result"), dict) else {}
+    sync_active = _coerce_bool_strict(inputs.get("sync_active"), False)
+    sync_result = inputs.get("sync_result") if isinstance(inputs.get("sync_result"), dict) else {}
+    repair_active = _coerce_bool_strict(inputs.get("repair_active"), False)
+    repair_result = inputs.get("repair_result") if isinstance(inputs.get("repair_result"), dict) else {}
+    revise_active = _coerce_bool_strict(inputs.get("revise_active"), False)
+    revise_result = inputs.get("revise_result") if isinstance(inputs.get("revise_result"), dict) else {}
     author_result, used_updated_author = _select_active_author_result(inputs)
     if used_updated_author:
         contract_path = str(author_result.get("contract_path") or inputs.get("contract_path") or "").strip()
@@ -7052,8 +7852,33 @@ def validate_contract_check(
         ).strip()
 
     req_violations: list[dict[str, str]] = []
+    confirmed_included: list[str] = []
     confirmed_excluded: set[str] = set()
+    confirmed_scope_items: list[dict[str, Any]] = []
+    confirmed_req_types: list[str] = []
+    confirmed_obligations: list[dict[str, Any]] = []
     confirmed_gate_id = ""
+
+    # Guard against partial/failed Clarify -> Specify sync
+    if clarify_result:
+        needs_sync = bool(clarify_result.get("requires_specify_sync")) or bool(clarify_result.get("sync_targets"))
+        synced = (
+            (sync_active and sync_result.get("outcome") == "DRAFT_READY")
+            or (repair_active and repair_result.get("outcome") == "DRAFT_READY")
+            or (revise_active and revise_result.get("outcome") == "DRAFT_READY")
+        )
+        if needs_sync and not synced:
+            req_violations.append(
+                _violation(
+                    "PENDING_SPECIFY_SYNC",
+                    "clarify_result.sync_targets",
+                    "Clarify flagged downstream artifact synchronization (requires_specify_sync/sync_targets), but speckit.specify(AUTHOR) sync did not complete with DRAFT_READY.",
+                    target_id="sync-after-clarify",
+                    missing=f"speckit.specify(AUTHOR) sync for {clarify_result.get('sync_targets') or ['contract artifacts']}",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+
     if require_confirmed or confirmed_gate not in (None, ""):
         verified_gate, gate_violations = _verify_gate_record_binding(
             project_root,
@@ -7082,6 +7907,9 @@ def validate_contract_check(
                         "STALE_REQUIREMENT_CONFIRMATION",
                         "author_result.confirmed_gate_id",
                         f"Author draft cites gate {author_result['confirmed_gate_id']!r}, expected current confirmed gate {gate_id!r}.",
+                        target_id=gate_id,
+                        missing="draft aligned with current Requirement Confirmation gate",
+                        repair_owner="sdd-analyst (speckit.specify)",
                     )
                 )
         if isinstance(author_result.get("confirmed_prompt_digest"), str) and author_result["confirmed_prompt_digest"].strip():
@@ -7091,27 +7919,75 @@ def validate_contract_check(
                         "STALE_REQUIREMENT_CONFIRMATION",
                         "author_result.confirmed_prompt_digest",
                         "Author draft cites a stale confirmed requirement prompt_digest.",
+                        target_id=gate_id,
+                        missing="draft aligned with current Requirement Confirmation prompt_digest",
+                        repair_owner="sdd-analyst (speckit.specify)",
                     )
                 )
         binding = verified_gate.get("binding") if isinstance(verified_gate.get("binding"), dict) else {}
+        req_sum = binding.get("requirement_summary") if isinstance(binding.get("requirement_summary"), dict) else {}
+
+        raw_included = binding.get("scope_included")
+        if not isinstance(raw_included, list):
+            raw_included = req_sum.get("scope_included")
+        if isinstance(raw_included, list):
+            confirmed_included = [x.strip() for x in raw_included if isinstance(x, str) and x.strip()]
+
         raw_excluded = binding.get("scope_excluded")
+        if not isinstance(raw_excluded, list):
+            raw_excluded = req_sum.get("scope_excluded")
         if isinstance(raw_excluded, list):
             confirmed_excluded = {x.strip() for x in raw_excluded if isinstance(x, str) and x.strip()}
+
+        raw_scope_items = binding.get("scope_items")
+        if isinstance(raw_scope_items, list):
+            confirmed_scope_items = [x for x in raw_scope_items if isinstance(x, dict)]
+
+        raw_req_types = binding.get("requirement_types")
+        if not isinstance(raw_req_types, list):
+            raw_req_types = req_sum.get("requirement_types")
+        if isinstance(raw_req_types, list):
+            confirmed_req_types = [x.strip() for x in raw_req_types if isinstance(x, str) and x.strip()]
+
+        raw_obs = binding.get("delivery_obligations")
+        if not isinstance(raw_obs, list):
+            raw_obs = binding.get("obligations")
+        if not isinstance(raw_obs, list):
+            raw_obs = req_sum.get("delivery_obligations")
+        confirmed_obligations = _normalize_confirmed_obligations(raw_obs)
+
         raw_author_inc = author_result.get("scope_included")
         if not isinstance(raw_author_inc, list):
             raw_author_inc = author_result.get("included_scope")
-        if confirmed_excluded and isinstance(raw_author_inc, list):
-            overlap = sorted(
-                {x.strip() for x in raw_author_inc if isinstance(x, str) and x.strip()} & confirmed_excluded
-            )
-            if overlap:
-                req_violations.append(
-                    _violation(
-                        "EXCLUDED_SCOPE_VIOLATION",
-                        "author_result.scope_included",
-                        f"Author draft includes items explicitly excluded at requirement confirmation: {overlap}.",
+        if isinstance(raw_author_inc, list):
+            author_inc_clean = [x.strip() for x in raw_author_inc if isinstance(x, str) and x.strip()]
+            if confirmed_excluded:
+                overlap = sorted(set(author_inc_clean) & confirmed_excluded)
+                if overlap:
+                    req_violations.append(
+                        _violation(
+                            "EXCLUDED_SCOPE_VIOLATION",
+                            "author_result.scope_included",
+                            f"Author draft includes items explicitly excluded at requirement confirmation: {overlap}.",
+                            target_id=overlap[0],
+                            missing=f"removal of excluded scope {overlap}",
+                            repair_owner="sdd-analyst (speckit.specify)",
+                        )
                     )
-                )
+            if not contract_path and confirmed_included:
+                author_inc_norm = {x.casefold() for x in author_inc_clean}
+                for inc in confirmed_included:
+                    if inc.casefold() not in author_inc_norm:
+                        req_violations.append(
+                            _violation(
+                                "MISSING_CONFIRMED_SCOPE",
+                                "author_result.scope_included",
+                                f"Confirmed scope item {inc!r} is omitted from author_result.scope_included.",
+                                target_id=inc,
+                                missing=inc,
+                                repair_owner="sdd-analyst (speckit.specify)",
+                            )
+                        )
 
     if not contract_path:
         if req_violations:
@@ -7162,30 +8038,170 @@ def validate_contract_check(
         contract_path=contract_path,
     )
     all_violations = [*req_violations, *list(checked["violations"])]
-    if confirmed_excluded and isinstance(contract_doc, dict):
+    if isinstance(contract_doc, dict):
         dc = _import_data_contracts()
         derived = dc.derive_contract_ids(contract_doc, uat_data)
+        checked_derived = checked.get("derived_ids") if isinstance(checked.get("derived_ids"), dict) else {}
         contract_ids: set[str] = (
             derived["stories"]
             | derived["requirements"]
             | derived["success_criteria"]
             | derived["uats"]
             | derived["obligations"]
+            | derived["prototype_anchors"]
+            | derived["scope_items"]
+            | {
+                str(item)
+                for vals in checked_derived.values()
+                if isinstance(vals, list)
+                for item in vals
+                if isinstance(item, str)
+            }
         )
         summary_block = contract_doc.get("summary")
-        if isinstance(summary_block, dict) and isinstance(summary_block.get("scope_included"), list):
-            contract_ids.update(
-                x.strip() for x in summary_block["scope_included"] if isinstance(x, str) and x.strip()
-            )
-        overlap = sorted(contract_ids & confirmed_excluded)
-        if overlap:
-            all_violations.append(
-                _violation(
-                    "EXCLUDED_SCOPE_VIOLATION",
-                    "summary.scope_included",
-                    f"Contract includes items/IDs explicitly excluded at requirement confirmation: {overlap}.",
+        summary_included_list = (
+            [x.strip() for x in summary_block["scope_included"] if isinstance(x, str) and x.strip()]
+            if isinstance(summary_block, dict) and isinstance(summary_block.get("scope_included"), list)
+            else []
+        )
+        if confirmed_excluded:
+            contract_ids_and_summary = contract_ids | set(summary_included_list)
+            for sc_item in contract_doc.get("scope_items") or ():
+                if isinstance(sc_item, dict) and sc_item.get("status") in {"INCLUDED", "CONDITIONAL"}:
+                    for key in ("scope_id", "summary"):
+                        val = sc_item.get(key)
+                        if isinstance(val, str) and val.strip():
+                            contract_ids_and_summary.add(val.strip())
+            overlap = sorted(contract_ids_and_summary & confirmed_excluded)
+            if overlap:
+                all_violations.append(
+                    _violation(
+                        "EXCLUDED_SCOPE_VIOLATION",
+                        "summary.scope_included",
+                        f"Contract includes items/IDs explicitly excluded at requirement confirmation: {overlap}.",
+                        target_id=overlap[0],
+                        missing=f"removal of excluded scope {overlap}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
                 )
+
+        # Bidirectional inclusion check: every confirmed included item, requirement type, and obligation MUST be carried
+        summary_inc_norm = {s.casefold() for s in summary_included_list}
+        scope_item_ids_active = {
+            s["scope_id"]
+            for s in (contract_doc.get("scope_items") or ())
+            if isinstance(s, dict) and s.get("status") in {"INCLUDED", "CONDITIONAL"} and isinstance(s.get("scope_id"), str)
+        }
+        scope_item_sum_norm = {
+            s["summary"].strip().casefold()
+            for s in (contract_doc.get("scope_items") or ())
+            if isinstance(s, dict) and s.get("status") in {"INCLUDED", "CONDITIONAL"} and isinstance(s.get("summary"), str)
+        }
+        contract_obs = [ob for ob in (contract_doc.get("delivery_obligations") or ()) if isinstance(ob, dict)]
+        ob_scope_refs_norm = {
+            r.strip().casefold()
+            for ob in contract_obs
+            for r in (ob.get("scope_refs") or ())
+            if isinstance(r, str) and r.strip()
+        }
+        ob_summaries_norm = {
+            ob["summary"].strip().casefold()
+            for ob in contract_obs
+            if isinstance(ob.get("summary"), str) and ob["summary"].strip()
+        }
+        ob_by_id = {
+            ob["obligation_id"]: ob
+            for ob in contract_obs
+            if isinstance(ob.get("obligation_id"), str)
+        }
+        ob_kinds_counts: dict[str, int] = {}
+        for ob in contract_obs:
+            k = ob.get("kind")
+            if isinstance(k, str):
+                ob_kinds_counts[k] = ob_kinds_counts.get(k, 0) + 1
+
+        for inc in confirmed_included:
+            inc_cf = inc.casefold()
+            covered = (
+                inc in contract_ids
+                or inc_cf in summary_inc_norm
+                or inc_cf in scope_item_sum_norm
+                or inc_cf in ob_scope_refs_norm
+                or inc_cf in ob_summaries_norm
             )
+            if not covered:
+                all_violations.append(
+                    _violation(
+                        "MISSING_CONFIRMED_SCOPE",
+                        "summary.scope_included",
+                        f"Confirmed included scope item {inc!r} is missing from contract.json deliverables and scope.",
+                        target_id=inc,
+                        missing=inc,
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+        for csi in confirmed_scope_items:
+            if csi.get("status") not in {"INCLUDED", "CONDITIONAL"}:
+                continue
+            csid = str(csi.get("scope_id") or "")
+            csum = str(csi.get("summary") or "").strip()
+            covered = (csid and csid in scope_item_ids_active) or (
+                csum and (csum.casefold() in summary_inc_norm or csum.casefold() in scope_item_sum_norm)
+            )
+            if not covered:
+                label = csid or csum
+                all_violations.append(
+                    _violation(
+                        "MISSING_CONFIRMED_SCOPE",
+                        "scope_items",
+                        f"Confirmed scope item {label!r} ({csum!r}) is omitted from contract.json.",
+                        target_id=label,
+                        missing=csum or csid,
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+        contract_req_types = set(contract_doc.get("requirement_types") or ())
+        for rt in confirmed_req_types:
+            if rt not in contract_req_types:
+                all_violations.append(
+                    _violation(
+                        "MISSING_CONFIRMED_REQUIREMENT_TYPE",
+                        "requirement_types",
+                        f"Confirmed requirement_type {rt!r} is missing from contract.json requirement_types.",
+                        target_id=rt,
+                        missing=f"requirement_type {rt}",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
+        matched_kind_used: dict[str, int] = {}
+        for cob in confirmed_obligations:
+            coid = cob["obligation_id"]
+            ckind = cob["kind"]
+            csum = cob["summary"]
+            matched = False
+            if coid and coid in ob_by_id and ob_by_id[coid].get("kind") == ckind:
+                matched = True
+            elif csum and csum.casefold() in ob_summaries_norm and ob_kinds_counts.get(ckind, 0) > matched_kind_used.get(ckind, 0):
+                matched = True
+            elif ob_kinds_counts.get(ckind, 0) > matched_kind_used.get(ckind, 0):
+                matched = True
+            if matched:
+                matched_kind_used[ckind] = matched_kind_used.get(ckind, 0) + 1
+            else:
+                all_violations.append(
+                    _violation(
+                        "MISSING_CONFIRMED_OBLIGATION",
+                        "delivery_obligations",
+                        f"Confirmed {ckind} delivery obligation {coid or csum!r} is omitted from contract.json.",
+                        target_id=coid or ckind,
+                        missing=csum or f"{ckind} delivery obligation",
+                        repair_owner="sdd-analyst (speckit.specify)",
+                    )
+                )
+
     if not all_violations:
         contract_digest = sha256_digest(checked_regular_file(project_root, validate_rel_path(contract_path)))
         ext_digests = (
@@ -7215,6 +8231,1642 @@ def validate_contract_check(
         details=all_violations,
         confirmed_requirements_gate_id=confirmed_gate_id,
         active_author_result=author_result,
+    )
+
+
+def _format_coverage_metric(passed: int, total: int, *, na_reason: str | None = None) -> dict[str, Any]:
+    if total == 0:
+        return {
+            "passed": 0,
+            "total": 0,
+            "ratio": "N/A",
+            "pct": None,
+            "status": "N/A",
+            "na_reason": na_reason or "No applicable required items in this dimension.",
+        }
+    pct = round((passed / total) * 100.0, 2)
+    return {
+        "passed": passed,
+        "total": total,
+        "ratio": f"{passed}/{total}",
+        "pct": pct,
+        "status": "PASS" if passed == total else "FAIL",
+    }
+
+
+def _validate_specialist_package_essentials(
+    target_kind: str,
+    package_doc: Mapping[str, Any],
+    package_path: str,
+    violations: list[dict[str, str]],
+) -> None:
+    """Validate minimum pre-authorization requirements for Refactor, Bug, and Research/Demo packages."""
+    if target_kind == "refactor":
+        rtype = package_doc.get("refactor_type")
+        if not isinstance(rtype, str) or not rtype.strip():
+            violations.append(
+                _violation(
+                    "MISSING_REFACTOR_TYPE",
+                    f"{package_path}.refactor_type",
+                    "Refactor work package must declare refactor_type.",
+                    target_id=str(package_doc.get("refactor_id") or package_path),
+                    missing="refactor_type",
+                    repair_owner="sdd-analyst (speckit.refactor)",
+                )
+            )
+        baselines = package_doc.get("baseline_records")
+        if not isinstance(baselines, list) or len(baselines) < 2:
+            violations.append(
+                _violation(
+                    "MISSING_DUAL_BASELINES",
+                    f"{package_path}.baseline_records",
+                    "Refactor work package requires both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK records.",
+                    target_id=str(package_doc.get("refactor_id") or package_path),
+                    missing="two distinct dual baseline records",
+                    repair_owner="sdd-analyst (speckit.refactor)",
+                )
+            )
+        if not package_doc.get("targets"):
+            violations.append(
+                _violation(
+                    "MISSING_REFACTOR_TARGETS",
+                    f"{package_path}.targets",
+                    "Refactor work package must declare verifiable target criteria.",
+                    target_id=str(package_doc.get("refactor_id") or package_path),
+                    missing="verifiable targets",
+                    repair_owner="sdd-analyst (speckit.refactor)",
+                )
+            )
+        if rtype == "COMPOSITE":
+            comp_types = package_doc.get("composite_types")
+            if not isinstance(comp_types, list) or len(comp_types) < 2:
+                violations.append(
+                    _violation(
+                        "INCOMPLETE_COMPOSITE_REFACTOR",
+                        f"{package_path}.composite_types",
+                        "COMPOSITE refactor must declare at least two concrete composite_types.",
+                        target_id=str(package_doc.get("refactor_id") or package_path),
+                        missing="composite_types (>=2)",
+                        repair_owner="sdd-analyst (speckit.refactor)",
+                    )
+                )
+            else:
+                targets = package_doc.get("targets")
+                if isinstance(targets, dict):
+                    for ct in comp_types:
+                        if ct not in targets or not targets[ct]:
+                            violations.append(
+                                _violation(
+                                    "INCOMPLETE_COMPOSITE_REFACTOR",
+                                    f"{package_path}.targets.{ct}",
+                                    f"COMPOSITE refactor is missing verifiable target criteria for component type {ct!r}.",
+                                    target_id=str(ct),
+                                    missing=f"target criteria for {ct}",
+                                    repair_owner="sdd-analyst (speckit.refactor)",
+                                )
+                            )
+    elif target_kind == "bug":
+        findings = package_doc.get("findings")
+        if not isinstance(findings, list) or not findings:
+            violations.append(
+                _violation(
+                    "MISSING_BUG_FINDINGS",
+                    f"{package_path}.findings",
+                    "Bug package must declare at least one F-### finding.",
+                    target_id=str(package_doc.get("bug_id") or package_path),
+                    missing="F-### findings",
+                    repair_owner="sdd-analyst (speckit.bug)",
+                )
+            )
+        if not (isinstance(package_doc.get("product_version"), str) and package_doc["product_version"].strip()):
+            violations.append(
+                _violation(
+                    "MISSING_PRODUCT_VERSION",
+                    f"{package_path}.product_version",
+                    "Bug package must bind tested product_version.",
+                    target_id=str(package_doc.get("bug_id") or package_path),
+                    missing="product_version",
+                    repair_owner="sdd-analyst (speckit.bug)",
+                )
+            )
+        # Reject SPEC_CONFORMING / new behavior change mixed into FIX scope
+        included_set = set(package_doc.get("included") or ()) if isinstance(package_doc.get("included"), list) else set()
+        finding_entries: list[tuple[str, dict[str, Any]]] = []
+        for idx, item in enumerate(package_doc.get("finding_details") or ()):
+            if isinstance(item, dict):
+                finding_entries.append((f"{package_path}.finding_details[{idx}]", item))
+        for idx, item in enumerate(package_doc.get("findings") or ()):
+            if isinstance(item, dict):
+                finding_entries.append((f"{package_path}.findings[{idx}]", item))
+        for fpath, item in finding_entries:
+            fid = str(item.get("finding_id") or fpath)
+            if item.get("finding_nature") == "SPEC_CONFORMING" and (
+                item.get("disposition") == "FIX" or (included_set and fid in included_set)
+            ):
+                violations.append(
+                    _violation(
+                        "SPEC_CHANGE_IN_FIX_SCOPE",
+                        fpath,
+                        f"Finding {fid!r} is SPEC_CONFORMING (new behavior expectation) and must be separated into Specify CHANGE_REQUEST, never authorized as FIX.",
+                        target_id=fid,
+                        missing="separation of SPEC_CONFORMING rule change from FIX scope",
+                        repair_owner="sdd-analyst (speckit.bug)",
+                    )
+                )
+    elif target_kind == "research":
+        req_types_pkg = set(package_doc.get("requirement_types") or ()) if isinstance(package_doc.get("requirement_types"), list) else set()
+        exp_spec = package_doc.get("experiment_spec") if isinstance(package_doc.get("experiment_spec"), dict) else None
+        if package_doc.get("requires_experiment") is True or exp_spec is not None or "RESEARCH" in req_types_pkg:
+            src = exp_spec or package_doc
+            for req_key in ("hypothesis", "variables", "controls", "safe_samples", "measurement_method", "budget", "stop_conditions", "judgment_criteria"):
+                if not src.get(req_key):
+                    violations.append(
+                        _violation(
+                            "INCOMPLETE_RESEARCH_SPEC",
+                            f"{package_path}.{req_key}",
+                            f"Experimental research specification is missing required field {req_key!r}.",
+                            target_id=str(package_doc.get("experiment_id") or package_path),
+                            missing=req_key,
+                            repair_owner="sdd-analyst (speckit.research)",
+                        )
+                    )
+        demo_spec = package_doc.get("demo_spec") if isinstance(package_doc.get("demo_spec"), dict) else None
+        if package_doc.get("requires_demo") is True or demo_spec is not None or "DEMO" in req_types_pkg:
+            src = demo_spec or package_doc
+            for req_key in ("experience_goal", "runnable_entry", "core_path", "safe_samples", "mock_boundaries", "known_limits", "pass_conditions"):
+                if not src.get(req_key):
+                    violations.append(
+                        _violation(
+                            "INCOMPLETE_DEMO_SPEC",
+                            f"{package_path}.{req_key}",
+                            f"Runnable Demo specification is missing required field {req_key!r}.",
+                            target_id=str(package_doc.get("experiment_id") or package_path),
+                            missing=req_key,
+                            repair_owner="sdd-analyst (speckit.research)",
+                        )
+                    )
+
+
+_QA_TOKEN_ID_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b")
+
+
+def _compute_effective_context_digest(
+    effective_context: Mapping[str, Any],
+    *,
+    user_goal: str = "",
+    clarification_decisions: list[Any] | None = None,
+) -> str:
+    """Compute a deterministic SHA-256 digest of the latest effective requirement/scope snapshot,
+    including actual user goal, constraints, clarified decisions, and full scope/obligation text."""
+    req_sum = (
+        effective_context.get("requirement_summary")
+        if isinstance(effective_context, Mapping) and isinstance(effective_context.get("requirement_summary"), Mapping)
+        else {}
+    )
+    ctx = effective_context if isinstance(effective_context, Mapping) else {}
+    norm_goal = user_goal.strip() if isinstance(user_goal, str) else ""
+    norm_decisions = clarification_decisions if isinstance(clarification_decisions, list) else []
+    snapshot = {
+        "user_goal": norm_goal,
+        "clarification_decisions": norm_decisions,
+        "outcome": ctx.get("outcome"),
+        "work_kind": ctx.get("work_kind"),
+        "summary": ctx.get("summary"),
+        "version_basis": ctx.get("version_basis") or req_sum.get("version_basis"),
+        "requirement_summary": {
+            "goal": req_sum.get("goal"),
+            "background": req_sum.get("background"),
+            "current_problem": req_sum.get("current_problem"),
+            "scope_included": req_sum.get("scope_included") or ctx.get("scope_included") or [],
+            "scope_excluded": req_sum.get("scope_excluded") or ctx.get("scope_excluded") or [],
+            "constraints": req_sum.get("constraints") or ctx.get("constraints") or [],
+            "expected_outcome": req_sum.get("expected_outcome"),
+            "open_items": req_sum.get("open_items") or [],
+            "version_basis": req_sum.get("version_basis"),
+        },
+        "requirement_types": ctx.get("requirement_types") or [],
+        "matched_domains": ctx.get("matched_domains") or [],
+        "domain_rules_version": ctx.get("domain_rules_version"),
+        "scope_items": ctx.get("scope_items") or [],
+        "delivery_obligations": ctx.get("delivery_obligations") or [],
+    }
+    has_content = bool(
+        norm_goal
+        or norm_decisions
+        or snapshot["outcome"]
+        or snapshot["work_kind"]
+        or snapshot["summary"]
+        or snapshot["version_basis"]
+        or snapshot["requirement_types"]
+        or snapshot["matched_domains"]
+        or snapshot["domain_rules_version"]
+        or snapshot["scope_items"]
+        or snapshot["delivery_obligations"]
+        or any(snapshot["requirement_summary"].values())
+    )
+    if not has_content:
+        return ""
+    raw = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return f"sha256:{hashlib.sha256(raw).hexdigest()}"
+
+
+def compute_context_snapshot_digest_check(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Read-only deterministic helper exposing live scope_snapshot_digest to specialist/upstream QA."""
+    del project_root
+    effective_context = inputs.get("effective_context") if isinstance(inputs.get("effective_context"), Mapping) else {}
+    user_goal = str(inputs.get("user_goal") or "").strip()
+    raw_dec = inputs.get("clarification_decisions")
+    clarification_decisions = raw_dec if isinstance(raw_dec, list) else []
+    digest = _compute_effective_context_digest(
+        effective_context,
+        user_goal=user_goal,
+        clarification_decisions=clarification_decisions,
+    )
+    return _result([], outcome="VALID", scope_snapshot_digest=digest)
+
+
+def _collect_valid_target_refs(
+    target_kind: str,
+    target_rel: str,
+    target_doc: Mapping[str, Any] | None,
+    uat_rel: str,
+    uat_doc: Mapping[str, Any] | None,
+    gate_binding: Mapping[str, Any],
+    effective_context: Mapping[str, Any],
+    author_evidence: list[str],
+) -> set[str]:
+    """Build the authoritative set of resolvable IDs, anchors, sections, and paths for the reviewed artifact."""
+    refs: set[str] = set()
+    if target_rel:
+        refs.add(target_rel)
+    if uat_rel:
+        refs.add(uat_rel)
+    for ev in author_evidence:
+        if isinstance(ev, str) and ev.strip():
+            refs.add(ev.strip())
+
+    if isinstance(target_doc, Mapping):
+        for scalar_key in (
+            "contract_id",
+            "bug_id",
+            "refactor_id",
+            "experiment_id",
+            "demo_id",
+            "package_id",
+            "id",
+        ):
+            val = target_doc.get(scalar_key)
+            if isinstance(val, str) and val.strip():
+                refs.add(val.strip())
+
+        # Contract sections & canonical identifiers
+        for s in target_doc.get("stories") or ():
+            if isinstance(s, Mapping) and isinstance(s.get("story_id"), str) and s["story_id"].strip():
+                refs.add(s["story_id"].strip())
+        for r in target_doc.get("requirements") or ():
+            if isinstance(r, Mapping) and isinstance(r.get("req_id"), str) and r["req_id"].strip():
+                refs.add(r["req_id"].strip())
+        for sc in target_doc.get("success_criteria") or ():
+            if isinstance(sc, Mapping) and isinstance(sc.get("sc_id"), str) and sc["sc_id"].strip():
+                refs.add(sc["sc_id"].strip())
+        for ob in target_doc.get("delivery_obligations") or ():
+            if isinstance(ob, Mapping):
+                oid = ob.get("obligation_id") or ob.get("id")
+                if isinstance(oid, str) and oid.strip():
+                    refs.add(oid.strip())
+        for si in target_doc.get("scope_items") or ():
+            if isinstance(si, Mapping) and isinstance(si.get("scope_id"), str) and si["scope_id"].strip():
+                refs.add(si["scope_id"].strip())
+        for xc in target_doc.get("cross_domain_conditions") or ():
+            if isinstance(xc, Mapping) and isinstance(xc.get("condition_id"), str) and xc["condition_id"].strip():
+                refs.add(xc["condition_id"].strip())
+        for od in target_doc.get("open_decisions") or ():
+            if isinstance(od, Mapping) and isinstance(od.get("decision_id"), str) and od["decision_id"].strip():
+                refs.add(od["decision_id"].strip())
+        for cl in target_doc.get("clarifications") or ():
+            if isinstance(cl, Mapping) and isinstance(cl.get("clarification_id"), str) and cl["clarification_id"].strip():
+                refs.add(cl["clarification_id"].strip())
+        for da in target_doc.get("domain_assessments") or ():
+            if isinstance(da, Mapping):
+                did = da.get("domain_id")
+                if isinstance(did, str) and did.strip():
+                    refs.add(did.strip())
+                for rb in da.get("rule_bindings") or ():
+                    if isinstance(rb, Mapping) and isinstance(rb.get("rule_id"), str) and rb["rule_id"].strip():
+                        refs.add(rb["rule_id"].strip())
+        proto = target_doc.get("prototype")
+        if isinstance(proto, Mapping):
+            refs.add("prototype")
+            ppath = proto.get("path")
+            if isinstance(ppath, str) and ppath.strip():
+                refs.add(ppath.strip())
+            for anc in proto.get("anchors") or ():
+                if isinstance(anc, Mapping) and isinstance(anc.get("anchor"), str) and anc["anchor"].strip():
+                    refs.add(anc["anchor"].strip())
+        uat_cfg = target_doc.get("uat")
+        if isinstance(uat_cfg, Mapping):
+            refs.add("uat")
+            upath = uat_cfg.get("path")
+            if isinstance(upath, str) and upath.strip():
+                refs.add(upath.strip())
+        if isinstance(target_doc.get("summary"), Mapping):
+            refs.update({"summary", "summary.scope_included", "summary.scope_excluded"})
+
+        # Specialist package fields (research/demo, refactor, bug)
+        if target_kind in {"research", "refactor", "bug"}:
+            for f in target_doc.get("findings") or ():
+                if isinstance(f, Mapping):
+                    fid = f.get("finding_id") or f.get("id")
+                    if isinstance(fid, str) and fid.strip():
+                        refs.add(fid.strip())
+                elif isinstance(f, str) and f.strip():
+                    refs.add(f.strip())
+            for t in target_doc.get("targets") or ():
+                if isinstance(t, Mapping):
+                    tid = t.get("target_id") or t.get("id") or t.get("metric")
+                    if isinstance(tid, str) and tid.strip():
+                        refs.add(tid.strip())
+                elif isinstance(t, str) and t.strip():
+                    refs.add(t.strip())
+            for inc in target_doc.get("included") or ():
+                if isinstance(inc, str) and inc.strip():
+                    refs.add(inc.strip())
+            for sec_key in (
+                "question",
+                "sources",
+                "hypothesis",
+                "variables",
+                "controls",
+                "safe_samples",
+                "measurement_method",
+                "budget",
+                "stop_conditions",
+                "judgment_criteria",
+                "experience_goal",
+                "runnable_entry",
+                "core_path",
+                "mock_boundaries",
+                "known_limits",
+                "pass_conditions",
+                "experiment_spec",
+                "demo_spec",
+                "behavior_baseline",
+                "target_baseline",
+                "component_types",
+                "targets",
+                "findings",
+                "included",
+                "excluded",
+                "evidence",
+                "rollback_conditions",
+                "reproduction_evidence",
+                "regression_criteria",
+            ):
+                if target_doc.get(sec_key):
+                    refs.add(sec_key)
+            for sub_key in ("experiment_spec", "demo_spec"):
+                sub = target_doc.get(sub_key)
+                if isinstance(sub, Mapping):
+                    for k, v in sub.items():
+                        if v:
+                            refs.add(k)
+                            refs.add(f"{sub_key}.{k}")
+
+    if isinstance(uat_doc, Mapping):
+        for sc in uat_doc.get("scenarios") or ():
+            if isinstance(sc, Mapping) and isinstance(sc.get("uat_id"), str) and sc["uat_id"].strip():
+                refs.add(sc["uat_id"].strip())
+
+    for src in (gate_binding, effective_context):
+        if not isinstance(src, Mapping):
+            continue
+        for si in src.get("scope_items") or ():
+            if isinstance(si, Mapping) and isinstance(si.get("scope_id"), str) and si["scope_id"].strip():
+                refs.add(si["scope_id"].strip())
+        for ob in src.get("delivery_obligations") or ():
+            if isinstance(ob, Mapping):
+                oid = ob.get("obligation_id") or ob.get("id")
+                if isinstance(oid, str) and oid.strip():
+                    refs.add(oid.strip())
+    return refs
+
+
+def _collect_expected_coverage_targets(
+    target_kind: str,
+    target_doc: Mapping[str, Any] | None,
+    uat_doc: Mapping[str, Any] | None,
+    gate_binding: Mapping[str, Any],
+    effective_context: Mapping[str, Any],
+) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]]]:
+    """Derive authoritative expected keys for confirmed_scope, delivery_obligations, and acceptance_mapping."""
+    deferred_scope_refs: set[str] = set()
+    if isinstance(target_doc, Mapping):
+        for od in target_doc.get("open_decisions") or ():
+            if (
+                isinstance(od, Mapping)
+                and str(od.get("status") or "").strip().upper() == "DEFERRED"
+                and str(od.get("severity") or "").strip().upper() != "CRITICAL"
+                and str(od.get("defer_reason") or "").strip()
+                and str(od.get("revisit_condition") or "").strip()
+            ):
+                for sref in od.get("affected_scope_refs") or ():
+                    if isinstance(sref, str) and sref.strip():
+                        deferred_scope_refs.add(sref.strip())
+
+    # 1. Expected confirmed_scope keys
+    expected_scope: dict[str, set[str]] = {}
+    scope_sources = [
+        target_doc.get("scope_items") if isinstance(target_doc, Mapping) else None,
+        gate_binding.get("scope_items") if isinstance(gate_binding, Mapping) else None,
+        effective_context.get("scope_items") if isinstance(effective_context, Mapping) else None,
+    ]
+    for s_list in scope_sources:
+        if not isinstance(s_list, list):
+            continue
+        for si in s_list:
+            if not isinstance(si, Mapping):
+                continue
+            sid = str(si.get("scope_id") or "").strip()
+            st = str(si.get("status") or "INCLUDED").strip().upper()
+            if not sid or st in {"EXCLUDED", "DEFERRED"} or sid in deferred_scope_refs:
+                continue
+            toks = expected_scope.setdefault(sid, {sid})
+            ssum = str(si.get("summary") or "").strip()
+            if ssum:
+                toks.add(ssum)
+
+    if not expected_scope:
+        # Fall back to confirmed scope_included prose or specialist package included/findings
+        raw_included: list[str] = []
+        for candidate in (
+            gate_binding.get("scope_included") if isinstance(gate_binding, Mapping) else None,
+            (target_doc.get("summary") or {}).get("scope_included")
+            if isinstance(target_doc, Mapping) and isinstance(target_doc.get("summary"), Mapping)
+            else None,
+            (effective_context.get("requirement_summary") or {}).get("scope_included")
+            if isinstance(effective_context, Mapping) and isinstance(effective_context.get("requirement_summary"), Mapping)
+            else None,
+            target_doc.get("included") if isinstance(target_doc, Mapping) and target_kind in {"research", "refactor", "bug"} else None,
+        ):
+            if isinstance(candidate, list) and candidate:
+                for item in candidate:
+                    if isinstance(item, str) and item.strip():
+                        raw_included.append(item.strip())
+                break
+        for inc in raw_included:
+            expected_scope.setdefault(inc, {inc})
+
+    if not expected_scope and isinstance(target_doc, Mapping) and target_kind in {"research", "refactor", "bug"}:
+        if target_kind == "bug":
+            for f in target_doc.get("findings") or ():
+                if isinstance(f, Mapping):
+                    fid = str(f.get("finding_id") or "").strip()
+                    disp = str(f.get("disposition") or "FIX").strip().upper()
+                    if fid and disp == "FIX":
+                        expected_scope[fid] = {fid}
+        for scalar in ("bug_id", "refactor_id", "experiment_id", "demo_id", "package_id"):
+            if expected_scope:
+                break
+            val = target_doc.get(scalar)
+            if isinstance(val, str) and val.strip():
+                expected_scope[val.strip()] = {val.strip()}
+
+    # 2. Expected delivery_obligations keys
+    expected_obligations: dict[str, set[str]] = {}
+    ob_sources = [
+        target_doc.get("delivery_obligations") if isinstance(target_doc, Mapping) else None,
+        gate_binding.get("delivery_obligations") if isinstance(gate_binding, Mapping) else None,
+        effective_context.get("delivery_obligations") if isinstance(effective_context, Mapping) else None,
+    ]
+    for ob_list in ob_sources:
+        if not isinstance(ob_list, list):
+            continue
+        for ob in ob_list:
+            if not isinstance(ob, Mapping):
+                continue
+            oid = str(ob.get("obligation_id") or ob.get("id") or "").strip()
+            st = str(ob.get("status") or "UNCONDITIONAL").strip().upper()
+            if not oid or st in {"UNAUTHORIZED", "DEFERRED"}:
+                continue
+            expected_obligations.setdefault(oid, {oid})
+
+    if not expected_obligations and isinstance(target_doc, Mapping) and target_kind in {"research", "refactor", "bug"}:
+        for scalar in ("bug_id", "refactor_id", "experiment_id", "demo_id", "package_id"):
+            val = target_doc.get(scalar)
+            if isinstance(val, str) and val.strip():
+                expected_obligations[val.strip()] = {val.strip()}
+                break
+
+    # 3. Expected acceptance_mapping keys
+    expected_acceptance: dict[str, set[str]] = {}
+    if target_kind == "contract" and isinstance(target_doc, Mapping):
+        uat_cfg = target_doc.get("uat") if isinstance(target_doc.get("uat"), Mapping) else {}
+        uat_not_applicable = str(uat_cfg.get("applicability") or "").strip().upper() == "NOT_APPLICABLE"
+        if not uat_not_applicable and isinstance(uat_doc, Mapping):
+            for sc in uat_doc.get("scenarios") or ():
+                if isinstance(sc, Mapping):
+                    uid = str(sc.get("uat_id") or "").strip()
+                    if uid:
+                        expected_acceptance[uid] = {uid}
+        if not expected_acceptance:
+            for sc in target_doc.get("success_criteria") or ():
+                if isinstance(sc, Mapping):
+                    sc_id = str(sc.get("sc_id") or "").strip()
+                    if sc_id:
+                        expected_acceptance[sc_id] = {sc_id}
+        if not expected_acceptance:
+            for req in target_doc.get("requirements") or ():
+                if isinstance(req, Mapping):
+                    rid = str(req.get("req_id") or "").strip()
+                    if rid:
+                        expected_acceptance[rid] = {rid}
+    elif target_kind in {"research", "refactor", "bug"} and isinstance(target_doc, Mapping):
+        if target_kind == "bug":
+            for f in target_doc.get("findings") or ():
+                if isinstance(f, Mapping):
+                    fid = str(f.get("finding_id") or "").strip()
+                    disp = str(f.get("disposition") or "FIX").strip().upper()
+                    if fid and disp == "FIX":
+                        expected_acceptance[fid] = {fid}
+        elif target_kind == "refactor":
+            for t in target_doc.get("targets") or ():
+                if isinstance(t, Mapping):
+                    tid = str(t.get("target_id") or t.get("id") or t.get("metric") or "").strip()
+                    if tid:
+                        expected_acceptance[tid] = {tid}
+                elif isinstance(t, str) and t.strip():
+                    expected_acceptance[t.strip()] = {t.strip()}
+            if not expected_acceptance and target_doc.get("behavior_baseline") and target_doc.get("target_baseline"):
+                expected_acceptance["behavior_baseline"] = {"behavior_baseline"}
+                expected_acceptance["target_baseline"] = {"target_baseline"}
+        elif target_kind == "research":
+            exp_spec = target_doc.get("experiment_spec") if isinstance(target_doc.get("experiment_spec"), Mapping) else target_doc
+            demo_spec = target_doc.get("demo_spec") if isinstance(target_doc.get("demo_spec"), Mapping) else target_doc
+            if exp_spec.get("judgment_criteria"):
+                expected_acceptance["judgment_criteria"] = {"judgment_criteria", "experiment_spec.judgment_criteria"}
+            if demo_spec.get("pass_conditions"):
+                expected_acceptance["pass_conditions"] = {"pass_conditions", "demo_spec.pass_conditions"}
+            if not expected_acceptance and target_doc.get("sources"):
+                expected_acceptance["sources"] = {"sources"}
+
+    return expected_scope, expected_obligations, expected_acceptance
+
+
+def _match_expected_keys(
+    expected_map: Mapping[str, set[str]],
+    *,
+    scope_ref: str,
+    rule_id: str,
+    item_id: str,
+    target_refs: list[str],
+) -> set[str]:
+    """Return canonical expected keys explicitly matched by structured fields of a QA coverage item."""
+    if not expected_map:
+        return set()
+    candidates_cf: set[str] = set()
+    for raw in (scope_ref, rule_id, item_id, *target_refs):
+        if isinstance(raw, str) and raw.strip():
+            s = raw.strip()
+            candidates_cf.add(s.casefold())
+            for tok in _QA_TOKEN_ID_RE.findall(s):
+                candidates_cf.add(tok.casefold())
+            # Strip common QA item prefixes like CHK-, COV-, scope-, obligation-, accept-
+            for prefix in ("CHK-", "COV-", "scope-", "obligation-", "accept-"):
+                if s.startswith(prefix) and len(s) > len(prefix):
+                    candidates_cf.add(s[len(prefix):].casefold())
+    matched: set[str] = set()
+    for canon_key, tokens in expected_map.items():
+        if any(t.casefold() in candidates_cf for t in tokens):
+            matched.add(canon_key)
+    return matched
+
+
+def validate_qa_coverage(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Deterministic pre-gate independent QA coverage, freshness, and admission check.
+
+    Enforces:
+    - Layer 1/2 structural gaps can never be overridden by QA PASS.
+    - Checklist design/record blocking, missing review, or empty evidence block admission.
+    - New/revised drafts and specialist work packages cannot bypass coverage by omitting
+      domain metadata or qa_coverage_report; historical read-only compatibility applies
+      exclusively to already-frozen APPROVED contracts without domain metadata when
+      explicitly invoked with allow_legacy_readonly=True and require_coverage_report=False.
+    - Stale or omitted revision, digest, rules_version, or confirmed Gate 1 ID block admission.
+    - Independent QA domain union catches entire domains omitted by Analyst.
+    - Catalog-REQUIRED rules cannot be downgraded to OPTIONAL, deferred, or misattributed.
+    - Required denominators for confirmed_scope, delivery_obligations, and acceptance_mapping
+      are derived from confirmed gate, live artifacts, and UAT (not self-reported by QA),
+      and PASS target_refs must resolve to real artifact IDs or existing project files.
+    - Every required dimension must independently reach 100% with zero critical open items
+      and zero unresolved conflicts (no global-average masking).
+    """
+    dc = _import_data_contracts()
+    strict = _coerce_bool_strict(inputs.get("strict"), False)
+    require_checklist = _coerce_bool_strict(inputs.get("require_checklist"), True)
+    require_coverage_report = _coerce_bool_strict(inputs.get("require_coverage_report"), True)
+    allow_legacy_readonly = _coerce_bool_strict(inputs.get("allow_legacy_readonly"), False)
+    require_confirmed_gate = _coerce_bool_strict(inputs.get("require_confirmed_gate"), False)
+    target_kind = str(inputs.get("target_kind") or "contract").strip().lower()
+    contract_path = str(inputs.get("contract_path") or "").strip()
+    uat_path = str(inputs.get("uat_path") or "").strip()
+    package_path = str(inputs.get("package_path") or "").strip()
+    author_evidence = (
+        _coerce_str_list(inputs.get("author_evidence"), "author_evidence")
+        if inputs.get("author_evidence") is not None
+        else []
+    )
+
+    validate_contract_data = inputs.get("validate_contract_data") if isinstance(inputs.get("validate_contract_data"), dict) else {}
+    confirmed_gate = inputs.get("confirmed_requirements_gate") if isinstance(inputs.get("confirmed_requirements_gate"), dict) else {}
+    effective_context = inputs.get("effective_context") if isinstance(inputs.get("effective_context"), dict) else {}
+    user_goal = str(inputs.get("user_goal") or "").strip()
+    raw_clar_dec = inputs.get("clarification_decisions")
+    clarification_decisions = raw_clar_dec if isinstance(raw_clar_dec, list) else []
+    checklist_design = inputs.get("qa_checklist_design_result") if isinstance(inputs.get("qa_checklist_design_result"), dict) else {}
+    qa_review = inputs.get("qa_review_result") if isinstance(inputs.get("qa_review_result"), dict) else {}
+    checklist_record = inputs.get("qa_checklist_record_result") if isinstance(inputs.get("qa_checklist_record_result"), dict) else {}
+    qa_review_evidence = _coerce_str_list(inputs.get("qa_review_evidence"), "qa_review_evidence") if inputs.get("qa_review_evidence") is not None else []
+    qa_record_evidence = _coerce_str_list(inputs.get("qa_checklist_record_evidence"), "qa_checklist_record_evidence") if inputs.get("qa_checklist_record_evidence") is not None else []
+
+    violations: list[dict[str, str]] = []
+    try:
+        catalog = dc.load_domain_rules_catalog(project_root)
+    except Exception as exc:
+        return _result(
+            [_violation("DOMAIN_RULES_LOAD_ERROR", ".sdd/contracts/domain-rules.json", str(exc))],
+            outcome="GAPS_FOUND",
+            domain_coverage_status="FAILED",
+        )
+    current_rules_version = str(catalog["rules_version"])
+    catalog_domains = {d["domain_id"]: d for d in catalog["domains"]}
+    catalog_xdom = list(catalog["cross_domain_rules"])
+    catalog_rule_to_domain: dict[str, tuple[str, dict[str, Any]]] = {}
+    for d_id, d_def in catalog_domains.items():
+        for r in d_def.get("rules") or ():
+            if isinstance(r, dict) and isinstance(r.get("rule_id"), str):
+                catalog_rule_to_domain[r["rule_id"]] = (d_id, r)
+    catalog_xdom_by_id: dict[str, dict[str, Any]] = {
+        xr["rule_id"]: xr for xr in catalog_xdom if isinstance(xr, dict) and isinstance(xr.get("rule_id"), str)
+    }
+
+    # 1. Layer 1/2 structural gaps cannot be overridden by QA PASS
+    if validate_contract_data.get("outcome") == "GAPS_FOUND":
+        prior_details = validate_contract_data.get("details") or validate_contract_data.get("violations") or []
+        if isinstance(prior_details, list) and prior_details:
+            violations.extend(prior_details)
+        else:
+            violations.append(
+                _violation(
+                    "STRUCTURAL_GAPS_PRESENT",
+                    contract_path or "validate_contract_data",
+                    "Deterministic Layer 1/2 contract validation reported GAPS_FOUND; QA PASS cannot override it.",
+                    target_id=contract_path or target_kind,
+                    missing="passing deterministic structural validation",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+
+    # 2. QA checklist design, review, and record status gates
+    if require_checklist:
+        if checklist_design.get("outcome") != "CHECKLIST_READY":
+            violations.append(
+                _violation(
+                    "QA_CHECKLIST_BLOCKED",
+                    "qa_checklist_design_result.outcome",
+                    f"QA checklist design must complete with CHECKLIST_READY before gate admission, got {checklist_design.get('outcome')!r}.",
+                    target_id="qa-checklist-design",
+                    missing="CHECKLIST_READY from speckit.checklist(DESIGN)",
+                    repair_owner="sdd-qa (speckit.checklist)",
+                )
+            )
+    review_outcome = qa_review.get("outcome")
+    if review_outcome not in {"PASS", "ISSUES_FOUND"}:
+        violations.append(
+            _violation(
+                "QA_REVIEW_NOT_PASSED",
+                "qa_review_result.outcome",
+                f"Independent QA review must settle with PASS or ISSUES_FOUND, got {review_outcome!r}.",
+                target_id="qa-spec-review",
+                missing="PASS or non-blocking ISSUES_FOUND from speckit.analyze(SPEC_REVIEW)",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    if require_checklist:
+        if checklist_record.get("outcome") != "REVIEW_RECORDED":
+            violations.append(
+                _violation(
+                    "QA_RECORD_BLOCKED",
+                    "qa_checklist_record_result.outcome",
+                    f"QA checklist review record must complete with REVIEW_RECORDED before gate admission, got {checklist_record.get('outcome')!r}.",
+                    target_id="qa-checklist-record",
+                    missing="REVIEW_RECORDED from speckit.checklist(RECORD_REVIEW)",
+                    repair_owner="sdd-qa (speckit.checklist)",
+                )
+            )
+        rec_out = checklist_record.get("review_outcome")
+        if isinstance(rec_out, str) and rec_out.strip() and review_outcome and rec_out.strip() != review_outcome:
+            violations.append(
+                _violation(
+                    "QA_OUTCOME_MISMATCH",
+                    "qa_checklist_record_result.review_outcome",
+                    f"Checklist recorded review_outcome {rec_out!r} does not match QA review outcome {review_outcome!r}.",
+                    target_id="qa-checklist-record",
+                    missing=f"review_outcome matching {review_outcome!r}",
+                    repair_owner="sdd-qa (speckit.checklist)",
+                )
+            )
+
+    # 3. Verify any supplied QA evidence files exist and are non-empty (reject 0-byte empty evidence)
+    for label, ev_list in (("qa_review_evidence", qa_review_evidence), ("qa_checklist_record_evidence", qa_record_evidence)):
+        for ev_rel in ev_list:
+            try:
+                norm_ev = validate_rel_path(ev_rel)
+                raw_ev = checked_regular_file(project_root, norm_ev).read_bytes()
+                if len(raw_ev.strip()) == 0:
+                    violations.append(
+                        _violation(
+                            "EMPTY_QA_EVIDENCE",
+                            norm_ev,
+                            f"QA evidence file {norm_ev!r} is empty (0 non-whitespace bytes).",
+                            target_id=norm_ev,
+                            missing="non-empty QA evidence content",
+                            repair_owner="sdd-qa (speckit.analyze / speckit.checklist)",
+                        )
+                    )
+            except (OSError, ContractIOError) as exc:
+                violations.append(
+                    _violation(
+                        "MISSING_QA_EVIDENCE",
+                        f"{label}:{ev_rel}",
+                        f"QA evidence file {ev_rel!r} is missing or invalid: {exc}",
+                        target_id=ev_rel,
+                        missing="existing non-empty QA evidence file",
+                        repair_owner="sdd-qa (speckit.analyze / speckit.checklist)",
+                    )
+                )
+
+    # 4. Inspect live target artifact (contract.json, governance proposal, or specialist work package) + uat.json
+    is_pure_governance = (
+        target_kind == "contract"
+        and not contract_path
+        and (
+            str(effective_context.get("outcome") or "").strip().upper() == "ARCHITECTURE"
+            or "ARCHITECTURE/GOVERNANCE" in (effective_context.get("requirement_types") or ())
+        )
+    )
+    target_rel = contract_path if target_kind == "contract" else (package_path or contract_path)
+    if not target_rel and author_evidence:
+        for ev_cand in author_evidence:
+            try:
+                norm_c = validate_rel_path(ev_cand)
+                checked_regular_file(project_root, norm_c)
+                if is_pure_governance or target_kind in {"research", "refactor", "bug"}:
+                    target_rel = norm_c
+                    break
+            except (OSError, ContractIOError):
+                continue
+
+    target_doc: dict[str, Any] | None = None
+    live_digest: str | None = None
+    live_revision: str | None = None
+    if target_rel:
+        try:
+            norm_target = validate_rel_path(target_rel)
+            tfile = checked_regular_file(project_root, norm_target)
+            raw_t = tfile.read_bytes()
+            live_digest = f"sha256:{hashlib.sha256(raw_t).hexdigest()}"
+            if target_rel.lower().endswith(".json"):
+                parsed_t = load_strict_json(tfile)
+                if isinstance(parsed_t, dict):
+                    target_doc = parsed_t
+                    rev_val = parsed_t.get("revision") or parsed_t.get("product_version") or parsed_t.get("version")
+                    if isinstance(rev_val, str) and rev_val.strip():
+                        live_revision = rev_val.strip()
+        except (OSError, ValueError, ContractIOError) as exc:
+            violations.append(
+                _violation(
+                    "TARGET_ARTIFACT_READ_ERROR",
+                    target_rel,
+                    f"Cannot read target artifact {target_rel!r}: {exc}",
+                    target_id=target_rel,
+                    missing="readable target artifact",
+                    repair_owner="sdd-analyst",
+                )
+            )
+    elif require_coverage_report and not is_pure_governance:
+        violations.append(
+            _violation(
+                "MISSING_TARGET_ARTIFACT",
+                "contract_path" if target_kind == "contract" else "package_path",
+                f"Missing target artifact path for {target_kind!r}; admission cannot proceed without a verifiable target artifact.",
+                target_id=target_kind,
+                missing="existing contract.json or specialist work-package artifact path",
+                repair_owner="sdd-analyst",
+            )
+        )
+
+    # Auto-load live uat.json when reviewing a Feature contract
+    uat_rel = uat_path
+    if not uat_rel and isinstance(target_doc, dict):
+        uat_cfg = target_doc.get("uat")
+        if isinstance(uat_cfg, dict) and str(uat_cfg.get("applicability") or "").upper() != "NOT_APPLICABLE":
+            raw_up = uat_cfg.get("path")
+            if isinstance(raw_up, str) and raw_up.strip():
+                uat_rel = raw_up.strip()
+    uat_doc: dict[str, Any] | None = None
+    if uat_rel and uat_rel.lower().endswith(".json"):
+        try:
+            ufile = checked_regular_file(project_root, validate_rel_path(uat_rel))
+            parsed_u = load_strict_json(ufile)
+            if isinstance(parsed_u, dict):
+                uat_doc = parsed_u
+        except (OSError, ValueError, ContractIOError):
+            uat_doc = None
+
+    if target_doc is not None and target_kind in {"research", "refactor", "bug"}:
+        _validate_specialist_package_essentials(target_kind, target_doc, target_rel, violations)
+
+    # 5. Extract QA coverage report & resolve authoritative persisted Gate 1 ID + effective context snapshot
+    report: dict[str, Any] = {}
+    if isinstance(qa_review.get("qa_coverage_report"), dict):
+        report = dict(qa_review["qa_coverage_report"])
+    elif any(k in qa_review for k in ("independent_domains", "coverage_items")):
+        report = dict(qa_review)
+
+    authoritative_gate: dict[str, Any] = dict(confirmed_gate)
+    gate_id = str(confirmed_gate.get("gate_id") or "").strip()
+    if run_id and gate_id:
+        persisted_gate = _load_run_gate_record(project_root, run_id, gate_id)
+        if persisted_gate is None:
+            violations.append(
+                _violation(
+                    "STALE_QA_REVIEW",
+                    "confirmed_requirements_gate.gate_id",
+                    f"Gate 1 ID {gate_id!r} does not match any persisted completed gate in run {run_id!r}.",
+                    target_id=gate_id,
+                    missing="persisted Gate 1 decision",
+                    repair_owner="sdd-analyst",
+                )
+            )
+        else:
+            authoritative_gate = persisted_gate
+            if isinstance(persisted_gate.get("gate_id"), str) and persisted_gate["gate_id"].strip():
+                gate_id = persisted_gate["gate_id"].strip()
+
+    if require_confirmed_gate and not gate_id:
+        violations.append(
+            _violation(
+                "MISSING_CONFIRMED_GATE",
+                "confirmed_requirements_gate.gate_id",
+                "Stage 03 QA coverage admission requires a persisted Gate 1 confirm-requirements gate_id.",
+                target_id="confirm-requirements",
+                missing="confirmed_requirements_gate.gate_id",
+                repair_owner="sdd-analyst",
+            )
+        )
+
+    expected_rules_ver = (
+        str(target_doc.get("domain_rules_version"))
+        if isinstance(target_doc, dict) and isinstance(target_doc.get("domain_rules_version"), str)
+        else current_rules_version
+    )
+    live_context_digest = _compute_effective_context_digest(
+        effective_context,
+        user_goal=user_goal,
+        clarification_decisions=clarification_decisions,
+    )
+
+    for src_name, src_obj in (
+        ("qa_review_result", qa_review),
+        ("qa_coverage_report", report),
+        ("qa_checklist_record_result", checklist_record),
+    ):
+        if not src_obj:
+            continue
+        cited_digest = (
+            src_obj.get("target_digest")
+            or src_obj.get("contract_digest")
+            or src_obj.get("package_digest")
+        )
+        if isinstance(cited_digest, str) and cited_digest.strip() and live_digest:
+            if cited_digest.strip() != live_digest:
+                violations.append(
+                    _violation(
+                        "STALE_QA_REVIEW",
+                        f"{src_name}.target_digest",
+                        f"QA review digest {cited_digest!r} does not match live artifact digest {live_digest!r}; re-review affected items.",
+                        target_id=target_rel or target_kind,
+                        missing="fresh QA review bound to current artifact digest",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+        cited_rev = src_obj.get("target_revision") or src_obj.get("contract_revision")
+        if isinstance(cited_rev, str) and cited_rev.strip() and live_revision:
+            if cited_rev.strip() != live_revision:
+                violations.append(
+                    _violation(
+                        "STALE_QA_REVIEW",
+                        f"{src_name}.target_revision",
+                        f"QA review revision {cited_rev!r} does not match live revision {live_revision!r}.",
+                        target_id=live_revision,
+                        missing=f"fresh QA review for revision {live_revision!r}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+        cited_rules = src_obj.get("rules_version")
+        if isinstance(cited_rules, str) and cited_rules.strip():
+            if cited_rules.strip() != current_rules_version or cited_rules.strip() != expected_rules_ver:
+                violations.append(
+                    _violation(
+                        "STALE_DOMAIN_RULES_VERSION",
+                        f"{src_name}.rules_version",
+                        f"QA review rules_version {cited_rules!r} does not match active domain rules {expected_rules_ver!r} (catalog {current_rules_version!r}).",
+                        target_id=expected_rules_ver,
+                        missing=f"QA review against domain rules version {current_rules_version!r}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+        cited_gate = src_obj.get("confirmed_gate_id")
+        if isinstance(cited_gate, str) and cited_gate.strip() and gate_id:
+            if cited_gate.strip() != gate_id:
+                violations.append(
+                    _violation(
+                        "STALE_QA_REVIEW",
+                        f"{src_name}.confirmed_gate_id",
+                        f"QA review binds stale confirmed_gate_id {cited_gate!r}; current Gate 1 is {gate_id!r}.",
+                        target_id=gate_id,
+                        missing=f"fresh QA review bound to Gate 1 {gate_id!r}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+        cited_ctx_digest = src_obj.get("scope_snapshot_digest") or src_obj.get("context_digest")
+        if isinstance(cited_ctx_digest, str) and cited_ctx_digest.strip() and live_context_digest:
+            if cited_ctx_digest.strip() != live_context_digest:
+                violations.append(
+                    _violation(
+                        "STALE_QA_REVIEW",
+                        f"{src_name}.scope_snapshot_digest",
+                        f"QA review scope_snapshot_digest {cited_ctx_digest!r} does not match latest effective context snapshot {live_context_digest!r}.",
+                        target_id=live_context_digest,
+                        missing="fresh QA review bound to latest effective scope/context snapshot",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+
+    # 6. Historical read-only boundary vs mandatory coverage enforcement (NO legacy bypass for new drafts or specialist packages!)
+    gate_binding = authoritative_gate.get("binding") if isinstance(authoritative_gate.get("binding"), dict) else {}
+    target_has_domain_fields = isinstance(target_doc, dict) and any(
+        k in target_doc for k in ("domain_rules_version", "domain_assessments", "cross_domain_conditions", "scope_items")
+    )
+    is_frozen_historical_legacy = (
+        target_kind == "contract"
+        and isinstance(target_doc, dict)
+        and str(target_doc.get("lifecycle_state") or "").strip().upper() == "APPROVED"
+        and not target_has_domain_fields
+    )
+
+    if allow_legacy_readonly and not require_coverage_report and is_frozen_historical_legacy and not report:
+        if violations:
+            return _result(
+                violations if strict else [],
+                outcome="GAPS_FOUND",
+                details=violations,
+                domain_coverage_status="FAILED",
+                rules_version=current_rules_version,
+                target_digest=live_digest or "",
+            )
+        return _result(
+            [],
+            outcome="VALID_LEGACY_UNVERIFIED",
+            domain_coverage_status="UNVERIFIED_LEGACY",
+            legacy_unverified=True,
+            rules_version=current_rules_version,
+            target_digest=live_digest or "",
+            summary="Frozen pre-domain-rules historical artifact validated read-only without domain coverage evidence (never marked passed on new domain coverage checks).",
+        )
+
+    # 7. Full strict independent QA coverage verification
+    if not report:
+        violations.append(
+            _violation(
+                "MISSING_DOMAIN_COVERAGE_EVIDENCE",
+                "qa_review_result.qa_coverage_report",
+                "Missing independent QA coverage report; new/revised drafts and specialist work packages cannot pass admission without independent coverage evidence.",
+                target_id=target_rel or target_kind,
+                missing="qa_coverage_report with independent_domains, coverage_items, rules_version, target_digest, target_revision, and confirmed_gate_id",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+        return _result(
+            violations if strict else [],
+            outcome="GAPS_FOUND",
+            details=violations,
+            domain_coverage_status="UNVERIFIED_LEGACY" if is_frozen_historical_legacy else "FAILED",
+            legacy_unverified=is_frozen_historical_legacy,
+            rules_version=current_rules_version,
+            target_digest=live_digest or "",
+        )
+
+    if not qa_review_evidence and inputs.get("qa_review_evidence") is not None:
+        violations.append(
+            _violation(
+                "EMPTY_QA_EVIDENCE",
+                "qa_review_evidence",
+                "Independent QA review must supply non-empty evidence artifact(s).",
+                target_id="qa-spec-review",
+                missing="non-empty QA evidence path",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+
+    # Require ALL applicable freshness bindings inside strict coverage report (digest, revision, rules_version, Gate 1 ID)
+    report_digest = (
+        report.get("target_digest")
+        or report.get("contract_digest")
+        or report.get("package_digest")
+        or qa_review.get("target_digest")
+    )
+    if live_digest and not (isinstance(report_digest, str) and report_digest.strip()):
+        violations.append(
+            _violation(
+                "MISSING_QA_DIGEST_BINDING",
+                "qa_coverage_report.target_digest",
+                "QA coverage report must bind live target_digest of the reviewed artifact.",
+                target_id=target_rel,
+                missing=f"target_digest={live_digest}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    report_rev = (
+        report.get("target_revision")
+        or report.get("contract_revision")
+        or qa_review.get("target_revision")
+        or qa_review.get("contract_revision")
+    )
+    if live_revision and not (isinstance(report_rev, str) and report_rev.strip()):
+        violations.append(
+            _violation(
+                "MISSING_QA_REVISION_BINDING",
+                "qa_coverage_report.target_revision",
+                f"QA coverage report must bind live target_revision ({live_revision!r}) of the reviewed artifact.",
+                target_id=live_revision,
+                missing=f"target_revision={live_revision}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    report_rules_ver = report.get("rules_version") or qa_review.get("rules_version")
+    if not (isinstance(report_rules_ver, str) and report_rules_ver.strip()):
+        violations.append(
+            _violation(
+                "MISSING_DOMAIN_RULES_VERSION",
+                "qa_coverage_report.rules_version",
+                "QA coverage report must bind rules_version from contracts/domain-rules.json.",
+                target_id=current_rules_version,
+                missing=f"rules_version={current_rules_version}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    report_gate = report.get("confirmed_gate_id") or qa_review.get("confirmed_gate_id")
+    if gate_id and not (isinstance(report_gate, str) and report_gate.strip()):
+        violations.append(
+            _violation(
+                "MISSING_QA_GATE_BINDING",
+                "qa_coverage_report.confirmed_gate_id",
+                f"QA coverage report must bind active confirmed_gate_id ({gate_id!r}); omitted Gate 1 bindings cannot pass.",
+                target_id=gate_id,
+                missing=f"confirmed_gate_id={gate_id}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    report_ctx_digest = (
+        report.get("scope_snapshot_digest")
+        or report.get("context_digest")
+        or qa_review.get("scope_snapshot_digest")
+        or qa_review.get("context_digest")
+    )
+    if not gate_id and live_context_digest and not (isinstance(report_ctx_digest, str) and report_ctx_digest.strip()):
+        violations.append(
+            _violation(
+                "MISSING_QA_CONTEXT_BINDING",
+                "qa_coverage_report.scope_snapshot_digest",
+                f"QA coverage report must bind latest scope_snapshot_digest ({live_context_digest!r}) when no Gate 1 applies.",
+                target_id=live_context_digest,
+                missing=f"scope_snapshot_digest={live_context_digest}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+
+    # Author applicable domains vs Independent QA applicable domains
+    author_applicable: set[str] = set()
+    author_declared_any_domains = False
+    if isinstance(target_doc, dict) and isinstance(target_doc.get("domain_assessments"), list):
+        author_declared_any_domains = True
+        for da in target_doc["domain_assessments"]:
+            if isinstance(da, dict) and da.get("applicability") == "APPLICABLE" and isinstance(da.get("domain_id"), str):
+                author_applicable.add(da["domain_id"])
+    for dom_src in (gate_binding, effective_context):
+        if isinstance(dom_src.get("matched_domains"), list):
+            for entry in dom_src["matched_domains"]:
+                if isinstance(entry, str) and entry.strip():
+                    author_applicable.add(entry.strip())
+                elif isinstance(entry, dict) and entry.get("applicability", "APPLICABLE") == "APPLICABLE":
+                    did = entry.get("domain_id")
+                    if isinstance(did, str) and did.strip():
+                        author_applicable.add(did.strip())
+
+    qa_applicable: set[str] = set()
+    raw_indep = report.get("independent_domains")
+    if not isinstance(raw_indep, list):
+        violations.append(
+            _violation(
+                "MISSING_INDEPENDENT_DOMAINS",
+                "qa_coverage_report.independent_domains",
+                "QA coverage report must declare independent_domains identified independently from user intent and evidence.",
+                target_id="independent_domains",
+                missing="independent_domains list",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    else:
+        for entry in raw_indep:
+            if isinstance(entry, str) and entry.strip():
+                qa_applicable.add(entry.strip())
+            elif isinstance(entry, dict):
+                did = entry.get("domain_id")
+                if isinstance(did, str) and did.strip() and entry.get("applicability", "APPLICABLE") == "APPLICABLE":
+                    qa_applicable.add(did.strip())
+
+    # Catch entire domains omitted by Analyst!
+    omitted_domains = sorted(qa_applicable - author_applicable) if (author_declared_any_domains or target_kind == "contract") else []
+    for dom_id in omitted_domains:
+        violations.append(
+            _violation(
+                "OMITTED_DOMAIN_DETECTED",
+                "domain_assessments",
+                f"Independent QA identified applicable domain {dom_id!r} that was omitted by Analyst.",
+                target_id=dom_id,
+                missing=f"domain assessment, rules, and deliverables for omitted domain {dom_id}",
+                repair_owner="sdd-analyst (speckit.specify)",
+            )
+        )
+
+    union_domains = author_applicable | qa_applicable
+
+    # Build authoritative resolvable target_refs and derived artifact/gate denominators
+    valid_target_refs = _collect_valid_target_refs(
+        target_kind,
+        target_rel,
+        target_doc,
+        uat_rel,
+        uat_doc,
+        gate_binding,
+        effective_context,
+        author_evidence,
+    )
+    expected_scope, expected_obligations, expected_acceptance = _collect_expected_coverage_targets(
+        target_kind,
+        target_doc,
+        uat_doc,
+        gate_binding,
+        effective_context,
+    )
+
+    def _ref_resolves(ref: str) -> bool:
+        if ref in valid_target_refs:
+            return True
+        try:
+            checked_regular_file(project_root, validate_rel_path(ref))
+            return True
+        except (OSError, ContractIOError):
+            return False
+
+    # Parse and validate QA coverage_items (catalog-first severity, attribution, resolvable target_refs, shared-ID dedup)
+    raw_items = report.get("coverage_items")
+    if not isinstance(raw_items, list):
+        violations.append(
+            _violation(
+                "MISSING_COVERAGE_ITEMS",
+                "qa_coverage_report.coverage_items",
+                "QA coverage report must include coverage_items.",
+                target_id="coverage_items",
+                missing="coverage_items list",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+        raw_items = []
+
+    dim_totals: dict[str, set[str]] = {
+        "confirmed_scope": set(),
+        "delivery_obligations": set(),
+        "cross_domain": set(),
+        "acceptance_mapping": set(),
+    }
+    dim_passed: dict[str, set[str]] = {k: set() for k in dim_totals}
+    dim_failed: dict[str, set[str]] = {k: set() for k in dim_totals}
+    dom_totals: dict[str, set[str]] = {d: set() for d in sorted(union_domains)}
+    dom_passed: dict[str, set[str]] = {d: set() for d in sorted(union_domains)}
+    dom_failed: dict[str, set[str]] = {d: set() for d in sorted(union_domains)}
+
+    valid_domain_rule_ids: dict[str, set[str]] = {d: set() for d in union_domains}
+    failed_domain_rule_ids: dict[str, set[str]] = {d: set() for d in union_domains}
+    valid_xdom_rule_ids: set[str] = set()
+    failed_xdom_rule_ids: set[str] = set()
+    covered_scope_keys: set[str] = set()
+    covered_obligation_keys: set[str] = set()
+    covered_acceptance_keys: set[str] = set()
+
+    optional_gaps: list[dict[str, Any]] = []
+    deferred_items: list[dict[str, Any]] = []
+    unauthorized_obligations: list[dict[str, Any]] = []
+    conditional_obligations: list[dict[str, Any]] = []
+
+    for idx, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("item_id") or item.get("rule_id") or f"item-{idx}")
+        rule_id = str(item.get("rule_id") or "").strip()
+        scope_ref = str(item.get("scope_ref") or "").strip()
+        dim = str(item.get("dimension") or "domain").strip()
+        reported_severity = str(item.get("severity") or "REQUIRED").strip().upper()
+        app = str(item.get("applicability") or "APPLICABLE").strip().upper()
+        conclusion = str(item.get("conclusion") or "").strip().upper()
+        trefs = [str(r).strip() for r in item.get("target_refs") if isinstance(r, str) and r.strip()] if isinstance(item.get("target_refs"), list) else []
+        basis = str(item.get("basis") or "").strip()
+        na_reason = str(item.get("not_applicable_reason") or basis).strip()
+        qa_approved_ex = bool(item.get("qa_approved_exemption", False))
+
+        item_domains: list[str] = []
+        if isinstance(item.get("domain_ids"), list):
+            item_domains.extend(str(d).strip() for d in item["domain_ids"] if isinstance(d, str) and d.strip())
+        if isinstance(item.get("domain_id"), str) and item["domain_id"].strip():
+            if item["domain_id"].strip() not in item_domains:
+                item_domains.append(item["domain_id"].strip())
+
+        # Resolve authoritative catalog severity and domain/dimension attribution BEFORE any optional/deferred skip!
+        cat_dom_entry = catalog_rule_to_domain.get(rule_id) if rule_id else None
+        cat_xdom_entry = catalog_xdom_by_id.get(rule_id) if rule_id else None
+        is_req_dom_rule = bool(
+            cat_dom_entry and cat_dom_entry[1].get("severity") == "REQUIRED" and cat_dom_entry[0] in union_domains
+        )
+        is_req_xdom_rule = bool(
+            cat_xdom_entry
+            and cat_xdom_entry.get("severity") == "REQUIRED"
+            and set(cat_xdom_entry.get("domain_ids") or ()).issubset(union_domains)
+        )
+        is_catalog_required = is_req_dom_rule or is_req_xdom_rule
+        severity = "REQUIRED" if is_catalog_required else reported_severity
+        severity_downgraded = is_catalog_required and reported_severity != "REQUIRED"
+        if severity_downgraded:
+            violations.append(
+                _violation(
+                    "SEVERITY_DOWNGRADE_REJECTED",
+                    f"qa_coverage_report.coverage_items[{idx}].severity",
+                    f"Catalog-REQUIRED rule {rule_id!r} cannot be downgraded to severity {reported_severity!r}.",
+                    target_id=rule_id,
+                    missing="severity='REQUIRED' matching domain-rules catalog",
+                    repair_owner="sdd-qa (speckit.analyze)",
+                )
+            )
+
+        attribution_ok = True
+        if cat_dom_entry:
+            owner_domain = cat_dom_entry[0]
+            if owner_domain not in item_domains:
+                attribution_ok = False
+                violations.append(
+                    _violation(
+                        "WRONG_DOMAIN_ATTRIBUTION",
+                        f"qa_coverage_report.coverage_items[{idx}].domain_ids",
+                        f"Catalog rule {rule_id!r} belongs to domain {owner_domain!r}, but coverage item attributed {item_domains!r}.",
+                        target_id=rule_id,
+                        missing=f"domain_ids including {owner_domain!r}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+                dom_totals.setdefault(owner_domain, set()).add(rule_id)
+                dom_failed.setdefault(owner_domain, set()).add(rule_id)
+                failed_domain_rule_ids.setdefault(owner_domain, set()).add(rule_id)
+        if cat_xdom_entry:
+            expected_xdoms = set(cat_xdom_entry.get("domain_ids") or ())
+            if dim != "cross_domain" or (item_domains and not expected_xdoms.issubset(set(item_domains))):
+                attribution_ok = False
+                violations.append(
+                    _violation(
+                        "WRONG_DIMENSION_ATTRIBUTION",
+                        f"qa_coverage_report.coverage_items[{idx}].dimension",
+                        f"Cross-domain catalog rule {rule_id!r} must be evaluated in dimension='cross_domain' for {sorted(expected_xdoms)}, got dimension={dim!r}, domains={item_domains!r}.",
+                        target_id=rule_id,
+                        missing=f"dimension='cross_domain' covering {sorted(expected_xdoms)}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+                dim_totals["cross_domain"].add(rule_id)
+                dim_failed["cross_domain"].add(rule_id)
+                failed_xdom_rule_ids.add(rule_id)
+
+        # Non-catalog deferred / unauthorized / conditional / optional items
+        if conclusion in {"DEFERRED", "UNAUTHORIZED", "CONDITIONAL_PENDING"} and not is_catalog_required:
+            if conclusion == "DEFERRED":
+                deferred_items.append({"item_id": item_id, "rule_id": rule_id, "scope_ref": item.get("scope_ref"), "basis": basis})
+            elif conclusion == "UNAUTHORIZED":
+                unauthorized_obligations.append({"item_id": item_id, "rule_id": rule_id, "scope_ref": item.get("scope_ref"), "basis": basis})
+            else:
+                conditional_obligations.append({"item_id": item_id, "rule_id": rule_id, "scope_ref": item.get("scope_ref"), "basis": basis})
+            continue
+
+        if severity == "OPTIONAL":
+            if conclusion != "PASS":
+                optional_gaps.append({"item_id": item_id, "rule_id": rule_id, "dimension": dim, "conclusion": conclusion, "basis": basis})
+            continue
+
+        # Handle NOT_APPLICABLE exemption: excluded from denominator ONLY when reasoned, QA-approved, properly attributed, and not downgraded
+        if app == "NOT_APPLICABLE":
+            if qa_approved_ex and na_reason and not _PLACEHOLDER_REASON_RE.fullmatch(na_reason) and attribution_ok and not severity_downgraded:
+                if is_req_dom_rule and cat_dom_entry:
+                    valid_domain_rule_ids.setdefault(cat_dom_entry[0], set()).add(rule_id)
+                if is_req_xdom_rule:
+                    valid_xdom_rule_ids.add(rule_id)
+                if dim == "confirmed_scope":
+                    covered_scope_keys.update(_match_expected_keys(expected_scope, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+                elif dim == "delivery_obligations":
+                    covered_obligation_keys.update(_match_expected_keys(expected_obligations, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+                elif dim == "acceptance_mapping":
+                    covered_acceptance_keys.update(_match_expected_keys(expected_acceptance, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+                continue
+            if not (qa_approved_ex and na_reason and not _PLACEHOLDER_REASON_RE.fullmatch(na_reason)):
+                violations.append(
+                    _violation(
+                        "UNVERIFIED_EXEMPTION",
+                        f"qa_coverage_report.coverage_items[{idx}]",
+                        f"Coverage item {item_id!r} marked NOT_APPLICABLE without concrete basis and QA approval (qa_approved_exemption=true).",
+                        target_id=rule_id or item_id,
+                        missing="concrete not_applicable_reason and qa_approved_exemption=true",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+            item_passed = False
+        elif conclusion == "DISPUTED":
+            violations.append(
+                _violation(
+                    "DISPUTED_COVERAGE_ITEM",
+                    f"qa_coverage_report.coverage_items[{idx}]",
+                    f"Coverage item {item_id!r} remains DISPUTED and cannot be dropped from denominator.",
+                    target_id=rule_id or item_id,
+                    missing="resolution of disputed coverage item",
+                    repair_owner="sdd-analyst (speckit.clarify)",
+                )
+            )
+            item_passed = False
+        elif conclusion == "PASS":
+            if not trefs or not basis:
+                violations.append(
+                    _violation(
+                        "EMPTY_COVERAGE_EVIDENCE",
+                        f"qa_coverage_report.coverage_items[{idx}]",
+                        f"Coverage item {item_id!r} claimed PASS without concrete target_refs and basis.",
+                        target_id=rule_id or item_id,
+                        missing="non-empty target_refs and judgment basis",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+                item_passed = False
+            else:
+                unresolved = [r for r in trefs if not _ref_resolves(r)]
+                if unresolved:
+                    violations.append(
+                        _violation(
+                            "UNRESOLVED_COVERAGE_TARGET_REF",
+                            f"qa_coverage_report.coverage_items[{idx}].target_refs",
+                            f"Coverage item {item_id!r} claimed PASS with unresolved target_refs: {unresolved}.",
+                            target_id=unresolved[0],
+                            missing=f"valid contract/UAT/prototype/package target reference(s) for {unresolved}",
+                            repair_owner="sdd-qa (speckit.analyze)",
+                        )
+                    )
+                    item_passed = False
+                else:
+                    item_passed = attribution_ok and not severity_downgraded
+        else:
+            violations.append(
+                _violation(
+                    "COVERAGE_GAP",
+                    f"qa_coverage_report.coverage_items[{idx}]",
+                    f"Required coverage item {item_id!r} ({rule_id or dim}) did not pass: conclusion={conclusion!r} ({basis or 'missing coverage'}).",
+                    target_id=rule_id or item_id,
+                    missing=basis or f"coverage for {rule_id or item_id}",
+                    repair_owner="sdd-analyst (speckit.specify)",
+                )
+            )
+            item_passed = False
+
+        # Register into appropriate dimension(s) (deduplicated by item_id; failed never overwritten by pass)
+        if dim in dim_totals:
+            dim_totals[dim].add(item_id)
+            if item_passed:
+                dim_passed[dim].add(item_id)
+            else:
+                dim_failed[dim].add(item_id)
+        if dim == "domain" or item_domains:
+            target_dom_list = item_domains if item_domains else ([cat_dom_entry[0]] if cat_dom_entry else [])
+            for d_id in target_dom_list:
+                dom_totals.setdefault(d_id, set()).add(item_id)
+                if item_passed:
+                    dom_passed.setdefault(d_id, set()).add(item_id)
+                else:
+                    dom_failed.setdefault(d_id, set()).add(item_id)
+
+        if item_passed:
+            if is_req_dom_rule and cat_dom_entry:
+                valid_domain_rule_ids.setdefault(cat_dom_entry[0], set()).add(rule_id)
+            if is_req_xdom_rule:
+                valid_xdom_rule_ids.add(rule_id)
+            if dim == "confirmed_scope":
+                covered_scope_keys.update(_match_expected_keys(expected_scope, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+            elif dim == "delivery_obligations":
+                covered_obligation_keys.update(_match_expected_keys(expected_obligations, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+            elif dim == "acceptance_mapping":
+                covered_acceptance_keys.update(_match_expected_keys(expected_acceptance, scope_ref=scope_ref, rule_id=rule_id, item_id=item_id, target_refs=trefs))
+        else:
+            if is_req_dom_rule and cat_dom_entry:
+                failed_domain_rule_ids.setdefault(cat_dom_entry[0], set()).add(rule_id)
+            if is_req_xdom_rule:
+                failed_xdom_rule_ids.add(rule_id)
+
+    # Enforce that every REQUIRED rule from catalog for every union domain (and cross-domain pairs) was validly evaluated!
+    for d_id in sorted(union_domains):
+        dom_def = catalog_domains.get(d_id)
+        if not dom_def:
+            continue
+        for rule in dom_def.get("rules") or ():
+            if rule.get("severity") != "REQUIRED":
+                continue
+            rid = rule["rule_id"]
+            if rid not in valid_domain_rule_ids.get(d_id, set()) and rid not in failed_domain_rule_ids.get(d_id, set()):
+                dom_totals.setdefault(d_id, set()).add(rid)
+                dom_failed.setdefault(d_id, set()).add(rid)
+                violations.append(
+                    _violation(
+                        "MISSING_DOMAIN_RULE_CHECK",
+                        f"qa_coverage_report.domains.{d_id}",
+                        f"Required catalog rule {rid!r} ({rule['title']}) for applicable domain {d_id!r} was not validly evaluated by QA.",
+                        target_id=rid,
+                        missing=f"QA evaluation of {rid}: {rule['title']}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+
+    for xr in catalog_xdom:
+        if xr.get("severity") != "REQUIRED":
+            continue
+        xr_doms = set(xr.get("domain_ids") or ())
+        if xr_doms and xr_doms.issubset(union_domains):
+            xrid = xr["rule_id"]
+            if xrid not in valid_xdom_rule_ids and xrid not in failed_xdom_rule_ids:
+                dim_totals["cross_domain"].add(xrid)
+                dim_failed["cross_domain"].add(xrid)
+                violations.append(
+                    _violation(
+                        "MISSING_CROSS_DOMAIN_RULE_CHECK",
+                        f"qa_coverage_report.cross_domain.{xrid}",
+                        f"Required cross-domain rule {xrid!r} ({xr['title']}) for {sorted(xr_doms)} was not validly evaluated by QA.",
+                        target_id=xrid,
+                        missing=f"QA evaluation of {xrid}: {xr['title']}",
+                        repair_owner="sdd-qa (speckit.analyze)",
+                    )
+                )
+
+    # Enforce artifact- & gate-derived denominators for confirmed_scope, delivery_obligations, acceptance_mapping!
+    for skey in sorted(expected_scope):
+        if skey not in covered_scope_keys:
+            missing_id = f"MISSING_SCOPE:{skey}"
+            dim_totals["confirmed_scope"].add(missing_id)
+            dim_failed["confirmed_scope"].add(missing_id)
+            violations.append(
+                _violation(
+                    "MISSING_SCOPE_COVERAGE_CHECK",
+                    "qa_coverage_report.confirmed_scope",
+                    f"Confirmed scope item {skey!r} is missing a passing QA coverage check in dimension='confirmed_scope'.",
+                    target_id=skey,
+                    missing=f"QA coverage item in confirmed_scope for {skey!r}",
+                    repair_owner="sdd-qa (speckit.analyze)",
+                )
+            )
+    for okey in sorted(expected_obligations):
+        if okey not in covered_obligation_keys:
+            missing_id = f"MISSING_OBLIGATION:{okey}"
+            dim_totals["delivery_obligations"].add(missing_id)
+            dim_failed["delivery_obligations"].add(missing_id)
+            violations.append(
+                _violation(
+                    "MISSING_OBLIGATION_COVERAGE_CHECK",
+                    "qa_coverage_report.delivery_obligations",
+                    f"Active delivery obligation {okey!r} is missing a passing QA coverage check in dimension='delivery_obligations'.",
+                    target_id=okey,
+                    missing=f"QA coverage item in delivery_obligations for {okey!r}",
+                    repair_owner="sdd-qa (speckit.analyze)",
+                )
+            )
+    for akey in sorted(expected_acceptance):
+        if akey not in covered_acceptance_keys:
+            missing_id = f"MISSING_ACCEPTANCE:{akey}"
+            dim_totals["acceptance_mapping"].add(missing_id)
+            dim_failed["acceptance_mapping"].add(missing_id)
+            violations.append(
+                _violation(
+                    "MISSING_ACCEPTANCE_COVERAGE_CHECK",
+                    "qa_coverage_report.acceptance_mapping",
+                    f"Applicable acceptance target {akey!r} is missing a passing QA coverage check in dimension='acceptance_mapping'.",
+                    target_id=akey,
+                    missing=f"QA coverage item in acceptance_mapping for {akey!r}",
+                    repair_owner="sdd-qa (speckit.analyze)",
+                )
+            )
+
+    # Check unresolved critical items / conflicts reported in QA coverage report
+    crit_open = report.get("critical_open_count")
+    if isinstance(crit_open, int) and crit_open > 0:
+        violations.append(
+            _violation(
+                "UNRESOLVED_CRITICAL_DECISION",
+                "qa_coverage_report.critical_open_count",
+                f"QA coverage report still has {crit_open} unresolved critical open item(s).",
+                target_id="critical_open_count",
+                missing="zero unresolved critical open items",
+                repair_owner="sdd-analyst (speckit.clarify)",
+            )
+        )
+    unresolved_conflicts = report.get("unresolved_conflicts")
+    if isinstance(unresolved_conflicts, list) and unresolved_conflicts:
+        violations.append(
+            _violation(
+                "UNRESOLVED_DOMAIN_CONFLICT",
+                "qa_coverage_report.unresolved_conflicts",
+                f"QA coverage report lists unresolved cross-domain conflict(s): {unresolved_conflicts}.",
+                target_id="unresolved_conflicts",
+                missing="resolution of cross-domain conflicts",
+                repair_owner="sdd-analyst (speckit.clarify)",
+            )
+        )
+
+    # Build per-dimension coverage summary (zero global-average masking!)
+    coverage_summary: dict[str, Any] = {
+        dim: _format_coverage_metric(len(dim_passed[dim] - dim_failed[dim]), len(dim_totals[dim]))
+        for dim in ("confirmed_scope", "delivery_obligations", "cross_domain", "acceptance_mapping")
+    }
+    coverage_summary["domains"] = {
+        d_id: _format_coverage_metric(
+            len(dom_passed.get(d_id, set()) - dom_failed.get(d_id, set())),
+            len(dom_totals.get(d_id, set())),
+        )
+        for d_id in sorted(dom_totals)
+    }
+
+    # Check 100% required coverage in EVERY dimension independently
+    all_100 = True
+    for dim in ("confirmed_scope", "delivery_obligations", "cross_domain", "acceptance_mapping"):
+        if coverage_summary[dim]["status"] == "FAIL":
+            all_100 = False
+    for d_id, m in coverage_summary["domains"].items():
+        if m["status"] == "FAIL":
+            all_100 = False
+
+    if violations or not all_100:
+        return _result(
+            violations if strict else [],
+            outcome="GAPS_FOUND",
+            details=violations,
+            domain_coverage_status="FAILED",
+            rules_version=current_rules_version,
+            target_digest=live_digest or "",
+            omitted_domains=omitted_domains,
+            coverage_summary=coverage_summary,
+            optional_gaps=optional_gaps,
+            deferred_items=deferred_items,
+            unauthorized_obligations=unauthorized_obligations,
+            conditional_obligations=conditional_obligations,
+        )
+
+    return _result(
+        [],
+        outcome="VALID",
+        domain_coverage_status="VERIFIED",
+        rules_version=current_rules_version,
+        target_digest=live_digest or "",
+        omitted_domains=[],
+        coverage_summary=coverage_summary,
+        optional_gaps=optional_gaps,
+        deferred_items=deferred_items,
+        unauthorized_obligations=unauthorized_obligations,
+        conditional_obligations=conditional_obligations,
     )
 
 
@@ -7507,22 +10159,37 @@ def _build_parser() -> argparse.ArgumentParser:
     p_trace.add_argument("--bundle", required=True, help="Traceability bundle JSON path")
     p_trace.add_argument("--no-verify-digests", action="store_true")
 
-    p_read = subparsers.add_parser("read-artifact", help="Read and project a versioned JSON data contract by ID.")
+    p_read = subparsers.add_parser("read-artifact", help="Read and project a versioned JSON data contract or domain-rules catalog by ID.")
     add_common(p_read)
-    p_read.add_argument("--kind", required=True, choices=["tasks", "uat", "contract"])
-    p_read.add_argument("--path", required=True, help="Project-relative JSON artifact path")
+    p_read.add_argument("--kind", required=True, choices=["tasks", "uat", "contract", "domain-rules"])
+    p_read.add_argument("--path", default="", help="Project-relative JSON artifact path (optional for domain-rules)")
     p_read.add_argument("--id", action="append", default=None, help="Target task_id or uat_id (repeatable)")
     p_read.add_argument("--story-id", action="append", default=None, help="Target story_id for contract")
     p_read.add_argument("--req-id", action="append", default=None, help="Target req_id for contract")
     p_read.add_argument("--sc-id", action="append", default=None, help="Target sc_id for contract")
     p_read.add_argument("--obligation-id", action="append", default=None, help="Target obligation_id for contract")
     p_read.add_argument("--anchor", action="append", default=None, help="Target prototype anchor for contract")
+    p_read.add_argument("--scope-id", action="append", default=None, help="Target scope_id for contract")
+    p_read.add_argument("--domain-id", action="append", default=None, help="Target domain_id for contract or domain-rules")
+    p_read.add_argument("--requirement-type", action="append", default=None, help="Target requirement_type for domain-rules")
     p_read.add_argument("--authorized-ref", action="append", default=None, help="Authorized ref scope filter")
     p_read.add_argument("--excluded-ref", action="append", default=None, help="Excluded ref scope filter")
     p_read.add_argument("--requirement-ref", action="append", default=None, help="Filter UAT scenarios by requirement ref")
     p_read.add_argument("--prototype-ref", action="append", default=None, help="Filter UAT scenarios by prototype anchor")
     p_read.add_argument("--no-deps", action="store_true", help="Omit dependency summaries for tasks")
     p_read.add_argument("--no-summary", action="store_true", help="Omit summary section for contract")
+
+    p_qa_cov = subparsers.add_parser("check-qa-coverage", help="Validate independent QA domain coverage, freshness, and admission criteria.")
+    add_common(p_qa_cov)
+    p_qa_cov.add_argument("--target-kind", default="contract", choices=["contract", "research", "refactor", "bug", "architecture"])
+    p_qa_cov.add_argument("--contract", default="", help="Project-relative contract.json path")
+    p_qa_cov.add_argument("--package", default="", help="Project-relative specialist work-package/bug-package JSON path")
+    p_qa_cov.add_argument("--qa-report", default=None, help="JSON file with QA SPEC_REVIEW result and qa_coverage_report (defaults to bare PASS if omitted)")
+    p_qa_cov.add_argument("--checklist-design", help="Optional JSON file with checklist DESIGN result")
+    p_qa_cov.add_argument("--checklist-record", help="Optional JSON file with checklist RECORD_REVIEW result")
+    p_qa_cov.add_argument("--effective-context", help="Optional JSON file with effective requirement context")
+    p_qa_cov.add_argument("--no-require-checklist", action="store_true", help="Do not require checklist DESIGN/RECORD_REVIEW (e.g. single-finding bug)")
+    p_qa_cov.add_argument("--evidence", action="append", default=[], help="QA evidence file path (repeatable)")
 
     p_update = subparsers.add_parser(
         "update-artifact",
@@ -7719,7 +10386,31 @@ def main(argv: list[str] | None = None) -> int:
                 sc_ids=args.sc_id,
                 obligation_ids=args.obligation_id,
                 anchors=args.anchor,
+                scope_ids=args.scope_id,
+                domain_ids=args.domain_id,
+                requirement_types=args.requirement_type,
                 include_summary=not args.no_summary,
+            )
+        elif args.command == "check-qa-coverage":
+            qa_review_obj = load_strict_json(checked_cli_file(root, args.qa_report)) if args.qa_report else {"outcome": "PASS"}
+            cd_obj = load_strict_json(checked_cli_file(root, args.checklist_design)) if args.checklist_design else {"outcome": "CHECKLIST_READY"}
+            cr_obj = load_strict_json(checked_cli_file(root, args.checklist_record)) if args.checklist_record else {"outcome": "REVIEW_RECORDED"}
+            ec_obj = load_strict_json(checked_cli_file(root, args.effective_context)) if args.effective_context else {}
+            payload = validate_qa_coverage(
+                root,
+                inputs={
+                    "target_kind": args.target_kind,
+                    "contract_path": args.contract,
+                    "package_path": args.package,
+                    "qa_review_result": qa_review_obj,
+                    "qa_review_evidence": list(args.evidence) if args.evidence else None,
+                    "qa_checklist_design_result": cd_obj,
+                    "qa_checklist_record_result": cr_obj,
+                    "effective_context": ec_obj,
+                    "require_checklist": not args.no_require_checklist,
+                    "require_coverage_report": True,
+                    "strict": True,
+                },
             )
         elif args.command == "update-artifact":
             dc = _import_data_contracts()

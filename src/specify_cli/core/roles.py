@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .._assets import _locate_core_pack, _repo_root
@@ -130,7 +131,13 @@ def load_role_registry(contracts_dir: Path | None = None) -> RoleRegistry:
     """Load and strictly validate ``contracts/roles.json``."""
     directory = _locate_contracts_dir(contracts_dir)
     with FileHelper(directory) as files:
-        raw = json.loads(files.read_text(ROLES_CONTRACT_FILE))
+        raw_text = files.read_text(ROLES_CONTRACT_FILE)
+    return _parse_role_registry(raw_text)
+
+
+@lru_cache(maxsize=16)
+def _parse_role_registry(raw_text: str) -> RoleRegistry:
+    raw = json.loads(raw_text)
     if not isinstance(raw, dict):
         raise ValueError("contracts/roles.json must be a JSON object")
 

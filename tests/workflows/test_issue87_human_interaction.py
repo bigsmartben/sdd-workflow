@@ -75,7 +75,14 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
             "outcome": "SPECIFY",
             "context_kind": "feature",
             "requires_engineering": True,
-            "requirement_summary": _req_summary(),
+            "requirement_summary": {
+                **_req_summary(),
+                "scope_included": [
+                    "Retry entry button on summary",
+                    "Current-round wrong-character retry list",
+                    "Unchanged original score banner",
+                ],
+            },
         },
     )
     assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
@@ -167,7 +174,22 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
 
     # Now verify a clean run with properly distinct Gate 3 binding reaches Planner -> Implementer -> Done
     driver2 = UnifiedDriver(project, "Build wrong-char retry UI feature clean")
-    driver2.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature", "requires_engineering": True, "requirement_summary": _req_summary()})
+    driver2.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": True,
+            "requirement_summary": {
+                **_req_summary(),
+                "scope_included": [
+                    "Retry entry button on summary",
+                    "Current-round wrong-character retry list",
+                    "Unchanged original score banner",
+                ],
+            },
+        },
+    )
     driver2.answer("confirm-requirements")
     driver2.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": fx["contract_path"], "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
     driver2.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
@@ -584,7 +606,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "outcome": "DRAFT_READY",
             "prototype_applicability": "REQUIRED",
             "prototype_path": "specs/001/v1/prototype.html",
-            "scope_included": ["Retry wrong characters"],
+            "scope_included": ["Retry wrong characters", "Show accuracy summary"],
             "summary": "Repaired draft excluding Cloud sync",
         },
     )
@@ -603,7 +625,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "outcome": "DRAFT_READY",
             "prototype_applicability": "REQUIRED",
             "prototype_path": "specs/001/v1/prototype.html",
-            "scope_included": ["Retry wrong characters", "Cloud sync"],
+            "scope_included": ["Retry wrong characters", "Show accuracy summary", "Cloud sync"],
             "summary": "Revised draft that drifted back into Cloud sync",
         },
     )
@@ -619,7 +641,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "outcome": "DRAFT_READY",
             "prototype_applicability": "REQUIRED",
             "prototype_path": "specs/001/v1/prototype.html",
-            "scope_included": ["Retry wrong characters"],
+            "scope_included": ["Retry wrong characters", "Show accuracy summary"],
             "summary": "Final repaired draft with tightened header",
         },
     )

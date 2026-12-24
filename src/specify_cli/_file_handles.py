@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 import errno
+from functools import lru_cache
 import os
 import secrets
 import stat
@@ -68,18 +69,7 @@ def _open_windows_child(
     from ctypes import wintypes
     from . import _windows_abi as abi
 
-    native = ctypes.WinDLL("ntdll")
-    create = native.NtCreateFile
-    create.argtypes = [
-        ctypes.POINTER(wintypes.HANDLE), ctypes.c_uint32,
-        abi._ObjectAttributesPointer, abi._IoStatusBlockPointer,
-        wintypes.LPVOID, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
-        ctypes.c_uint32, wintypes.LPVOID, ctypes.c_uint32,
-    ]
-    create.restype = ctypes.c_int32
-    dos_error = native.RtlNtStatusToDosError
-    dos_error.argtypes = [ctypes.c_int32]
-    dos_error.restype = ctypes.c_uint32
+    create, dos_error = _windows_nt_create(ctypes.WinDLL)
     buffer = ctypes.create_unicode_buffer(name)
     unicode_name = abi._UnicodeString(
         encoded_length, encoded_length + 2, ctypes.cast(buffer, wintypes.LPWSTR)
@@ -121,11 +111,9 @@ def _windows_entry(parent: int, name: str, *, deleting: bool = False) -> Iterato
 
 def _windows_mode(handle: int) -> int:
     import ctypes
+    from . import _windows_abi as abi
 
-    class Attributes(ctypes.Structure):
-        _fields_ = [("attributes", ctypes.c_uint32), ("tag", ctypes.c_uint32)]
-
-    info = Attributes()
+    info = abi._AttributeTagInfo()
     if not _windows_api().GetFileInformationByHandleEx(
         handle, 9, ctypes.byref(info), ctypes.sizeof(info)
     ):
@@ -141,13 +129,7 @@ def _windows_readlink(handle: int) -> str:
     import ctypes
     from ctypes import wintypes
 
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    control = kernel.DeviceIoControl
-    control.argtypes = [
-        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
-        wintypes.LPVOID, wintypes.DWORD, wintypes.LPDWORD, wintypes.LPVOID,
-    ]
-    control.restype = wintypes.BOOL
+    control = _windows_device_io_control(ctypes.WinDLL)
     buffer = ctypes.create_string_buffer(16384)
     length = wintypes.DWORD()
     if not control(
@@ -210,22 +192,19 @@ def _windows_directory_names(handle: int) -> list[str]:
 def _windows_delete(handle: int) -> None:
     """Mark the opened object for removal, never reopen its pathname."""
     import ctypes
-    from ctypes import wintypes
 
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    dispose = kernel.SetFileInformationByHandle
-    dispose.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
-    dispose.restype = wintypes.BOOL
+    dispose = _windows_set_file_info(ctypes.WinDLL)
     delete = ctypes.c_int32(True)
     if not dispose(handle, 4, ctypes.byref(delete), ctypes.sizeof(delete)):
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def _windows_api():
+@lru_cache(maxsize=4)
+def _windows_kernel_core(windll):
     import ctypes
     from ctypes import wintypes
 
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel = windll("kernel32", use_last_error=True)
     kernel.CreateFileW.argtypes = [
         wintypes.LPCWSTR,
         wintypes.DWORD,
@@ -245,6 +224,101 @@ def _windows_api():
     return kernel
 
 
+def _windows_api():
+    import ctypes
+
+    return _windows_kernel_core(ctypes.WinDLL)
+
+
+@lru_cache(maxsize=4)
+def _windows_device_io_control(windll):
+    from ctypes import wintypes
+
+    kernel = windll("kernel32", use_last_error=True)
+    control = kernel.DeviceIoControl
+    control.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+        wintypes.LPVOID, wintypes.DWORD, wintypes.LPDWORD, wintypes.LPVOID,
+    ]
+    control.restype = wintypes.BOOL
+    return control
+
+
+@lru_cache(maxsize=4)
+def _windows_set_file_info(windll):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = windll("kernel32", use_last_error=True)
+    dispose = kernel.SetFileInformationByHandle
+    dispose.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    dispose.restype = wintypes.BOOL
+    return dispose
+
+
+@lru_cache(maxsize=4)
+def _windows_get_file_info(windll):
+    from ctypes import wintypes
+
+    kernel = windll("kernel32", use_last_error=True)
+    query = kernel.GetFileInformationByHandle
+    query.argtypes = [wintypes.HANDLE, wintypes.LPVOID]
+    query.restype = wintypes.BOOL
+    return query
+
+
+@lru_cache(maxsize=4)
+def _windows_get_file_info_ex(windll):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = windll("kernel32", use_last_error=True)
+    info = kernel.GetFileInformationByHandleEx
+    info.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    info.restype = wintypes.BOOL
+    return info
+
+
+@lru_cache(maxsize=4)
+def _windows_nt_create(windll):
+    import ctypes
+    from ctypes import wintypes
+    from . import _windows_abi as abi
+
+    native = windll("ntdll")
+    create = native.NtCreateFile
+    create.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE), ctypes.c_uint32,
+        abi._ObjectAttributesPointer, abi._IoStatusBlockPointer,
+        wintypes.LPVOID, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.c_uint32, wintypes.LPVOID, ctypes.c_uint32,
+    ]
+    create.restype = ctypes.c_int32
+    dos_error = native.RtlNtStatusToDosError
+    dos_error.argtypes = [ctypes.c_int32]
+    dos_error.restype = ctypes.c_uint32
+    return create, dos_error
+
+
+@lru_cache(maxsize=4)
+def _windows_nt_query_volume(windll):
+    import ctypes
+    from ctypes import wintypes
+    from . import _windows_abi as abi
+
+    native = windll("ntdll")
+    query = native.NtQueryVolumeInformationFile
+    query.argtypes = [
+        wintypes.HANDLE, abi._IoStatusBlockPointer, wintypes.LPVOID,
+        ctypes.c_uint32, ctypes.c_int,
+    ]
+    query.restype = ctypes.c_int32
+    dos_error = native.RtlNtStatusToDosError
+    dos_error.argtypes = [ctypes.c_int32]
+    dos_error.restype = ctypes.c_uint32
+    return query, dos_error
+
+
 def _open_windows_handle(
     path: Path, *, directory: bool, overwrite: bool = False,
     create_attributes: int | None = None, parent: int | None = None, traverse: bool = False,
@@ -254,10 +328,9 @@ def _open_windows_handle(
         raise ValueError("Relative Windows handle opens do not support creation or overwrite")
     import ctypes
     from ctypes import wintypes
+    from . import _windows_abi as abi
 
-    class AttributeTagInfo(ctypes.Structure):
-        _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
-
+    AttributeTagInfo = abi._AttributeTagInfo
     kernel = _windows_api()
     access = (0x80 | (0x20 if traverse else 0x1)) if directory else 0x80000000
     if not pin:
@@ -317,7 +390,6 @@ def _windows_handle(
 def _windows_filesystem(handle: int) -> str:
     """Query the opened volume, including network filesystems, without a pathname."""
     import ctypes
-    from ctypes import wintypes
     from . import _windows_abi as abi
 
     class FilesystemAttributes(ctypes.Structure):
@@ -328,16 +400,7 @@ def _windows_filesystem(handle: int) -> str:
             ("name", ctypes.c_uint16 * 261),
         ]
 
-    native = ctypes.WinDLL("ntdll")
-    query = native.NtQueryVolumeInformationFile
-    query.argtypes = [
-        wintypes.HANDLE, abi._IoStatusBlockPointer, wintypes.LPVOID,
-        ctypes.c_uint32, ctypes.c_int,
-    ]
-    query.restype = ctypes.c_int32
-    dos_error = native.RtlNtStatusToDosError
-    dos_error.argtypes = [ctypes.c_int32]
-    dos_error.restype = ctypes.c_uint32
+    query, dos_error = _windows_nt_query_volume(ctypes.WinDLL)
     attributes = FilesystemAttributes()
     status = abi._IoStatusBlock()
     result = query(
@@ -355,7 +418,6 @@ def _windows_filesystem(handle: int) -> str:
 def _windows_legacy_file_id(handle: int) -> _WindowsFileIdentity:
     """Query a live legacy identity only on filesystems with usable 64-bit IDs."""
     import ctypes
-    from ctypes import wintypes
 
     filesystem = _windows_filesystem(handle).upper()
     # ReFS needs 128 bits; unknown drivers may report non-identifying indexes.
@@ -374,10 +436,7 @@ def _windows_legacy_file_id(handle: int) -> _WindowsFileIdentity:
             ("index_low", ctypes.c_uint32),
         ]
 
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    query = kernel.GetFileInformationByHandle
-    query.argtypes = [wintypes.HANDLE, wintypes.LPVOID]
-    query.restype = wintypes.BOOL
+    query = _windows_get_file_info(ctypes.WinDLL)
     information = FileInformation()
     if not query(handle, ctypes.byref(information)):
         raise ctypes.WinError(ctypes.get_last_error())
@@ -394,7 +453,6 @@ def _windows_file_id(
     if kind == "legacy64":
         return _windows_legacy_file_id(handle)
     import ctypes
-    from ctypes import wintypes
 
     class FileIdInfo(ctypes.Structure):
         _fields_ = [
@@ -402,10 +460,7 @@ def _windows_file_id(
             ("file_id", ctypes.c_ubyte * 16),
         ]
 
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    info = kernel.GetFileInformationByHandleEx
-    info.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
-    info.restype = wintypes.BOOL
+    info = _windows_get_file_info_ex(ctypes.WinDLL)
     identity = FileIdInfo()
     if not info(handle, 18, ctypes.byref(identity), ctypes.sizeof(identity)):
         error = ctypes.get_last_error()

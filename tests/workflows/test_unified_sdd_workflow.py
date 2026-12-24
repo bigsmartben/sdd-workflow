@@ -220,8 +220,451 @@ def _stage_refactor_closeout(root: Path, *, ref_id: str = "REF-001", version: st
     return state_rel, {"outcome": "REFACTOR_VERIFIED", "state_path": state_rel}, ev_paths
 
 
+def _legacy_materialize_stage_artifact(
+    root: Path,
+    run_id: str,
+    step: str,
+    result: dict,
+) -> dict:
+    """For pre-#91 test fixtures that omit on-disk artifacts on mock replies, materialize a
+    minimal valid draft contract or specialist package matching that test's reply payload."""
+    import hashlib
+
+    out = dict(result)
+    state = json.loads((root / ".sdd" / "workflows" / "runs" / run_id / "state.json").read_text(encoding="utf-8"))
+    sr = state.get("step_results") or {}
+    g1_binding = (sr.get("confirm-requirements", {}).get("output", {}).get("binding") or {})
+    eff = (
+        sr.get("revise-requirements-summary", {}).get("output", {}).get("result")
+        or sr.get("reclassify-version-mismatch", {}).get("output", {}).get("result")
+        or sr.get("reclassify-goal", {}).get("output", {}).get("result")
+        or sr.get("classify-goal", {}).get("output", {}).get("result")
+        or {}
+    )
+
+    if step in {"specify", "repair-draft", "revise-draft", "sync-after-clarify", "upstream-revise-spec"}:
+        if out.get("outcome") in {"DRAFT_READY", "SPEC_REVISED"} and not out.get("contract_path"):
+            if str(eff.get("outcome") or "").upper() == "ARCHITECTURE":
+                return out
+            feat_dir = root / "specs" / "001-fixture" / "v1"
+            feat_dir.mkdir(parents=True, exist_ok=True)
+            c_rel = "specs/001-fixture/v1/contract.json"
+            u_rel = "specs/001-fixture/v1/uat.json"
+            proto_app = str(out.get("prototype_applicability") or ("REQUIRED" if out.get("prototype_path") else "NOT_APPLICABLE")).upper()
+            p_rel = str(out.get("prototype_path") or "specs/001-fixture/v1/prototype.html")
+            proto_anchors = ["main-view"]
+            if proto_app == "REQUIRED":
+                p_file = root / p_rel
+                p_file.parent.mkdir(parents=True, exist_ok=True)
+                if not p_file.is_file():
+                    p_file.write_text('<!doctype html><html><body><main data-spec-ref="main-view">UI</main></body></html>\n', encoding="utf-8")
+                else:
+                    found_anchors = re.findall(r'data-spec-ref="([^"]+)"', p_file.read_text(encoding="utf-8"))
+                    if found_anchors:
+                        proto_anchors = list(dict.fromkeys(found_anchors))
+            uat_doc = {
+                "schema_version": "1.0",
+                "artifact": "uat-expectation",
+                "contract_id": "fixture",
+                "contract_revision": str(out.get("contract_revision") or "v1"),
+                "scenarios": [
+                    {
+                        "uat_id": "UAT-001",
+                        "title": "Fixture expectation",
+                        "role": "User",
+                        "preconditions": ["System ready"],
+                        "actions": ["Invoke behavior"],
+                        "expected_results": ["Expected output produced"],
+                        "pass_criteria": ["Behavior matches FR-001"],
+                        "requirement_refs": ["FR-001"],
+                        "prototype_refs": [proto_anchors[0]] if proto_app == "REQUIRED" else [],
+                    }
+                ],
+            }
+            (root / u_rel).write_text(json.dumps(uat_doc, indent=2) + "\n", encoding="utf-8")
+            digests = {u_rel: "sha256:" + hashlib.sha256((root / u_rel).read_bytes()).hexdigest()}
+            if proto_app == "REQUIRED":
+                digests[p_rel] = "sha256:" + hashlib.sha256((root / p_rel).read_bytes()).hexdigest()
+            scope_inc = list(g1_binding.get("scope_included") or ["Deliver feature"])
+            scope_exc = list(g1_binding.get("scope_excluded") or [])
+            domains = ["DOM-WEB-UI"] if proto_app == "REQUIRED" else ["DOM-CLI-SDK"]
+            cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
+            dom_map = {d["domain_id"]: d for d in cat["domains"]}
+            dom_assessments = []
+            for d_id in domains:
+                bindings = [
+                    {
+                        "rule_id": r["rule_id"],
+                        "severity": r["severity"],
+                        "applicability": "APPLICABLE",
+                        "basis": f"Covered by FR-001 and UAT-001 ({r['title']}).",
+                        "target_refs": ["FR-001", "UAT-001"],
+                    }
+                    for r in dom_map[d_id]["rules"]
+                    if r["severity"] == "REQUIRED"
+                ]
+                dom_assessments.append(
+                    {
+                        "domain_id": d_id,
+                        "rules_version": "1.0.0",
+                        "scope_refs": ["SCOPE-001"],
+                        "applicability": "APPLICABLE",
+                        "rationale": f"Applicable {d_id} domain for fixture.",
+                        "evidence_basis": ["explicit_request"],
+                        "rule_bindings": bindings,
+                    }
+                )
+            contract_doc = {
+                "schema_version": "2.0",
+                "artifact": "requirement-contract",
+                "contract_id": "fixture",
+                "title": "Fixture Contract",
+                "revision": str(out.get("contract_revision") or "v1"),
+                "lifecycle_state": "DRAFT",
+                "mode": "CREATE",
+                "domain_rules_version": "1.0.0",
+                "requirement_types": ["FEATURE", "PROTOTYPE"] if proto_app == "REQUIRED" else ["FEATURE"],
+                "summary": {
+                    "background": "Fixture background",
+                    "goal": "Fixture goal",
+                    "current_problem": "Fixture problem",
+                    "scope_included": scope_inc,
+                    "scope_excluded": scope_exc,
+                    "constraints": [],
+                    "expected_outcome": "Fixture outcome",
+                    "open_items": [],
+                    "version_basis": str(out.get("contract_revision") or "v1"),
+                },
+                "scope_items": [
+                    {
+                        "scope_id": f"SCOPE-{i:03d}",
+                        "summary": s,
+                        "status": "INCLUDED",
+                        "source": "user_goal",
+                        "domain_ids": domains,
+                    }
+                    for i, s in enumerate(scope_inc, start=1)
+                ],
+                "delivery_obligations": [
+                    {
+                        "obligation_id": "OBL-001",
+                        "kind": "FEATURE",
+                        "summary": "Deliver fixture capability",
+                        "preconditions": [],
+                        "acceptance_criteria": ["Matches UAT-001"],
+                        "verification_layers": ["UNIT"],
+                        "scope_refs": [f"SCOPE-{i:03d}" for i in range(1, len(scope_inc) + 1)],
+                        "domain_ids": domains,
+                        "target_refs": ["US1", "FR-001", "SC-001", "UAT-001"],
+                        "status": "UNCONDITIONAL",
+                    }
+                ],
+                "domain_assessments": dom_assessments,
+                "cross_domain_conditions": [],
+                "open_decisions": [],
+                "prototype": (
+                    {
+                        "applicability": "REQUIRED",
+                        "path": p_rel,
+                        "anchors": [{"anchor": a, "requirement_refs": ["FR-001"], "behavior": f"UI {a}"} for a in proto_anchors],
+                    }
+                    if proto_app == "REQUIRED"
+                    else {"applicability": "NOT_APPLICABLE", "reason": "Non-UI CLI fixture."}
+                ),
+                "uat": {"applicability": "REQUIRED", "path": u_rel},
+                "stories": [
+                    {
+                        "story_id": "US1",
+                        "title": "Fixture story",
+                        "priority": "P1",
+                        "narrative": "As a user I use the fixture.",
+                        "why_priority": "Core",
+                        "independent_test": "Verify UAT-001",
+                        "user_visible": True,
+                        "acceptance_scenarios": [{"given": "ready", "when": "invoke", "then": "ok"}],
+                    }
+                ],
+                "requirements": [{"req_id": "FR-001", "statement": "System MUST work.", "story_refs": ["US1"], "domain_ids": domains}],
+                "success_criteria": [{"sc_id": "SC-001", "statement": "UAT-001 passes.", "requirement_refs": ["FR-001"]}],
+                "entities": [],
+                "edge_cases": [],
+                "assumptions": [],
+                "clarifications": [],
+                "retired_ids": [],
+                "content_digests": digests,
+            }
+            (root / c_rel).write_text(json.dumps(contract_doc, indent=2) + "\n", encoding="utf-8")
+            out["contract_path"] = c_rel
+            out["uat_path"] = u_rel
+            if proto_app == "REQUIRED":
+                out["prototype_path"] = p_rel
+        return out
+
+    if step in {"research", "research-after-scope", "research-revise"} and out.get("outcome") == "NEEDS_EVIDENCE" and not out.get("package_path"):
+        exp_dir = str(out.get("explore_dir") or "tests/explore/EXP-001")
+        pkg_rel = f"{exp_dir.rstrip('/')}/package.json"
+        p = root / pkg_rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        pkg_doc = {
+            "experiment_id": "EXP-001",
+            "revision": "v1",
+            "requirement_types": ["RESEARCH"],
+            "sources": ["benchmark"],
+            "hypothesis": "Hypothesis holds",
+            "variables": ["mode"],
+            "controls": ["baseline"],
+            "safe_samples": ["sample-1"],
+            "measurement_method": "timing",
+            "budget": "10m",
+            "stop_conditions": ["done"],
+            "judgment_criteria": "p95 < 50ms",
+        }
+        p.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
+        out["package_path"] = pkg_rel
+        return out
+
+    if step in {"refactor", "refactor-rediagnose", "refactor-revise"} and out.get("outcome") == "WORK_PACKAGE_READY" and not (out.get("work_package") or out.get("package_path")):
+        rid = str(out.get("refactor_id") or "REF-001")
+        pkg_rel = f"refactors/{rid}/v1/work-package.json"
+        p = root / pkg_rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        pkg_doc = {
+            "refactor_id": rid,
+            "revision": "v1",
+            "refactor_type": "RESPONSIBILITY",
+            "included": [rid],
+            "behavior_baseline": "Existing CLI behavior preserved",
+            "target_baseline": "Cleaner module boundaries",
+            "baseline_records": [
+                {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": "tests/test_app.py"},
+                {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": "metrics/coupling.json"},
+            ],
+            "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
+        }
+        p.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
+        out["package_path"] = pkg_rel
+        return out
+
+    if step in {"bug", "bug-revise"} and out.get("outcome") == "FIX_REQUIRED" and not (out.get("bug_package") or out.get("package_path")):
+        pkg_rel = "bugs/BUG-001/bug-package.json"
+        p = root / pkg_rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        raw_findings = out.get("findings") or ["F-001"]
+        f_list = [
+            f if isinstance(f, dict) else {"finding_id": str(f), "finding_nature": "DEFECT", "disposition": "FIX", "reproduction_evidence": "REPRODUCED"}
+            for f in raw_findings
+        ]
+        pkg_doc = {"bug_id": "BUG-001", "product_version": "v1", "findings": f_list}
+        p.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
+        out["package_path"] = pkg_rel
+        return out
+
+    return out
+
+
+def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict:
+    """Build an authentic artifact-derived qa_coverage_report for legacy pre-#91 workflow tests."""
+    import hashlib
+
+    state = json.loads((root / ".sdd" / "workflows" / "runs" / run_id / "state.json").read_text(encoding="utf-8"))
+    sr = state.get("step_results") or {}
+    g1 = sr.get("confirm-requirements", {}).get("output", {}).get("last_decision") or {}
+    g1_id = str(g1.get("gate_id") or "")
+    g1_binding = g1.get("binding") if isinstance(g1.get("binding"), dict) else {}
+    eff = (
+        sr.get("revise-requirements-summary", {}).get("output", {}).get("result")
+        or sr.get("reclassify-version-mismatch", {}).get("output", {}).get("result")
+        or sr.get("reclassify-goal", {}).get("output", {}).get("result")
+        or sr.get("classify-goal", {}).get("output", {}).get("result")
+        or {}
+    )
+    cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
+    dom_map = {d["domain_id"]: d for d in cat["domains"]}
+
+    target_rel = ""
+    target_kind = "contract"
+    if step == "qa-spec-review":
+        active = (sr.get("validate-draft-contract", {}).get("output", {}).get("data", {}).get("active_author_result") or sr.get("specify", {}).get("output", {}).get("result") or {})
+        target_rel = str(active.get("contract_path") or "")
+        if not target_rel:
+            for sname in ("propose-architecture-post-draft", "propose-architecture", "propose-constitution", "specify"):
+                ev = (sr.get(sname, {}).get("output", {}).get("evidence") or [])
+                if ev:
+                    target_rel = str(ev[0])
+                    break
+    elif step == "upstream-qa-spec-review":
+        target_rel = str((sr.get("upstream-revise-spec", {}).get("output", {}).get("result") or {}).get("contract_path") or "")
+    elif step == "qa-research-spec-review":
+        target_kind = "research"
+        res = sr.get("research-revise", {}).get("output", {}).get("result") or sr.get("research-after-scope", {}).get("output", {}).get("result") or sr.get("research", {}).get("output", {}).get("result") or {}
+        target_rel = str(res.get("package_path") or "")
+    elif step == "qa-refactor-review":
+        target_kind = "refactor"
+        res = sr.get("refactor-revise", {}).get("output", {}).get("result") or sr.get("refactor-rediagnose", {}).get("output", {}).get("result") or sr.get("refactor", {}).get("output", {}).get("result") or {}
+        target_rel = str(res.get("work_package") or res.get("package_path") or "")
+    elif step == "qa-bug-spec-review":
+        target_kind = "bug"
+        res = sr.get("bug-revise", {}).get("output", {}).get("result") or sr.get("bug", {}).get("output", {}).get("result") or {}
+        target_rel = str(res.get("bug_package") or res.get("package_path") or "")
+
+    target_doc = None
+    uat_doc = None
+    live_digest = ""
+    live_rev = ""
+    if target_rel and (root / target_rel).is_file():
+        live_digest = "sha256:" + hashlib.sha256((root / target_rel).read_bytes()).hexdigest()
+        if target_rel.lower().endswith(".json"):
+            target_doc = json.loads((root / target_rel).read_text(encoding="utf-8"))
+            live_rev = str(target_doc.get("revision") or target_doc.get("product_version") or target_doc.get("version") or "")
+            u_path = (target_doc.get("uat") or {}).get("path") if isinstance(target_doc.get("uat"), dict) else ""
+            if u_path and (root / u_path).is_file():
+                uat_doc = json.loads((root / u_path).read_text(encoding="utf-8"))
+
+    # Collect applicable domains from target_doc or context
+    domains: list[str] = []
+    if isinstance(target_doc, dict) and isinstance(target_doc.get("domain_assessments"), list):
+        for da in target_doc["domain_assessments"]:
+            if isinstance(da, dict) and da.get("applicability") == "APPLICABLE" and da.get("domain_id") not in domains:
+                domains.append(da["domain_id"])
+    for src in (g1_binding, eff):
+        for d in src.get("matched_domains") or ():
+            did = d if isinstance(d, str) else (d.get("domain_id") if isinstance(d, dict) else "")
+            if did and did not in domains:
+                domains.append(did)
+
+    # Pick one valid target_ref for rules
+    default_ref = target_rel
+    if isinstance(target_doc, dict):
+        if target_doc.get("requirements"):
+            default_ref = target_doc["requirements"][0]["req_id"]
+        elif target_doc.get("bug_id"):
+            default_ref = target_doc["bug_id"]
+        elif target_doc.get("refactor_id"):
+            default_ref = target_doc["refactor_id"]
+        elif target_doc.get("experiment_id"):
+            default_ref = target_doc["experiment_id"]
+
+    # Derive expected scope/obligations/acceptance using contract_check's own helper
+    import sys as _sys
+    if str(REPO_ROOT / "scripts" / "python") not in _sys.path:
+        _sys.path.insert(0, str(REPO_ROOT / "scripts" / "python"))
+    import contract_check as _cc
+
+    exp_scope, exp_ob, exp_acc = _cc._collect_expected_coverage_targets(
+        target_kind, target_doc, uat_doc, g1_binding, eff
+    )
+    items: list[dict] = []
+    for i, skey in enumerate(sorted(exp_scope), start=1):
+        items.append(
+            {
+                "item_id": f"CHK-SCOPE-{i:03d}",
+                "dimension": "confirmed_scope",
+                "scope_ref": skey,
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "target_refs": [default_ref or target_rel],
+                "basis": f"Confirmed scope {skey} verified against live artifact.",
+                "conclusion": "PASS",
+            }
+        )
+    for i, okey in enumerate(sorted(exp_ob), start=1):
+        items.append(
+            {
+                "item_id": f"CHK-OBL-{i:03d}",
+                "dimension": "delivery_obligations",
+                "scope_ref": okey,
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "target_refs": [okey if target_doc else (default_ref or target_rel)],
+                "basis": f"Obligation {okey} verified against live artifact.",
+                "conclusion": "PASS",
+            }
+        )
+    for i, akey in enumerate(sorted(exp_acc), start=1):
+        items.append(
+            {
+                "item_id": f"CHK-ACC-{i:03d}",
+                "dimension": "acceptance_mapping",
+                "scope_ref": akey,
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "target_refs": [akey],
+                "basis": f"Acceptance target {akey} verified against live artifact.",
+                "conclusion": "PASS",
+            }
+        )
+    for d_id in domains:
+        dom = dom_map.get(d_id)
+        if not dom:
+            continue
+        for rule in dom["rules"]:
+            if rule["severity"] != "REQUIRED":
+                continue
+            items.append(
+                {
+                    "item_id": f"CHK-{rule['rule_id']}",
+                    "dimension": "domain",
+                    "domain_ids": [d_id],
+                    "rule_id": rule["rule_id"],
+                    "severity": "REQUIRED",
+                    "applicability": "APPLICABLE",
+                    "target_refs": [default_ref or target_rel],
+                    "basis": f"Verified {rule['title']}.",
+                    "conclusion": "PASS",
+                }
+            )
+    dset = set(domains)
+    for xr in cat["cross_domain_rules"]:
+        if xr["severity"] == "REQUIRED" and set(xr["domain_ids"]).issubset(dset):
+            items.append(
+                {
+                    "item_id": f"CHK-{xr['rule_id']}",
+                    "dimension": "cross_domain",
+                    "domain_ids": list(xr["domain_ids"]),
+                    "rule_id": xr["rule_id"],
+                    "severity": "REQUIRED",
+                    "applicability": "APPLICABLE",
+                    "target_refs": [default_ref or target_rel],
+                    "basis": f"Verified cross-domain rule {xr['title']}.",
+                    "conclusion": "PASS",
+                }
+            )
+
+    rep: dict = {
+        "rules_version": "1.0.0",
+        "independent_domains": domains,
+        "coverage_items": items,
+        "critical_open_count": 0,
+        "unresolved_conflicts": [],
+    }
+    if live_digest:
+        rep["target_digest"] = live_digest
+    if live_rev:
+        rep["target_revision"] = live_rev
+    if g1_id and step in {"qa-spec-review", "upstream-qa-spec-review"}:
+        rep["confirmed_gate_id"] = g1_id
+    else:
+        user_goal = str((state.get("inputs") or {}).get("goal") or "")
+        clar_dec = (sr.get("clarify-goal-gate", {}).get("output", {}).get("decisions") or [])
+        ctx_digest = _cc._compute_effective_context_digest(
+            eff,
+            user_goal=user_goal,
+            clarification_decisions=clar_dec if isinstance(clar_dec, list) else [],
+        )
+        if ctx_digest:
+            rep["scope_snapshot_digest"] = ctx_digest
+    return rep
+
+
 class UnifiedDriver:
-    def __init__(self, root: Path, goal: str = "test goal", *, gate_trust_anchor: Path | None = None):
+    def __init__(
+        self,
+        root: Path,
+        goal: str = "test goal",
+        *,
+        gate_trust_anchor: Path | None = None,
+        auto_qa_coverage: bool = True,
+    ):
         from tests.workflows._exit_fixtures import get_test_gate_authority
 
         self.root = root
@@ -229,6 +672,7 @@ class UnifiedDriver:
         self.gate_trust_anchor = (
             gate_trust_anchor if gate_trust_anchor is not None else self.authority.trust_anchor
         )
+        self.auto_qa_coverage = auto_qa_coverage
         definition = WorkflowDefinition.from_yaml(SDD_WORKFLOW_PATH)
         assert validate_workflow(definition) == []
         state = self.engine().execute(definition, {"goal": goal})
@@ -264,6 +708,17 @@ class UnifiedDriver:
         normalized_id = re.sub(r":\d+$", "", request["step_id"]).split(":")[-1]
         assert normalized_id == step, f"Expected step {step}, got {request['step_id']}"
         assert "skill" not in request, f"Legacy skill field leaked in request: {request}"
+        if self.auto_qa_coverage and isinstance(result, dict):
+            result = _legacy_materialize_stage_artifact(self.root, self.run, step, result)
+            if (
+                step in {"qa-spec-review", "qa-research-spec-review", "qa-refactor-review", "qa-bug-spec-review", "upstream-qa-spec-review"}
+                and result.get("outcome") in {"PASS", "ISSUES_FOUND"}
+                and "qa_coverage_report" not in result
+                and "independent_domains" not in result
+                and "coverage_items" not in result
+            ):
+                result = dict(result)
+                result["qa_coverage_report"] = _legacy_build_qa_coverage_report(self.root, self.run, step)
         if evidence is None:
             safe = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
             ev_name = f".evd-{safe}.txt"

@@ -187,18 +187,19 @@ Complete the [local environment setup](docs/how-to/local-development.md),
 then run `pytest` through this checkout's interpreter:
 
 ```bash
-.venv/bin/python -m pytest tests -q
+.venv/bin/python -m pytest tests -n auto -q
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe -m pytest tests -n auto -q
 ```
 
 Explicit environment paths prevent tests from importing another checkout's
-editable install. Start with the affected test files; run the full suite when
-the change requires broader regression coverage.
+editable install. Start with the affected test files (omit `-n auto` for
+single-test `-k` runs); run the full suite with `-n auto` when the change
+requires broader regression coverage.
 
 See [Python version support](SUPPORT.md#python-version-support) for the routine
 and release CI matrices, compatibility policy, and minimum-version

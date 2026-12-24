@@ -376,7 +376,7 @@
       "default_mode": "CLARIFY",
       "modes": {
         "CLARIFY": {
-          "description": "Resolve cross-domain ambiguities and record confirmed clarifications into editable draft specs without mutating frozen revisions.",
+          "description": "Resolve cross-domain ambiguities read-only pre-draft or record confirmed clarifications into editable draft spec fields without mutating frozen revisions, prototype.html, uat.json, or content_digests (Engine schedules speckit.specify AUTHOR sync when downstream contract artifacts change).",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -774,11 +774,16 @@
       "default_mode": "DESIGN",
       "modes": {
         "DESIGN": {
-          "description": "Generate unchecked QA requirements-quality checklist items, verification scenarios, and evidence criteria separating objective assertions from human judgment.",
+          "description": "Generate unchecked QA requirements-quality checklist items, independent domain/cross-domain coverage criteria, verification scenarios, and evidence criteria separating objective assertions from human judgment.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
-            "requirement_contract"
+            "governance.core_contracts",
+            "requirement_contract",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.research_evidence",
+            "test_assets.explore_notes"
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"
@@ -789,10 +794,14 @@
           ]
         },
         "RECORD_REVIEW": {
-          "description": "Record version-bound, evidence-backed QA review conclusions into the QA review checklist after analyze(SPEC_REVIEW).",
+          "description": "Record version-bound, digest-bound, evidence-backed QA review and coverage conclusions into the QA review checklist after analyze(SPEC_REVIEW).",
           "reads": [
             "governance.constitution",
-            "requirement_contract"
+            "governance.core_contracts",
+            "requirement_contract",
+            "delivery_acceptance_records.refactor_packages",
+            "delivery_acceptance_records.bug_packages",
+            "test_assets.explore_notes"
           ],
           "writes": [
             "requirement_contract.checklists.qa_review"

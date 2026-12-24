@@ -29,6 +29,7 @@ DATA_CONTRACT_VERSION = 2
 TASKS_SCHEMA_VERSION = "1.0"
 UAT_SCHEMA_VERSION = "1.0"
 CONTRACT_SCHEMA_VERSION = "2.0"
+DOMAIN_RULES_SCHEMA_VERSION = "1.0"
 
 JSON_DATA_TEMPLATES = frozenset({"spec-template", "uat-template", "tasks-template"})
 LEGACY_MARKDOWN_DATA_FILES = frozenset({"spec.md", "uat.md", "tasks.md"})
@@ -37,7 +38,9 @@ SCHEMA_FILES: dict[str, str] = {
     "tasks": "tasks.schema.json",
     "uat": "uat-expectation.schema.json",
     "contract": "requirement-contract.schema.json",
+    "domain-rules": "domain-rules.schema.json",
 }
+WRITABLE_ARTIFACT_KINDS = frozenset({"tasks", "uat", "contract"})
 
 TEMPLATE_EXPECTED_ARTIFACTS: dict[str, tuple[str, str]] = {
     "tasks-template": ("tasks", TASKS_SCHEMA_VERSION),
@@ -84,7 +87,17 @@ _FREEZE_FINALIZATION_GATE_RULES: dict[str, dict[str, tuple[str, str, str | None]
     },
 }
 _CONTRACT_CLARIFY_ALLOWED_FIELDS = frozenset(
-    {"summary", "stories", "requirements", "success_criteria", "entities", "edge_cases", "assumptions", "clarifications"}
+    {
+        "summary",
+        "stories",
+        "requirements",
+        "success_criteria",
+        "entities",
+        "edge_cases",
+        "assumptions",
+        "clarifications",
+        "open_decisions",
+    }
 )
 _CONTRACT_AUTHOR_ALLOWED_FIELDS = frozenset(
     {
@@ -93,9 +106,14 @@ _CONTRACT_AUTHOR_ALLOWED_FIELDS = frozenset(
         "created_at",
         "supersedes",
         "superseded_by",
+        "domain_rules_version",
         "requirement_types",
         "summary",
+        "scope_items",
         "delivery_obligations",
+        "domain_assessments",
+        "cross_domain_conditions",
+        "open_decisions",
         "domain_specific",
         "prototype",
         "uat",
@@ -114,6 +132,7 @@ _CONTRACT_AUTHOR_ALLOWED_FIELDS = frozenset(
 )
 
 _SCHEMA_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_DOMAIN_RULES_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
 
 
 class DataContractError(ValueError):
@@ -500,6 +519,35 @@ def load_contract_schema(project_root: Path | None, artifact_kind: str) -> dict[
     return loaded
 
 
+def load_domain_rules_catalog(project_root: Path | None) -> dict[str, Any]:
+    """Load and validate the declarative versioned ``contracts/domain-rules.json`` catalog."""
+    candidate: Path | None = None
+    if project_root is not None:
+        installed = project_root / ".sdd" / "contracts" / "domain-rules.json"
+        if installed.exists() or installed.is_symlink():
+            candidate = checked_regular_file(project_root, ".sdd/contracts/domain-rules.json")
+    if candidate is None:
+        repo_contracts = Path(__file__).resolve().parents[2] / "contracts"
+        candidate = checked_regular_file(repo_contracts, "domain-rules.json")
+    st = candidate.stat()
+    cache_key = (str(candidate.resolve()), st.st_mtime_ns, st.st_size)
+    cached = _DOMAIN_RULES_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    loaded = load_strict_json(candidate)
+    if not isinstance(loaded, dict):
+        raise DataContractError(f"Domain rules catalog {candidate} must contain a JSON object.")
+    schema = load_contract_schema(project_root, "domain-rules")
+    schema_violations = validate_schema(loaded, schema)
+    if schema_violations:
+        first = schema_violations[0]
+        raise DataContractError(
+            f"Invalid domain-rules.json ({first['code']} at {first['path']}): {first['message']}"
+        )
+    _DOMAIN_RULES_CACHE[cache_key] = loaded
+    return loaded
+
+
 def validate_json_template_bytes(template_name: str, raw: bytes) -> None:
     """Validate that a JSON data-contract template override is strict JSON matching expected artifact/version."""
     expected = TEMPLATE_EXPECTED_ARTIFACTS.get(template_name)
@@ -567,6 +615,26 @@ def derive_contract_ids(
         for sc in uat_doc.get("scenarios") or ():
             if isinstance(sc, dict) and isinstance(sc.get("uat_id"), str) and sc["uat_id"]:
                 uats.add(sc["uat_id"])
+    scope_items = {
+        s["scope_id"]
+        for s in (contract_doc.get("scope_items") or ())
+        if isinstance(s, dict) and isinstance(s.get("scope_id"), str) and s["scope_id"]
+    }
+    cross_domain_conditions = {
+        c["condition_id"]
+        for c in (contract_doc.get("cross_domain_conditions") or ())
+        if isinstance(c, dict) and isinstance(c.get("condition_id"), str) and c["condition_id"]
+    }
+    open_decisions = {
+        d["decision_id"]
+        for d in (contract_doc.get("open_decisions") or ())
+        if isinstance(d, dict) and isinstance(d.get("decision_id"), str) and d["decision_id"]
+    }
+    clarifications = {
+        c["clarification_id"]
+        for c in (contract_doc.get("clarifications") or ())
+        if isinstance(c, dict) and isinstance(c.get("clarification_id"), str) and c["clarification_id"]
+    }
     return {
         "stories": stories,
         "requirements": requirements,
@@ -575,6 +643,10 @@ def derive_contract_ids(
         "obligations": obligations,
         "prototype_anchors": anchors,
         "uats": uats,
+        "scope_items": scope_items,
+        "cross_domain_conditions": cross_domain_conditions,
+        "open_decisions": open_decisions,
+        "clarifications": clarifications,
     }
 
 
@@ -873,6 +945,108 @@ def project_uat_document(
     return payload
 
 
+def project_domain_rules_document(
+    loaded: LoadedArtifactBytes,
+    *,
+    project_root: Path | None = None,
+    domain_ids: Sequence[str] | None = None,
+    requirement_types: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Return a validated, on-demand projection of ``contracts/domain-rules.json`` by domain/type."""
+    schema = load_contract_schema(project_root, "domain-rules")
+    schema_violations = validate_schema(loaded.doc, schema)
+    if schema_violations:
+        return {
+            "valid": False,
+            "artifact": "domain-rules-catalog",
+            "path": loaded.rel_path,
+            "violations": schema_violations,
+        }
+
+    doc = loaded.doc
+    all_domains: list[dict[str, Any]] = list(doc.get("domains") or [])
+    by_dom_id = {d["domain_id"]: d for d in all_domains if isinstance(d, dict) and "domain_id" in d}
+    all_req_types: dict[str, Any] = dict(doc.get("requirement_types") or {})
+    missing: list[dict[str, str]] = []
+
+    if domain_ids is not None:
+        selected_domains: list[dict[str, Any]] = []
+        seen_d: set[str] = set()
+        for did in domain_ids:
+            if did in seen_d:
+                continue
+            seen_d.add(did)
+            if did.startswith("DOM-CUSTOM-"):
+                continue
+            if did not in by_dom_id:
+                missing.append(
+                    _violation("DOMAIN_NOT_FOUND", f"$.domains.{did}", f"Unknown domain_id {did!r} in domain-rules catalog.")
+                )
+            else:
+                selected_domains.append(copy.deepcopy(by_dom_id[did]))
+    else:
+        selected_domains = copy.deepcopy(all_domains)
+
+    if requirement_types is not None:
+        selected_req_types: dict[str, Any] = {}
+        seen_rt: set[str] = set()
+        for rt in requirement_types:
+            if rt in seen_rt:
+                continue
+            seen_rt.add(rt)
+            if rt not in all_req_types:
+                missing.append(
+                    _violation("REQUIREMENT_TYPE_NOT_FOUND", f"$.requirement_types.{rt}", f"Unknown requirement_type {rt!r}.")
+                )
+            else:
+                selected_req_types[rt] = copy.deepcopy(all_req_types[rt])
+    else:
+        selected_req_types = copy.deepcopy(all_req_types)
+
+    if missing:
+        return {
+            "valid": False,
+            "artifact": "domain-rules-catalog",
+            "path": loaded.rel_path,
+            "violations": missing,
+        }
+
+    active_dom_ids = {d["domain_id"] for d in selected_domains}
+    all_xdom = list(doc.get("cross_domain_rules") or [])
+    if domain_ids is not None:
+        selected_xdom = [
+            copy.deepcopy(xr)
+            for xr in all_xdom
+            if set(xr.get("domain_ids") or ()).issubset(active_dom_ids)
+        ]
+    else:
+        selected_xdom = copy.deepcopy(all_xdom)
+
+    payload: dict[str, Any] = {
+        "valid": True,
+        "artifact": "domain-rules-catalog",
+        "schema_version": doc["schema_version"],
+        "rules_version": doc["rules_version"],
+        "path": loaded.rel_path,
+        "digest": loaded.digest,
+        "clarification_budget": copy.deepcopy(doc["clarification_budget"]),
+        "custom_domain_policy": copy.deepcopy(doc["custom_domain_policy"]),
+        "requirement_types": selected_req_types,
+        "domains": selected_domains,
+        "cross_domain_rules": selected_xdom,
+        "violations": [],
+    }
+    projected_bytes = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    payload["metrics"] = {
+        "total_domains": len(all_domains),
+        "returned_domains": len(selected_domains),
+        "returned_cross_domain_rules": len(selected_xdom),
+        "disk_bytes_read": len(loaded.raw),
+        "projected_bytes": projected_bytes,
+    }
+    return payload
+
+
 def project_contract_document(
     loaded: LoadedArtifactBytes,
     *,
@@ -882,6 +1056,8 @@ def project_contract_document(
     sc_ids: Sequence[str] | None = None,
     obligation_ids: Sequence[str] | None = None,
     anchors: Sequence[str] | None = None,
+    scope_ids: Sequence[str] | None = None,
+    domain_ids: Sequence[str] | None = None,
     include_summary: bool = True,
 ) -> dict[str, Any]:
     """Return a validated, scoped by-ID projection of ``contract.json`` v2.0 from a single read."""
@@ -896,7 +1072,9 @@ def project_contract_document(
         }
 
     doc = loaded.doc
-    any_filter = any(x is not None for x in (story_ids, req_ids, sc_ids, obligation_ids, anchors))
+    any_filter = any(
+        x is not None for x in (story_ids, req_ids, sc_ids, obligation_ids, anchors, scope_ids, domain_ids)
+    )
     missing: list[dict[str, str]] = []
 
     def _select_by_id(items: list[dict[str, Any]], key: str, wanted: Sequence[str] | None, section: str) -> list[dict[str, Any]]:
@@ -919,6 +1097,17 @@ def project_contract_document(
     reqs = _select_by_id(list(doc.get("requirements") or []), "req_id", req_ids, "requirements")
     scs = _select_by_id(list(doc.get("success_criteria") or []), "sc_id", sc_ids, "success_criteria")
     obligations = _select_by_id(list(doc.get("delivery_obligations") or []), "obligation_id", obligation_ids, "delivery_obligations")
+    scopes = _select_by_id(list(doc.get("scope_items") or []), "scope_id", scope_ids, "scope_items")
+    dom_assessments = _select_by_id(list(doc.get("domain_assessments") or []), "domain_id", domain_ids, "domain_assessments")
+    if domain_ids is not None:
+        wanted_doms = set(domain_ids)
+        cross_conds = [
+            copy.deepcopy(c)
+            for c in (doc.get("cross_domain_conditions") or [])
+            if isinstance(c, dict) and (set(c.get("domain_ids") or ()) & wanted_doms)
+        ]
+    else:
+        cross_conds = [] if any_filter else copy.deepcopy(list(doc.get("cross_domain_conditions") or []))
 
     proto = copy.deepcopy(doc.get("prototype") or {})
     if anchors is not None:
@@ -968,10 +1157,18 @@ def project_contract_document(
         "derived_id_counts": {k: len(v) for k, v in derived.items()},
         "violations": [],
     }
+    if "domain_rules_version" in doc:
+        payload["domain_rules_version"] = doc["domain_rules_version"]
+    if scope_ids is not None or ("scope_items" in doc and not any_filter):
+        payload["scope_items"] = scopes
+    if domain_ids is not None or ("domain_assessments" in doc and not any_filter):
+        payload["domain_assessments"] = dom_assessments
+    if domain_ids is not None or ("cross_domain_conditions" in doc and not any_filter):
+        payload["cross_domain_conditions"] = cross_conds
     if include_summary:
         payload["summary"] = copy.deepcopy(doc.get("summary"))
     if not any_filter:
-        for opt in ("domain_specific", "entities", "edge_cases", "assumptions", "clarifications"):
+        for opt in ("domain_specific", "entities", "edge_cases", "assumptions", "clarifications", "open_decisions"):
             if opt in doc:
                 payload[opt] = copy.deepcopy(doc[opt])
 
@@ -2503,6 +2700,18 @@ def prepare_controlled_update(
 
     if artifact_kind not in SCHEMA_FILES:
         return {"valid": False, "violations": [_violation("INVALID_ARTIFACT_KIND", "artifact_kind", f"Unknown artifact_kind {artifact_kind!r}.")]}
+    if artifact_kind not in WRITABLE_ARTIFACT_KINDS:
+        return {
+            "valid": False,
+            "path": str(rel_path),
+            "violations": [
+                _violation(
+                    "OWNERSHIP_VIOLATION",
+                    str(rel_path),
+                    f"Artifact kind {artifact_kind!r} is read-only Core policy and cannot be modified.",
+                )
+            ],
+        }
 
     try:
         norm = validate_rel_path(rel_path)
@@ -3046,7 +3255,7 @@ def standalone_read_artifact(
     project_root: Path,
     *,
     artifact_kind: str,
-    rel_path: str,
+    rel_path: str = "",
     ids: Sequence[str] | None = None,
     include_dependencies: bool = True,
     authorized_refs: Sequence[str] | None = None,
@@ -3058,20 +3267,41 @@ def standalone_read_artifact(
     sc_ids: Sequence[str] | None = None,
     obligation_ids: Sequence[str] | None = None,
     anchors: Sequence[str] | None = None,
+    scope_ids: Sequence[str] | None = None,
+    domain_ids: Sequence[str] | None = None,
+    requirement_types: Sequence[str] | None = None,
     include_summary: bool = True,
 ) -> dict[str, Any]:
     """Read and project an artifact by ID in standalone script mode (single file read)."""
     if artifact_kind not in SCHEMA_FILES:
         return {"valid": False, "violations": [_violation("INVALID_ARTIFACT_KIND", "artifact_kind", f"Unknown artifact_kind {artifact_kind!r}.")]}
     try:
-        norm = validate_rel_path(rel_path)
-        file_path = checked_regular_file(project_root, norm)
-        raw = file_path.read_bytes()
-        expected_art = {"tasks": "tasks", "uat": "uat-expectation", "contract": "requirement-contract"}[artifact_kind]
+        effective_rel = rel_path or (".sdd/contracts/domain-rules.json" if artifact_kind == "domain-rules" else rel_path)
+        norm = validate_rel_path(effective_rel)
+        expected_art = {
+            "tasks": "tasks",
+            "uat": "uat-expectation",
+            "contract": "requirement-contract",
+            "domain-rules": "domain-rules-catalog",
+        }[artifact_kind]
+        if artifact_kind == "domain-rules" and not (project_root / norm).exists():
+            repo_contracts = Path(__file__).resolve().parents[2] / "contracts"
+            file_path = checked_regular_file(repo_contracts, "domain-rules.json")
+            raw = file_path.read_bytes()
+        else:
+            file_path = checked_regular_file(project_root, norm)
+            raw = file_path.read_bytes()
         loaded = load_artifact_from_bytes(norm, raw, expected_artifact=expected_art)
     except (OSError, DataContractError) as exc:
         return {"valid": False, "path": str(rel_path), "violations": [_violation("ARTIFACT_READ_ERROR", str(rel_path), str(exc))]}
 
+    if artifact_kind == "domain-rules":
+        return project_domain_rules_document(
+            loaded,
+            project_root=project_root,
+            domain_ids=domain_ids,
+            requirement_types=requirement_types,
+        )
     if artifact_kind == "tasks":
         return project_tasks_document(
             loaded,
@@ -3097,6 +3327,8 @@ def standalone_read_artifact(
         sc_ids=sc_ids,
         obligation_ids=obligation_ids,
         anchors=anchors,
+        scope_ids=scope_ids,
+        domain_ids=domain_ids,
         include_summary=include_summary,
     )
 

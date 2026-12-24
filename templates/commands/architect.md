@@ -16,7 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty). Treat pas
 Owned exclusively by Role `sdd-architect`. Every invocation executes in one explicit mode (`PROPOSE` or `APPLY`; defaults to `PROPOSE` when omitted):
 
 - **`PROPOSE` (strictly read-only)**:
-  - Evaluates cross-system boundaries (`SYS-*`/`SUB-*`/`CMP-*`), data ownership, cross-system dependencies, public interface compatibility, architectural invariants, delivery-phase implications, and candidate product/system designs before requirement freeze.
+  - Consumes the latest confirmed requirements, clarified scope/exclusions, and matched domain constraints from `.sdd/contracts/domain-rules.json` (on demand; never `.sdd/memory/domain.md`). Evaluates cross-system boundaries (`SYS-*`/`SUB-*`/`CMP-*`), data ownership, cross-system dependencies, public interface compatibility, architectural invariants, delivery-phase implications, migration/rollback boundaries, and candidate product/system designs before requirement freeze.
   - **Zero file writes.** Candidate designs carry **zero governance authority** and never alter `AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`, specs, tasks, or code.
 - **`APPLY` (post-approval synchronization only)**:
   - Synchronizes only the ratified scope in the repository's authoritative upper-tier architecture/governance assets (`AGENTS.md` governance sections, `user-case.md`, `blueprint.md`, and linked project-equivalent models).

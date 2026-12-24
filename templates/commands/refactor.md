@@ -52,7 +52,11 @@ report the exact error if template resolution fails. Read
 ### 2. Audit Scope, Type, and Targets (Pre-Change Mode)
 
 Inspect the target modules, call chains, data boundaries, existing automated
-tests, and **0/1/N** applicable approved contracts:
+tests, the latest clarified requirement context and human clarification decisions
+from `$ARGUMENTS` (loading matched rules from `.sdd/contracts/domain-rules.json`
+on demand when domain boundaries apply; never `.sdd/memory/domain.md`), and **0/1/N**
+applicable approved contracts. Never record unapproved new behavior changes inside
+`BEHAVIOR_BASELINE` (new behavior requires its own specification contract):
 
 - Require explicit human-specified **included** and **excluded** project-relative
   source paths/directories.

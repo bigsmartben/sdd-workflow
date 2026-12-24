@@ -23,9 +23,9 @@ Skills including `sdd-tasks` are no longer distributed):
 
 | Command (`speckit.*`) | Owning Role | Controlled Modes | Core Responsibility |
 | --- | --- | --- | --- |
-| `speckit.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only intent/obligation classification; unified spec, prototype, UAT, and author self-check authoring |
+| `speckit.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification (loading `.sdd/contracts/domain-rules.json` on demand); unified spec, prototype, UAT, author self-check, and post-Clarify artifact sync |
 | `speckit.align` | `sdd-analyst` | `ALIGN` | Explicit-only domain terminology alignment and `.sdd/memory/domain.md` DSL maintenance |
-| `speckit.clarify` | `sdd-analyst` | `CLARIFY` | Cross-domain ambiguity resolution into editable draft specs |
+| `speckit.clarify` | `sdd-analyst` | `CLARIFY` | Read-only Stage 01 targeted clarification (no Feature required) and Clarify-authorized `contract.json` updates under the unified question budget (Engine schedules `speckit.specify(AUTHOR)` for dependent artifact sync) |
 | `speckit.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE`, `ARCHIVE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions |
 | `speckit.bug` | `sdd-analyst` | `TRIAGE` | Append `F-###` findings, reproduction evidence, root/escape causes, and fix packages |
 | `speckit.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
@@ -307,8 +307,12 @@ Owned by context-isolated `sdd-qa`. Performs a **strictly read-only** (zero file
 writes) consistency and quality analysis in two modes:
 
 - **`SPEC_REVIEW`**: pre-freeze review across `contract.json`, applicable
-  `prototype.html`, `uat.json`, and package specs (`tasks.json` is **not**
-  required).
+  `prototype.html`, `uat.json`, and specialist work packages (`tasks.json` is
+  **not** required). Independently identifies applicable vertical domains and
+  cross-domain rules from `.sdd/contracts/domain-rules.json` (never passively
+  adopting Author's self-declared denominator), flags omitted domains or
+  unjustified exemptions, and emits a digest- and `rules_version`-bound
+  `qa_coverage_report` checked deterministically by Engine `validate_qa_coverage`.
 - **`TASK_REVIEW`**: post-planning audit of obligation traceability, task
   dependencies, gaps, and verification layers across `tasks.json` and frozen
   contracts.

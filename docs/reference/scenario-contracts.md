@@ -70,7 +70,7 @@ required) ∩ request scope (plus non-empty Engine assignment for
 
 1. **Expectation** (`specs/<feature>/uat.json`): `UAT-###`, role, preconditions,
    actions, expected results, pass criteria, `requirement_refs`, and exact
-   `prototype_refs` (`["N/A"]` when UI is `NOT_APPLICABLE`). Written solely by
+   `prototype_refs` (`[]` when UI is `NOT_APPLICABLE`). Written solely by
    Specify.
 2. **Methods & fixtures**: stored in `test_assets` referencing `(contract_id,
    revision, UAT-###)`.
@@ -425,6 +425,53 @@ blocks progress. The legacy `--refactor-in-progress` option requires the
 existing task plan and has no effect on source digest validation. Prepare a
 new revision for review if the scope or targets change.
 
+## 7. Versioned Domain Rules Catalog and Independent QA Coverage (Issue #91)
+
+Core ships a strictly declarative, read-only rule catalog at
+`.sdd/contracts/domain-rules.json` validated against
+`.sdd/contracts/domain-rules.schema.json` (Draft 2020-12, explicitly forbidding
+executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
+
+- **Three classification dimensions**: Entry (primary route), **7 Requirement
+  Types** (`FEATURE`, `PROTOTYPE`, `ARCHITECTURE/GOVERNANCE`, `BUGFIX`,
+  `REFACTOR`, `RESEARCH`, `DEMO`), and **12 built-in Vertical Domains**
+  (`DOM-WEB-UI`, `DOM-BACKEND-API`, `DOM-DATA-STORAGE`, `DOM-WORKFLOW-STATE`,
+  `DOM-AUTH-PRIVACY`, `DOM-PERF-CAPACITY`, `DOM-EXTERNAL-INT`, `DOM-CLI-SDK`,
+  `DOM-AI-ALGO`, `DOM-MOBILE-OFFLINE`, `DOM-INFRA-OPS`, `DOM-PAYMENT`), plus
+  cross-domain rules (`XDOM-001`..`XDOM-010`), a `DOM-CUSTOM-*` fallback for
+  uncataloged domains, and the unified `clarification_budget` (max 5 questions
+  per round across bounded rounds, no silent default-pass on budget exhaustion).
+- **On-demand read projection**: Roles query only matched domains or requirement
+  types via `sdd core read --kind domain-rules --domain-id <DOM-...>` or
+  `contract_check.py read-artifact --kind domain-rules` without touching
+  `.sdd/memory/domain.md` (which remains strictly isolated to explicit
+  `speckit.align`). Write attempts to `domain-rules` fail with
+  `OWNERSHIP_VIOLATION`.
+- **Additive v2.0 contract extensions**: `requirement-contract.schema.json` adds
+  optional `summary.version_basis`, `domain_rules_version`, `scope_items[]`
+  (`SCOPE-###`), `domain_assessments[]`, `cross_domain_conditions[]`,
+  `open_decisions[]` (`OPEN-###`), and obligation dependency/type links
+  (`depends_on`, `scope_refs`, `domain_ids`, `external_artifact_refs`).
+  `speckit.clarify` remains limited to Clarify-authorized `contract.json` fields
+  (using `session_date` and `sync_status: "PENDING_SPECIFY_SYNC"`), while the
+  Engine schedules `speckit.specify(AUTHOR)` whenever dependent artifacts
+  (`prototype.html`, `uat.json`, `delivery_obligations`, `content_digests`)
+  require synchronization.
+- **Deterministic pre-gate QA coverage (`validate_qa_coverage` / `check-qa-coverage`)**:
+  enforces Layer 1/2 non-override, checklist `DESIGN`/`RECORD_REVIEW` non-BLOCKED
+  status, non-empty QA evidence, live `target_digest`/`target_revision`/
+  `rules_version`/`confirmed_gate_id` freshness, independent QA domain union
+  (flagging `OMITTED_DOMAIN_DETECTED` if Analyst omitted an entire domain),
+  verified exemptions only (`qa_approved_exemption: true` + concrete rationale),
+  specialist package essentials (`research`, `refactor` including `COMPOSITE`,
+  `bug` separating `SPEC_CONFORMING`), and independent 100% required coverage
+  across every dimension (`confirmed_scope`, `delivery_obligations`, each
+  applicable `DOM-*`, `cross_domain`, `acceptance_mapping`) with zero
+  global-average masking. Legacy contracts lacking domain coverage evidence
+  remain readable and valid under their original version (`validate-contract`),
+  while strict coverage checks return `UNVERIFIED_LEGACY`
+  (`MISSING_DOMAIN_COVERAGE_EVIDENCE`) and never mark them passed.
+
 ## Deterministic Validation CLI
 
 Run `.sdd/scripts/python/contract_check.py` (read-only; exit `0` when valid,
@@ -457,6 +504,12 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contrac
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   check-state --state state.json --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  read-artifact --kind domain-rules --domain-id DOM-PAYMENT --domain-id DOM-EXTERNAL-INT --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  check-qa-coverage --contract specs/001/v1/contract.json --qa-report qa-report.json --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   check-traceability --bundle bundle.json --json

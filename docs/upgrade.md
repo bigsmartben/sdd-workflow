@@ -18,6 +18,31 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Multi-domain matching, targeted clarification, and independent QA coverage (Issue #91)
+
+Issue #91 adds the declarative, read-only `.sdd/contracts/domain-rules.json`
+catalog (`contracts/domain-rules.schema.json`), additive optional fields on
+`requirement-contract.schema.json` v2.0, full-branch clarification context
+propagation, Engine-scheduled `Clarify -> Specify(AUTHOR)` synchronization, and
+the deterministic `validate_qa_coverage` pre-gate check across Stages 01–04 and
+specialist packages (`research`, `refactor`, `bug`, `upstream` re-entry):
+
+- **Backward compatibility for existing frozen contracts**: already-frozen
+  `contract.json` revisions without `domain_rules_version` or `domain_assessments`
+  continue to be read and validated under their original version (`validate-contract`)
+  with zero forced migration. New revisions opt into the new domain rules explicitly
+  by declaring `domain_rules_version` and `domain_assessments`.
+- **Legacy coverage honesty**: older artifacts lacking domain coverage evidence
+  are NEVER marked `VERIFIED` / passed under the new domain coverage checks —
+  `validate_qa_coverage` marks them `UNVERIFIED_LEGACY`, and strict CLI checks
+  (`contract_check.py check-qa-coverage`) fail closed with
+  `MISSING_DOMAIN_COVERAGE_EVIDENCE` until an explicit revision adds fresh,
+  independent QA coverage.
+- **No dynamic executable rules**: `.sdd/contracts/domain-rules.json` is pure
+  read-only data installed with Core contracts (rejecting writes with
+  `OWNERSHIP_VIOLATION` and rejecting executable schema keys). `.sdd/memory/domain.md`
+  remains strictly isolated to explicit `speckit.align`.
+
 ## Structured internal data contracts (`data_contract_version: 2`, Issue #88)
 
 This release migrates SDD's three high-frequency internal data contracts from

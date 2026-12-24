@@ -60,7 +60,7 @@ def read_artifact(
     project_root: Path,
     *,
     artifact_kind: str,
-    rel_path: str,
+    rel_path: str = "",
     ids: Sequence[str] | None = None,
     include_dependencies: bool = True,
     authorized_refs: Sequence[str] | None = None,
@@ -72,6 +72,9 @@ def read_artifact(
     sc_ids: Sequence[str] | None = None,
     obligation_ids: Sequence[str] | None = None,
     anchors: Sequence[str] | None = None,
+    scope_ids: Sequence[str] | None = None,
+    domain_ids: Sequence[str] | None = None,
+    requirement_types: Sequence[str] | None = None,
     include_summary: bool = True,
 ) -> dict[str, Any]:
     """Read and project a structured JSON artifact by ID through Core's FileHelper."""
@@ -92,22 +95,40 @@ def read_artifact(
         "tasks": "tasks",
         "uat": "uat-expectation",
         "contract": "requirement-contract",
+        "domain-rules": "domain-rules-catalog",
     }[artifact_kind]
+    effective_rel = rel_path or (".sdd/contracts/domain-rules.json" if artifact_kind == "domain-rules" else rel_path)
     try:
-        norm = dc.validate_rel_path(rel_path)
+        norm = dc.validate_rel_path(effective_rel)
         with FileHelper(project_root) as files:
             root = files.canonical_root
-            raw = files.read_bytes(norm)
+            try:
+                raw = files.read_bytes(norm)
+            except FileNotFoundError:
+                if artifact_kind != "domain-rules":
+                    raise
+                contracts_dir = locate_core_assets().contracts
+                if contracts_dir is None:
+                    raise
+                with FileHelper(contracts_dir) as pkg_files:
+                    raw = pkg_files.read_bytes("domain-rules.json")
         loaded = dc.load_artifact_from_bytes(norm, raw, expected_artifact=expected_art)
     except (FileHelperError, OSError, ValueError) as exc:
         return {
             "valid": False,
-            "path": str(rel_path),
+            "path": str(effective_rel),
             "violations": [
-                {"code": "ARTIFACT_READ_ERROR", "path": str(rel_path), "message": str(exc)}
+                {"code": "ARTIFACT_READ_ERROR", "path": str(effective_rel), "message": str(exc)}
             ],
         }
 
+    if artifact_kind == "domain-rules":
+        return dc.project_domain_rules_document(
+            loaded,
+            project_root=root,
+            domain_ids=domain_ids,
+            requirement_types=requirement_types,
+        )
     if artifact_kind == "tasks":
         return dc.project_tasks_document(
             loaded,
@@ -133,6 +154,8 @@ def read_artifact(
         sc_ids=sc_ids,
         obligation_ids=obligation_ids,
         anchors=anchors,
+        scope_ids=scope_ids,
+        domain_ids=domain_ids,
         include_summary=include_summary,
     )
 

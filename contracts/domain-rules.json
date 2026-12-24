@@ -1,0 +1,1017 @@
+{
+  "schema_version": "1.0",
+  "artifact": "domain-rules-catalog",
+  "rules_version": "1.0.0",
+  "title": "SDD Multi-Domain Feature Matching, Targeted Clarification & Independent QA Coverage Rules",
+  "description": "Declarative pure-data rules catalog covering the 7 requirement types, first 12 vertical domains, and cross-domain interaction rules. Loaded on demand by domain_id or requirement_type via read-artifact / sdd core read. Never loads .sdd/memory/domain.md.",
+  "clarification_budget": {
+    "max_questions_per_round": 5,
+    "max_clarification_rounds": 4,
+    "forbid_default_pass_on_exhaustion": true,
+    "priority_order": [
+      "scope_and_exclusions",
+      "permissions_and_privacy",
+      "funds_and_data_loss",
+      "external_compatibility",
+      "acceptance_thresholds_and_edge_cases"
+    ],
+    "deferrable_required_fields": [
+      "reason",
+      "impact",
+      "revisit_condition"
+    ]
+  },
+  "custom_domain_policy": {
+    "id_prefix": "DOM-CUSTOM-",
+    "forbid_silent_drop": true,
+    "generic_required_checks": [
+      "Explicit scope boundary, actors, inputs, outputs, and observable acceptance criteria",
+      "Failure, boundary, and recovery rules with verifiable test/UAT paths",
+      "Cross-domain interactions and conflicts resolved without silent overwrite",
+      "Supplemental domain-specific checks authored and independently audited by QA"
+    ]
+  },
+  "requirement_types": {
+    "FEATURE": {
+      "type_id": "FEATURE",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "Target roles, goals, business rules, exception paths, and explicit scope exclusions"
+      ],
+      "allowed_obligation_kinds": ["FEATURE"],
+      "zero_engineering_allowed": false,
+      "requires_uat": "REQUIRED",
+      "requires_prototype": "CONDITIONAL",
+      "deliverable_expectations": [
+        "Verifiable FR-### and SC-###",
+        "Applicable user stories (or caller/operator scenarios for internal changes)",
+        "Expectation-only uat.json covering every user-visible story and observable requirement"
+      ],
+      "minimum_qa_checks": [
+        "Every FR has verifiable conditions and applicable verification layer",
+        "Feature declares uat.applicability=REQUIRED with valid uat.json",
+        "Every user-visible story is covered by at least one UAT scenario"
+      ]
+    },
+    "PROTOTYPE": {
+      "type_id": "PROTOTYPE",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "New or changed visible interactions, existing UI design baseline, and UX state boundaries"
+      ],
+      "allowed_obligation_kinds": ["SPEC", "FEATURE", "DEMO"],
+      "zero_engineering_allowed": true,
+      "requires_uat": "CONDITIONAL",
+      "requires_prototype": "REQUIRED",
+      "deliverable_expectations": [
+        "Standalone experienceable prototype.html with applicable states and stable data-spec-ref anchors",
+        "Traceable mapping from anchors to UI requirements and applicable UAT scenarios",
+        "Pure design scope sets requires_engineering=false without auto-generating engineering tasks"
+      ],
+      "minimum_qa_checks": [
+        "prototype.applicability MUST be REQUIRED (NOT_APPLICABLE conflicts with PROTOTYPE)",
+        "Every declared anchor resolves in prototype.html and traces to requirements",
+        "Applicable normal, empty, loading, error, and disabled states are represented"
+      ]
+    },
+    "ARCHITECTURE/GOVERNANCE": {
+      "type_id": "ARCHITECTURE/GOVERNANCE",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "System boundaries, data ownership, compatibility guarantees, and upper-tier governance constraints"
+      ],
+      "allowed_obligation_kinds": ["GOVERNANCE", "SPEC"],
+      "zero_engineering_allowed": true,
+      "requires_uat": "NOT_REQUIRED",
+      "requires_prototype": "NOT_REQUIRED",
+      "deliverable_expectations": [
+        "Candidate options, trade-offs, affected asset inventory, constraint placements, and governance decision scope",
+        "Read-only PROPOSE proposals carry zero governance authority until human GOVERNANCE_DECISION"
+      ],
+      "minimum_qa_checks": [
+        "Impact inventory and trade-offs are explicit without self-approving governance",
+        "No fabricated Feature contract when pure governance/architecture scope"
+      ]
+    },
+    "BUGFIX": {
+      "type_id": "BUGFIX",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "Known approved expectation, tested product version, observed deviation, and reproducibility"
+      ],
+      "allowed_obligation_kinds": ["BUGFIX", "SPEC"],
+      "zero_engineering_allowed": false,
+      "requires_uat": "CONDITIONAL",
+      "requires_prototype": "CONDITIONAL",
+      "deliverable_expectations": [
+        "Stable F-### finding ID, reproduction evidence, root cause, escape cause, minimal fix boundary, and before/after regression criteria",
+        "New expectations or behavior changes split out as separate CHANGE_REQUEST / SPECIFY work"
+      ],
+      "minimum_qa_checks": [
+        "F-### ID, reproduction evidence, root/escape cause, fix boundary, and before/after regression criteria present",
+        "SPEC_CONFORMING / new behavior expectations are NOT mixed into FIX_AUTHORIZATION scope"
+      ],
+      "work_package_requirements": [
+        "findings",
+        "product_version",
+        "reproduction_evidence",
+        "root_cause",
+        "escape_cause",
+        "fix_boundary",
+        "regression_criteria"
+      ]
+    },
+    "REFACTOR": {
+      "type_id": "REFACTOR",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "Refactor type (responsibility, data flow, algorithm, infrastructure, or composite) and behaviors that MUST remain invariant"
+      ],
+      "allowed_obligation_kinds": ["REFACTOR", "SPEC"],
+      "zero_engineering_allowed": false,
+      "requires_uat": "CONDITIONAL",
+      "requires_prototype": "CONDITIONAL",
+      "deliverable_expectations": [
+        "Dual pre-change baselines (BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK), quantified thresholds, and migration constraints",
+        "Composite refactors declare and verify target criteria for every combined refactor type"
+      ],
+      "minimum_qa_checks": [
+        "Both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK declared and bound to same REF-### and baseline version",
+        "New behavior changes are NOT written into original behavior invariance baseline",
+        "Composite refactor covers targets for each declared component type"
+      ],
+      "work_package_requirements": [
+        "refactor_id",
+        "revision",
+        "refactor_type",
+        "baseline_product_version",
+        "baseline_records",
+        "included",
+        "excluded",
+        "targets"
+      ]
+    },
+    "RESEARCH": {
+      "type_id": "RESEARCH",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "Feasibility question, whether read-only investigation suffices, and when empirical experiment is required"
+      ],
+      "allowed_obligation_kinds": ["RESEARCH", "SPEC"],
+      "zero_engineering_allowed": true,
+      "requires_uat": "NOT_REQUIRED",
+      "requires_prototype": "NOT_REQUIRED",
+      "deliverable_expectations": [
+        "Dated primary sources and conclusion boundaries",
+        "When experimental: hypothesis, variables, controls, safe samples, measurement method, budget, stop conditions, and judgment criteria"
+      ],
+      "minimum_qa_checks": [
+        "Sources and conclusion boundaries are explicit; pending feasibility is never assumed succeeded",
+        "Experimental research declares hypothesis, variables, controls, safe samples, measurement, budget, stop, and pass/falsify criteria"
+      ],
+      "work_package_requirements": [
+        "hypothesis",
+        "variables",
+        "controls",
+        "safe_samples",
+        "measurement_method",
+        "budget",
+        "stop_conditions",
+        "judgment_criteria"
+      ]
+    },
+    "DEMO": {
+      "type_id": "DEMO",
+      "version": "1.0.0",
+      "clarification_focus": [
+        "Runnable interactive experience goal and clear boundary versus static HTML prototypes or prose research reports"
+      ],
+      "allowed_obligation_kinds": ["DEMO"],
+      "zero_engineering_allowed": false,
+      "requires_uat": "CONDITIONAL",
+      "requires_prototype": "CONDITIONAL",
+      "deliverable_expectations": [
+        "Independent DEMO obligation with runnable entrypoint, core experience path, safe samples, real vs mock boundaries, known limits, and pass conditions",
+        "Exploratory demos run isolated under tests/explore/; product demos follow Specify contract"
+      ],
+      "minimum_qa_checks": [
+        "Runnable entrypoint, core path, safe samples, mock boundaries, known limits, and pass criteria declared",
+        "Research report or static prototype alone never satisfies a DEMO obligation"
+      ],
+      "work_package_requirements": [
+        "experience_goal",
+        "runnable_entry",
+        "core_path",
+        "safe_samples",
+        "mock_boundaries",
+        "known_limits",
+        "pass_conditions"
+      ]
+    }
+  },
+  "domains": [
+    {
+      "domain_id": "DOM-WEB-UI",
+      "version": "1.0.0",
+      "name": "Web / UI",
+      "name_zh": "Web / UI",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "visible page, screen, dialog, form, table, filter, control, or interactive user feedback",
+        "added or modified layout, visual state, navigation, or browser interaction"
+      ],
+      "exclusion_rules": [
+        "Pure backend/CLI/library change with zero visible UI or interaction change",
+        "Explicitly excluded visual dashboard or text stating UI remains unchanged"
+      ],
+      "reusable_fact_sources": [
+        "Existing target screens, shared UI components, design tokens, and supplied design references",
+        "Approved prior vN prototype.html and contract.json"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "UI-Q1",
+          "gap_condition": "Form/action failure recovery or preserved user input behavior is unspecified",
+          "question_example": "When submission fails, which entered fields and filter selections should remain preserved?",
+          "impact": "Changes UI error state contract, prototype behavior, and acceptance tests",
+          "priority": "HIGH"
+        },
+        {
+          "trigger_id": "UI-Q2",
+          "gap_condition": "Cross-page selection, empty/loading/disabled states, or responsive visibility is ambiguous",
+          "question_example": "Does the action apply to the current page only or all items matching active filters across pages?",
+          "impact": "Changes user-observable scope and UAT expectations",
+          "priority": "HIGH"
+        }
+      ],
+      "required_deliverables": [
+        "Role-based user journeys and observable UI states (normal, empty, loading, error, disabled)",
+        "Accessibility notes, stable prototype.html data-spec-ref anchors, and UI UAT scenarios"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-WEB-UI-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Role journeys and primary UI interaction contract",
+          "applicability_condition": "Scope introduces or modifies visible user screens or controls",
+          "exclusion_condition": "Scope has zero visible UI or interaction changes",
+          "deliverable_targets": ["stories", "requirements", "prototype.anchors", "uat.scenarios"],
+          "qa_positive_checks": ["Every changed screen/control traces to role journeys, anchors, and UAT"],
+          "qa_negative_checks": ["UI change without prototype anchors or user-visible story without UAT"]
+        },
+        {
+          "rule_id": "DOM-WEB-UI-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Applicable UI states and failure recovery",
+          "applicability_condition": "Interactive UI performs data fetch, validation, submission, or state feedback",
+          "exclusion_condition": "Static non-interactive display without loading/error/input states",
+          "deliverable_targets": ["requirements", "edge_cases", "prototype.anchors", "uat.scenarios"],
+          "qa_positive_checks": ["Normal, empty, loading, error, and disabled states defined with failure recovery"],
+          "qa_negative_checks": ["Submission failure loses user input or lacks clear error recovery feedback"]
+        },
+        {
+          "rule_id": "DOM-WEB-UI-003",
+          "version": "1.0.0",
+          "severity": "CONDITIONAL",
+          "title": "Accessibility and keyboard/focus usability",
+          "applicability_condition": "Interactive web UI controls or dialogs are introduced or changed",
+          "exclusion_condition": "Non-UI scope or explicitly exempted internal prototype with recorded basis",
+          "deliverable_targets": ["requirements", "prototype.anchors", "uat.scenarios"],
+          "qa_positive_checks": ["Keyboard reachability, accessible labels, and status feedback defined"],
+          "qa_negative_checks": ["Controls unusable without pointer or inaccessible error announcements"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-BACKEND-API",
+      "version": "1.0.0",
+      "name": "Backend / API",
+      "name_zh": "后端 / API",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "HTTP/RPC/service endpoint, request/response payload, error codes, or public backend interface",
+        "External or internal callers consuming a service contract"
+      ],
+      "exclusion_rules": [
+        "Pure static UI styling or local-only documentation without service interface changes",
+        "Explicitly excluded API endpoint or text stating API remains unchanged"
+      ],
+      "reusable_fact_sources": [
+        "Existing endpoint schemas, OpenAPI/interface definitions, and repository source contracts",
+        "Constitution Delivery Phase and Compatibility Baseline"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "API-Q1",
+          "gap_condition": "Duplicate request or timeout-retry business outcome is unspecified",
+          "question_example": "If a client retries after a timeout, should the second request return the original result idempotently or fail as duplicate?",
+          "impact": "Determines idempotency keys, error contract, and duplicate-side-effect tests",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Input/output schema, error semantics, idempotency rules, and caller version compatibility"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-BACKEND-API-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Request, response, and error contract",
+          "applicability_condition": "Scope defines or modifies a backend endpoint or public service interface",
+          "exclusion_condition": "No backend interface is added or changed",
+          "deliverable_targets": ["requirements", "success_criteria", "uat.scenarios"],
+          "qa_positive_checks": ["Valid inputs, response shapes, and explicit error statuses/codes defined"],
+          "qa_negative_checks": ["Invalid input, missing fields, or auth failure behavior left undefined"]
+        },
+        {
+          "rule_id": "DOM-BACKEND-API-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Idempotency and duplicate submission handling",
+          "applicability_condition": "Endpoint mutates state or triggers external side effects",
+          "exclusion_condition": "Strictly read-only idempotent query with zero state mutation",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Duplicate or retried request produces deterministic idempotent outcome"],
+          "qa_negative_checks": ["Duplicate request after timeout creates duplicate resource or double mutation"]
+        },
+        {
+          "rule_id": "DOM-BACKEND-API-003",
+          "version": "1.0.0",
+          "severity": "CONDITIONAL",
+          "title": "Caller backward compatibility under Delivery Phase",
+          "applicability_condition": "Existing API callers exist under ONLINE_MAINTENANCE delivery phase",
+          "exclusion_condition": "OFFLINE_ITERATION delivery phase or greenfield endpoint with zero existing callers",
+          "deliverable_targets": ["requirements", "constraints", "uat.scenarios"],
+          "qa_positive_checks": ["Legacy caller payload/version behavior preserved or explicitly versioned"],
+          "qa_negative_checks": ["Breaking field removal or status change breaks existing callers silently"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-DATA-STORAGE",
+      "version": "1.0.0",
+      "name": "Data / Storage",
+      "name_zh": "数据 / 存储",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "persistent writes, database/file storage, unique keys, schema migration, export/query consistency, or data retention",
+        "historical data preservation, deduplication, or crash recovery"
+      ],
+      "exclusion_rules": [
+        "Stateless computation with zero persistence, export query, or stored state changes",
+        "Explicitly excluded storage/migration module"
+      ],
+      "reusable_fact_sources": [
+        "Existing data models, storage schemas, repository persistence code, and Constitution Delivery Phase"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "DATA-Q1",
+          "gap_condition": "Historical record conflict, retention window, or schema migration preservation rule is unspecified",
+          "question_example": "When historical records conflict with new rules or concurrent updates, which copy wins and must old records be preserved?",
+          "impact": "Directly governs data loss risk, migration work, and consistency tests",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Entities, uniqueness keys, lifecycle, consistency/recovery guarantees, and phase-appropriate migration/preservation rules"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-DATA-STORAGE-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Entity definitions, uniqueness, and lifecycle",
+          "applicability_condition": "Scope reads, exports, writes, or modifies persisted entities",
+          "exclusion_condition": "Zero persistent entities involved",
+          "deliverable_targets": ["entities", "requirements", "uat.scenarios"],
+          "qa_positive_checks": ["Core entities, key uniqueness, required fields, and lifecycle states defined"],
+          "qa_negative_checks": ["Duplicate key collision or missing/null field behavior unspecified"]
+        },
+        {
+          "rule_id": "DOM-DATA-STORAGE-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Consistency, conflict handling, and recovery",
+          "applicability_condition": "Scope writes, syncs, queries across pages, or exports mutable stored data",
+          "exclusion_condition": "Immutable static read-only fixture lookup",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Atomic/consistent read-write behavior, conflict rules, and failure recovery specified"],
+          "qa_negative_checks": ["Partial write leaves corrupted state or cross-page export misses/duplicates rows"]
+        },
+        {
+          "rule_id": "DOM-DATA-STORAGE-003",
+          "version": "1.0.0",
+          "severity": "CONDITIONAL",
+          "title": "Migration and historical data preservation per Delivery Phase",
+          "applicability_condition": "Persisted schema or semantics change under ONLINE_MAINTENANCE",
+          "exclusion_condition": "OFFLINE_ITERATION phase or no persisted schema/data migration required",
+          "deliverable_targets": ["requirements", "constraints", "uat.scenarios"],
+          "qa_positive_checks": ["Historical data preserved and migration path verifiable without silent data loss"],
+          "qa_negative_checks": ["Upgrade corrupts or silently drops historical records under ONLINE_MAINTENANCE"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-WORKFLOW-STATE",
+      "version": "1.0.0",
+      "name": "Business Workflow / State Machine",
+      "name_zh": "业务流程 / 状态机",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "multi-step approval, revocation, cancellation, refund lifecycle, or multi-role state transitions",
+        "explicit preconditions, terminal states, or compensating actions"
+      ],
+      "exclusion_rules": [
+        "Single-step stateless command or read-only query without multi-state transitions",
+        "Text explicitly excluding workflow state changes"
+      ],
+      "reusable_fact_sources": [
+        "Existing state transition enums/tables in source code and approved workflow contracts"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "WF-Q1",
+          "gap_condition": "Concurrent competing state transitions (e.g., approve vs cancel/revoke) have no winner rule",
+          "question_example": "If approval and cancellation/revocation arrive concurrently, which transition wins and how is the loser handled?",
+          "impact": "Prevents split-brain states and illegal state transitions",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "States, participating roles, transition preconditions, illegal-transition rejection, and compensation"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-WORKFLOW-STATE-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "States, roles, and transition preconditions",
+          "applicability_condition": "Scope defines or modifies a multi-state business lifecycle",
+          "exclusion_condition": "No stateful business workflow exists in scope",
+          "deliverable_targets": ["entities", "requirements", "uat.scenarios"],
+          "qa_positive_checks": ["Every valid state, actor role, and entry precondition is explicitly defined"],
+          "qa_negative_checks": ["Unreachable state or ambiguous role authority on state transition"]
+        },
+        {
+          "rule_id": "DOM-WORKFLOW-STATE-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Illegal transitions, concurrency conflict, and compensation",
+          "applicability_condition": "Multiple actors or asynchronous events can act on the same state object",
+          "exclusion_condition": "Single-actor strictly sequential state without concurrent mutation",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Illegal transitions rejected deterministically; concurrent conflict and compensation defined"],
+          "qa_negative_checks": ["Terminal state mutated again or concurrent approve/revoke corrupts state"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-AUTH-PRIVACY",
+      "version": "1.0.0",
+      "name": "Permissions / Privacy",
+      "name_zh": "权限 / 隐私",
+      "criticality": "CRITICAL",
+      "applicability_signals": [
+        "role-based access control (admin-only, owner-only), tenant isolation, sharing, data export, or sensitive/PII fields",
+        "permission grant/revocation, masking, audit logs, or data retention"
+      ],
+      "exclusion_rules": [
+        "Local single-user public diagnostic tool with zero auth roles, tenant data, or sensitive fields",
+        "Explicitly excluded permission subsystem when scope has zero access-control or sensitive-data exposure"
+      ],
+      "reusable_fact_sources": [
+        "Existing RBAC/ACL policies, tenant scoping middleware, and privacy/audit requirements in Constitution"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "AUTH-Q1",
+          "gap_condition": "Sensitive field visibility, role boundary, or revocation effective timing is unspecified",
+          "question_example": "Which roles may view or export unmasked fields, and when a permission is revoked does it block pending/reconnected requests immediately?",
+          "impact": "Critical security and privacy boundary affecting authorization and UAT acceptance",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Role and tenant data scope, unauthorized denial behavior, sensitive-field masking, revocation effect, and audit/retention rules"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-AUTH-PRIVACY-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Role authorization and tenant/data scope enforcement",
+          "applicability_condition": "Action or data view is restricted by user role, ownership, or tenant",
+          "exclusion_condition": "Unauthenticated public/local-only scope with no role or data isolation",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Allowed roles and exact data scope defined; unauthorized/cross-tenant requests explicitly denied"],
+          "qa_negative_checks": ["Non-admin or cross-tenant caller succeeds in reading/exporting/mutating restricted data"]
+        },
+        {
+          "rule_id": "DOM-AUTH-PRIVACY-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Permission revocation, sensitive-field protection, and auditability",
+          "applicability_condition": "Scope handles sensitive fields, exports, or revocable permissions",
+          "exclusion_condition": "No sensitive data, export, or revocable privilege exists in scope",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Revocation timing, masking/minimization, and required audit logging specified"],
+          "qa_negative_checks": ["Revoked account still executes queued/cached privileged action or leaks unmasked sensitive data"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-PERF-CAPACITY",
+      "version": "1.0.0",
+      "name": "Performance / Capacity",
+      "name_zh": "性能 / 容量",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "high concurrency, large batch/cross-page export volume, latency percentile SLO, throughput, or resource ceiling",
+        "algorithm optimization refactor or load-sensitive search/indexing"
+      ],
+      "exclusion_rules": [
+        "Low-volume single-item operation with no scale, batch size, or latency target",
+        "Explicitly confirmed small bounded dataset where capacity limits are out of scope"
+      ],
+      "reusable_fact_sources": [
+        "Observed repository dataset sizes, existing benchmarks, and Constitution performance constraints"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "PERF-Q1",
+          "gap_condition": "Dataset volume, concurrency load, or pass/fail latency/capacity threshold is unspecified",
+          "question_example": "At what dataset size and concurrency level must this meet target latency, and how should it behave if volume exceeds the limit?",
+          "impact": "Determines measurable SC-### thresholds, pagination/async export design, and load verification",
+          "priority": "HIGH"
+        }
+      ],
+      "required_deliverables": [
+        "Load/volume model, percentile/throughput targets, measurement window, capacity ceilings, and degradation rules"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-PERF-CAPACITY-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Quantified load model, percentile target, and measurement window",
+          "applicability_condition": "Scope has explicit latency, throughput, large-batch, or concurrency requirements",
+          "exclusion_condition": "Confirmed bounded small scale with no performance/capacity obligation",
+          "deliverable_targets": ["success_criteria", "requirements", "uat.scenarios"],
+          "qa_positive_checks": ["Data volume, load profile, percentile metric, and measurement window are measurable"],
+          "qa_negative_checks": ["Vague adjectives like 'fast' or 'high concurrency' without numeric threshold or scale"]
+        },
+        {
+          "rule_id": "DOM-PERF-CAPACITY-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Peak/overload ceiling and deterministic degradation",
+          "applicability_condition": "Input volume or request rate can exceed single-request capacity",
+          "exclusion_condition": "Hard-bounded trivial input size",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Over-limit behavior (paging, async job, throttling, or explicit rejection) specified"],
+          "qa_negative_checks": ["Peak batch size causes OOM/timeout with undefined user outcome"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-EXTERNAL-INT",
+      "version": "1.0.0",
+      "name": "External Integration",
+      "name_zh": "外部集成",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "third-party service/gateway/SDK, webhook/callback, asynchronous queue/message, or external sync",
+        "external network dependency with retry, timeout, or reconciliation boundaries"
+      ],
+      "exclusion_rules": [
+        "Self-contained offline local feature with zero external service, callback, or async integration",
+        "Explicitly excluded third-party integration"
+      ],
+      "reusable_fact_sources": [
+        "Existing integration clients, webhook handlers, and dated external API specifications"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "EXT-Q1",
+          "gap_condition": "Out-of-order, duplicate, or missing external callback/message convergence is unspecified",
+          "question_example": "When external callbacks arrive out of order, repeat, or never arrive, how should the system converge and reconcile state?",
+          "impact": "Prevents duplicate external side effects and permanently stuck pending states",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Protocol boundary, timeout/retry policy, duplicate/out-of-order convergence, reconciliation, and failure paths"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-EXTERNAL-INT-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Protocol boundary, timeouts, retries, and failure isolation",
+          "applicability_condition": "Scope invokes or receives traffic from an external system",
+          "exclusion_condition": "No external dependency or callback in scope",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Protocol contract, timeout/retry limits, and external outage fallback defined"],
+          "qa_negative_checks": ["External timeout or 5xx leaves indefinite hang or unhandled error"]
+        },
+        {
+          "rule_id": "DOM-EXTERNAL-INT-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Duplicate, out-of-order, and missing callback convergence",
+          "applicability_condition": "External system delivers async webhooks, callbacks, or messages",
+          "exclusion_condition": "Synchronous read-only external fetch with no async callbacks or side effects",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Duplicate/out-of-order callbacks converge idempotently; missing callbacks have reconciliation path"],
+          "qa_negative_checks": ["Duplicate callback triggers repeated side effects or older event overwrites newer state"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-CLI-SDK",
+      "version": "1.0.0",
+      "name": "CLI / SDK",
+      "name_zh": "CLI / SDK",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "command-line command, flags/arguments, stdout/stderr JSON/text output, exit codes, or programmatic library/SDK API",
+        "automation scripts or downstream code consumers"
+      ],
+      "exclusion_rules": [
+        "Pure web/mobile UI flow with zero CLI command or programmatic SDK surface",
+        "Explicitly excluded CLI or library package"
+      ],
+      "reusable_fact_sources": [
+        "Existing CLI parser definitions, public SDK signatures, exit-code conventions, and contract tests"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "CLI-Q1",
+          "gap_condition": "Existing script/consumer compatibility on stdout/stderr/exit codes is unspecified",
+          "question_example": "Which existing output formats, flags, or exit codes are depended on by scripts and must remain unchanged?",
+          "impact": "Avoids breaking downstream automation and defines exact CLI acceptance checks",
+          "priority": "HIGH"
+        }
+      ],
+      "required_deliverables": [
+        "Arguments/flags, stdout/stderr contract, error messages, exit codes, and consumer compatibility"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-CLI-SDK-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Arguments, output schema, errors, and exit codes",
+          "applicability_condition": "Scope adds or changes a CLI command or SDK function",
+          "exclusion_condition": "No CLI command or SDK interface in scope",
+          "deliverable_targets": ["requirements", "success_criteria", "uat.scenarios"],
+          "qa_positive_checks": ["Flags/inputs, machine-readable stdout, stderr errors, and exact exit codes specified"],
+          "qa_negative_checks": ["Invalid arguments or failure exit code unspecified, or diagnostics pollute JSON stdout"]
+        },
+        {
+          "rule_id": "DOM-CLI-SDK-002",
+          "version": "1.0.0",
+          "severity": "CONDITIONAL",
+          "title": "Backward compatibility for existing script/SDK consumers",
+          "applicability_condition": "Extending an existing CLI command or published SDK",
+          "exclusion_condition": "Brand-new command/SDK with zero existing consumers or OFFLINE_ITERATION phase",
+          "deliverable_targets": ["requirements", "constraints", "uat.scenarios"],
+          "qa_positive_checks": ["Default mode and existing consumer behavior remain compatible"],
+          "qa_negative_checks": ["Adding --json or new options breaks default text output or existing callers"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-AI-ALGO",
+      "version": "1.0.0",
+      "name": "AI / Algorithm",
+      "name_zh": "AI / 算法",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "model inference, retrieval/ranking/scoring, recommendation, classification, or non-deterministic output",
+        "search relevance, evaluation metrics, or abstention/fallback policies"
+      ],
+      "exclusion_rules": [
+        "Deterministic CRUD/formatting logic with zero inference, ranking, or heuristic scoring",
+        "Explicitly excluded ML/ranking subsystem"
+      ],
+      "reusable_fact_sources": [
+        "Existing evaluation datasets, benchmark scripts, retrieval/ranking code, and cost/latency budgets"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "AI-Q1",
+          "gap_condition": "Misjudgment cost asymmetry, quality threshold, or abstention/fallback policy is unspecified",
+          "question_example": "Which error type (false positive vs false negative) is costlier, what metric threshold passes, and when must the system abstain or fall back?",
+          "impact": "Defines objective evaluation gates and safe fallback behavior",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Evaluation set and target distribution, quality thresholds, misjudgment handling, cost/latency budget, and fallback policy"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-AI-ALGO-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Evaluation dataset, distribution, and quality thresholds",
+          "applicability_condition": "Scope introduces or modifies inference, retrieval, ranking, or non-deterministic scoring",
+          "exclusion_condition": "Deterministic logic with no statistical/ML/ranking behavior",
+          "deliverable_targets": ["success_criteria", "requirements", "uat.scenarios"],
+          "qa_positive_checks": ["Safe evaluation set, target distribution, repeatable metrics, and acceptance thresholds defined"],
+          "qa_negative_checks": ["Subjective 'accurate' claim without eval dataset, boundary samples, or repeatable protocol"]
+        },
+        {
+          "rule_id": "DOM-AI-ALGO-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Misjudgment handling, cost limits, and abstention/fallback",
+          "applicability_condition": "Model or algorithm can produce uncertain, low-confidence, or costly errors",
+          "exclusion_condition": "Exact deterministic algorithm with zero uncertainty",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["High-cost error mitigation, resource/cost ceiling, and abstention/fallback behavior defined"],
+          "qa_negative_checks": ["Low-confidence/out-of-distribution input silently triggers high-risk action"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-MOBILE-OFFLINE",
+      "version": "1.0.0",
+      "name": "Mobile / Offline",
+      "name_zh": "移动 / 离线",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "mobile app, device permissions, offline mode/staging, network reconnection sync, or background/foreground lifecycle",
+        "local queue/cache reconciliation after connectivity returns"
+      ],
+      "exclusion_rules": [
+        "Always-online server-only or desktop CLI tool with zero offline state or device permission handling",
+        "Explicitly excluded mobile client"
+      ],
+      "reusable_fact_sources": [
+        "Existing local storage/queue code, connectivity sync logic, and mobile permission declarations"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "MOB-Q1",
+          "gap_condition": "Offline mutation semantics (local stage vs immediate commit) or reconnect conflict policy is unspecified",
+          "question_example": "While offline, are actions staged locally pending server confirmation, and how are conflicts with remote updates or revoked permissions resolved on reconnect?",
+          "impact": "Determines local state machine, sync protocol, conflict UX, and security checks",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Local offline state, sync/reconnect protocol, conflict resolution, device permission changes, and recovery"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-MOBILE-OFFLINE-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Local offline state, staging, and reconnect synchronization",
+          "applicability_condition": "Users can inspect or initiate actions while offline or across intermittent connectivity",
+          "exclusion_condition": "Strictly online-only server/CLI workflow with no offline state",
+          "deliverable_targets": ["entities", "requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Offline staging vs confirmed state, reconnect sync order, and idempotent retry defined"],
+          "qa_negative_checks": ["Offline action falsely shown as final or lost/duplicated on reconnect"]
+        },
+        {
+          "rule_id": "DOM-MOBILE-OFFLINE-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Conflict resolution, background interruption, and device permission changes",
+          "applicability_condition": "Offline/mobile execution spans remote changes, app backgrounding, or OS permissions",
+          "exclusion_condition": "No remote sync or mobile device permissions involved",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Remote conflict policy, interrupted sync recovery, and permission-denied handling specified"],
+          "qa_negative_checks": ["Silent overwrite on remote conflict or crash when OS permission is revoked"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-INFRA-OPS",
+      "version": "1.0.0",
+      "name": "Infrastructure / Operations",
+      "name_zh": "基础设施 / 运维",
+      "criticality": "HIGH",
+      "applicability_signals": [
+        "deployment/release pipeline, infrastructure migration, environment differences, observability/alerts, or disaster recovery",
+        "rollback triggers, partial failure handling, or operational runbooks"
+      ],
+      "exclusion_rules": [
+        "Application-level feature with zero deployment, environment, observability, or infrastructure changes",
+        "Explicitly excluded ops/infra scope"
+      ],
+      "reusable_fact_sources": [
+        "Deployment manifests, CI/CD workflows, runtime configs, and Constitution Delivery Phase"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "OPS-Q1",
+          "gap_condition": "Release abort signals, recovery objective, or applicable rollback condition is unspecified",
+          "question_example": "Which observable failure signals must halt rollout or trigger recovery, and what recovery/rollback rule applies under the project Delivery Phase?",
+          "impact": "Defines release safety gates, observability signals, and recovery tests",
+          "priority": "HIGH"
+        }
+      ],
+      "required_deliverables": [
+        "Environment constraints, observability/abort signals, recovery objectives, and phase-consistent rollback/partial-failure rules"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-INFRA-OPS-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Environment constraints and observability signals",
+          "applicability_condition": "Scope modifies deployment, runtime infrastructure, or operational diagnostics",
+          "exclusion_condition": "No infrastructure, release, or operational surface affected",
+          "deliverable_targets": ["requirements", "constraints", "uat.scenarios"],
+          "qa_positive_checks": ["Target environments, health/error signals, and release abort thresholds defined"],
+          "qa_negative_checks": ["Failure in target environment produces no actionable signal or diagnostic"]
+        },
+        {
+          "rule_id": "DOM-INFRA-OPS-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Partial failure handling and recovery objectives",
+          "applicability_condition": "Multi-step infrastructure migration, batch rollout, or distributed deployment",
+          "exclusion_condition": "Single-file local command with no deployment/migration pipeline",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Partial failure containment, recovery objective, and phase-consistent rollback defined"],
+          "qa_negative_checks": ["Partial deployment failure leaves mixed broken state with no recovery path"]
+        }
+      ]
+    },
+    {
+      "domain_id": "DOM-PAYMENT",
+      "version": "1.0.0",
+      "name": "Trading / Payment",
+      "name_zh": "交易 / 支付",
+      "criticality": "CRITICAL",
+      "applicability_signals": [
+        "monetary amount, charge/capture, refund, settlement, wallet/ledger accounting, or payment gateway state",
+        "partial refund, currency precision, or financial reconciliation"
+      ],
+      "exclusion_rules": [
+        "Repository merely contains an unrelated payment module not touched by the requested scope",
+        "User prompt or confirmed exclusion explicitly states payment is NOT changed (e.g., 'do not modify payment' / '不改支付')"
+      ],
+      "reusable_fact_sources": [
+        "Existing payment/ledger models, currency precision rules, and gateway state contracts"
+      ],
+      "clarification_triggers": [
+        {
+          "trigger_id": "PAY-Q1",
+          "gap_condition": "Currency precision/rounding (partial refund) or duplicate charge/refund idempotency is unspecified",
+          "question_example": "How are partial refunds rounded across currencies, and how does the ledger guarantee duplicate requests or callbacks cannot debit/refund twice?",
+          "impact": "Critical financial correctness preventing double charges, double refunds, and ledger imbalance",
+          "priority": "CRITICAL"
+        }
+      ],
+      "required_deliverables": [
+        "Currency precision/rounding, payment/refund state machine, idempotency, partial/full refund rules, and reconciliation/conservation"
+      ],
+      "rules": [
+        {
+          "rule_id": "DOM-PAYMENT-001",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Currency precision, rounding, and monetary conservation",
+          "applicability_condition": "Scope computes, charges, refunds, or records monetary amounts",
+          "exclusion_condition": "Payment/monetary behavior is explicitly excluded or untouched",
+          "deliverable_targets": ["entities", "requirements", "success_criteria", "uat.scenarios"],
+          "qa_positive_checks": ["Currency unit/precision, rounding policy, and sum-of-parts conservation invariant defined"],
+          "qa_negative_checks": ["Floating-point drift or partial refunds sum to more than original captured amount"]
+        },
+        {
+          "rule_id": "DOM-PAYMENT-002",
+          "version": "1.0.0",
+          "severity": "REQUIRED",
+          "title": "Charge/refund idempotency and reconciliation",
+          "applicability_condition": "Scope executes payment charges, refunds, or ledger postings",
+          "exclusion_condition": "Read-only display of already-settled order amount with zero payment/refund change",
+          "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
+          "qa_positive_checks": ["Idempotency prevents duplicate charge/refund; reconciliation resolves state mismatch"],
+          "qa_negative_checks": ["Repeated submission or retry causes duplicate charge or duplicate refund"]
+        }
+      ]
+    }
+  ],
+  "cross_domain_rules": [
+    {
+      "rule_id": "XDOM-001",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-PAYMENT", "DOM-EXTERNAL-INT"],
+      "severity": "REQUIRED",
+      "title": "Duplicate or out-of-order payment callback must never double-refund or double-credit",
+      "trigger_condition": "Scope handles payment/refund state updated by external payment provider callbacks",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Duplicate or out-of-order payment callback converges idempotently with exact monetary conservation"],
+      "qa_negative_checks": ["Duplicate refund callback credits/refunds twice or breaks ledger conservation"]
+    },
+    {
+      "rule_id": "XDOM-002",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-MOBILE-OFFLINE", "DOM-AUTH-PRIVACY"],
+      "severity": "REQUIRED",
+      "title": "Reconnect after offline staging re-validates live/revoked permissions before execution",
+      "trigger_condition": "Privileged action can be staged offline and synchronized later after reconnection",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Server re-evaluates current permissions upon reconnect and rejects revoked-user staged actions cleanly"],
+      "qa_negative_checks": ["User whose permission was revoked while offline still succeeds on reconnect"]
+    },
+    {
+      "rule_id": "XDOM-003",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-MOBILE-OFFLINE", "DOM-PAYMENT"],
+      "severity": "REQUIRED",
+      "title": "Offline payment/refund staging prevents duplicate financial execution on reconnect",
+      "trigger_condition": "Payment or refund request can be initiated while offline and synced on reconnect",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Offline request stays staged (never finalized locally) with stable idempotency key across reconnect retries"],
+      "qa_negative_checks": ["Reconnect retries or repeated taps trigger multiple refunds for one order"]
+    },
+    {
+      "rule_id": "XDOM-004",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-WEB-UI", "DOM-AUTH-PRIVACY"],
+      "severity": "REQUIRED",
+      "title": "UI controls and visible data honor role/tenant authorization and denial feedback",
+      "trigger_condition": "Web UI exposes role-restricted actions, exports, or sensitive fields",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "prototype.anchors", "uat.scenarios"],
+      "qa_positive_checks": ["Unauthorized users cannot view/trigger protected actions and receive consistent denial feedback"],
+      "qa_negative_checks": ["UI hides button only visually while direct request succeeds, or leaks sensitive fields"]
+    },
+    {
+      "rule_id": "XDOM-005",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-WEB-UI", "DOM-DATA-STORAGE"],
+      "severity": "REQUIRED",
+      "title": "UI cross-page filter/export stays consistent with stored query dataset",
+      "trigger_condition": "UI displays paginated/filtered data and triggers batch or cross-page data operations",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Cross-page export/action applies exact active filter criteria across all matching stored records"],
+      "qa_negative_checks": ["Export only dumps current page or silently drifts from displayed filter criteria"]
+    },
+    {
+      "rule_id": "XDOM-006",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-WORKFLOW-STATE", "DOM-EXTERNAL-INT"],
+      "severity": "REQUIRED",
+      "title": "Async external events obey business state machine preconditions and compensation",
+      "trigger_condition": "External callbacks drive or collide with internal workflow state transitions",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Stale or out-of-order external callbacks cannot regress terminal workflow states"],
+      "qa_negative_checks": ["Delayed callback overwrites already-cancelled or settled workflow state"]
+    },
+    {
+      "rule_id": "XDOM-007",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-BACKEND-API", "DOM-DATA-STORAGE"],
+      "severity": "REQUIRED",
+      "title": "API retry/idempotency persists atomically without duplicate or orphaned records",
+      "trigger_condition": "Mutating backend API writes to persistent storage under retry/concurrency",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Concurrent duplicate API calls yield one persisted record and consistent response"],
+      "qa_negative_checks": ["Retry after partial failure leaves orphaned child rows or duplicate entries"]
+    },
+    {
+      "rule_id": "XDOM-008",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-DATA-STORAGE", "DOM-AUTH-PRIVACY"],
+      "severity": "REQUIRED",
+      "title": "Storage queries and exports enforce tenant/role scope and sensitive-field masking",
+      "trigger_condition": "Persisted data with tenant/role boundaries is queried, migrated, or exported",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "edge_cases", "uat.scenarios"],
+      "qa_positive_checks": ["Exported/queried rows strictly match caller tenant/role scope with sensitive fields protected"],
+      "qa_negative_checks": ["Batch export query omits tenant filter or writes raw unmasked secrets"]
+    },
+    {
+      "rule_id": "XDOM-009",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-WEB-UI", "DOM-MOBILE-OFFLINE"],
+      "severity": "REQUIRED",
+      "title": "Visible UI states distinguish local staged, syncing, rejected/revoked, and settled outcomes",
+      "trigger_condition": "UI displays operations initiated offline that synchronize asynchronously later",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "prototype.anchors", "uat.scenarios"],
+      "qa_positive_checks": ["User clearly sees staged/pending vs confirmed vs rejected/conflict status"],
+      "qa_negative_checks": ["UI shows final success while action is still locally queued offline"]
+    },
+    {
+      "rule_id": "XDOM-010",
+      "version": "1.0.0",
+      "domain_ids": ["DOM-PERF-CAPACITY", "DOM-DATA-STORAGE"],
+      "severity": "CONDITIONAL",
+      "title": "Large stored query/export respects capacity ceilings and deterministic degradation",
+      "trigger_condition": "Batch query or export can span large persisted tables under load",
+      "deliverable_targets": ["cross_domain_conditions", "requirements", "success_criteria", "uat.scenarios"],
+      "qa_positive_checks": ["Large export volume meets defined latency/memory ceiling or switches to bounded async/chunked path"],
+      "qa_negative_checks": ["Full-table export times out or exhausts memory with undefined failure handling"]
+    }
+  ]
+}
