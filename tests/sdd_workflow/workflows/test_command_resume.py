@@ -928,11 +928,11 @@ steps:
 
     def test_default_trust_anchor_ignores_home_env_spoofing_on_posix(self, monkeypatch, tmp_path):
         import os
-        import pwd
-        from sdd_workflow.workflows.step.gate import default_gate_trust_anchor
 
         if os.name == "nt":
             pytest.skip("POSIX pwd.getpwuid() check only")
+        import pwd
+        from sdd_workflow.workflows.step.gate import default_gate_trust_anchor
         real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
         monkeypatch.setenv("HOME", str(tmp_path / "spoofed-home"))
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "spoofed-xdg"))
