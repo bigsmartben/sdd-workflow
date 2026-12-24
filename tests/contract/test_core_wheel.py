@@ -615,13 +615,203 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert after_g1["request"]["role"] == "sdd-analyst" and after_g1["request"]["mode"] == "AUTHOR"
 
     # Author + QA -> Gate 2: review-prototype (freeze only)
-    complete_req("specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
+    import hashlib as _hashlib
+
+    from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
+    from tests.workflows._exit_fixtures import stage_human_decision
+
+    cat = _catalog()
+    web_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-WEB-UI")
+    c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    (project / p_rel).write_text(
+        '<!doctype html><html><body><button data-spec-ref="retry-entry">Retry</button></body></html>\n',
+        encoding="utf-8",
+    )
+    uat_doc = {
+        "schema_version": "1.0",
+        "artifact": "uat-expectation",
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "scenarios": [
+            {
+                "uat_id": "UAT-001",
+                "title": "Retry wrong chars",
+                "role": "User",
+                "preconditions": ["Practice round done"],
+                "actions": ["Click retry entry"],
+                "expected_results": ["Wrong chars retried"],
+                "pass_criteria": ["Only wrong chars appear"],
+                "requirement_refs": ["FR-001"],
+                "prototype_refs": ["retry-entry"],
+            }
+        ],
+    }
+    (project / u_rel).write_text(json.dumps(uat_doc, indent=2) + "\n", encoding="utf-8")
+    p_dig = "sha256:" + _hashlib.sha256((project / p_rel).read_bytes()).hexdigest()
+    u_dig = "sha256:" + _hashlib.sha256((project / u_rel).read_bytes()).hexdigest()
+    draft_contract = {
+        "schema_version": "2.0",
+        "artifact": "requirement-contract",
+        "contract_id": "wrong-char-retry",
+        "revision": "v1",
+        "title": "Retry wrong characters",
+        "lifecycle_state": "DRAFT",
+        "mode": "CREATE",
+        "domain_rules_version": cat["rules_version"],
+        "requirement_types": ["FEATURE", "PROTOTYPE"],
+        "summary": {
+            "background": "Users want to retry wrong characters.",
+            "goal": "Retry wrong characters",
+            "current_problem": "No isolated retry queue.",
+            "scope_included": ["Retry queue"],
+            "scope_excluded": ["Cloud sync"],
+            "constraints": ["Offline only"],
+            "expected_outcome": "Wrong characters can be retried",
+            "open_items": [],
+            "version_basis": "v1",
+        },
+        "scope_items": [
+            {
+                "scope_id": "SCOPE-001",
+                "summary": "Retry queue",
+                "source": "user_goal",
+                "status": "INCLUDED",
+                "requirement_types": ["FEATURE", "PROTOTYPE"],
+                "domain_ids": ["DOM-WEB-UI"],
+            }
+        ],
+        "delivery_obligations": [
+            {
+                "obligation_id": "OBL-001",
+                "kind": "FEATURE",
+                "summary": "Deliver wrong-character retry UI",
+                "preconditions": [],
+                "acceptance_criteria": ["Only wrong chars appear"],
+                "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"],
+                "target_refs": ["US1", "FR-001", "SC-001", "UAT-001", "retry-entry"],
+                "scope_refs": ["SCOPE-001"],
+                "domain_ids": ["DOM-WEB-UI"],
+                "status": "UNCONDITIONAL",
+            }
+        ],
+        "domain_assessments": [
+            {
+                "domain_id": "DOM-WEB-UI",
+                "rules_version": cat["rules_version"],
+                "scope_refs": ["SCOPE-001"],
+                "applicability": "APPLICABLE",
+                "rationale": "Interactive retry button UI.",
+                "rule_bindings": [
+                    {
+                        "rule_id": r["rule_id"],
+                        "severity": r["severity"],
+                        "applicability": "APPLICABLE",
+                        "basis": f"Bound to FR-001 and UAT-001 ({r['title']}).",
+                        "target_refs": ["FR-001", "UAT-001"],
+                    }
+                    for r in web_dom["rules"]
+                    if r["severity"] == "REQUIRED"
+                ],
+            }
+        ],
+        "cross_domain_conditions": [],
+        "open_decisions": [],
+        "prototype": {
+            "applicability": "REQUIRED",
+            "path": p_rel,
+            "scope": "Retry entry UI",
+            "design_basis": "Interactive button and states.",
+            "anchors": [{"anchor": "retry-entry", "requirement_refs": ["FR-001"], "behavior": "Starts retry"}],
+        },
+        "uat": {"applicability": "REQUIRED", "path": u_rel},
+        "stories": [
+            {"story_id": "US1", "title": "Retry", "priority": "P1", "narrative": "As a user I retry mistakes.", "user_visible": True}
+        ],
+        "requirements": [
+            {"req_id": "FR-001", "statement": "Retry wrong characters.", "story_refs": ["US1"], "domain_ids": ["DOM-WEB-UI"], "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"], "verifiable_condition": "Tests pass."}
+        ],
+        "success_criteria": [{"sc_id": "SC-001", "statement": "Only wrong chars appear.", "requirement_refs": ["FR-001"]}],
+        "entities": [],
+        "edge_cases": ["Zero wrong characters hides entry."],
+        "assumptions": [],
+        "clarifications": [],
+        "retired_ids": [],
+        "content_digests": {u_rel: u_dig, p_rel: p_dig},
+    }
+    (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
+    c_dig = "sha256:" + _hashlib.sha256((project / c_rel).read_bytes()).hexdigest()
+
+    complete_req(
+        "specify",
+        {
+            "outcome": "DRAFT_READY",
+            "contract_path": c_rel,
+            "uat_path": u_rel,
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": p_rel,
+        },
+    )
     complete_req("qa-checklist-design", {"outcome": "CHECKLIST_READY"})
-    complete_req("qa-spec-review", {"outcome": "PASS"})
+    complete_req(
+        "qa-spec-review",
+        {
+            "outcome": "PASS",
+            "qa_coverage_report": {
+                "rules_version": cat["rules_version"],
+                "target_digest": c_dig,
+                "target_revision": "v1",
+                "confirmed_gate_id": g1_id,
+                "independent_domains": ["DOM-WEB-UI"],
+                "coverage_items": _make_domain_coverage_items(
+                    ["DOM-WEB-UI"], scope_ids=["SCOPE-001"], obligation_ids=["OBL-001"]
+                ),
+                "critical_open_count": 0,
+                "unresolved_conflicts": [],
+            },
+        },
+    )
     g2 = complete_req("qa-checklist-record", {"outcome": "REVIEW_RECORDED"})
     assert g2["status"] == "paused" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
+
+    # Freeze contract and refresh DEC records to live digests of the Stage 03 contract.
+    draft_contract["lifecycle_state"] = "APPROVED"
+    (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
+    scope = fx["auth"]["scope"]
+    rev_rel = stage_human_decision(
+        project,
+        decision_id="DEC-001",
+        decision_kind="REVIEW_APPROVAL",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version="v1",
+        contract_id=scope["object_id"],
+        contract_revision="v1",
+        target_files=[c_rel, p_rel, u_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        rel_path=fx["review_approval_path"],
+    )
+    auth_rel = stage_human_decision(
+        project,
+        decision_id="DEC-002",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version="v1",
+        contract_id=scope["object_id"],
+        contract_revision="v1",
+        target_files=[c_rel, p_rel, u_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        prerequisites=["DEC-001"],
+        rel_path=fx["authorization_path"],
+    )
+    fx["review_approval_path"] = rev_rel
+    fx["authorization_path"] = auth_rel
 
     att2_rel = ".sdd/attestations/g2.json"
     engine(
