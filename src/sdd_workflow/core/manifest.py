@@ -56,11 +56,14 @@ class CoreManifest:
         resolve_project_root: bool = True,
     ) -> None:
         self.package = package
-        self.project_root = (
-            project_root.resolve()
-            if resolve_project_root
-            else project_root.absolute()
-        )
+        if resolve_project_root:
+            try:
+                with FileHelper(project_root) as files:
+                    self.project_root = files.canonical_root
+            except (FileNotFoundError, NotADirectoryError, FileHelperError):
+                self.project_root = Path(project_root).absolute()
+        else:
+            self.project_root = Path(project_root).absolute()
         self.version = version
         self._files: dict[str, str] = {}
         self._ownership_modes: dict[str, str] = {}
