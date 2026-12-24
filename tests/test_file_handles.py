@@ -1068,8 +1068,9 @@ def test_windows_handle_declares_complete_createfile_prototype(tmp_path, monkeyp
 
     def info(handle, info_class, buffer, size):
         assert handle == 123 and info_class == 9
-        assert size == 2 * ctypes.sizeof(wintypes.DWORD)
-        attributes = ctypes.cast(buffer, ctypes.POINTER(wintypes.DWORD))
+        # FILE_ATTRIBUTE_TAG_INFO contains two Windows 32-bit DWORDs on every host.
+        assert size == 8
+        attributes = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32))
         attributes[0] = 0x10 if directory else 0
         return True
 
