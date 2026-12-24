@@ -61,10 +61,14 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
     return json.loads(result.stdout)
 
 
-def test_interrupted_harness_continues_from_next(project_dir):
+def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
     """After every pause a fresh Harness session recovers the action from ``next``."""
     from specify_cli.core.install import core_install
-    from tests.workflows._exit_fixtures import gate_source_token
+    from specify_cli.workflows.step.gate import attestation as att_mod
+    from tests.workflows._exit_fixtures import get_test_gate_authority
+
+    authority = get_test_gate_authority()
+    monkeypatch.setattr(att_mod, "default_gate_trust_anchor", lambda: authority.trust_anchor)
 
     core_install(project_dir, source="test-pin")
     run = json.loads(
@@ -88,7 +92,10 @@ def test_interrupted_harness_continues_from_next(project_dir):
             gates_seen.append(step_base)
             assert gate["strict_choice"] is True
             assert gate["require_provenance"] is True
+            assert gate["trust_anchor_configured"] is True
+            assert gate["attestation_namespace"] == "sdd-workflow-gate-v1"
             assert gate.get("prompt_digest", "").startswith("sha256:")
+            assert gate.get("binding_digest", "").startswith("sha256:")
             if step_base == "confirm-requirements":
                 assert gate["options"] == ["confirm-requirements", "revise-requirements", "pause", "reject"]
                 choice = "confirm-requirements"
@@ -113,13 +120,14 @@ def test_interrupted_harness_continues_from_next(project_dir):
             else:
                 raise AssertionError(f"Unexpected gate step: {step_base}")
             gate_id = gate["gate_id"]
+            att = authority.attest(project_dir, run_id, gate, choice)
             run = json.loads(
                 _invoke(
                     project_dir,
                     [
                         "workflow", "resume", run_id,
                         "--gate-response", f"{gate_id}={choice}",
-                        "--gate-source", gate_source_token(gate),
+                        "--gate-source", att["attestation_path"],
                         "--json",
                     ],
                 ).stdout

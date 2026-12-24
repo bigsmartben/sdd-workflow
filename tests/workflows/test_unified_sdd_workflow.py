@@ -163,8 +163,14 @@ def _stage_refactor_closeout(root: Path, *, ref_id: str = "REF-001", version: st
 
 
 class UnifiedDriver:
-    def __init__(self, root: Path, goal: str = "test goal"):
+    def __init__(self, root: Path, goal: str = "test goal", *, gate_trust_anchor: Path | None = None):
+        from tests.workflows._exit_fixtures import get_test_gate_authority
+
         self.root = root
+        self.authority = get_test_gate_authority()
+        self.gate_trust_anchor = (
+            gate_trust_anchor if gate_trust_anchor is not None else self.authority.trust_anchor
+        )
         definition = WorkflowDefinition.from_yaml(SDD_WORKFLOW_PATH)
         assert validate_workflow(definition) == []
         state = self.engine().execute(definition, {"goal": goal})
@@ -174,7 +180,11 @@ class UnifiedDriver:
         self.gates_by_step: dict[str, dict] = {}
 
     def engine(self) -> WorkflowEngine:
-        return WorkflowEngine(self.root, allow_gate_prompt=False)
+        return WorkflowEngine(
+            self.root,
+            allow_gate_prompt=False,
+            gate_trust_anchor=self.gate_trust_anchor,
+        )
 
     def next(self) -> dict:
         return next_action(RunState.load(self.run, self.root))
@@ -233,8 +243,6 @@ class UnifiedDriver:
         client: str = "codex",
         channel: str = "native_select",
     ) -> dict:
-        from tests.workflows._exit_fixtures import gate_source_token
-
         action = self.next()
         assert action["type"] == "gate", f"Expected gate, got {action}"
         gate = action["gate"]
@@ -244,7 +252,15 @@ class UnifiedDriver:
         self.gates_by_step[step_base] = gate
         resolved_source = source
         if resolved_source is None and auto_provenance and gate.get("require_provenance"):
-            resolved_source = gate_source_token(gate, client=client, channel=channel)
+            att = self.authority.attest(
+                self.root,
+                self.run,
+                gate,
+                option,
+                harness=client,
+                channel=channel,
+            )
+            resolved_source = att["attestation_path"]
         self.engine().resume(
             self.run,
             gate_response=GateResponse(gate_id, option, source=resolved_source),

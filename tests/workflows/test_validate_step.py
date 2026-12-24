@@ -748,6 +748,8 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         options=["authorize-delivery", "select-partial-scope", "defer-delivery", "reject"],
     )
 
+    rev_att_sha = "sha256:" + "1" * 64
+    auth_att_sha = "sha256:" + "2" * 64
     rev_record = {
         "gate_id": g_review_id,
         "choice": "confirm-prototype",
@@ -756,10 +758,15 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
+            "prompt_digest": rev_digest,
             "harness": "codex",
             "gate_id": g_review_id,
             "interaction_id": "turn-rev",
-            "reference": f"harness:codex:native_select:{g_review_id}:turn-rev",
+            "reference": f"sshsig:{g_review_id}:.sdd/attestations/rev.json",
         },
     }
     auth_record = {
@@ -770,10 +777,15 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
+            "prompt_digest": auth_digest,
             "harness": "codex",
             "gate_id": g_auth_id,
             "interaction_id": "turn-auth",
-            "reference": f"harness:codex:native_select:{g_auth_id}:turn-auth",
+            "reference": f"sshsig:{g_auth_id}:.sdd/attestations/auth.json",
         },
     }
     (run_dir / "state.json").write_text(
@@ -814,6 +826,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_review_id,
             "choice": "confirm-prototype",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
             "harness": "codex",
             "prompt_digest": rev_digest,
         },
@@ -839,6 +854,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_review_id,
             "choice": "confirm-prototype",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": rev_att_sha,
             "harness": "codex",
             "prompt_digest": rev_digest,
         },
@@ -885,10 +903,13 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         source_override={
             "channel": "workflow_gate",
             "trust_level": "verified_human",
-            "reference": "harness:codex:native_select:gate-forged-999:turn-x",
+            "reference": "sshsig:gate-forged-999:.sdd/attestations/forged.json",
             "gate_id": "gate-forged-999",
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
@@ -938,6 +959,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_auth_id,
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
@@ -986,6 +1010,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_auth_id,
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
@@ -1029,6 +1056,7 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         message="Confirm requirements",
         options=["confirm-requirements", "revise-requirements", "pause"],
     )
+    req_att_sha = "sha256:" + "3" * 64
     req_record = {
         "gate_id": req_gate_id,
         "choice": "confirm-requirements",
@@ -1038,10 +1066,15 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
+            "verification_method": "sshsig_allowed_signers",
+            "namespace": "sdd-workflow-gate-v1",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": req_att_sha,
+            "prompt_digest": req_digest,
             "harness": "codex",
             "gate_id": req_gate_id,
             "interaction_id": "turn-req",
-            "reference": f"harness:codex:native_select:{req_gate_id}:turn-req",
+            "reference": f"sshsig:{req_gate_id}:.sdd/attestations/req.json",
         },
     }
     excl_gate_id = "gate-req-excl"
@@ -1052,7 +1085,7 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         "provenance": {
             **req_record["provenance"],
             "gate_id": excl_gate_id,
-            "reference": f"harness:codex:native_select:{excl_gate_id}:turn-req",
+            "reference": f"sshsig:{excl_gate_id}:.sdd/attestations/req-excl.json",
         },
     }
     (run_dir / "state.json").write_text(

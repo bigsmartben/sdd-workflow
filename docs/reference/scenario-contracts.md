@@ -122,11 +122,12 @@ decision kinds:
 
 Both `actor.actor_kind == "human"` and `source.trust_level == "verified_human"`
 are mandatory. For workflow-gate decisions under Issue #87, `source` also
-carries optional Engine provenance fields (`gate_id`, `choice`,
-`selection_channel` in `native_select` / `text_code` / `terminal_tty`,
-`harness`, and `prompt_digest`), and `verify_authorization` cross-checks the
+carries Engine provenance fields (`gate_id`, `choice`, `selection_channel` in
+`native_select` / `text_code` / `human_cli`, `harness`, `prompt_digest`,
+`binding_digest`, `verification_method` = `sshsig_allowed_signers`, `signer`,
+and `attestation_sha256`), and `verify_authorization` cross-checks the
 `DEC-###` record against the persisted Engine `state.json` gate record
-(rejecting forged, stale, combined, or out-of-scope decisions). Matching
+(rejecting forged, unsigned, stale, combined, or out-of-scope decisions). Matching
 `content_digests` proves artifact bytes did not change, but **never** grants
 authority when the actor is an agent, script, CI job, or silent default.
 Modifying any byte of `spec.md`, `prototype.html`, or `uat.md` immediately

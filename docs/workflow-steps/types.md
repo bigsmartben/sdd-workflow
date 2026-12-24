@@ -90,15 +90,18 @@ For mandatory human confirmation or authorization gates, add:
   exact, case-sensitive match against `options` (rejecting natural language,
   empty replies, numeric indices, and multi-value strings in both CLI and
   interactive terminal prompts).
-- `require_provenance: true` (requires `record_decisions: true`): requires
-  `--gate-source` on non-TTY CLI resumes — either an inline token
-  `harness:<client>:<native_select|text_code>:<gate_id>:<interaction_id>` or a
-  canonical project-relative JSON receipt verified against `run_id`, `gate_id`,
-  `step_id`, `choice`, `channel`, `harness`, `interaction_id`, and
-  `prompt_digest` (interactive terminals record `channel: "terminal_tty"`).
-- `binding`: optional structured mapping persisted with the gate and folded
-  into `prompt_digest` (`sha256:...`), enabling downstream `validate` steps to
-  bind recorded `DEC-###` decisions to the exact Engine checkpoint record.
+- `require_provenance: true` (requires `record_decisions: true`): always pauses
+  rather than reading raw TTY/PTY stdin, and requires `--gate-source
+  <attestation.json>` pointing to a canonical project-relative
+  `sdd_gate_attestation` JSON envelope signed via OpenSSH `sshsig` (namespace
+  `sdd-workflow-gate-v1`) and verified against the external OS-home
+  `gate-allowed-signers` trust anchor outside the project root. Self-asserted
+  inline tokens, unsigned workspace JSON files, untrusted keys, and raw TTY
+  input are rejected without mutating `state.json`.
+- `binding`: optional structured mapping persisted with the gate alongside
+  `binding_digest` (`sha256:...`) and folded into `prompt_digest` (`sha256:...`),
+  cryptographically signed in the attestation payload and cross-checked by
+  downstream `validate` steps against recorded `DEC-###` decisions.
   At most one `--gate-response` is accepted per `workflow resume` call.
 
 ## Validate step

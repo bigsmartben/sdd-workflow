@@ -20,7 +20,7 @@ from specify_cli.workflows.handoff import HandoffError, build_outcome
 from specify_cli.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import (
     bind_decision_to_gate,
-    gate_source_token,
+    get_test_gate_authority,
     stage_accept_exit,
     stage_deliver_exit,
     stage_human_decision,
@@ -105,7 +105,12 @@ def _write_evd(
 class _E2ERunner:
     def __init__(self, root: Path, goal: str) -> None:
         self.root = root
-        self.engine = WorkflowEngine(root, allow_gate_prompt=False)
+        self.authority = get_test_gate_authority()
+        self.engine = WorkflowEngine(
+            root,
+            allow_gate_prompt=False,
+            gate_trust_anchor=self.authority.trust_anchor,
+        )
         definition = self.engine.load_workflow("sdd")
         self.state = self.engine.execute(definition, {"goal": goal})
         self.run_id = self.state.run_id
@@ -160,7 +165,11 @@ class _E2ERunner:
         assert action["type"] == "gate", action
         gate = action["gate"]
         self.last_gate = gate
-        source = gate_source_token(gate) if gate.get("require_provenance") else None
+        source = (
+            self.authority.attest(self.root, self.run_id, gate, choice)["attestation_path"]
+            if gate.get("require_provenance")
+            else None
+        )
         self.engine.resume(
             self.run_id,
             gate_response=GateResponse(gate["gate_id"], choice, source=source),
@@ -457,14 +466,20 @@ def test_e2e_03_interruption_and_cross_session_recovery(tmp_path: Path) -> None:
         )
     assert (proj / ".sdd/workflows/runs" / run_id / "state.json").read_bytes() == before
 
-    engine3 = WorkflowEngine(proj, allow_gate_prompt=False)
+    authority = get_test_gate_authority()
+    engine3 = WorkflowEngine(
+        proj,
+        allow_gate_prompt=False,
+        gate_trust_anchor=authority.trust_anchor,
+    )
     assert engine3.resume(run_id).status is RunStatus.PAUSED
+    att = authority.attest(proj, run_id, gate_action["gate"], "authorize-delivery")
     after_gate = engine3.resume(
         run_id,
         gate_response=GateResponse(
             gate_action["gate"]["gate_id"],
             "authorize-delivery",
-            source=gate_source_token(gate_action["gate"]),
+            source=att["attestation_path"],
         ),
     )
     assert after_gate.status is RunStatus.PAUSED

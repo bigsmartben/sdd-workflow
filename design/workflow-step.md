@@ -29,10 +29,13 @@ can register step types or expression functions.
   (zero `gate` steps are permitted inside Stages 05–07 of
   `workflows/sdd/workflow.yml`); mandatory gates can declare
   `strict_choice: true` (exact case-sensitive option matching only, incompatible
-  with `allow_text: true`), `require_provenance: true` (requiring verified
-  `--gate-source` inline token or project-relative JSON receipt on non-TTY CLI
-  resumes, and persisting `prompt_digest`, `binding`, and `provenance` in
-  `state.json`), and at most one `--gate-response` per `resume`. `validate`
+  with `allow_text: true`), `require_provenance: true` (always pausing rather
+  than accepting raw TTY/PTY stdin, requiring a cryptographically signed
+  `sdd_gate_attestation` JSON file via `--gate-source` verified via OpenSSH
+  `ssh-keygen -Y verify` in namespace `sdd-workflow-gate-v1` against the
+  external OS-home `gate-allowed-signers` trust anchor outside `project_root`,
+  and persisting `prompt_digest`, `binding`, `binding_digest`, and `provenance`
+  in `state.json`), and at most one `--gate-response` per `resume`. `validate`
   executes a fixed allowlist of read-only deterministic checks reusing the
   packaged `contract_check.py` (including `verify_authorization`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,

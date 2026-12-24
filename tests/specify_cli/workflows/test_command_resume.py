@@ -575,7 +575,7 @@ steps:
 
 
 class TestStrictChoiceAndGateProvenance:
-    """Issue #87: strict_choice, --gate-source provenance, single gate response, and TTY strict mode."""
+    """Issue #87: strict_choice, cryptographic --gate-source attestation, and fail-closed boundaries."""
 
     _STRICT_WF = """
 schema_version: "1.0"
@@ -592,6 +592,8 @@ steps:
     binding:
       stage: requirement_confirmation
       version_basis: v1
+      scope_included: ["FR-001"]
+      scope_excluded: ["FR-999"]
     message: "Confirm requirements summary"
     options: [confirm-requirements, revise-requirements, pause]
     on_reject: skip
@@ -603,27 +605,44 @@ steps:
     binding:
       stage: prototype_review
       version_basis: v1
+      scope_included: ["FR-001"]
+      scope_excluded: ["FR-999"]
     message: "Confirm prototype"
     options: [confirm-prototype, revise-prototype, pause]
     on_reject: skip
 """
 
-    def _invoke(self, project_dir, args):
+    def _invoke(self, project_dir, args, *, trust_anchor=None):
         from unittest.mock import patch
         from typer.testing import CliRunner
         from specify_cli import app
+        from specify_cli.workflows.step.gate import attestation as att_mod
 
         runner = CliRunner()
         with patch.object(Path, "cwd", return_value=project_dir):
+            if trust_anchor is not None:
+                with patch.object(att_mod, "default_gate_trust_anchor", return_value=trust_anchor):
+                    return runner.invoke(app, args, catch_exceptions=False)
             return runner.invoke(app, args, catch_exceptions=False)
 
-    def test_strict_choice_rejects_natural_language_prefill_and_forged_provenance_without_mutating_state(
-        self, project_dir
+    def test_strict_choice_rejects_forged_tokens_unsigned_receipts_untrusted_keys_and_tampering(
+        self, project_dir, tmp_path
     ):
+        import os
+        import subprocess
+        from tests.workflows._exit_fixtures import create_gate_test_authority
+
+        authority = create_gate_test_authority(tmp_path / "trusted-authority")
+        attacker = create_gate_test_authority(tmp_path / "attacker-authority", signer="attacker@example.test")
+
         wf = project_dir / "strict.yml"
         wf.write_text(self._STRICT_WF, encoding="utf-8")
         started = json.loads(
-            self._invoke(project_dir, ["workflow", "run", str(wf), "--json"]).stdout
+            self._invoke(
+                project_dir,
+                ["workflow", "run", str(wf), "--json"],
+                trust_anchor=authority.trust_anchor,
+            ).stdout
         )
         rid = started["run_id"]
         gate = started["gate"]
@@ -631,11 +650,17 @@ steps:
         assert gate["strict_choice"] is True
         assert gate["require_provenance"] is True
         assert gate["prompt_digest"].startswith("sha256:")
+        assert gate["binding_digest"].startswith("sha256:")
         assert gate["binding"]["stage"] == "requirement_confirmation"
+        assert gate["trust_anchor_configured"] is True
 
         state_path = project_dir / ".sdd" / "workflows" / "runs" / rid / "state.json"
         checkpoint = state_path.read_bytes()
-        valid_source = f"harness:codex:native_select:{gid}:turn-1"
+
+        valid_att = authority.attest(
+            project_dir, rid, gate, "confirm-requirements", channel="native_select", harness="codex"
+        )
+        valid_source = valid_att["attestation_path"]
 
         # 1. Natural language, silence, case mismatch, numeric index, multi-value, wrong gate_id -> all rejected
         for bad_response in (
@@ -658,6 +683,7 @@ steps:
                     "--gate-source", valid_source,
                     "--json",
                 ],
+                trust_anchor=authority.trust_anchor,
             )
             assert res.exit_code == 1, bad_response
             assert not res.stdout and "Error:" in res.stderr
@@ -673,19 +699,20 @@ steps:
                 "--gate-source", valid_source,
                 "--json",
             ],
+            trust_anchor=authority.trust_anchor,
         )
         assert prefill.exit_code == 1
         assert state_path.read_bytes() == checkpoint
 
-        # 3. Missing or forged --gate-source is rejected
+        # 3. Missing source, self-asserted inline tokens, path escapes, missing files -> ALL rejected
         for bad_source_args in (
             [],
             ["--gate-source", "trust-me"],
+            ["--gate-source", f"harness:codex:native_select:{gid}:turn-1"],
+            ["--gate-source", f"harness:codex:text_code:{gid}:turn-1"],
             ["--gate-source", f"agent:self:native_select:{gid}:turn-1"],
-            ["--gate-source", f"harness:codex:agent_inferred:{gid}:turn-1"],
-            ["--gate-source", "harness:codex:native_select:other-gate:turn-1"],
             ["--gate-source", "../escape.json"],
-            ["--gate-source", "missing-receipt.json"],
+            ["--gate-source", "missing-attestation.json"],
         ):
             res = self._invoke(
                 project_dir,
@@ -695,45 +722,138 @@ steps:
                     *bad_source_args,
                     "--json",
                 ],
+                trust_anchor=authority.trust_anchor,
             )
             assert res.exit_code == 1, bad_source_args
             assert state_path.read_bytes() == checkpoint
 
-        # 4. Mismatched JSON receipt fields are rejected
-        receipt_path = project_dir / "bad-receipt.json"
-        base_receipt = {
-            "run_id": rid,
-            "gate_id": gid,
-            "step_id": gate["step_id"],
-            "choice": "confirm-requirements",
-            "channel": "native_select",
-            "harness": "codex",
-            "interaction_id": "turn-1",
-            "prompt_digest": gate["prompt_digest"],
-        }
-        for field, bad_val in (
-            ("run_id", "other-run"),
-            ("gate_id", "other-gate"),
-            ("step_id", "review-prototype"),
-            ("choice", "revise-requirements"),
-            ("channel", "agent_inferred"),
-            ("prompt_digest", "sha256:" + "0" * 64),
+        # 4. Unsigned workspace JSON receipt (even with matching gate_id & prompt_digest) -> REJECTED
+        unsigned_receipt = project_dir / "unsigned-receipt.json"
+        unsigned_receipt.write_text(
+            json.dumps({
+                "run_id": rid,
+                "gate_id": gid,
+                "step_id": gate["step_id"],
+                "choice": "confirm-requirements",
+                "channel": "native_select",
+                "harness": "codex",
+                "interaction_id": "turn-1",
+                "prompt_digest": gate["prompt_digest"],
+                "binding_digest": gate["binding_digest"],
+            }),
+            encoding="utf-8",
+        )
+        unsigned_res = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gid}=confirm-requirements",
+                "--gate-source", unsigned_receipt.name,
+                "--json",
+            ],
+            trust_anchor=authority.trust_anchor,
+        )
+        assert unsigned_res.exit_code == 1
+        assert "unsigned" in unsigned_res.stderr.lower()
+        assert state_path.read_bytes() == checkpoint
+
+        # 5. Cryptographically valid signature from an UNTRUSTED Agent key -> REJECTED
+        untrusted_att = attacker.attest(
+            project_dir, rid, gate, "confirm-requirements", rel_path="untrusted-att.json"
+        )
+        untrusted_res = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gid}=confirm-requirements",
+                "--gate-source", untrusted_att["attestation_path"],
+                "--json",
+            ],
+            trust_anchor=authority.trust_anchor,
+        )
+        assert untrusted_res.exit_code == 1
+        assert state_path.read_bytes() == checkpoint
+
+        # 6. Tampering with signed payload (or wrong namespace replay / missing digests) -> REJECTED
+        raw_envelope = json.loads((project_dir / valid_source).read_text(encoding="utf-8"))
+        for mutated_name, mutator in (
+            ("tampered-choice.json", lambda env: env["payload"].__setitem__("choice", "revise-requirements")),
+            ("tampered-interaction.json", lambda env: env["payload"].__setitem__("interaction_id", "tampered-99")),
+            ("missing-prompt-digest.json", lambda env: env["payload"].pop("prompt_digest")),
+            ("missing-binding-digest.json", lambda env: env["payload"].pop("binding_digest")),
+            ("tampered-binding.json", lambda env: env["payload"]["binding"].__setitem__("version_basis", "v2")),
+            ("wrong-namespace.json", lambda env: env["signature"].__setitem__("namespace", "git")),
         ):
-            bad_obj = dict(base_receipt, **{field: bad_val})
-            receipt_path.write_text(json.dumps(bad_obj), encoding="utf-8")
+            cloned = json.loads(json.dumps(raw_envelope))
+            mutator(cloned)
+            (project_dir / mutated_name).write_text(json.dumps(cloned), encoding="utf-8")
             res = self._invoke(
                 project_dir,
                 [
                     "workflow", "resume", rid,
                     "--gate-response", f"{gid}=confirm-requirements",
-                    "--gate-source", receipt_path.name,
+                    "--gate-source", mutated_name,
                     "--json",
                 ],
+                trust_anchor=authority.trust_anchor,
             )
-            assert res.exit_code == 1, (field, bad_val)
+            assert res.exit_code == 1, mutated_name
             assert state_path.read_bytes() == checkpoint
 
-        # 5. Valid inline token advances Gate 1 and pauses at Gate 2 with fresh gate_id
+        # Real OpenSSH signature under a DIFFERENT namespace ("git") cannot be replayed
+        git_sig = subprocess.run(
+            ["ssh-keygen", "-Y", "sign", "-f", str(authority.private_key), "-n", "git"],
+            input=json.dumps(raw_envelope["payload"], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+            capture_output=True,
+            check=True,
+        ).stdout.decode("utf-8")
+        replay_env = json.loads(json.dumps(raw_envelope))
+        replay_env["signature"]["sig"] = git_sig
+        (project_dir / "git-replay.json").write_text(json.dumps(replay_env), encoding="utf-8")
+        replay_res = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gid}=confirm-requirements",
+                "--gate-source", "git-replay.json",
+                "--json",
+            ],
+            trust_anchor=authority.trust_anchor,
+        )
+        assert replay_res.exit_code == 1
+        assert state_path.read_bytes() == checkpoint
+
+        # 7. Unsafe trust anchors (missing, inside project_root, symlinked, group/world-writable) -> REJECTED
+        missing_anchor = tmp_path / "does-not-exist" / "gate-allowed-signers"
+        in_repo_anchor = project_dir / ".sdd" / "gate-allowed-signers"
+        in_repo_anchor.parent.mkdir(parents=True, exist_ok=True)
+        in_repo_anchor.write_text(authority.trust_anchor.read_text(encoding="utf-8"), encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(in_repo_anchor, 0o600)
+        unsafe_anchors = [missing_anchor, in_repo_anchor]
+        if os.name != "nt":
+            symlink_anchor = tmp_path / "symlink-allowed-signers"
+            symlink_anchor.symlink_to(authority.trust_anchor)
+            writable_anchor = tmp_path / "writable-allowed-signers"
+            writable_anchor.write_text(authority.trust_anchor.read_text(encoding="utf-8"), encoding="utf-8")
+            os.chmod(writable_anchor, 0o664)
+            unsafe_anchors.extend([symlink_anchor, writable_anchor])
+
+        for bad_anchor in unsafe_anchors:
+            res = self._invoke(
+                project_dir,
+                [
+                    "workflow", "resume", rid,
+                    "--gate-response", f"{gid}=confirm-requirements",
+                    "--gate-source", valid_source,
+                    "--json",
+                ],
+                trust_anchor=bad_anchor,
+            )
+            assert res.exit_code == 1, bad_anchor
+            assert state_path.read_bytes() == checkpoint
+
+        # 8. Valid signed attestation advances Gate 1 and pauses at Gate 2 with fresh gate_id
         step1 = self._invoke(
             project_dir,
             [
@@ -742,6 +862,7 @@ steps:
                 "--gate-source", valid_source,
                 "--json",
             ],
+            trust_anchor=authority.trust_anchor,
         )
         assert step1.exit_code == 0, step1.stderr
         step1_payload = json.loads(step1.stdout)
@@ -750,31 +871,25 @@ steps:
         assert gate2["step_id"] == "review-prototype"
         assert gate2["gate_id"] != gid
 
-        # 6. Valid canonical JSON receipt completes Gate 2 and persists full provenance
-        good_receipt = project_dir / "good-receipt.json"
-        good_receipt.write_text(
-            json.dumps({
-                "run_id": rid,
-                "gate_id": gate2["gate_id"],
-                "step_id": gate2["step_id"],
-                "choice": "confirm-prototype",
-                "channel": "text_code",
-                "harness": "claude-code",
-                "interaction_id": "turn-2",
-                "actor_id": "human-reviewer",
-                "decided_at": "2026-12-23T00:00:00Z",
-                "prompt_digest": gate2["prompt_digest"],
-            }),
-            encoding="utf-8",
+        # 9. Valid signed attestation for Gate 2 completes run and persists cryptographic provenance
+        att2 = authority.attest(
+            project_dir,
+            rid,
+            gate2,
+            "confirm-prototype",
+            channel="text_code",
+            harness="claude-code",
+            interaction_id="turn-2",
         )
         step2 = self._invoke(
             project_dir,
             [
                 "workflow", "resume", rid,
                 "--gate-response", f"{gate2['gate_id']}=confirm-prototype",
-                "--gate-source", good_receipt.name,
+                "--gate-source", att2["attestation_path"],
                 "--json",
             ],
+            trust_anchor=authority.trust_anchor,
         )
         assert step2.exit_code == 0, step2.stderr
         assert json.loads(step2.stdout)["status"] == "completed"
@@ -782,10 +897,46 @@ steps:
         d1 = final_state["step_results"]["confirm-requirements"]["output"]["last_decision"]
         d2 = final_state["step_results"]["review-prototype"]["output"]["last_decision"]
         assert d1["provenance"]["channel"] == "native_select"
+        assert d1["provenance"]["verification_method"] == "sshsig_allowed_signers"
+        assert d1["provenance"]["signer"] == authority.signer
         assert d1["prompt_digest"] == gate["prompt_digest"]
+        assert d1["binding_digest"] == gate["binding_digest"]
         assert d2["provenance"]["channel"] == "text_code"
-        assert d2["provenance"]["actor_id"] == "human-reviewer"
+        assert d2["provenance"]["verification_method"] == "sshsig_allowed_signers"
+        assert d2["provenance"]["attestation_sha256"] == att2["attestation_sha256"]
         assert d2["prompt_digest"] == gate2["prompt_digest"]
+        assert d2["binding_digest"] == gate2["binding_digest"]
+
+    def test_require_provenance_gate_never_accepts_pty_or_tty_stdin(self, project_dir, monkeypatch):
+        from specify_cli.workflows.base import RunStatus
+        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
+
+        wf = WorkflowDefinition.from_string(self._STRICT_WF)
+
+        class _FakeTTY:
+            def isatty(self) -> bool:
+                return True
+
+        monkeypatch.setattr("specify_cli.workflows.step.gate.sys.stdin", _FakeTTY())
+        monkeypatch.setattr("builtins.input", lambda _p="": (_ for _ in ()).throw(AssertionError("TTY input must never be read for require_provenance gates")))
+
+        engine = WorkflowEngine(project_dir, allow_gate_prompt=True)
+        state = engine.execute(wf)
+        assert state.status == RunStatus.PAUSED
+        assert state.step_results["confirm-requirements"]["output"]["choice"] is None
+        assert "provenance" not in state.step_results["confirm-requirements"]["output"]
+
+    def test_default_trust_anchor_ignores_home_env_spoofing_on_posix(self, monkeypatch, tmp_path):
+        import os
+        import pwd
+        from specify_cli.workflows.step.gate import default_gate_trust_anchor
+
+        if os.name == "nt":
+            pytest.skip("POSIX pwd.getpwuid() check only")
+        real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        monkeypatch.setenv("HOME", str(tmp_path / "spoofed-home"))
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "spoofed-xdg"))
+        assert default_gate_trust_anchor() == real_home / ".config" / "sdd-workflow" / "gate-allowed-signers"
 
     def test_strict_choice_terminal_tty_prompt_rejects_numeric_empty_and_natural_language(self, monkeypatch):
         from specify_cli.workflows.step.gate import GateStep

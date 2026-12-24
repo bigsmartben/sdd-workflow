@@ -75,13 +75,15 @@ ENGINE workflow next <run_id> --json
 ENGINE workflow definition <run_id> --json
 ENGINE workflow complete <run_id> --request <id> --status completed --role <invoked_role> --mode <invoked_mode> --role-evidence <harness-ref> --evidence <verified-path> --result '<json>' --json
 ENGINE workflow complete <run_id> --request <id> --status failed --error "<reason>" --json
-ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" [--gate-source "<provenance-token-or-receipt.json>"] --json
+ENGINE workflow attest <run_id> --gate <gate_id> --choice <human-choice> --signer <principal> --key <external-ssh-key> --output <attestation.json> --json
+ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" [--gate-source "<attestation.json>"] --json
 ```
 
 Compare `request_id`, `operation`, `role`, `mode`, and `attempt` with existing work before
 acting. A failed step retry issues a new `request_id` with incremented `attempt` (bounded by
-`max_attempts`). Stale IDs, wrong roles/modes, missing `role_evidence`, or missing/forged
-`--gate-source` on strict-choice gates are rejected without mutating run state. Whole-run
+`max_attempts`). Stale IDs, wrong roles/modes, missing `role_evidence`, or missing, unsigned,
+or untrusted `--gate-source` attestations on strict-choice gates are rejected without mutating
+run state (remaining `PAUSED` when no external trust anchor is configured). Whole-run
 step budgets (`workflow.max_steps`) persist across resumes and never reset.
 
 ## Reproduce the acceptance checks

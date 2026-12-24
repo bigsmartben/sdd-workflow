@@ -32,11 +32,17 @@ and optional `source` provenance fields):
   `DELIVERY_AUTHORIZATION` (`authorize-post-freeze-delivery`,
   `authorize-delivery`, `authorize-after-reverify`, `authorize-upstream-delivery`,
   plus two-step partial-scope confirmation).
-- **Structured gate provenance (`--gate-source`)**: strict-choice mandatory
-  gates require `--gate-source` (an inline Harness provenance token or a
-  project-relative JSON receipt) alongside a single `--gate-response
-  "<gate_id>=<exact-option>"`. Non-strict custom gates and recovery
-  `retry`/`abort` gates continue working unchanged.
+- **Cryptographic gate provenance (`--gate-source`)**: strict-choice mandatory
+  gates require `--gate-source <attestation.json>` pointing to a signed
+  `sdd_gate_attestation` JSON file (`sshsig`, namespace `sdd-workflow-gate-v1`)
+  verified against the external OS-home `gate-allowed-signers` allowlist
+  outside the project root (created by a trusted Harness signer or out-of-band
+  via `sdd workflow attest`), alongside a single `--gate-response
+  "<gate_id>=<exact-option>"`. Self-asserted inline tokens, unsigned workspace
+  JSON receipts, and raw TTY/PTY stdin are rejected; when no external trust
+  anchor is configured, the run stays `PAUSED` and surfaces the capability
+  boundary. Non-strict custom gates and recovery `retry`/`abort` gates continue
+  working unchanged.
 - **In-flight runs**: already-started v3 runs continue using their saved
   workflow snapshot; new runs automatically use the updated `workflow.yml`.
 

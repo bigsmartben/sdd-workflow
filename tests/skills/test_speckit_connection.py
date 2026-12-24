@@ -66,21 +66,51 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
+    from tests.workflows._exit_fixtures import get_test_gate_authority, stage_deliver_exit
+
+    authority = get_test_gate_authority()
+
+    def resume_gate(run_id: str, gate: dict, choice: str, *, code: int = 0) -> dict:
+        att_rel = f".sdd/attestations/gate-{gate['gate_id']}.json"
+        workflow(
+            "attest", run_id,
+            "--gate", gate["gate_id"],
+            "--choice", choice,
+            "--signer", authority.signer,
+            "--key", str(authority.private_key),
+            "--output", att_rel,
+        )
+        script = (
+            "import json, sys; from pathlib import Path; "
+            "from specify_cli.workflows.engine import WorkflowEngine; "
+            "from specify_cli.workflows._commands import _workflow_run_payload, _run_outcome_exit_code; "
+            "from specify_cli.workflows.step.gate import GateResponse; "
+            "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
+            "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
+            "print(json.dumps(_workflow_run_payload(st))); "
+            "raise SystemExit(_run_outcome_exit_code(st.status.value))"
+        )
+        return invoke(
+            "-c", script, str(authority.trust_anchor), run_id, gate["gate_id"], choice, att_rel,
+            code=code,
+        )
 
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
     check_stop(start["request"])
-    # classify-goal -> deterministic verify-authorization -> authorize-delivery gate!
-    auth_gate = complete(start["request"], "--result", '{"outcome":"DELIVER","context_kind":"feature","work_kind":"DELIVER"}')["gate"]
-    assert auth_gate["step_id"].endswith("authorize-delivery")
-    rec_auth = workflow(
-        "resume", run,
-        "--gate-response", f"{auth_gate['gate_id']}=authorize-delivery",
-        "--gate-source", gate_source_token(auth_gate),
+    # classify-goal with pre-authorized DELIVER contract -> verify-authorization passes -> inventory-gaps
+    inv = complete(
+        start["request"],
+        "--result",
+        json.dumps({
+            "outcome": "DELIVER",
+            "context_kind": "feature",
+            "work_kind": "DELIVER",
+            "contract_path": exit_fx["contract_path"],
+            "review_approval_path": exit_fx["review_approval_path"],
+            "authorization_path": exit_fx["authorization_path"],
+        }),
     )["request"]
-    bind_decision_to_gate(tmp_path, exit_fx["authorization_path"], auth_gate, "authorize-delivery", run_id=run)
-    inv = complete(rec_auth, "--result", json.dumps(exit_fx["auth"]))["request"]
     assert inv["role"] == "sdd-qa" and inv["mode"] == "AUDIT"
     complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
     tasks = workflow("next", run)["request"]
@@ -138,22 +168,13 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     run = rejected["run_id"]
     req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
     assert req_gate["step_id"].endswith("confirm-requirements")
-    spec_req = workflow(
-        "resume", run,
-        "--gate-response", f"{req_gate['gate_id']}=confirm-requirements",
-        "--gate-source", gate_source_token(req_gate),
-    )["request"]
+    spec_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
     chk_design = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
     qa_spec = complete(chk_design, "--result", '{"outcome":"CHECKLIST_READY"}')["request"]
     chk_rec = complete(qa_spec, "--result", '{"outcome":"PASS"}')["request"]
     gate = complete(chk_rec, "--result", '{"outcome":"REVIEW_RECORDED"}')["gate"]
     assert gate["step_id"].endswith("review-prototype")
     bind()
-    assert workflow(
-        "resume", run,
-        "--gate-response", f"{gate['gate_id']}=reject",
-        "--gate-source", gate_source_token(gate),
-        code=1,
-    )["status"] == "aborted"
+    assert resume_gate(run, gate, "reject", code=1)["status"] == "aborted"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "none"

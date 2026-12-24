@@ -221,24 +221,22 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     evd_file = project / "wheel-evidence.txt"
     evd_file.write_text("Verified prereq.", encoding="utf-8")
 
-    # Classify -> deterministic verify-authorization pauses at authorize-delivery gate
-    first_gate = complete_req(
-        "classify-goal", "--evidence", evd_file.name, "--result", '{"outcome":"DELIVER","context_kind":"feature"}',
-    )
-    assert first_gate["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
-    assert next_action()["type"] == "gate"
-
-    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
+    from tests.workflows._exit_fixtures import stage_deliver_exit
 
     exit_fx = stage_deliver_exit(project)
-    gate_id = first_gate["gate"]["gate_id"]
-    engine(
-        "workflow", "resume", run_id,
-        "--gate-response", f"{gate_id}=authorize-delivery",
-        "--gate-source", gate_source_token(first_gate["gate"], client="wheel"),
+    # Classify pre-authorized DELIVER contract -> verify-authorization passes -> inventory-gaps -> tasks
+    inv_step = complete_req(
+        "classify-goal",
+        "--evidence", evd_file.name,
+        "--result", json.dumps({
+            "outcome": "DELIVER",
+            "context_kind": "feature",
+            "contract_path": exit_fx["contract_path"],
+            "review_approval_path": exit_fx["review_approval_path"],
+            "authorization_path": exit_fx["authorization_path"],
+        }),
     )
-    bind_decision_to_gate(project, exit_fx["authorization_path"], first_gate["gate"], "authorize-delivery", run_id=run_id)
-    complete_req("record-authorization", "--evidence", evd_file.name, "--result", json.dumps(exit_fx["auth"]))
+    assert inv_step["request"]["step_id"].split(":")[-1] == "inventory-gaps"
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
 
     # Next step is Planner (speckit.tasks -> sdd-planner)
@@ -317,25 +315,26 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "sdd"
 
-    # Declined authorization aborts cleanly
-    declined = engine("workflow", "run", "sdd", "--input", "goal=Decline this feature")
-    run_id = declined["run_id"]
-    declined_req = declined["request"]
-    declined_gate = engine(
-        "workflow", "complete", run_id,
-        "--request", declined_req["request_id"],
-        "--status", "completed",
-        "--role", declined_req["role"],
-        "--mode", declined_req["mode"],
-        "--role-evidence", f"native:{declined_req['role']}:{declined_req['request_id']}",
-        "--evidence", evd_file.name,
-        "--result", '{"outcome":"DELIVER","context_kind":"feature"}',
+    # Non-provenance custom gate rejection aborts cleanly
+    abort_wf = project / "abort-check.yml"
+    abort_wf.write_text(
+        'schema_version: "1.0"\n'
+        'workflow: {id: abort-check, name: Abort Check, version: "1.0.0"}\n'
+        'steps:\n'
+        '  - id: review\n'
+        '    type: gate\n'
+        '    record_decisions: true\n'
+        '    message: "Proceed?"\n'
+        '    options: [approve, reject]\n'
+        '    on_reject: abort\n',
+        encoding="utf-8",
     )
-    declined_gid = declined_gate["gate"]["gate_id"]
+    declined = engine("workflow", "run", str(abort_wf))
+    run_id = declined["run_id"]
+    declined_gid = declined["gate"]["gate_id"]
     rejected = engine(
         "workflow", "resume", run_id,
         "--gate-response", f"{declined_gid}=reject",
-        "--gate-source", gate_source_token(declined_gate["gate"], client="wheel"),
         expected=1,
     )
     assert rejected["status"] == "aborted"
@@ -346,11 +345,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
 
 
 def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
-    """Cross-process built-wheel CLI simulation of Issue #87's 3 mandatory gates + rejection + recovery."""
-    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
+    """Cross-process built-wheel test of Issue #87 fail-closed provenance boundaries and cryptographic attestation."""
+    from tests.workflows._exit_fixtures import bind_decision_to_gate, create_gate_test_authority, stage_deliver_exit
 
     project = tmp_path / "project87"
     project.mkdir()
+    authority = create_gate_test_authority(tmp_path / "external-human-authority")
+    attacker = create_gate_test_authority(tmp_path / "attacker-authority", signer="attacker@example.test")
+
     env = os.environ.copy()
     for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT"):
         env.pop(name, None)
@@ -360,10 +362,31 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         PYTHONUTF8="1",
     )
 
-    def engine(*args, expected=0):
+    def engine(*args, expected=0, run_env=None):
         return json.loads(
-            run("uvx", "--from", str(wheel), "sdd", *args, "--json", cwd=project, env=env, expected=expected)
+            run(
+                "uvx", "--from", str(wheel), "sdd", *args, "--json",
+                cwd=project, env=run_env or env, expected=expected,
+            )
         )
+
+    def wheel_resume_with_authority(run_id: str, gate_id: str, choice: str, att_rel: str, *, expect_ok: bool = True):
+        """Invoke the built wheel's WorkflowEngine in a separate process with the external test trust anchor."""
+        script = (
+            "import json, sys; from pathlib import Path; "
+            "from specify_cli.workflows.engine import WorkflowEngine; "
+            "from specify_cli.workflows._commands import _workflow_run_payload; "
+            "from specify_cli.workflows.step.gate import GateResponse; "
+            "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
+            "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
+            "print(json.dumps(_workflow_run_payload(st)))"
+        )
+        out = run(
+            "uv", "run", "--no-project", "--with", str(wheel), "python", "-c", script,
+            str(authority.trust_anchor), run_id, gate_id, choice, att_rel,
+            cwd=project, env=env, expected=0 if expect_ok else 1,
+        )
+        return json.loads(out) if expect_ok else out
 
     engine("core", "install", "--source", PIN)
     fx = stage_deliver_exit(project)
@@ -416,14 +439,16 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert g1["status"] == "paused" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
     assert engine("workflow", "next", run_id)["type"] == "gate"
     assert g1["gate"]["strict_choice"] is True and g1["gate"]["require_provenance"] is True
+    assert g1["gate"]["attestation_namespace"] == "sdd-workflow-gate-v1"
+    assert g1["gate"]["binding_digest"].startswith("sha256:")
     g1_id = g1["gate"]["gate_id"]
     before_bytes = state_file.read_bytes()
 
-    # Negative 1: free-text natural language rejected without mutating state.json
+    # Negative 1: self-asserted inline token rejected by built wheel without mutating state.json
     run(
         "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=没问题，直接开始开发",
-        "--gate-source", gate_source_token(g1["gate"], client="wheel"),
+        "--gate-response", f"{g1_id}=confirm-requirements",
+        "--gate-source", f"harness:wheel:native_select:{g1_id}:turn-1",
         "--json",
         cwd=project, env=env, expected=1,
     )
@@ -438,14 +463,9 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     )
     assert state_file.read_bytes() == before_bytes
 
-    # Pause & recovery: bare resume keeps the exact same pending gate
-    paused = engine("workflow", "resume", run_id)
-    assert paused["status"] == "paused"
-    assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
-
-    # Gate 1 accepted with canonical JSON receipt
-    receipt_rel = "receipt-g1.json"
-    (project / receipt_rel).write_text(
+    # Negative 3: unsigned workspace JSON receipt rejected without mutating state.json
+    unsigned_rel = "unsigned-receipt-g1.json"
+    (project / unsigned_rel).write_text(
         json.dumps({
             "run_id": run_id,
             "gate_id": g1_id,
@@ -455,14 +475,106 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             "harness": "wheel-cli",
             "interaction_id": "turn-001",
             "prompt_digest": g1["gate"]["prompt_digest"],
+            "binding_digest": g1["gate"]["binding_digest"],
         }),
         encoding="utf-8",
     )
-    after_g1 = engine(
-        "workflow", "resume", run_id,
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
         "--gate-response", f"{g1_id}=confirm-requirements",
-        "--gate-source", receipt_rel,
+        "--gate-source", unsigned_rel,
+        "--json",
+        cwd=project, env=env, expected=1,
     )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 4: Agent-generated untrusted SSH key signed via real `sdd workflow attest` is rejected on resume
+    untrusted_rel = ".sdd/attestations/untrusted-g1.json"
+    engine(
+        "workflow", "attest", run_id,
+        "--gate", g1_id,
+        "--choice", "confirm-requirements",
+        "--signer", attacker.signer,
+        "--key", str(attacker.private_key),
+        "--output", untrusted_rel,
+    )
+    assert state_file.read_bytes() == before_bytes
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g1_id}=confirm-requirements",
+        "--gate-source", untrusted_rel,
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 5 (POSIX): HOME env spoofing cannot redirect default_gate_trust_anchor()
+    if os.name != "nt":
+        spoof_home = tmp_path / "spoofed-home"
+        spoof_anchor = spoof_home / ".config" / "sdd-workflow" / "gate-allowed-signers"
+        spoof_anchor.parent.mkdir(parents=True, exist_ok=True)
+        spoof_anchor.write_text(attacker.trust_anchor.read_text(encoding="utf-8"), encoding="utf-8")
+        os.chmod(spoof_anchor, 0o600)
+        spoof_env = dict(env, HOME=str(spoof_home), XDG_CONFIG_HOME=str(spoof_home / ".config"))
+        run(
+            "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+            "--gate-response", f"{g1_id}=confirm-requirements",
+            "--gate-source", untrusted_rel,
+            "--json",
+            cwd=project, env=spoof_env, expected=1,
+        )
+        assert state_file.read_bytes() == before_bytes
+
+        # Negative 6 (POSIX): Driving built-wheel `workflow resume` via real PTY stdin stays PAUSED
+        import pty
+        import subprocess as sp
+
+        master_fd, slave_fd = pty.openpty()
+        try:
+            proc = sp.Popen(
+                ["uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id],
+                cwd=project,
+                env=env,
+                stdin=slave_fd,
+                stdout=sp.PIPE,
+                stderr=sp.PIPE,
+            )
+            os.close(slave_fd)
+            slave_fd = -1
+            os.write(master_fd, b"confirm-requirements\n")
+            proc.communicate(timeout=30)
+        finally:
+            os.close(master_fd)
+            if slave_fd != -1:
+                os.close(slave_fd)
+        assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
+
+    # Pause & recovery: bare resume keeps the exact same pending gate
+    paused = engine("workflow", "resume", run_id)
+    assert paused["status"] == "paused"
+    assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
+    before_nl = state_file.read_bytes()
+
+    # Gate 1 attested via real built-wheel `sdd workflow attest` and verified against external trust anchor
+    att1_rel = ".sdd/attestations/g1.json"
+    att1 = engine(
+        "workflow", "attest", run_id,
+        "--gate", g1_id,
+        "--choice", "confirm-requirements",
+        "--signer", authority.signer,
+        "--key", str(authority.private_key),
+        "--output", att1_rel,
+        "--channel", "human_cli",
+        "--harness", "human-cli",
+    )
+    assert att1["prompt_digest"] == g1["gate"]["prompt_digest"]
+    assert att1["binding_digest"] == g1["gate"]["binding_digest"]
+    assert state_file.read_bytes() == before_nl
+    # Natural language choice rejected even with a real signed attestation file
+    wheel_resume_with_authority(run_id, g1_id, "没问题，直接开始开发", att1_rel, expect_ok=False)
+    assert state_file.read_bytes() == before_nl
+
+    after_g1 = wheel_resume_with_authority(run_id, g1_id, "confirm-requirements", att1_rel)
     assert after_g1["request"]["role"] == "sdd-analyst" and after_g1["request"]["mode"] == "AUTHOR"
 
     # Author + QA -> Gate 2: review-prototype (freeze only)
@@ -474,11 +586,16 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
 
+    att2_rel = ".sdd/attestations/g2.json"
     engine(
-        "workflow", "resume", run_id,
-        "--gate-response", f"{g2_id}=confirm-prototype",
-        "--gate-source", gate_source_token(g2["gate"], client="wheel"),
+        "workflow", "attest", run_id,
+        "--gate", g2_id,
+        "--choice", "confirm-prototype",
+        "--signer", authority.signer,
+        "--key", str(authority.private_key),
+        "--output", att2_rel,
     )
+    wheel_resume_with_authority(run_id, g2_id, "confirm-prototype", att2_rel)
     bind_decision_to_gate(project, fx["review_approval_path"], g2["gate"], "confirm-prototype", run_id=run_id)
     g3 = complete_req(
         "finalize-review",
@@ -494,23 +611,22 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     g3_id = g3["gate"]["gate_id"]
     assert g3_id != g2_id != g1_id
 
-    # Stale Gate 2 ID rejected at Gate 3
+    # Stale Gate 2 ID + Gate 2 attestation rejected at Gate 3 without mutating state.json
     before_g3 = state_file.read_bytes()
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g2_id}=authorize-delivery",
-        "--gate-source", gate_source_token(g2["gate"], client="wheel"),
-        "--json",
-        cwd=project, env=env, expected=1,
-    )
+    wheel_resume_with_authority(run_id, g2_id, "authorize-delivery", att2_rel, expect_ok=False)
     assert state_file.read_bytes() == before_g3
 
-    # Independent explicit delivery authorization proceeds to record-post-freeze-authorization -> QA inventory-gaps
+    # Independent explicit delivery authorization attested via built-wheel `sdd workflow attest`
+    att3_rel = ".sdd/attestations/g3.json"
     engine(
-        "workflow", "resume", run_id,
-        "--gate-response", f"{g3_id}=authorize-delivery",
-        "--gate-source", gate_source_token(g3["gate"], client="wheel"),
+        "workflow", "attest", run_id,
+        "--gate", g3_id,
+        "--choice", "authorize-delivery",
+        "--signer", authority.signer,
+        "--key", str(authority.private_key),
+        "--output", att3_rel,
     )
+    wheel_resume_with_authority(run_id, g3_id, "authorize-delivery", att3_rel)
     bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
     after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
     assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "speckit.converge"

@@ -18,7 +18,7 @@ import pytest
 from specify_cli.core.install import core_install
 from specify_cli.workflows.handoff import HandoffError
 from specify_cli.workflows.step.gate import GateResponse
-from tests.workflows._exit_fixtures import gate_source_token, stage_deliver_exit, stage_human_decision
+from tests.workflows._exit_fixtures import sign_gate_attestation, stage_deliver_exit, stage_human_decision
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _write_task_evidence, _write_tasks_file
 
 
@@ -84,11 +84,17 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     g1_id = g1["gate"]["gate_id"]
 
     # Negative checks on Gate 1: natural language, silence, cross-stage, missing/forged provenance
-    valid_src1 = gate_source_token(g1["gate"])
+    valid_src1 = sign_gate_attestation(project, driver.run, g1["gate"], "confirm-requirements")["attestation_path"]
     for bad in ("没问题", "同意", "按这个做", "改完就可以开发", "", "   ", "CONFIRM-REQUIREMENTS", "1", "confirm-prototype", "confirm-requirements,pause"):
         _assert_rejected_without_state_change(driver, gate_id=g1_id, choice=bad, source=valid_src1)
     _assert_rejected_without_state_change(driver, gate_id=g1_id, choice="confirm-requirements", source=None)
     _assert_rejected_without_state_change(driver, gate_id=g1_id, choice="confirm-requirements", source="agent:self:inferred")
+    _assert_rejected_without_state_change(
+        driver,
+        gate_id=g1_id,
+        choice="confirm-requirements",
+        source=f"harness:codex:native_select:{g1_id}:forged-1",
+    )
 
     author_req = driver.answer("confirm-requirements")["request"]
     assert author_req["role"] == "sdd-analyst" and author_req["mode"] == "AUTHOR"
@@ -115,7 +121,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     assert g2_id != g1_id
 
     # Negative checks on Gate 2: stale g1_id, natural language, cross-stage authorize-delivery, missing provenance
-    valid_src2 = gate_source_token(g2["gate"])
+    valid_src2 = sign_gate_attestation(project, driver.run, g2["gate"], "confirm-prototype")["attestation_path"]
     _assert_rejected_without_state_change(driver, gate_id=g1_id, choice="confirm-prototype", source=valid_src1)
     for bad in ("没问题", "同意", "改完就可以开发", "", "authorize-delivery", "confirm-spec"):
         _assert_rejected_without_state_change(driver, gate_id=g2_id, choice=bad, source=valid_src2)
@@ -145,7 +151,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     assert len({g1_id, g2_id, g3_id}) == 3
 
     # Negative checks on Gate 3: stale g2_id, natural language, missing provenance
-    valid_src3 = gate_source_token(g3["gate"])
+    valid_src3 = sign_gate_attestation(project, driver.run, g3["gate"], "authorize-delivery")["attestation_path"]
     _assert_rejected_without_state_change(driver, gate_id=g2_id, choice="authorize-delivery", source=valid_src2)
     for bad in ("可以开始开发了", "同意", "", "approve", "confirm-prototype"):
         _assert_rejected_without_state_change(driver, gate_id=g3_id, choice=bad, source=valid_src3)
@@ -202,6 +208,9 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     g1_r0 = driver.reply("classify-goal", result={"outcome": "SPECIFY", "requirement_summary": _req_summary()})
     g1_r0_id = g1_r0["gate"]["gate_id"]
     g1_r0_digest = g1_r0["gate"]["prompt_digest"]
+    stale_att_g1_r0 = sign_gate_attestation(
+        project, driver.run, g1_r0["gate"], "confirm-requirements", rel_path=".sdd/attestations/stale-g1-r0.json"
+    )["attestation_path"]
 
     # Choose revise-requirements -> free-text feedback in same chat -> revise-requirements-summary -> fresh Gate 1
     fb_gate = driver.answer("revise-requirements")
@@ -215,12 +224,12 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     assert g1_r1["type"] == "gate" and g1_r1["gate"]["step_id"] == "confirm-requirements"
     assert g1_r1["gate"]["gate_id"] != g1_r0_id
     assert g1_r1["gate"]["prompt_digest"] != g1_r0_digest
-    # Old Gate 1 ID rejected
+    # Old Gate 1 ID (even with a real prior signed attestation) rejected
     _assert_rejected_without_state_change(
         driver,
         gate_id=g1_r0_id,
         choice="confirm-requirements",
-        source=gate_source_token(g1_r0["gate"]),
+        source=stale_att_g1_r0,
     )
 
     driver.answer("confirm-requirements")
@@ -230,6 +239,9 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     g2_r0 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2_r0["gate"]["step_id"] == "review-prototype"
     g2_r0_id = g2_r0["gate"]["gate_id"]
+    stale_att_g2_r0 = sign_gate_attestation(
+        project, driver.run, g2_r0["gate"], "confirm-prototype", rel_path=".sdd/attestations/stale-g2-r0.json"
+    )["attestation_path"]
 
     # Choose revise-prototype -> collect-review-feedback -> revise-draft -> QA re-review -> fresh Gate 2
     rev_fb = driver.answer("revise-prototype")
@@ -242,11 +254,12 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     g2_r1 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2_r1["gate"]["step_id"] == "review-prototype"
     assert g2_r1["gate"]["gate_id"] != g2_r0_id
+    assert "Moved button to top" in g2_r1["gate"]["message"]
     _assert_rejected_without_state_change(
         driver,
         gate_id=g2_r0_id,
         choice="confirm-prototype",
-        source=gate_source_token(g2_r0["gate"]),
+        source=stale_att_g2_r0,
     )
 
     # Choose return-to-requirements -> feedback -> loops back to confirm-requirements!
@@ -364,11 +377,14 @@ def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(p
     assert "FR-001" in g_confirm["gate"]["message"] and "FR-002" in g_confirm["gate"]["message"]
 
     # Free text rejected at partial confirmation gate
+    partial_att = sign_gate_attestation(
+        project, driver.run, g_confirm["gate"], "authorize-selected-scope"
+    )["attestation_path"]
     _assert_rejected_without_state_change(
         driver,
         gate_id=g_confirm["gate"]["gate_id"],
         choice="好的就做这个",
-        source=gate_source_token(g_confirm["gate"]),
+        source=partial_att,
     )
 
     driver.answer("authorize-selected-scope")
@@ -529,3 +545,141 @@ def test_issue87_governance_decision_cannot_unlock_feature_engineering_without_d
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
     assert "sdd-implement" not in driver.dispatched_roles()
+
+
+def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_outputs(project: Path) -> None:
+    """PR #89 P2 regression: validate-draft-contract must inspect latest repair-draft/revise-draft output, not stale specify output."""
+    driver = UnifiedDriver(project, "Repair excluded scope drift in Stage 03 review cycle")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "requirement_summary": _req_summary(scope_excluded=["Cloud sync"]),
+        },
+    )
+    driver.answer("confirm-requirements")
+
+    # Initial specify mistakenly includes explicitly excluded "Cloud sync" -> validate-draft-contract returns GAPS_FOUND
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": "specs/001/v1/prototype.html",
+            "scope_included": ["Retry wrong characters", "Cloud sync"],
+            "summary": "Initial draft accidentally including Cloud sync",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    repair_req = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["request"]
+    assert repair_req["step_id"].endswith("repair-draft")
+
+    # repair-draft removes the excluded item -> next iteration must validate repair-draft's output and reach review-prototype
+    driver.reply(
+        "repair-draft",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": "specs/001/v1/prototype.html",
+            "scope_included": ["Retry wrong characters"],
+            "summary": "Repaired draft excluding Cloud sync",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2_repaired = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert g2_repaired["type"] == "gate" and g2_repaired["gate"]["step_id"] == "review-prototype"
+    assert "Repaired draft excluding Cloud sync" in g2_repaired["gate"]["message"]
+
+    # Human requests prototype revision; revise-draft accidentally reintroduces excluded scope -> caught by validate-draft-contract!
+    driver.answer("revise-prototype")
+    driver.answer("Tighten header layout")
+    driver.reply(
+        "revise-draft",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": "specs/001/v1/prototype.html",
+            "scope_included": ["Retry wrong characters", "Cloud sync"],
+            "summary": "Revised draft that drifted back into Cloud sync",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    repair_after_revise = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["request"]
+    assert repair_after_revise["step_id"].endswith("repair-draft")
+
+    # Second repair removes excluded scope again -> converges cleanly to fresh review-prototype
+    driver.reply(
+        "repair-draft",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": "specs/001/v1/prototype.html",
+            "scope_included": ["Retry wrong characters"],
+            "summary": "Final repaired draft with tightened header",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2_final = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert g2_final["type"] == "gate" and g2_final["gate"]["step_id"] == "review-prototype"
+    assert "Final repaired draft with tightened header" in g2_final["gate"]["message"]
+
+
+def test_issue87_unconfigured_trust_anchor_stays_paused_against_all_agent_forgeries(
+    project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """PR #89 P1 regression: when no external trust anchor exists, gate stays PAUSED rather than accepting self-asserted tokens/receipts/keys."""
+    import json
+    from tests.workflows._exit_fixtures import create_gate_test_authority
+
+    ext_root = tmp_path_factory.mktemp("issue87-external")
+    missing_anchor = ext_root / "unconfigured" / "gate-allowed-signers"
+    agent_authority = create_gate_test_authority(ext_root / "agent-own-key", signer="agent@self")
+    driver = UnifiedDriver(project, "Capability boundary check", gate_trust_anchor=missing_anchor)
+    g1 = driver.reply(
+        "classify-goal",
+        result={"outcome": "SPECIFY", "context_kind": "feature", "requirement_summary": _req_summary()},
+    )
+    assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
+    gid = g1["gate"]["gate_id"]
+
+    # 1. Self-asserted inline token
+    _assert_rejected_without_state_change(
+        driver,
+        gate_id=gid,
+        choice="confirm-requirements",
+        source=f"harness:codex:native_select:{gid}:turn-1",
+    )
+    # 2. Unsigned workspace JSON receipt
+    unsigned = project / "agent-receipt.json"
+    unsigned.write_text(
+        json.dumps({
+            "run_id": driver.run,
+            "gate_id": gid,
+            "step_id": g1["gate"]["step_id"],
+            "choice": "confirm-requirements",
+            "channel": "native_select",
+            "harness": "codex",
+            "interaction_id": "turn-1",
+            "prompt_digest": g1["gate"]["prompt_digest"],
+            "binding_digest": g1["gate"]["binding_digest"],
+        }),
+        encoding="utf-8",
+    )
+    _assert_rejected_without_state_change(
+        driver, gate_id=gid, choice="confirm-requirements", source=unsigned.name
+    )
+    # 3. Signed with Agent's own key while external trust anchor is missing
+    self_signed = agent_authority.attest(
+        project, driver.run, g1["gate"], "confirm-requirements", rel_path="agent-signed.json"
+    )["attestation_path"]
+    _assert_rejected_without_state_change(
+        driver, gate_id=gid, choice="confirm-requirements", source=self_signed
+    )
+    assert driver.next()["type"] == "gate"
+    assert driver.next()["gate"]["gate_id"] == gid

@@ -8006,25 +8006,44 @@ steps:
 """
         )
         assert validate_workflow(valid_strict) == []
-        engine = WorkflowEngine(project_dir, allow_gate_prompt=False)
+        from tests.workflows._exit_fixtures import get_test_gate_authority
+
+        authority = get_test_gate_authority()
+        engine = WorkflowEngine(
+            project_dir,
+            allow_gate_prompt=False,
+            gate_trust_anchor=authority.trust_anchor,
+        )
         st = engine.execute(valid_strict)
         assert st.status is RunStatus.PAUSED
         g1 = st.step_results["g1"]["output"]
         gid1 = g1["gate_id"]
-        src1 = f"harness:codex:native_select:{gid1}:turn-1"
+        att1 = authority.attest(project_dir, st.run_id, g1, "confirm-requirements")
+        src1 = att1["attestation_path"]
 
         for bad_val in ("CONFIRM-REQUIREMENTS", "1", "没问题", ""):
             with pytest.raises(ValueError):
                 engine.resume(st.run_id, gate_response=GateResponse(gid1, bad_val, source=src1))
         with pytest.raises(ValueError):
             engine.resume(st.run_id, gate_response=GateResponse(gid1, "confirm-requirements"))
+        # Self-asserted inline token is strictly rejected
+        with pytest.raises(ValueError):
+            engine.resume(
+                st.run_id,
+                gate_response=GateResponse(
+                    gid1, "confirm-requirements", source=f"harness:codex:native_select:{gid1}:turn-1"
+                ),
+            )
 
         st2 = engine.resume(
             st.run_id,
             gate_response=GateResponse(gid1, "confirm-requirements", source=src1),
         )
         assert st2.status is RunStatus.PAUSED
-        assert st2.step_results["g1"]["output"]["last_decision"]["provenance"]["channel"] == "native_select"
+        prov1 = st2.step_results["g1"]["output"]["last_decision"]["provenance"]
+        assert prov1["channel"] == "native_select"
+        assert prov1["verification_method"] == "sshsig_allowed_signers"
+        assert prov1["signer"] == authority.signer
         gid2 = st2.step_results["g2"]["output"]["gate_id"]
         # Ordinary gate remains backward-compatible: case-insensitive match without --gate-source
         st3 = engine.resume(st.run_id, gate_response=GateResponse(gid2, "APPROVE"))

@@ -19,7 +19,7 @@ def workflow_resume(
     gate_source: str | None = cli.typer.Option(
         None,
         "--gate-source",
-        help="Verifiable human selection provenance (harness:<client>:<native_select|text_code>:<gate_id>:<interaction_id> or project-relative JSON receipt path).",
+        help="Project-relative path to a cryptographically signed sdd_gate_attestation JSON file verified against the external trust anchor.",
     ),
     json_output: bool = cli.typer.Option(
         False,

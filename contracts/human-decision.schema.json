@@ -70,9 +70,21 @@
         "step_id": {"type": "string", "minLength": 1},
         "choice": {"type": "string", "minLength": 1},
         "selection_channel": {
-          "enum": ["native_select", "text_code", "terminal_tty"]
+          "enum": ["native_select", "text_code", "human_cli"]
         },
         "prompt_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "binding_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "verification_method": {
+          "enum": ["sshsig_allowed_signers"]
+        },
+        "signer": {"type": "string", "minLength": 1},
+        "attestation_sha256": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         },

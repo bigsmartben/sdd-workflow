@@ -481,7 +481,7 @@ def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisi
         "specs/001-wrong-char-retry/v1/uat.md",
     ]
 
-    # 1. REQUIREMENT_CONFIRMATION with structured provenance passes CLI verification
+    # 1. REQUIREMENT_CONFIRMATION with cryptographic provenance passes CLI verification
     req_dec = stage_human_decision(
         proj,
         decision_id="DEC-901",
@@ -497,10 +497,13 @@ def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisi
         source_override={
             "channel": "workflow_gate",
             "trust_level": "verified_human",
-            "reference": "harness:codex:native_select:gate-req-901:turn-1",
+            "reference": "sshsig:gate-req-901:.sdd/attestations/req-901.json",
             "gate_id": "gate-req-901",
             "choice": "confirm-requirements",
             "selection_channel": "native_select",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": "sha256:" + "1" * 64,
             "harness": "codex",
             "prompt_digest": "sha256:" + "a" * 64,
         },
@@ -517,14 +520,54 @@ def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisi
     )
     assert req_ok.returncode == 0, req_ok.stdout + req_ok.stderr
 
+    # 1b. Retired terminal_tty selection_channel is rejected by verify-authorization
+    tty_dec = stage_human_decision(
+        proj,
+        decision_id="DEC-9011",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        target_files=[target_files[0]],
+        included=["FR-001", "FR-002"],
+        rel_path="decisions/DEC-9011-tty.json",
+        source_override={
+            "channel": "workflow_gate",
+            "trust_level": "verified_human",
+            "reference": "terminal:tty:gate-tty-901",
+            "gate_id": "gate-tty-901",
+            "choice": "confirm-requirements",
+            "selection_channel": "terminal_tty",
+            "harness": "terminal",
+            "prompt_digest": "sha256:" + "a" * 64,
+        },
+    )
+    tty_bad = subprocess.run(
+        [
+            sys.executable, str(validator), "verify-authorization",
+            "--decision", str(proj / tty_dec),
+            "--required-kind", "REQUIREMENT_CONFIRMATION",
+            "--object-id", "wrong-char-retry", "--version", "v1",
+            "--project-root", str(proj), "--json",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert tty_bad.returncode == 1
+    assert "UNAUTHORIZED_DECISION_SOURCE" in tty_bad.stdout
+
     # 2. REVIEW_APPROVAL and DELIVERY_AUTHORIZATION sharing one gate_id fail with COMBINED_DECISION_FORBIDDEN
     shared_src = {
         "channel": "workflow_gate",
         "trust_level": "verified_human",
-        "reference": "harness:codex:native_select:gate-shared-902:turn-2",
+        "reference": "sshsig:gate-shared-902:.sdd/attestations/shared-902.json",
         "gate_id": "gate-shared-902",
         "choice": "confirm-prototype",
         "selection_channel": "native_select",
+        "verification_method": "sshsig_allowed_signers",
+        "signer": "human-reviewer@example.test",
+        "attestation_sha256": "sha256:" + "2" * 64,
         "harness": "codex",
         "prompt_digest": "sha256:" + "b" * 64,
     }
@@ -588,11 +631,14 @@ def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisi
         source_override={
             "channel": "workflow_gate",
             "trust_level": "verified_human",
-            "reference": "harness:codex:native_select:gate-auth-904:turn-3",
+            "reference": "sshsig:gate-auth-904:.sdd/attestations/auth-904.json",
             "gate_id": "gate-auth-904",
             "choice": "authorize-delivery",
-            "selection_channel": "native_select",
-            "harness": "codex",
+            "selection_channel": "human_cli",
+            "verification_method": "sshsig_allowed_signers",
+            "signer": "human-reviewer@example.test",
+            "attestation_sha256": "sha256:" + "3" * 64,
+            "harness": "human-cli",
             "prompt_digest": "sha256:" + "c" * 64,
         },
     )

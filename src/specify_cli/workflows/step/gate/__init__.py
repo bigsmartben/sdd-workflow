@@ -5,16 +5,30 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from specify_cli.file_helper import FileHelper, FileHelperError
 from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from specify_cli.workflows.expressions import evaluate_expression
+from specify_cli.workflows.step.gate.attestation import (
+    ATTESTATION_KIND,
+    ATTESTATION_NAMESPACE,
+    ATTESTATION_SCHEMA_VERSION,
+    DIGEST_RE,
+    VERIFICATION_METHOD,
+    VERIFIED_HARNESS_GATE_CHANNELS,
+    GateAttestationError,
+    GateTrustAnchorError,
+    compute_gate_binding_digest,
+    create_gate_attestation,
+    default_gate_trust_anchor,
+    is_gate_trust_anchor_configured,
+    resolve_verified_trust_anchor,
+    verify_gate_attestation,
+)
 
 #: Control characters except tab: C0 (incl. LF, so an embedded newline cannot
 #: break the boxed layout), DEL, and C1 (incl. ``\x9b`` CSI). Stripped from
@@ -24,12 +38,28 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
 _REJECT_CHOICES = {"reject", "abort"}
 GATE_STATE_KEY = "__gate_state__"
 
-#: Structured inline provenance token for Harness-verified human gate selections.
-GATE_SOURCE_TOKEN_RE = re.compile(
-    r"^harness:(?P<harness>[a-z0-9][a-z0-9_-]*):(?P<channel>native_select|text_code):(?P<gate_id>[^:\s]+):(?P<interaction_id>[^:\s]+)$"
-)
-VERIFIED_HARNESS_GATE_CHANNELS = frozenset({"native_select", "text_code"})
-DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+__all__ = [
+    "ATTESTATION_KIND",
+    "ATTESTATION_NAMESPACE",
+    "ATTESTATION_SCHEMA_VERSION",
+    "DIGEST_RE",
+    "GATE_STATE_KEY",
+    "GateAttestationError",
+    "GateResponse",
+    "GateStep",
+    "GateTrustAnchorError",
+    "VERIFICATION_METHOD",
+    "VERIFIED_HARNESS_GATE_CHANNELS",
+    "compute_gate_binding_digest",
+    "compute_gate_prompt_digest",
+    "create_gate_attestation",
+    "default_gate_trust_anchor",
+    "is_gate_trust_anchor_configured",
+    "resolve_choice",
+    "resolve_verified_trust_anchor",
+    "validate_gate_source",
+    "verify_gate_attestation",
+]
 
 
 @dataclass(frozen=True)
@@ -96,111 +126,24 @@ def validate_gate_source(
     step_id: str,
     choice: str,
     expected_prompt_digest: str | None = None,
+    expected_binding: dict[str, Any] | None = None,
+    expected_binding_digest: str | None = None,
     project_root: Path | None = None,
+    trust_anchor: Path | None = None,
 ) -> dict[str, Any]:
-    """Validate structured Harness human-selection provenance for a gate response."""
-    if not isinstance(source, str) or not source.strip() or _CONTROL_CHARS.search(source):
-        raise ValueError("Invalid --gate-source: must be a non-empty single-line provenance token or JSON receipt path.")
-    token = source.strip()
-    if token.endswith(".json"):
-        if project_root is None:
-            raise ValueError(
-                f"Cannot verify JSON --gate-source receipt {token!r} without a project root."
-            )
-        rel = Path(token)
-        if rel.is_absolute() or ".." in rel.parts:
-            raise ValueError(
-                f"Gate source receipt path {token!r} must be a canonical project-relative path."
-            )
-        try:
-            with FileHelper(project_root) as files:
-                st = files.stat(rel)
-                if not stat.S_ISREG(st.st_mode):
-                    raise ValueError(f"Gate source receipt {token!r} is not a regular file.")
-                receipt_raw = files.read_bytes(rel).decode("utf-8")
-        except ValueError:
-            raise
-        except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError) as exc:
-            raise ValueError(f"Cannot read gate source receipt {token!r}: {exc}") from exc
-        try:
-            receipt = json.loads(receipt_raw)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Gate source receipt {token!r} is not valid JSON: {exc}") from exc
-        if not isinstance(receipt, dict):
-            raise ValueError(f"Gate source receipt {token!r} must be a JSON object.")
-        if receipt.get("run_id") != run_id:
-            raise ValueError(
-                f"Gate source receipt {token!r} run_id mismatch: got {receipt.get('run_id')!r}, expected {run_id!r}."
-            )
-        if receipt.get("gate_id") != gate_id:
-            raise ValueError(
-                f"Gate source receipt {token!r} gate_id mismatch: got {receipt.get('gate_id')!r}, expected {gate_id!r}."
-            )
-        receipt_step = receipt.get("step_id")
-        if receipt_step != step_id:
-            raise ValueError(
-                f"Gate source receipt {token!r} step_id mismatch: got {receipt_step!r}, expected {step_id!r}."
-            )
-        if receipt.get("choice") != choice:
-            raise ValueError(
-                f"Gate source receipt {token!r} choice mismatch: got {receipt.get('choice')!r}, expected {choice!r}."
-            )
-        channel = receipt.get("channel")
-        if channel not in VERIFIED_HARNESS_GATE_CHANNELS:
-            raise ValueError(
-                f"Gate source receipt {token!r} channel {channel!r} is not a verified human selection channel "
-                f"({', '.join(sorted(VERIFIED_HARNESS_GATE_CHANNELS))})."
-            )
-        harness = receipt.get("harness")
-        if not isinstance(harness, str) or not harness.strip():
-            raise ValueError(f"Gate source receipt {token!r} must declare a non-empty 'harness' string.")
-        interaction_id = receipt.get("interaction_id")
-        if not isinstance(interaction_id, str) or not interaction_id.strip():
-            raise ValueError(
-                f"Gate source receipt {token!r} must declare a non-empty 'interaction_id' string."
-            )
-        receipt_digest = receipt.get("prompt_digest")
-        if receipt_digest is not None:
-            if not isinstance(receipt_digest, str) or not DIGEST_RE.fullmatch(receipt_digest):
-                raise ValueError(f"Gate source receipt {token!r} has invalid 'prompt_digest': {receipt_digest!r}.")
-            if expected_prompt_digest is not None and receipt_digest != expected_prompt_digest:
-                raise ValueError(
-                    f"Gate source receipt {token!r} prompt_digest mismatch: got {receipt_digest!r}, "
-                    f"expected {expected_prompt_digest!r}."
-                )
-        provenance: dict[str, Any] = {
-            "channel": channel,
-            "trust_level": "verified_human",
-            "harness": harness.strip(),
-            "gate_id": gate_id,
-            "interaction_id": interaction_id.strip(),
-            "reference": token,
-        }
-        if isinstance(receipt.get("actor_id"), str) and receipt["actor_id"].strip():
-            provenance["actor_id"] = receipt["actor_id"].strip()
-        if isinstance(receipt.get("decided_at"), str) and receipt["decided_at"].strip():
-            provenance["decided_at"] = receipt["decided_at"].strip()
-        return provenance
-
-    match = GATE_SOURCE_TOKEN_RE.fullmatch(token)
-    if match is None:
-        raise ValueError(
-            f"Invalid --gate-source {token!r}: expected "
-            "'harness:<client>:<native_select|text_code>:<gate_id>:<interaction_id>' "
-            "or a project-relative JSON receipt path."
-        )
-    if match.group("gate_id") != gate_id:
-        raise ValueError(
-            f"--gate-source {token!r} is bound to gate_id {match.group('gate_id')!r}, expected {gate_id!r}."
-        )
-    return {
-        "channel": match.group("channel"),
-        "trust_level": "verified_human",
-        "harness": match.group("harness"),
-        "gate_id": gate_id,
-        "interaction_id": match.group("interaction_id"),
-        "reference": token,
-    }
+    """Cryptographically validate human-selection provenance for a gate response."""
+    return verify_gate_attestation(
+        source,
+        run_id=run_id,
+        gate_id=gate_id,
+        step_id=step_id,
+        choice=choice,
+        expected_prompt_digest=expected_prompt_digest,
+        expected_binding=expected_binding,
+        expected_binding_digest=expected_binding_digest,
+        project_root=project_root,
+        trust_anchor=trust_anchor,
+    )
 
 
 def resolve_choice(
@@ -434,6 +377,12 @@ class GateStep(StepBase):
             output["require_provenance"] = True
         if binding is not None:
             output["binding"] = binding
+            binding_digest = (
+                previous["binding_digest"]
+                if pending and isinstance(previous.get("binding_digest"), str)
+                else compute_gate_binding_digest(binding)
+            )
+            output["binding_digest"] = binding_digest
 
         use_enhanced_record = strict_choice or require_provenance or binding is not None
         if record_decisions and use_enhanced_record:
@@ -489,6 +438,13 @@ class GateStep(StepBase):
                 bound_verdict_input = verdict_input
 
         if choice is None:
+            # Gates requiring cryptographic human-selection provenance MUST NOT
+            # accept raw TTY/PTY stdin (an agent can allocate a PTY via
+            # pty.openpty() / script). Stay PAUSED until resumed with an
+            # independently verified attestation.
+            if require_provenance:
+                return StepResult(status=StepStatus.PAUSED, output=output)
+
             # Non-interactive: pause for later resume (the file is not read here)
             if not context.allow_gate_prompt or sys.stdin is None or not sys.stdin.isatty():
                 return StepResult(status=StepStatus.PAUSED, output=output)
@@ -504,16 +460,6 @@ class GateStep(StepBase):
                 choice = self._prompt(prompt, options, allow_text=True)
             else:
                 choice = self._prompt(prompt, options)
-            if record_decisions and use_enhanced_record:
-                gid = output["gate_id"]
-                provenance = {
-                    "channel": "terminal_tty",
-                    "trust_level": "verified_human",
-                    "harness": "terminal",
-                    "gate_id": gid,
-                    "interaction_id": f"tty:{gid}",
-                    "reference": f"terminal:tty:{gid}",
-                }
         output["choice"] = choice
         if provenance is not None:
             output["provenance"] = provenance
@@ -557,6 +503,8 @@ class GateStep(StepBase):
                     decision_entry["prompt_digest"] = output["prompt_digest"]
                 if "binding" in output:
                     decision_entry["binding"] = output["binding"]
+                if "binding_digest" in output:
+                    decision_entry["binding_digest"] = output["binding_digest"]
                 if provenance is not None:
                     decision_entry["provenance"] = provenance
             else:

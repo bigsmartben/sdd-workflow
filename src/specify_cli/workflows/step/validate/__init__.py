@@ -197,6 +197,12 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "strict",
             "confirmed_requirements_gate",
             "author_result",
+            "repair_result",
+            "revise_result",
+            "previous_author_result",
+            "same_confirm_gate",
+            "repair_active",
+            "revise_active",
             "require_confirmed_requirements",
         }
     ),
@@ -429,13 +435,22 @@ def _dispatch_check(
         return module.evaluate_cycle_state(project_root, inputs=eval_inputs)
     if check_name == "validate_contract":
         vc_inputs = dict(resolved_inputs)
-        if "strict" in vc_inputs:
-            vc_inputs["strict"] = _coerce_bool(vc_inputs["strict"], False)
-        if "require_confirmed_requirements" in vc_inputs:
-            vc_inputs["require_confirmed_requirements"] = _coerce_bool(
-                vc_inputs["require_confirmed_requirements"], False
-            )
-        for dict_key in ("confirmed_requirements_gate", "author_result"):
+        for bool_key in (
+            "strict",
+            "require_confirmed_requirements",
+            "same_confirm_gate",
+            "repair_active",
+            "revise_active",
+        ):
+            if bool_key in vc_inputs:
+                vc_inputs[bool_key] = _coerce_bool(vc_inputs[bool_key], False)
+        for dict_key in (
+            "confirmed_requirements_gate",
+            "author_result",
+            "repair_result",
+            "revise_result",
+            "previous_author_result",
+        ):
             if dict_key in vc_inputs:
                 vc_inputs[dict_key] = _coerce_dict(vc_inputs[dict_key], dict_key)
         return module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)

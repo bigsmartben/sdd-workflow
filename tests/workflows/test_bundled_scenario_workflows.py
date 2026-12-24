@@ -54,8 +54,15 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unified sdd pauses cleanly at authorize-delivery when NEEDS_AUTHORIZATION, never auto-approves."""
+    from tests.workflows._exit_fixtures import get_test_gate_authority
+
+    authority = get_test_gate_authority()
     core_install(tmp_path, source="test-pin")
-    engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
+    engine = WorkflowEngine(
+        tmp_path,
+        allow_gate_prompt=False,
+        gate_trust_anchor=authority.trust_anchor,
+    )
     definition = engine.load_workflow("sdd")
     assert definition.id == "sdd"
 
@@ -98,17 +105,16 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
     assert len(prompts) == 0
     assert stayed.current_step_id == gate_id
 
-    from tests.workflows._exit_fixtures import gate_source_token
-
     pending_gate = next_action(paused)["gate"]
     assert pending_gate["strict_choice"] is True
     assert pending_gate["require_provenance"] is True
+    att = authority.attest(tmp_path, paused.run_id, pending_gate, "reject")
     aborted = engine.resume(
         paused.run_id,
         gate_response=GateResponse(
             pending_gate["gate_id"],
             "reject",
-            source=gate_source_token(pending_gate),
+            source=att["attestation_path"],
         ),
     )
     assert aborted.status is RunStatus.ABORTED

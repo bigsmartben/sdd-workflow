@@ -1134,10 +1134,15 @@ class WorkflowEngine:
     """Orchestrator that loads, validates, and executes workflow definitions."""
 
     def __init__(
-        self, project_root: Path | None = None, *, allow_gate_prompt: bool = True,
+        self,
+        project_root: Path | None = None,
+        *,
+        allow_gate_prompt: bool = True,
+        gate_trust_anchor: Path | None = None,
     ) -> None:
         self.project_root = project_root or Path(".")
         self.allow_gate_prompt = allow_gate_prompt
+        self.gate_trust_anchor = gate_trust_anchor
         self.on_step_start: Any = None  # Callable[[str, str], None] | None
         # Serializes on_step_start so a concurrent fan-out can't interleave the
         # callback's output (the CLI sets it to a console.print lambda). Uncontended
@@ -1475,7 +1480,9 @@ class WorkflowEngine:
                 raise ValueError(
                     f"Run {run_id!r} has no pending gate matching the response."
                 )
-            gate_response = self._validate_gate_response(state, gate_response)
+            gate_response = self._validate_gate_response(
+                state, gate_response, trust_anchor=self.gate_trust_anchor
+            )
 
         # Load the workflow definition — try the persisted copy in the
         # run directory first so resume works even if the original
@@ -1718,7 +1725,12 @@ class WorkflowEngine:
         state.error = error
 
     @staticmethod
-    def _validate_gate_response(state: RunState, response: GateResponse) -> GateResponse:
+    def _validate_gate_response(
+        state: RunState,
+        response: GateResponse,
+        *,
+        trust_anchor: Path | None = None,
+    ) -> GateResponse:
         recovery = getattr(state, "recovery", None)
         if (
             state.status == RunStatus.PAUSED
@@ -1772,7 +1784,9 @@ class WorkflowEngine:
         provenance: dict[str, Any] | None = None
         if require_provenance and not response.source:
             raise ValueError(
-                "This gate requires verifiable human selection provenance via --gate-source."
+                "This gate requires a cryptographically signed human-selection attestation via "
+                "--gate-source <attestation.json> verified against the external trust anchor. "
+                "The run remains PAUSED until an out-of-band attested choice is supplied."
             )
         if response.source is not None:
             provenance = validate_gate_source(
@@ -1782,7 +1796,16 @@ class WorkflowEngine:
                 step_id=active[2],
                 choice=choice,
                 expected_prompt_digest=output.get("prompt_digest"),
+                expected_binding=(
+                    output.get("binding") if isinstance(output.get("binding"), dict) else None
+                ),
+                expected_binding_digest=(
+                    output.get("binding_digest")
+                    if isinstance(output.get("binding_digest"), str)
+                    else None
+                ),
                 project_root=state.project_root,
+                trust_anchor=trust_anchor,
             )
         return GateResponse(
             response.gate_id,

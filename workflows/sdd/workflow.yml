@@ -492,8 +492,9 @@ steps:
                     Main Agent verbatim transcription of human DELIVERY_AUTHORIZATION DEC-### for
                     {{ inputs.goal }} bound to gate decision {{ steps.authorize-delivery.output.last_decision | to_json }}.
                     Set `verdict: "APPROVE"`, bind `source.gate_id`, `source.choice`, `source.prompt_digest`,
-                    `source.selection_channel`, and `source.reference` to that exact gate, bind live contract
-                    digests and prerequisite REVIEW_APPROVAL (distinct gate/reference). Return AUTHORIZED (or BLOCKED)
+                    `source.binding_digest`, `source.selection_channel`, `source.verification_method`,
+                    `source.signer`, `source.attestation_sha256`, and `source.reference` to that exact gate,
+                    bind live contract digests and prerequisite REVIEW_APPROVAL (distinct gate/reference). Return AUTHORIZED (or BLOCKED)
                     with `contract_path`, `review_approval_path`, and `authorization_path` ONLY.
 
                 - id: check-recorded-auth-prompt
@@ -1136,6 +1137,7 @@ steps:
                           steps.qa-spec-review.output.result | get('outcome') | default(''),
                           steps.qa-spec-review.output.result | get('gap_fingerprint') | default(''),
                           steps.validate-draft-contract.output.data | get('outcome') | default(''),
+                          steps.validate-draft-contract.output.data | get('details') | default([]),
                           steps.clarify-gate.output.gate_id | default(''),
                           steps.review-prototype.output.gate_id | default(''),
                           steps.review-spec-summary.output.gate_id | default(''),
@@ -1197,6 +1199,12 @@ steps:
                               previous_contract_path: "{{ steps.specify.output.result.previous_contract_path | default('') }}"
                               confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision | to_json }}"
                               author_result: "{{ steps.specify.output.result | to_json }}"
+                              repair_result: "{{ steps.repair-draft.output.result | default('') | to_json }}"
+                              revise_result: "{{ steps.revise-draft.output.result | default('') | to_json }}"
+                              previous_author_result: "{{ steps.validate-draft-contract.output.data | get('active_author_result') | default('') | to_json }}"
+                              same_confirm_gate: "{{ (steps.validate-draft-contract.output.data | get('confirmed_requirements_gate_id') | default('')) == steps.confirm-requirements.output.gate_id }}"
+                              repair_active: "{{ ((steps.handle-stage03-gaps.output.condition_result | default(false)) == true) and ((steps.repair-draft-dispatch.output.condition_result | default(false)) == true) }}"
+                              revise_active: "{{ ((steps.handle-stage03-gaps.output.condition_result | default(false)) == false) and ((steps.stage04-human-review.output.condition_result | default(false)) == true) and ((steps.revise-on-feedback.output.condition_result | default(false)) == true) and ((steps.apply-review-revision-if-provided.output.condition_result | default(false)) == true) and ((steps.revise-dispatch.output.condition_result | default(false)) == true) }}"
                               require_confirmed_requirements: true
                               strict: false
 
@@ -1213,7 +1221,7 @@ steps:
                                 scenarios, and evidence criteria for {{ inputs.goal }} separating objective
                                 assertions from human judgment.
                                 Confirmed requirements gate: {{ steps.confirm-requirements.output.last_decision | to_json }}.
-                                Draft context: {{ (steps.specify.output.result | default(steps.propose-architecture.output.result)) | to_json }}.
+                                Draft context: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result) | default(steps.propose-architecture.output.result)) | to_json }}.
                                 Author self-check does not substitute for QA review.
 
                           - id: check-qa-checklist-design
@@ -1341,7 +1349,7 @@ steps:
                                   - id: review-spec-dispatch
                                     type: if
                                     condition: >-
-                                      {{ ((steps.specify.output.result | get('prototype_applicability') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('prototype_applicability')) | default('')) == 'REQUIRED') or (((steps.specify.output.result | get('prototype_applicability') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('prototype_applicability')) | default('')) != 'NOT_APPLICABLE') and (((steps.specify.output.result | get('prototype_path') | default('')) != '') or (((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) != 'ARCHITECTURE') and (((steps.specify.output.result | get('requires_engineering')) | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('requires_engineering')) | default(true)) != false)))) }}
+                                      {{ (((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_applicability') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('prototype_applicability')) | default('')) == 'REQUIRED') or ((((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_applicability') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('prototype_applicability')) | default('')) != 'NOT_APPLICABLE') and ((((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_path') | default('')) != '') or (((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) != 'ARCHITECTURE') and ((((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('requires_engineering')) | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('requires_engineering')) | default(true)) != false)))) }}
                                     then:
                                       - id: review-prototype
                                         type: gate
@@ -1353,16 +1361,16 @@ steps:
                                           prototype_applicability: REQUIRED
                                           confirmed_requirements_gate_id: "{{ steps.confirm-requirements.output.gate_id }}"
                                           confirmed_requirements_digest: "{{ steps.confirm-requirements.output.prompt_digest | default('') }}"
-                                          prototype_path: "{{ steps.specify.output.result | get('prototype_path') | default('prototype.html') }}"
-                                          contract_path: "{{ steps.specify.output.result.contract_path | default('') }}"
-                                          contract_revision: "{{ steps.specify.output.result | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
+                                          prototype_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_path') | default('prototype.html') }}"
+                                          contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
+                                          contract_revision: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
                                           qa_outcome: "{{ steps.qa-spec-review.output.result.outcome }}"
                                           scope_included: "{{ steps.confirm-requirements.output.binding.scope_included | default([]) }}"
                                           scope_excluded: "{{ steps.confirm-requirements.output.binding.scope_excluded | default([]) }}"
                                         message: |-
                                           [Mandatory Choice 2/3 — Prototype Review (Freeze Only)]
-                                          Interactive prototype: {{ steps.specify.output.result | get('prototype_path') | default('prototype.html') }}
-                                          Changes / summary: {{ steps.specify.output.result | get('summary') | default('Interactive prototype matching the confirmed requirements.') }}
+                                          Interactive prototype: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_path') | default('prototype.html') }}
+                                          Changes / summary: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('summary') | default('Interactive prototype matching the confirmed requirements.') }}
                                           Confirmed scope: {{ (steps.confirm-requirements.output.binding.scope_included | default(['As confirmed'])) | join(', ') }}
                                           Exclusions: {{ (steps.confirm-requirements.output.binding.scope_excluded | default(['None'])) | join(', ') }}
                                           Independent QA review: {{ steps.qa-spec-review.output.result.outcome }} — {{ steps.qa-spec-review.output.result | get('summary') | default('Internal specification, prototype traceability, and verification coverage checked by QA.') }}
@@ -1385,18 +1393,18 @@ steps:
                                         binding:
                                           stage: spec_review_summary
                                           prototype_applicability: NOT_APPLICABLE
-                                          prototype_reason: "{{ steps.specify.output.result | get('prototype_reason') | default('No UI/interaction changes; prototype not applicable.') }}"
+                                          prototype_reason: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_reason') | default('No UI/interaction changes; prototype not applicable.') }}"
                                           confirmed_requirements_gate_id: "{{ steps.confirm-requirements.output.gate_id }}"
                                           confirmed_requirements_digest: "{{ steps.confirm-requirements.output.prompt_digest | default('') }}"
-                                          contract_path: "{{ steps.specify.output.result.contract_path | default('') }}"
-                                          contract_revision: "{{ steps.specify.output.result | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
+                                          contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
+                                          contract_revision: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
                                           qa_outcome: "{{ steps.qa-spec-review.output.result.outcome }}"
                                           scope_included: "{{ steps.confirm-requirements.output.binding.scope_included | default([]) }}"
                                           scope_excluded: "{{ steps.confirm-requirements.output.binding.scope_excluded | default([]) }}"
                                         message: |-
                                           [Mandatory Choice 2/3 — Specification Review (Freeze Only, No UI Prototype)]
-                                          Prototype status: NOT_APPLICABLE ({{ steps.specify.output.result | get('prototype_reason') | default('No UI/interaction changes.') }})
-                                          Decision summary: {{ steps.specify.output.result | get('summary') | default(steps.propose-architecture.output.result | get('summary')) | default('Specification and any applicable governance proposal ready for review.') }}
+                                          Prototype status: NOT_APPLICABLE ({{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_reason') | default('No UI/interaction changes.') }})
+                                          Decision summary: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('summary') | default(steps.propose-architecture.output.result | get('summary')) | default('Specification and any applicable governance proposal ready for review.') }}
                                           Confirmed scope: {{ (steps.confirm-requirements.output.binding.scope_included | default(['As confirmed'])) | join(', ') }}
                                           Exclusions: {{ (steps.confirm-requirements.output.binding.scope_excluded | default(['None'])) | join(', ') }}
                                           Independent QA review: {{ steps.qa-spec-review.output.result.outcome }} — {{ steps.qa-spec-review.output.result | get('summary') | default('Internal specification and verification coverage checked by QA.') }}
@@ -1527,8 +1535,9 @@ steps:
                                 freeze the active contract revision and persist DEC-### JSON files strictly
                                 transcribing the active Gate 2 human choice:
                                 `review_approval_path` (REVIEW_APPROVAL with source.gate_id, source.choice,
-                                source.prompt_digest, source.selection_channel, source.reference bound to
-                                that exact Gate 2 record), optional `governance_decision_path`
+                                source.prompt_digest, source.binding_digest, source.selection_channel,
+                                source.verification_method, source.signer, source.attestation_sha256, and
+                                source.reference bound to that exact Gate 2 record), optional `governance_decision_path`
                                 (GOVERNANCE_DECISION ONLY when human reviewed and confirmed candidate
                                 governance/architecture proposal), and `contract_path`.
                                 NEVER emit `authorization_path` or DELIVERY_AUTHORIZATION here — delivery
@@ -1557,7 +1566,7 @@ steps:
                     check: verify_authorization
                     inputs:
                       required_kind: REVIEW_APPROVAL
-                      contract_path: "{{ steps.finalize-review.output.result.contract_path | default(steps.specify.output.result.contract_path) | default('') }}"
+                      contract_path: "{{ steps.finalize-review.output.result.contract_path | default((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path')) | default('') }}"
                       authorization_path: "{{ steps.finalize-review.output.result.review_approval_path | default('') }}"
                       expected_governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
                       gate_decision: "{{ steps.review-prototype.output.last_decision | to_json }}"
@@ -1570,7 +1579,7 @@ steps:
                     check: verify_authorization
                     inputs:
                       required_kind: REVIEW_APPROVAL
-                      contract_path: "{{ steps.finalize-review.output.result.contract_path | default(steps.specify.output.result.contract_path) | default('') }}"
+                      contract_path: "{{ steps.finalize-review.output.result.contract_path | default((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path')) | default('') }}"
                       authorization_path: "{{ steps.finalize-review.output.result.review_approval_path | default('') }}"
                       expected_governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
                       gate_decision: "{{ steps.review-spec-summary.output.last_decision | to_json }}"
@@ -1617,7 +1626,7 @@ steps:
           - id: post-freeze-delivery-auth-phase
             type: if
             condition: >-
-              {{ ((((steps.specify.output.result | get('requires_engineering')) | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('requires_engineering')) | default(true)) != false)) and (((steps.finalize-review.output.result | get('review_approval_path') | default('')) == '') or ((((steps.review-spec-dispatch.output.condition_result | default(false)) == true) and ((steps.verify-review-approval-prototype.output.data | get('outcome')) == 'AUTHORIZED')) or (((steps.review-spec-dispatch.output.condition_result | default(false)) == false) and ((steps.verify-review-approval-spec.output.data | get('outcome')) == 'AUTHORIZED')))) }}
+              {{ (((((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('requires_engineering')) | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('requires_engineering')) | default(true)) != false)) and (((steps.finalize-review.output.result | get('review_approval_path') | default('')) == '') or ((((steps.review-spec-dispatch.output.condition_result | default(false)) == true) and ((steps.verify-review-approval-prototype.output.data | get('outcome')) == 'AUTHORIZED')) or (((steps.review-spec-dispatch.output.condition_result | default(false)) == false) and ((steps.verify-review-approval-spec.output.data | get('outcome')) == 'AUTHORIZED')))) }}
             then:
               - id: authorize-post-freeze-delivery
                 type: gate
@@ -1626,15 +1635,15 @@ steps:
                 require_provenance: true
                 binding:
                   stage: delivery_authorization
-                  contract_path: "{{ steps.finalize-review.output.result.contract_path | default(steps.specify.output.result.contract_path) | default('') }}"
-                  contract_revision: "{{ steps.specify.output.result | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
+                  contract_path: "{{ steps.finalize-review.output.result.contract_path | default((steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path')) | default('') }}"
+                  contract_revision: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
                   review_approval_path: "{{ steps.finalize-review.output.result.review_approval_path | default('') }}"
                   scope_included: "{{ steps.verify-review-approval-prototype.output.data.included | default(steps.verify-review-approval-spec.output.data.included) | default(steps.confirm-requirements.output.binding.scope_included) | default([]) }}"
                   scope_excluded: "{{ steps.verify-review-approval-prototype.output.data.excluded | default(steps.verify-review-approval-spec.output.data.excluded) | default(steps.confirm-requirements.output.binding.scope_excluded) | default([]) }}"
                 message: |-
                   [Mandatory Choice 3/3 — Independent Delivery Authorization]
                   The specification is now frozen and review approval is verified.
-                  Approved version: {{ steps.specify.output.result | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}
+                  Approved version: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}
                   Approved scope available for delivery: {{ (steps.verify-review-approval-prototype.output.data.included | default(steps.verify-review-approval-spec.output.data.included) | default(steps.confirm-requirements.output.binding.scope_included) | default(['Approved contract scope'])) | join(', ') }}
                   Exclusions: {{ (steps.verify-review-approval-prototype.output.data.excluded | default(steps.verify-review-approval-spec.output.data.excluded) | default(steps.confirm-requirements.output.binding.scope_excluded) | default(['None'])) | join(', ') }}
                   Separately choose whether to start autonomous engineering delivery:

@@ -140,24 +140,29 @@ class FakeHarness:
         return _json(result)
 
     def drive(self, payload: dict) -> dict:
-        from tests.workflows._exit_fixtures import gate_source_token
+        from unittest.mock import patch
+        from specify_cli.workflows.step.gate import attestation as att_mod
+        from tests.workflows._exit_fixtures import get_test_gate_authority
 
-        while payload["status"] == "paused":
-            if "request" in payload:
-                payload = self.complete(payload)
-            else:
-                gate = payload["gate"]
-                assert gate["step_id"].endswith("authorize-delivery")
-                self._last_gate = gate
-                cmd = [
-                    "workflow", "resume", payload["run_id"],
-                    "--gate-response", f"{gate['gate_id']}={self.verdict}",
-                ]
-                if gate.get("require_provenance"):
-                    cmd.extend(["--gate-source", gate_source_token(gate)])
-                cmd.append("--json")
-                result = _invoke(self.project_dir, cmd)
-                payload = _json(result)
+        authority = get_test_gate_authority()
+        with patch.object(att_mod, "default_gate_trust_anchor", return_value=authority.trust_anchor):
+            while payload["status"] == "paused":
+                if "request" in payload:
+                    payload = self.complete(payload)
+                else:
+                    gate = payload["gate"]
+                    assert gate["step_id"].endswith("authorize-delivery")
+                    self._last_gate = gate
+                    cmd = [
+                        "workflow", "resume", payload["run_id"],
+                        "--gate-response", f"{gate['gate_id']}={self.verdict}",
+                    ]
+                    if gate.get("require_provenance"):
+                        att = authority.attest(self.project_dir, payload["run_id"], gate, self.verdict)
+                        cmd.extend(["--gate-source", att["attestation_path"]])
+                    cmd.append("--json")
+                    result = _invoke(self.project_dir, cmd)
+                    payload = _json(result)
         return payload
 
 
