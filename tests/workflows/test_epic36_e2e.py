@@ -38,7 +38,7 @@ def _write_tasks(
     task_type: str = "FEATURE",
     refs: str = "FR-001, F-001, REF-001, EXP-001",
 ) -> str:
-    from tests.workflows._exit_fixtures import make_tasks_json
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, make_tasks_json
 
     if rel_path.endswith(".md"):
         rel_path = rel_path[:-3] + ".json"
@@ -51,19 +51,22 @@ def _write_tasks(
         kind = "refactor"
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc = make_tasks_json(
-        [
-            {
-                "task_id": "T001",
-                "task_type": task_type,
-                "description": "Work item",
-                "refs": [r.strip() for r in refs.split(",") if r.strip()],
-                "done_when": "verified",
-                "status": "COMPLETED" if checked else "PENDING",
-            }
-        ],
-        kind=kind,
-    )
+    if rel_path == "specs/001-wrong-char-retry/v1/tasks.json":
+        doc = make_deliver_exit_tasks_json(status="COMPLETED" if checked else "PENDING", description="Work item", done_when="verified")
+    else:
+        doc = make_tasks_json(
+            [
+                {
+                    "task_id": "T001",
+                    "task_type": task_type,
+                    "description": "Work item",
+                    "refs": [r.strip() for r in refs.split(",") if r.strip()],
+                    "done_when": "verified",
+                    "status": "COMPLETED" if checked else "PENDING",
+                }
+            ],
+            kind=kind,
+        )
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return rel_path
 

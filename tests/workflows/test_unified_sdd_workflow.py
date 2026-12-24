@@ -1013,12 +1013,13 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
 
 
 def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Deliver specs/001-wrong-char-retry/v1")
     # Deterministic verify-authorization finds no auth record -> authorize-delivery gate
     gate = driver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
@@ -1035,11 +1036,7 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
 
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        ["- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-201.json",
@@ -1279,12 +1276,13 @@ def test_unified_sdd_audit_standalone_and_no_assignable_tasks_blocked(project: P
 
 def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(project: Path) -> None:
     """Bug A regression: round-2 REMEDIATION_REQUIRED must still execute validate-deliver-exit."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Deliver specs/001-wrong-char-retry/v1 with remediation")
     driver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
     driver.answer("authorize-delivery")
@@ -1293,11 +1291,7 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        ["- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-202.json",
@@ -1321,23 +1315,49 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     assert remed_req["role"] == "sdd-planner" and remed_req["operation"] == "sdd.tasks" and remed_req["mode"] == "REMEDIATE"
 
     # Planner adds T002 remediation task
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        [
-            "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes",
-            "- [ ] T002 [FEATURE] Cover FR-002 edge case | Refs: FR-002 | Depends: T001 | Done when: test passes",
-        ],
+    tpath.write_text(
+        json.dumps(
+            make_deliver_exit_tasks_json(
+                status="COMPLETED",
+                revision=2,
+                extra_tasks=[
+                    {
+                        "task_id": "T002",
+                        "task_type": "FEATURE",
+                        "description": "Cover FR-002 edge case",
+                        "refs": ["FR-002"],
+                        "depends": ["T001"],
+                        "done_when": "test passes",
+                        "status": "PENDING",
+                    }
+                ],
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     driver.reply("tasks-remediate", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "REMEDIATION"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        [
-            "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes",
-            "- [X] T002 [FEATURE] Cover FR-002 edge case | Refs: FR-002 | Depends: T001 | Done when: test passes",
-        ],
+    tpath.write_text(
+        json.dumps(
+            make_deliver_exit_tasks_json(
+                status="COMPLETED",
+                revision=3,
+                extra_tasks=[
+                    {
+                        "task_id": "T002",
+                        "task_type": "FEATURE",
+                        "description": "Cover FR-002 edge case",
+                        "refs": ["FR-002"],
+                        "depends": ["T001"],
+                        "done_when": "test passes",
+                        "status": "COMPLETED",
+                    }
+                ],
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     ev_rel2 = _write_task_evidence(
         project,
@@ -1577,12 +1597,13 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
 
 
 def test_unified_sdd_standalone_audit_remediation_blocks_arbitrary_evidence(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project, state_name="sconv-bad-state.json")
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-502.json",
@@ -1603,7 +1624,7 @@ def test_unified_sdd_standalone_audit_remediation_blocks_arbitrary_evidence(proj
     bad.reply("record-authorization", result=fx["auth"])
     bad.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "REMEDIATION"})
     bad.reply("qa-task-review", result={"outcome": "PASS"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     bad.reply("verify-deliverable", result=fx["deliverable"])
     bad.reply("converge", result=fx["converge"])
@@ -1613,12 +1634,13 @@ def test_unified_sdd_standalone_audit_remediation_blocks_arbitrary_evidence(proj
 
 
 def test_unified_sdd_standalone_audit_remediation_passes_exit_guard(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project, state_name="sconv-state.json")
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-502.json",
@@ -1636,7 +1658,7 @@ def test_unified_sdd_standalone_audit_remediation_passes_exit_guard(project: Pat
     good.reply("record-authorization", result=fx["auth"])
     good.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "REMEDIATION"})
     good.reply("qa-task-review", result={"outcome": "PASS"})
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Remediate FR-001 | Refs: FR-001 | Depends: none | Done when: test passes"])
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     good.reply("verify-deliverable", result=fx["deliverable"])
     good.reply("converge", result=fx["converge"])
@@ -1765,24 +1787,44 @@ def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project:
 
 
 def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_independent(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-mixed/tasks.md",
-        [
-            "- [X] T001 [RESEARCH] Test infeasible option | Mode: TECH | Refs: FR-001 | Depends: none | Done when: measured",
-            "- [ ] T002 [FEATURE] Build infeasible option | Refs: FR-001 | Depends: T001 | Done when: passes",
-            "- [ ] T003 [BUGFIX] Fix independent F-001 | Refs: F-001 | Depends: none | Done when: regression passes",
-        ],
+    mixed_vc = [
+        {"condition_id": "FR-001/UNIT", "source_id": "FR-001", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T002", "depends": [], "done_when": "passes"},
+        {"condition_id": "FR-001/INTEGRATION", "source_id": "FR-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T002", "depends": ["T002"], "done_when": "passes"},
+        {"condition_id": "UAT-002/DELIVERABLE", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T002", "depends": ["T002"], "done_when": "passes"},
+    ]
+    tasks_rel = "specs/001-mixed/tasks.json"
+    (project / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / tasks_rel).write_text(
+        json.dumps(
+            make_tasks_json(
+                [
+                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED"},
+                    {"task_id": "T002", "task_type": "FEATURE", "description": "Build infeasible option", "refs": ["FR-001", "proto:retry-entry", "UAT-002"], "depends": ["T001"], "done_when": "passes"},
+                    {"task_id": "T003", "task_type": "BUGFIX", "description": "Fix independent F-001", "refs": ["F-001"], "depends": [], "done_when": "regression passes"},
+                ],
+                verification_coverage=mixed_vc,
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     # Only dependent T002 exists -> deterministic assign-tasks excludes T002 (RESEARCH_BLOCKED) -> NO_ASSIGNABLE_TASKS
-    only_dep = _write_tasks_file(
-        project,
-        "specs/001-mixed/tasks-dep-only.md",
-        [
-            "- [X] T001 [RESEARCH] Test infeasible option | Mode: TECH | Refs: FR-001 | Depends: none | Done when: measured",
-            "- [ ] T002 [FEATURE] Build infeasible option | Refs: FR-001 | Depends: T001 | Done when: passes",
-        ],
+    only_dep = "specs/001-mixed/tasks-dep-only.json"
+    (project / only_dep).write_text(
+        json.dumps(
+            make_tasks_json(
+                [
+                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED"},
+                    {"task_id": "T002", "task_type": "FEATURE", "description": "Build infeasible option", "refs": ["FR-001", "proto:retry-entry", "UAT-002"], "depends": ["T001"], "done_when": "passes"},
+                ],
+                verification_coverage=mixed_vc,
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     contract_files = [
         "specs/001-wrong-char-retry/v1/contract.json",

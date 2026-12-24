@@ -110,7 +110,14 @@ def _build_large_tasks_doc(n: int = 60) -> dict:
         }
         for p in range(1, (n - 1) // 10 + 2)
     ]
-    return make_tasks_json(tasks, phases=phases, verification_coverage=coverage)
+    return make_tasks_json(
+        tasks,
+        contract_path=None,
+        uat_path=None,
+        prototype_path=None,
+        phases=phases,
+        verification_coverage=coverage,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1099,13 +1106,24 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
     core_install(proj, source="test-pin-88")
     fx = stage_deliver_exit(proj)
 
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     trel = "specs/001-wrong-char-retry/v1/tasks.json"
     tpath = proj / trel
-    tasks_doc = make_tasks_json(
-        [
-            {"task_id": "T001", "task_type": "FEATURE", "phase_id": "P1", "description": "Task 1", "refs": ["FR-001"], "depends": [], "done_when": "t1"},
-            {"task_id": "T002", "task_type": "FEATURE", "phase_id": "P1", "description": "Task 2", "refs": ["FR-001"], "depends": ["T001"], "done_when": "t2"},
-        ]
+    tasks_doc = make_deliver_exit_tasks_json(
+        description="Task 1",
+        done_when="t1",
+        extra_tasks=[
+            {
+                "task_id": "T002",
+                "task_type": "FEATURE",
+                "phase_id": "P1",
+                "description": "Task 2",
+                "refs": ["FR-001"],
+                "depends": ["T001"],
+                "done_when": "t2",
+            }
+        ],
     )
     tpath.write_bytes(dc.canonical_json_bytes(tasks_doc))
     # Create a second unrelated work package and a second unrelated DEC file

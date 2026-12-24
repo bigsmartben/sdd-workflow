@@ -844,6 +844,7 @@ Protocol rules:
   `result.outcome` drives declared workflow branches and loops.
 - The engine stores evidence paths as given and delegates deterministic checks
   to allowlisted read-only `validate` steps (`verify_authorization`,
+  `stage05_review_snapshot`, `validate_stage05_review`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, governance and exit guards).
 - Core holds no Harness names, native Role config formats, invocation prefixes,

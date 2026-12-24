@@ -47,10 +47,14 @@ required) ∩ request scope (plus non-empty Engine assignment for
   `tests/explore/<EXP-###>-<slug>/tasks.json`, `bugs/<BUG-or-batch-id>/tasks.json`, and
   `refactors/<REF-###>/<vN>/tasks.json`):
   `sdd-planner` (`sdd.tasks`) is the sole writer of `phases`, task planning fields (`description`,
-  `refs`, `depends`, `done_when`, `type`, `mode`), `verification_coverage`, and `research_evidence[].planning_citation`;
+  `refs`, `context_refs`, `domain_ids`, `rule_ids`, `obligation_refs`, `required_conditions`,
+  `depends`, `done_when`, `type`, `mode`), root planning metadata (`domain_rules_version`,
+  `zero_tasks_reason`, `satisfied_by_evidence`, `planning_scope`), `verification_coverage`
+  (including `verification_kind`, `domain_ids`, `rule_ids`, `participating_tasks`, and
+  `not_applicable_reason`), and `research_evidence[].planning_citation`;
   `sdd-qa` (`sdd.converge(AUDIT)` / `sdd.analyze(TASK_REVIEW)`) is strictly read-only and never edits `tasks.json`;
   `sdd-implementer` (`sdd.implement`) exclusively owns `status`, `verified_evidence_refs`,
-  `research_conclusion`, and `research_evidence[].verified_citation` strictly on `assigned_tasks`;
+  `research_conclusion`, `verified_conditions` (`RESEARCH` only), and `research_evidence[].verified_citation` strictly on `assigned_tasks`;
   runtime continuation pointers (`assigned_tasks`, `current_batch`, `run_id`, `cursor`, `resume_from`) are forbidden.
   All writes go through controlled locked atomic field-level updates (`sdd core update` or
   `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`;

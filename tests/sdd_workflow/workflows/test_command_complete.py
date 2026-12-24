@@ -93,30 +93,24 @@ class FakeHarness:
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
             elif step_base == "tasks":
-                from tests.workflows._exit_fixtures import make_tasks_json
+                from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
                 self._deliver_exit_fx()
                 tpath = self.project_dir / tasks_rel
                 tpath.parent.mkdir(parents=True, exist_ok=True)
                 tpath.write_text(
-                    json.dumps(
-                        make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]),
-                        indent=2,
-                    ) + "\n",
+                    json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n",
                     encoding="utf-8",
                 )
                 result_args = ["--result", json.dumps({
                     "outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER",
                 })]
             elif step_base == "implement":
-                from tests.workflows._exit_fixtures import make_tasks_json
+                from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
                 tpath = self.project_dir / tasks_rel
                 tpath.write_text(
-                    json.dumps(
-                        make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"}]),
-                        indent=2,
-                    ) + "\n",
+                    json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n",
                     encoding="utf-8",
                 )
                 evd_rel = "specs/001-wrong-char-retry/v1/EVD-801.json"

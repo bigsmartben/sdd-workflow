@@ -765,7 +765,7 @@ def _verify_evidence_files(project_root: Path, evidence_paths: list[str]) -> Non
         with FileHelper(project_root) as files:
             for item in evidence_paths:
                 rel = Path(item)
-                if rel.is_absolute() or ".." in rel.parts:
+                if rel.is_absolute() or bool(rel.anchor) or ".." in rel.parts:
                     raise HandoffError(
                         f"Evidence path {item!r} must be a canonical project-relative file path."
                     )

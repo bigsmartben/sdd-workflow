@@ -108,6 +108,49 @@ def make_tasks_json(
     }
 
 
+def make_deliver_exit_tasks_json(
+    *,
+    status: str = "PENDING",
+    partial_fr001_only: bool = False,
+    extra_tasks: list[dict[str, Any]] | None = None,
+    revision: int = 1,
+    verified_evidence_refs: list[str] | None = None,
+    description: str = "Implement retry",
+    done_when: str = "test passes",
+) -> dict[str, Any]:
+    """Build a valid tasks.json v1.0 covering the reference wrong-char-retry/v1 contract."""
+    if partial_fr001_only:
+        refs = ["US1", "FR-001", "proto:retry-entry", "UAT-002"]
+        vc = [
+            {"condition_id": "FR-001/UNIT", "source_id": "FR-001", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+            {"condition_id": "FR-001/INTEGRATION", "source_id": "FR-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
+            {"condition_id": "UAT-002/DELIVERABLE", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
+        ]
+    else:
+        refs = ["US1", "FR-001", "FR-002", "SC-001", "proto:retry-entry", "proto:retry-list", "proto:score-keep", "UAT-001", "UAT-002"]
+        vc = [
+            {"condition_id": "FR-001/UNIT", "source_id": "FR-001", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+            {"condition_id": "FR-002/UNIT", "source_id": "FR-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+            {"condition_id": "SC-001/INTEGRATION", "source_id": "SC-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
+            {"condition_id": "UAT-001/DELIVERABLE", "source_id": "UAT-001", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
+            {"condition_id": "UAT-002/UNIT", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+        ]
+    tasks: list[dict[str, Any]] = [
+        {
+            "task_id": "T001",
+            "task_type": "FEATURE",
+            "description": description,
+            "refs": refs,
+            "done_when": done_when,
+            "status": status,
+            "verified_evidence_refs": list(verified_evidence_refs or []),
+        }
+    ]
+    if extra_tasks:
+        tasks.extend(dict(t) for t in extra_tasks)
+    return make_tasks_json(tasks, verification_coverage=vc, revision=revision)
+
+
 def stage_accept_exit(
     project: Path,
     *,

@@ -11,6 +11,7 @@ Verifies the three separate, independent mandatory strict-choice gates:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -60,12 +61,13 @@ def _assert_rejected_without_state_change(
 
 def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path) -> None:
     """UI feature passes through 3 distinct strict-choice gates: confirm-requirements -> review-prototype (freeze only) -> authorize-post-freeze-delivery."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Build retry flow | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Build wrong-char retry UI feature")
 
     # Gate 1: confirm-requirements before AUTHOR
@@ -206,7 +208,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     driver2.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver2.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Build retry flow | Refs: FR-001 | Depends: none | Done when: test passes"])
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(project, "specs/001-wrong-char-retry/v1/EVD-871.json", evidence_id="EVD-871", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0")
     driver2.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     driver2.reply("verify-deliverable", result=fx["deliverable"])
@@ -343,14 +345,31 @@ def test_issue87_convergent_entry_paths_all_require_confirm_requirements(project
 
 def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(project: Path) -> None:
     """select-partial-scope collects plain-language scope without authorizing, then requires separate strict confirmation."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        [
-            "- [ ] T001 [FEATURE] Implement FR-001 | Refs: FR-001 | Depends: none | Done when: test passes",
-            "- [ ] T002 [FEATURE] Implement FR-002 | Refs: FR-002 | Depends: none | Done when: test passes",
-        ],
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(
+        json.dumps(
+            make_deliver_exit_tasks_json(
+                partial_fr001_only=True,
+                description="Implement FR-001",
+                extra_tasks=[
+                    {
+                        "task_id": "T002",
+                        "task_type": "FEATURE",
+                        "description": "Implement FR-002",
+                        "refs": ["FR-002"],
+                        "depends": [],
+                        "done_when": "test passes",
+                    }
+                ],
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     partial_dec = stage_human_decision(
         project,

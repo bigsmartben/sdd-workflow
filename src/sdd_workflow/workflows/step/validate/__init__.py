@@ -112,6 +112,36 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "handoff_evidence",
         }
     ),
+    "stage05_review_snapshot": frozenset(
+        {
+            "tasks_path",
+            "work_kind",
+            "contract_path",
+            "uat_path",
+            "package_path",
+            "authorization_ref",
+            "authorized_refs",
+            "excluded_refs",
+            "governance_fingerprint",
+        }
+    ),
+    "validate_stage05_review": frozenset(
+        {
+            "tasks_path",
+            "work_kind",
+            "contract_path",
+            "uat_path",
+            "package_path",
+            "authorization_ref",
+            "authorized_refs",
+            "excluded_refs",
+            "governance_fingerprint",
+            "expected_review_snapshot",
+            "qa_review_result",
+            "qa_review_evidence",
+            "strict",
+        }
+    ),
     "compute_task_assignment": frozenset(
         {
             "tasks_path",
@@ -123,6 +153,16 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "verified_research_conditions",
             "explore_dir",
             "max_batch",
+            "contract_path",
+            "uat_path",
+            "package_path",
+            "authorization_ref",
+            "governance_fingerprint",
+            "expected_review_snapshot",
+            "qa_review_result",
+            "qa_review_evidence",
+            "require_qa_review",
+            "require_coverage_check",
         }
     ),
     "verify_authorization": frozenset(
@@ -151,6 +191,13 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "tasks_outcome",
             "qa_task_review_outcome",
             "qa_task_review_defect_source",
+            "tasks_result",
+            "qa_task_review_result",
+            "qa_prereq_review_result",
+            "stage05_review_data",
+            "inventory_result",
+            "implement_result",
+            "converge_result",
             "planning_outcome",
             "implement_outcome",
             "implement_request_id",
@@ -395,6 +442,23 @@ def _dispatch_check(
                 resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
             ),
         )
+    if check_name == "stage05_review_snapshot":
+        snap_inputs = dict(resolved_inputs)
+        for lk in ("authorized_refs", "excluded_refs"):
+            if lk in snap_inputs:
+                snap_inputs[lk] = _coerce_list(snap_inputs[lk], lk)
+        return module.stage05_review_snapshot(project_root, inputs=snap_inputs)
+    if check_name == "validate_stage05_review":
+        s5_inputs = dict(resolved_inputs)
+        for lk in ("authorized_refs", "excluded_refs", "qa_review_evidence"):
+            if lk in s5_inputs:
+                s5_inputs[lk] = _coerce_list(s5_inputs[lk], lk)
+        for dk in ("expected_review_snapshot", "qa_review_result"):
+            if dk in s5_inputs:
+                s5_inputs[dk] = _coerce_dict(s5_inputs[dk], dk)
+        if "strict" in s5_inputs:
+            s5_inputs["strict"] = _coerce_bool(s5_inputs["strict"], False)
+        return module.validate_stage05_review(project_root, inputs=s5_inputs)
     if check_name == "compute_task_assignment":
         raw_batch = resolved_inputs.get("max_batch")
         max_batch: int | None = None
@@ -417,6 +481,18 @@ def _dispatch_check(
             ),
             explore_dir=_opt_str(resolved_inputs.get("explore_dir")),
             max_batch=max_batch,
+            contract_path=_opt_str(resolved_inputs.get("contract_path")),
+            uat_path=_opt_str(resolved_inputs.get("uat_path")),
+            package_path=_opt_str(resolved_inputs.get("package_path")),
+            authorization_ref=_opt_str(resolved_inputs.get("authorization_ref")),
+            governance_fingerprint=_opt_str(resolved_inputs.get("governance_fingerprint")),
+            expected_review_snapshot=_coerce_dict(
+                resolved_inputs.get("expected_review_snapshot"), "expected_review_snapshot"
+            ),
+            qa_review_result=_coerce_dict(resolved_inputs.get("qa_review_result"), "qa_review_result"),
+            qa_review_evidence=_coerce_list(resolved_inputs.get("qa_review_evidence"), "qa_review_evidence"),
+            require_qa_review=_coerce_bool(resolved_inputs.get("require_qa_review"), False),
+            require_coverage_check=_coerce_bool(resolved_inputs.get("require_coverage_check"), False),
         )
     if check_name == "verify_authorization":
         auth_inputs = dict(resolved_inputs)
@@ -466,6 +542,17 @@ def _dispatch_check(
         for bool_key in ("governance_applied", "has_new_version_exit"):
             if bool_key in eval_inputs:
                 eval_inputs[bool_key] = _coerce_bool(eval_inputs[bool_key], False)
+        for dict_key in (
+            "tasks_result",
+            "qa_task_review_result",
+            "qa_prereq_review_result",
+            "stage05_review_data",
+            "inventory_result",
+            "implement_result",
+            "converge_result",
+        ):
+            if dict_key in eval_inputs:
+                eval_inputs[dict_key] = _coerce_dict(eval_inputs[dict_key], dict_key)
         return module.evaluate_cycle_state(project_root, inputs=eval_inputs)
     if check_name == "validate_contract":
         vc_inputs = dict(resolved_inputs)

@@ -3112,87 +3112,120 @@ steps:
                         then:
                           - id: plan-audit-loop
                             type: do-while
-                            condition: "{{ (steps.qa-task-review.output.result | get('outcome')) == 'CRITICAL_ISSUES' and ((steps.qa-task-review.output.result | get('defect_source') | default('PLANNING')) == 'PLANNING') }}"
+                            condition: >-
+                              {{ (((steps.qa-task-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') and ((steps.qa-task-review.output.result | get('defect_source') | default('PLANNING')) == 'PLANNING')) or ((steps.validate-task-review.output.data | get('outcome') | default('')) in ['STALE_REVIEW', 'PLANNING_FIX_REQUIRED']) }}
                             max_iterations: 4
                             on_exhausted: fail
                             progress_key: >-
                               {{ [steps.qa-task-review.output.result | get('outcome') | default(''),
                                   steps.qa-task-review.output.result | get('gap_fingerprint') | default(''),
+                                  steps.validate-task-review.output.data | get('outcome') | default(''),
+                                  steps.validate-task-review.output.data | get('tasks_planning_digest') | default(''),
+                                  steps.validate-task-review.output.data | get('gap_fingerprint') | default(''),
                                   steps.tasks-remediate.output.result | default(steps.tasks.output.result) | get('outcome') | default(''),
                                   steps.tasks-remediate.output.result | default(steps.tasks.output.result) | get('tasks_path') | default('')] }}
                             steps:
-                              - id: plan-dispatch
+                              - id: plan-needed-if-not-stale
                                 type: if
-                                condition: "{{ (steps.evaluate-cycle.output.data | get('outcome')) == 'REMEDIATION_REQUIRED' }}"
+                                condition: "{{ (steps.validate-task-review.output.data | get('outcome') | default('')) != 'STALE_REVIEW' }}"
                                 then:
-                                  - id: tasks-remediate
-                                    command: sdd.tasks
-                                    mode: REMEDIATE
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Deduplicated incremental remediation task planning for
-                                        {{ inputs.goal }} strictly within frozen authorized scope.
-                                        QA remediation spec:
-                                        {{ (steps.converge.output.result | default(steps.converge-refactor.output.result) | default(steps.converge-experiment.output.result) | default(steps.audit-readonly.output.result) | default('')) | to_json }};
-                                        Prior QA TASK_REVIEW feedback:
-                                        {{ (steps.qa-task-review.output.result | default('')) | to_json }}.
-                                        Return `tasks_path` and optional `explore_dir`.
+                                  - id: plan-dispatch
+                                    type: if
+                                    condition: "{{ (steps.evaluate-cycle.output.data | get('outcome')) == 'REMEDIATION_REQUIRED' }}"
+                                    then:
+                                      - id: tasks-remediate
+                                        command: sdd.tasks
+                                        mode: REMEDIATE
+                                        max_attempts: 3
+                                        require_evidence: true
+                                        evidence_optional_for: [BLOCKED]
+                                        outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                                        input:
+                                          args: >-
+                                            Deduplicated incremental remediation task planning for
+                                            {{ inputs.goal }} strictly within frozen authorized scope.
+                                            QA remediation spec:
+                                            {{ (steps.converge.output.result | default(steps.converge-refactor.output.result) | default(steps.converge-experiment.output.result) | default(steps.audit-readonly.output.result) | default('')) | to_json }};
+                                            Authorized scope:
+                                            {{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-fix-authorization.output.data) | default(steps.verify-refactor-authorization.output.data) | default(steps.verify-research-authorization.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data) | default('')) | to_json }};
+                                            Upstream clarification answers:
+                                            {{ steps.collect-upstream-clarification.output.decisions | default([]) | to_json }};
+                                            Prior QA TASK_REVIEW feedback:
+                                            {{ (steps.qa-task-review.output.result | default('')) | to_json }};
+                                            Prior Stage 05 validation feedback:
+                                            {{ (steps.validate-task-review.output.data | default('')) | to_json }}.
+                                            Return `tasks_path` and optional `explore_dir`.
 
-                                  - id: check-tasks-remediate
-                                    type: switch
-                                    expression: "{{ steps.tasks-remediate.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      TASKS_READY: []
-                                      EVIDENCE_REUSED: []
-                                      EXISTING_TASKS_PENDING: []
-                                      NEEDS_CLARIFICATION: []
-                                      BLOCKED: []
-                                else:
-                                  - id: tasks
-                                    command: sdd.tasks
-                                    mode: PLAN
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
-                                    input:
-                                      args: >-
-                                        {{ inputs.goal }}
-                                        Context and verified authorization:
-                                        research={{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result) | default('')) | to_json }};
-                                        refactor={{ (steps.verify-refactor-authorization.output.data | default('')) | to_json }};
-                                        deliver_gaps={{ (steps.inventory-gaps.output.result | default('')) | to_json }};
-                                        bug_auth={{ (steps.verify-fix-authorization.output.data | default('')) | to_json }};
-                                        audit_remediation={{ (steps.audit-readonly.output.result | default('')) | to_json }};
-                                        spec_auth={{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data) | default('')) | to_json }};
-                                        Prior QA TASK_REVIEW feedback:
-                                        {{ (steps.qa-task-review.output.result | default('')) | to_json }}.
-                                        Governance: {{ (steps.rebaseline-governance.output.data | default(steps.check-governance-start.output.data)) | to_json }}.
-                                        Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR;
-                                        never retired BUILD or new UAT). Never toggle checkboxes or
-                                        select the execution batch. Return `tasks_path` and optional `explore_dir`.
+                                      - id: check-tasks-remediate
+                                        type: switch
+                                        expression: "{{ steps.tasks-remediate.output.result.outcome }}"
+                                        on_unmatched: fail
+                                        cases:
+                                          TASKS_READY: []
+                                          EVIDENCE_REUSED: []
+                                          EXISTING_TASKS_PENDING: []
+                                          NEEDS_CLARIFICATION: []
+                                          BLOCKED: []
+                                    else:
+                                      - id: tasks
+                                        command: sdd.tasks
+                                        mode: PLAN
+                                        max_attempts: 3
+                                        require_evidence: true
+                                        evidence_optional_for: [BLOCKED]
+                                        outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                                        input:
+                                          args: >-
+                                            {{ inputs.goal }}
+                                            Context and verified authorization:
+                                            research={{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result) | default('')) | to_json }};
+                                            refactor={{ (steps.verify-refactor-authorization.output.data | default('')) | to_json }};
+                                            deliver_gaps={{ (steps.inventory-gaps.output.result | default('')) | to_json }};
+                                            bug_auth={{ (steps.verify-fix-authorization.output.data | default('')) | to_json }};
+                                            audit_remediation={{ (steps.audit-readonly.output.result | default('')) | to_json }};
+                                            spec_auth={{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data) | default('')) | to_json }};
+                                            Upstream clarification answers:
+                                            {{ steps.collect-upstream-clarification.output.decisions | default([]) | to_json }};
+                                            Prior QA TASK_REVIEW feedback:
+                                            {{ (steps.qa-task-review.output.result | default('')) | to_json }};
+                                            Prior Stage 05 validation feedback:
+                                            {{ (steps.validate-task-review.output.data | default('')) | to_json }}.
+                                            Governance: {{ (steps.rebaseline-governance.output.data | default(steps.check-governance-start.output.data)) | to_json }}.
+                                            Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR;
+                                            never retired BUILD or new UAT). Never toggle checkboxes,
+                                            supply research feasibility conclusions, or select the execution batch.
+                                            Return `tasks_path` and optional `explore_dir`.
 
-                                  - id: check-tasks
-                                    type: switch
-                                    expression: "{{ steps.tasks.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      TASKS_READY: []
-                                      EVIDENCE_REUSED: []
-                                      EXISTING_TASKS_PENDING: []
-                                      NEEDS_CLARIFICATION: []
-                                      BLOCKED: []
+                                      - id: check-tasks
+                                        type: switch
+                                        expression: "{{ steps.tasks.output.result.outcome }}"
+                                        on_unmatched: fail
+                                        cases:
+                                          TASKS_READY: []
+                                          EVIDENCE_REUSED: []
+                                          EXISTING_TASKS_PENDING: []
+                                          NEEDS_CLARIFICATION: []
+                                          BLOCKED: []
 
                               - id: qa-task-review-if-ready
                                 type: if
                                 condition: >-
-                                  {{ (((steps.plan-dispatch.output.condition_result | default(false)) == true) and ((steps.tasks-remediate.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) or (((steps.plan-dispatch.output.condition_result | default(false)) == false) and ((steps.tasks.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) }}
+                                  {{ (((steps.validate-task-review.output.data | get('outcome') | default('')) == 'STALE_REVIEW') and (((steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path) | default('')) != ''))) or (((steps.plan-dispatch.output.condition_result | default(false)) == true) and ((steps.tasks-remediate.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) or (((steps.plan-dispatch.output.condition_result | default(false)) == false) and ((steps.tasks.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING'])) }}
                                 then:
+                                  - id: snapshot-task-review
+                                    type: validate
+                                    check: stage05_review_snapshot
+                                    inputs:
+                                      tasks_path: "{{ (steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path) | default('')) }}"
+                                      work_kind: >-
+                                        {{ ('{"RESEARCH":"EXPERIMENT","BUG":"BUG_FIX","ACCEPT":"BUG_FIX","REFACTOR":"REFACTOR","AUDIT":"REMEDIATION","DELIVER":"DELIVER","SPECIFY":"DELIVER","ARCHITECTURE":"DELIVER"}' | from_json) | get(steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) | default('DELIVER') }}
+                                      contract_path: "{{ steps.record-upstream-reapproval.output.result.contract_path | default(steps.upstream-revise-spec.output.result.contract_path) | default(steps.finalize-review.output.result.contract_path) | default(steps.reclassify-version-mismatch.output.result.contract_path) | default(steps.reclassify-goal.output.result.contract_path) | default(steps.classify-goal.output.result.contract_path) | default('') }}"
+                                      package_path: "{{ steps.refactor-revise.output.result.work_package | default(steps.refactor-rediagnose.output.result.work_package) | default(steps.refactor.output.result.work_package) | default(steps.bug-revise.output.result.bug_package) | default(steps.bug.output.result.bug_package) | default('') }}"
+                                      authorization_ref: "{{ steps.verify-expanded-authorization.output.data.authorization_ref | default(steps.verify-expanded-partial-authorization.output.data.authorization_ref) | default(steps.verify-upstream-revision-auth.output.data.authorization_ref) | default(steps.verify-upstream-revision-partial-auth.output.data.authorization_ref) | default(steps.verify-fix-authorization.output.data.authorization_ref) | default(steps.verify-refactor-authorization.output.data.authorization_ref) | default(steps.verify-research-authorization.output.data.authorization_ref) | default(steps.verify-post-freeze-delivery-auth.output.data.authorization_ref) | default(steps.verify-post-freeze-partial-auth.output.data.authorization_ref) | default(steps.verify-recorded-authorization.output.data.authorization_ref) | default(steps.verify-recorded-partial-authorization.output.data.authorization_ref) | default(steps.verify-reverified-authorization.output.data.authorization_ref) | default(steps.verify-reverified-partial-authorization.output.data.authorization_ref) | default(steps.verify-authorization.output.data.authorization_ref) | default('') }}"
+                                      authorized_refs: "{{ (steps.verify-expanded-authorization.output.data.included | default(steps.verify-expanded-partial-authorization.output.data.included) | default(steps.verify-upstream-revision-auth.output.data.included) | default(steps.verify-upstream-revision-partial-auth.output.data.included) | default(steps.verify-fix-authorization.output.data.included) | default(steps.verify-refactor-authorization.output.data.included) | default(steps.verify-research-authorization.output.data.included) | default(steps.verify-post-freeze-delivery-auth.output.data.included) | default(steps.verify-post-freeze-partial-auth.output.data.included) | default(steps.verify-recorded-authorization.output.data.included) | default(steps.verify-recorded-partial-authorization.output.data.included) | default(steps.verify-reverified-authorization.output.data.included) | default(steps.verify-reverified-partial-authorization.output.data.included) | default(steps.verify-authorization.output.data.included) | default([])) | to_json }}"
+                                      excluded_refs: "{{ (steps.verify-expanded-authorization.output.data.excluded | default(steps.verify-expanded-partial-authorization.output.data.excluded) | default(steps.verify-upstream-revision-auth.output.data.excluded) | default(steps.verify-upstream-revision-partial-auth.output.data.excluded) | default(steps.verify-fix-authorization.output.data.excluded) | default(steps.verify-refactor-authorization.output.data.excluded) | default(steps.verify-research-authorization.output.data.excluded) | default(steps.verify-post-freeze-delivery-auth.output.data.excluded) | default(steps.verify-post-freeze-partial-auth.output.data.excluded) | default(steps.verify-recorded-authorization.output.data.excluded) | default(steps.verify-recorded-partial-authorization.output.data.excluded) | default(steps.verify-reverified-authorization.output.data.excluded) | default(steps.verify-reverified-partial-authorization.output.data.excluded) | default(steps.verify-authorization.output.data.excluded) | default([])) | to_json }}"
+                                      governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
                                   - id: qa-task-review
                                     command: sdd.analyze
                                     mode: TASK_REVIEW
@@ -3200,15 +3233,30 @@ steps:
                                     require_evidence: true
                                     evidence_optional_for: [BLOCKED]
                                     outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
+                                    binding:
+                                      input_files:
+                                        - "{{ steps.snapshot-task-review.output.data.tasks_path }}"
+                                        - "{{ steps.snapshot-task-review.output.data.source_path }}"
+                                        - "{{ steps.snapshot-task-review.output.data.authorization_ref }}"
+                                      authorization: "{{ steps.snapshot-task-review.output.data.authorization_ref }}"
+                                      scope:
+                                        included: "{{ steps.snapshot-task-review.output.data.authorized_refs | default([]) }}"
+                                        excluded: "{{ steps.snapshot-task-review.output.data.excluded_refs | default([]) }}"
                                     input:
                                       args: >-
                                         Strictly read-only post-planning QA audit of obligation
-                                        traceability, Refs, Depends, coverage gaps, and verification
-                                        layers for {{ inputs.goal }}.
+                                        traceability, Refs, Depends, coverage gaps, domain/cross-domain
+                                        rules, authorization boundaries, and verification layers for
+                                        {{ inputs.goal }}.
+                                        Snapshot binding:
+                                        {{ steps.snapshot-task-review.output.data | to_json }}.
                                         Planner result:
                                         {{ (steps.tasks-remediate.output.result | default(steps.tasks.output.result)) | to_json }}.
+                                        For ISSUES_FOUND allow strictly non-blocking LOW/MEDIUM findings only.
                                         For CRITICAL_ISSUES report `defect_source` as PLANNING, SPEC,
-                                        or ARCHITECTURE. Never edit any file.
+                                        or ARCHITECTURE. For NEEDS_CLARIFICATION return `question`,
+                                        `affected_scope`, `decision_impact`, and `known_facts`.
+                                        Never edit any file.
 
                                   - id: check-qa-task-review
                                     type: switch
@@ -3221,9 +3269,42 @@ steps:
                                       NEEDS_CLARIFICATION: []
                                       BLOCKED: []
 
+                                  - id: validate-task-review-if-passed
+                                    type: if
+                                    condition: "{{ steps.qa-task-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
+                                    then:
+                                      - id: validate-task-review
+                                        type: validate
+                                        check: validate_stage05_review
+                                        inputs:
+                                          strict: false
+                                          tasks_path: "{{ steps.snapshot-task-review.output.data.tasks_path }}"
+                                          work_kind: >-
+                                            {{ ('{"RESEARCH":"EXPERIMENT","BUG":"BUG_FIX","ACCEPT":"BUG_FIX","REFACTOR":"REFACTOR","AUDIT":"REMEDIATION","DELIVER":"DELIVER","SPECIFY":"DELIVER","ARCHITECTURE":"DELIVER"}' | from_json) | get(steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) | default('DELIVER') }}
+                                          contract_path: "{{ steps.snapshot-task-review.output.data.contract_path | default('') }}"
+                                          package_path: "{{ steps.snapshot-task-review.output.data.package_path | default('') }}"
+                                          authorization_ref: "{{ steps.snapshot-task-review.output.data.authorization_ref }}"
+                                          authorized_refs: "{{ (steps.snapshot-task-review.output.data.authorized_refs | default([])) | to_json }}"
+                                          excluded_refs: "{{ (steps.snapshot-task-review.output.data.excluded_refs | default([])) | to_json }}"
+                                          governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                          expected_review_snapshot: "{{ steps.snapshot-task-review.output.data | to_json }}"
+                                          qa_review_result: "{{ steps.qa-task-review.output.result | to_json }}"
+                                          qa_review_evidence: "{{ (steps.qa-task-review.output.evidence | default([])) | to_json }}"
+
+                                      - id: check-validate-task-review
+                                        type: switch
+                                        expression: "{{ steps.validate-task-review.output.data.outcome }}"
+                                        on_unmatched: fail
+                                        cases:
+                                          VALID: []
+                                          STALE_REVIEW: []
+                                          PLANNING_FIX_REQUIRED: []
+                                          UPSTREAM_REQUIRED: []
+                                          BLOCKED: []
+
                           - id: assign-tasks-if-reviewed
                             type: if
-                            condition: "{{ (steps.qa-task-review-if-ready.output.condition_result | default(false)) == true and ((steps.qa-task-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) }}"
+                            condition: "{{ (steps.qa-task-review-if-ready.output.condition_result | default(false)) == true and ((steps.validate-task-review-if-passed.output.condition_result | default(false)) == true) and ((steps.validate-task-review.output.data | get('outcome')) == 'VALID') }}"
                             then:
                               - id: assign-tasks
                                 type: validate
@@ -3233,11 +3314,20 @@ steps:
                                   work_kind: >-
                                     {{ ('{"RESEARCH":"EXPERIMENT","BUG":"BUG_FIX","ACCEPT":"BUG_FIX","REFACTOR":"REFACTOR","AUDIT":"REMEDIATION","DELIVER":"DELIVER","SPECIFY":"DELIVER","ARCHITECTURE":"DELIVER"}' | from_json) | get(steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) | default('DELIVER') }}
                                   explore_dir: "{{ (steps.tasks-remediate.output.result.explore_dir | default(steps.tasks.output.result.explore_dir) | default(steps.research-revise.output.result.explore_dir) | default(steps.research-after-scope.output.result.explore_dir) | default(steps.research.output.result.explore_dir) | default('')) }}"
-                                  authorized_refs: "{{ (steps.verify-expanded-authorization.output.data.included | default(steps.verify-expanded-partial-authorization.output.data.included) | default(steps.verify-upstream-revision-auth.output.data.included) | default(steps.verify-upstream-revision-partial-auth.output.data.included) | default(steps.verify-fix-authorization.output.data.included) | default(steps.verify-refactor-authorization.output.data.included) | default(steps.verify-research-authorization.output.data.included) | default(steps.verify-post-freeze-delivery-auth.output.data.included) | default(steps.verify-post-freeze-partial-auth.output.data.included) | default(steps.verify-recorded-authorization.output.data.included) | default(steps.verify-recorded-partial-authorization.output.data.included) | default(steps.verify-reverified-authorization.output.data.included) | default(steps.verify-reverified-partial-authorization.output.data.included) | default(steps.verify-authorization.output.data.included) | default([])) | to_json }}"
-                                  excluded_refs: "{{ (steps.verify-expanded-authorization.output.data.excluded | default(steps.verify-expanded-partial-authorization.output.data.excluded) | default(steps.verify-upstream-revision-auth.output.data.excluded) | default(steps.verify-upstream-revision-partial-auth.output.data.excluded) | default(steps.verify-fix-authorization.output.data.excluded) | default(steps.verify-refactor-authorization.output.data.excluded) | default(steps.verify-research-authorization.output.data.excluded) | default(steps.verify-post-freeze-delivery-auth.output.data.excluded) | default(steps.verify-post-freeze-partial-auth.output.data.excluded) | default(steps.verify-recorded-authorization.output.data.excluded) | default(steps.verify-recorded-partial-authorization.output.data.excluded) | default(steps.verify-reverified-authorization.output.data.excluded) | default(steps.verify-reverified-partial-authorization.output.data.excluded) | default(steps.verify-authorization.output.data.excluded) | default([])) | to_json }}"
+                                  contract_path: "{{ steps.snapshot-task-review.output.data.contract_path | default('') }}"
+                                  package_path: "{{ steps.snapshot-task-review.output.data.package_path | default('') }}"
+                                  authorization_ref: "{{ steps.snapshot-task-review.output.data.authorization_ref }}"
+                                  authorized_refs: "{{ (steps.snapshot-task-review.output.data.authorized_refs | default([])) | to_json }}"
+                                  excluded_refs: "{{ (steps.snapshot-task-review.output.data.excluded_refs | default([])) | to_json }}"
                                   excluded_tasks: "{{ (steps.tasks-remediate.output.result.excluded_tasks | default(steps.tasks.output.result.excluded_tasks) | default([])) | to_json }}"
-                                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default(steps.evaluate-experiment.output.result.research_conclusions) | default(steps.research-revise.output.result.research_conclusions) | default(steps.research-after-scope.output.result.research_conclusions) | default(steps.research.output.result.research_conclusions) | default(steps.inventory-gaps.output.result.research_conclusions) | default(steps.tasks-remediate.output.result.research_conclusions) | default(steps.tasks.output.result.research_conclusions) | default('')) | to_json }}"
+                                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default(steps.evaluate-experiment.output.result.research_conclusions) | default(steps.research-revise.output.result.research_conclusions) | default(steps.research-after-scope.output.result.research_conclusions) | default(steps.research.output.result.research_conclusions) | default(steps.inventory-gaps.output.result.research_conclusions) | default('')) | to_json }}"
                                   verified_research_conditions: "{{ (steps.qa-readonly-research-review.output.result.verified_research_conditions | default(steps.evaluate-experiment.output.result.verified_research_conditions) | default('')) | to_json }}"
+                                  governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                  expected_review_snapshot: "{{ steps.snapshot-task-review.output.data | to_json }}"
+                                  qa_review_result: "{{ steps.qa-task-review.output.result | to_json }}"
+                                  qa_review_evidence: "{{ (steps.qa-task-review.output.evidence | default([])) | to_json }}"
+                                  require_qa_review: true
+                                  require_coverage_check: true
 
                               - id: check-assign-tasks
                                 type: switch
@@ -3481,6 +3571,19 @@ steps:
                                 condition: >-
                                   {{ ((steps.resumed-derive-prerequisites.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING']) or ((steps.derive-prerequisites.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING']) }}
                                 then:
+                                  - id: snapshot-prereq-review
+                                    type: validate
+                                    check: stage05_review_snapshot
+                                    inputs:
+                                      tasks_path: "{{ steps.assign-tasks.output.data.tasks_path }}"
+                                      work_kind: "{{ steps.assign-tasks.output.data.work_kind }}"
+                                      contract_path: "{{ steps.snapshot-task-review.output.data.contract_path | default('') }}"
+                                      package_path: "{{ steps.snapshot-task-review.output.data.package_path | default('') }}"
+                                      authorization_ref: "{{ steps.snapshot-task-review.output.data.authorization_ref }}"
+                                      authorized_refs: "{{ (steps.assign-tasks.output.data.authorized_refs | default([])) | to_json }}"
+                                      excluded_refs: "{{ (steps.assign-tasks.output.data.excluded_refs | default([])) | to_json }}"
+                                      governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
                                   - id: qa-prereq-review
                                     command: sdd.analyze
                                     mode: TASK_REVIEW
@@ -3488,10 +3591,22 @@ steps:
                                     require_evidence: true
                                     evidence_optional_for: [BLOCKED]
                                     outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
+                                    binding:
+                                      input_files:
+                                        - "{{ steps.snapshot-prereq-review.output.data.tasks_path }}"
+                                        - "{{ steps.snapshot-prereq-review.output.data.source_path }}"
+                                        - "{{ steps.snapshot-prereq-review.output.data.authorization_ref }}"
+                                      authorization: "{{ steps.snapshot-prereq-review.output.data.authorization_ref }}"
+                                      scope:
+                                        included: "{{ steps.snapshot-prereq-review.output.data.authorized_refs | default([]) }}"
+                                        excluded: "{{ steps.snapshot-prereq-review.output.data.excluded_refs | default([]) }}"
                                     input:
                                       args: >-
                                         Strictly read-only QA TASK_REVIEW of derived prerequisite tasks
-                                        for {{ inputs.goal }}. Never edit any file.
+                                        for {{ inputs.goal }}.
+                                        Snapshot binding: {{ steps.snapshot-prereq-review.output.data | to_json }}.
+                                        For ISSUES_FOUND allow strictly non-blocking LOW/MEDIUM findings only.
+                                        Never edit any file.
 
                                   - id: check-qa-prereq-review
                                     type: switch
@@ -3504,9 +3619,41 @@ steps:
                                       NEEDS_CLARIFICATION: []
                                       BLOCKED: []
 
-                                  - id: reassign-after-prereq-if-reviewed
+                                  - id: validate-prereq-review-if-passed
                                     type: if
                                     condition: "{{ steps.qa-prereq-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
+                                    then:
+                                      - id: validate-prereq-review
+                                        type: validate
+                                        check: validate_stage05_review
+                                        inputs:
+                                          strict: false
+                                          tasks_path: "{{ steps.snapshot-prereq-review.output.data.tasks_path }}"
+                                          work_kind: "{{ steps.assign-tasks.output.data.work_kind }}"
+                                          contract_path: "{{ steps.snapshot-prereq-review.output.data.contract_path | default('') }}"
+                                          package_path: "{{ steps.snapshot-prereq-review.output.data.package_path | default('') }}"
+                                          authorization_ref: "{{ steps.snapshot-prereq-review.output.data.authorization_ref }}"
+                                          authorized_refs: "{{ (steps.snapshot-prereq-review.output.data.authorized_refs | default([])) | to_json }}"
+                                          excluded_refs: "{{ (steps.snapshot-prereq-review.output.data.excluded_refs | default([])) | to_json }}"
+                                          governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                          expected_review_snapshot: "{{ steps.snapshot-prereq-review.output.data | to_json }}"
+                                          qa_review_result: "{{ steps.qa-prereq-review.output.result | to_json }}"
+                                          qa_review_evidence: "{{ (steps.qa-prereq-review.output.evidence | default([])) | to_json }}"
+
+                                      - id: check-validate-prereq-review
+                                        type: switch
+                                        expression: "{{ steps.validate-prereq-review.output.data.outcome }}"
+                                        on_unmatched: fail
+                                        cases:
+                                          VALID: []
+                                          STALE_REVIEW: []
+                                          PLANNING_FIX_REQUIRED: []
+                                          UPSTREAM_REQUIRED: []
+                                          BLOCKED: []
+
+                                  - id: reassign-after-prereq-if-reviewed
+                                    type: if
+                                    condition: "{{ ((steps.validate-prereq-review-if-passed.output.condition_result | default(false)) == true) and ((steps.validate-prereq-review.output.data | get('outcome')) == 'VALID') }}"
                                     then:
                                       - id: reassign-after-prerequisites
                                         type: validate
@@ -3515,9 +3662,20 @@ steps:
                                           tasks_path: "{{ steps.assign-tasks.output.data.tasks_path }}"
                                           work_kind: "{{ steps.assign-tasks.output.data.work_kind }}"
                                           explore_dir: "{{ steps.assign-tasks.output.data.explore_dir | default('') }}"
+                                          contract_path: "{{ steps.snapshot-prereq-review.output.data.contract_path | default('') }}"
+                                          package_path: "{{ steps.snapshot-prereq-review.output.data.package_path | default('') }}"
+                                          authorization_ref: "{{ steps.snapshot-prereq-review.output.data.authorization_ref }}"
                                           authorized_refs: "{{ (steps.assign-tasks.output.data.authorized_refs | default([])) | to_json }}"
                                           excluded_refs: "{{ (steps.assign-tasks.output.data.excluded_refs | default([])) | to_json }}"
+                                          excluded_tasks: "{{ (steps.resumed-derive-prerequisites.output.result.excluded_tasks | default(steps.derive-prerequisites.output.result.excluded_tasks) | default([])) | to_json }}"
                                           research_conclusions: "{{ (steps.resumed-investigate-derived.output.result.research_conclusions | default(steps.investigate-derived.output.result.research_conclusions) | default(steps.resumed-investigate-existing.output.result.research_conclusions) | default(steps.investigate-existing.output.result.research_conclusions) | default('')) | to_json }}"
+                                          verified_research_conditions: "{{ (steps.resumed-investigate-derived.output.result.verified_research_conditions | default(steps.investigate-derived.output.result.verified_research_conditions) | default(steps.resumed-investigate-existing.output.result.verified_research_conditions) | default(steps.investigate-existing.output.result.verified_research_conditions) | default('')) | to_json }}"
+                                          governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                          expected_review_snapshot: "{{ steps.snapshot-prereq-review.output.data | to_json }}"
+                                          qa_review_result: "{{ steps.qa-prereq-review.output.result | to_json }}"
+                                          qa_review_evidence: "{{ (steps.qa-prereq-review.output.evidence | default([])) | to_json }}"
+                                          require_qa_review: true
+                                          require_coverage_check: true
 
                                       - id: check-reassign-after-prerequisites
                                         type: switch
@@ -4024,6 +4182,13 @@ steps:
                   tasks_outcome: "{{ steps.tasks-remediate.output.result.outcome | default(steps.tasks.output.result.outcome) | default('') }}"
                   qa_task_review_outcome: "{{ steps.qa-task-review.output.result.outcome | default('') }}"
                   qa_task_review_defect_source: "{{ steps.qa-task-review.output.result.defect_source | default('') }}"
+                  tasks_result: "{{ (steps.tasks-remediate.output.result | default(steps.tasks.output.result) | default('')) | to_json }}"
+                  qa_task_review_result: "{{ (steps.qa-task-review.output.result | default('')) | to_json }}"
+                  qa_prereq_review_result: "{{ (steps.qa-prereq-review.output.result | default('')) | to_json }}"
+                  stage05_review_data: "{{ (steps.validate-task-review.output.data | default('')) | to_json }}"
+                  inventory_result: "{{ (steps.inventory-gaps.output.result | default('')) | to_json }}"
+                  implement_result: "{{ (steps.resume-implement.output.result | default(steps.implement.output.result) | default('')) | to_json }}"
+                  converge_result: "{{ (steps.converge.output.result | default(steps.converge-refactor.output.result) | default(steps.converge-experiment.output.result) | default('')) | to_json }}"
                   engineering_ran: "{{ steps.engineering-loop.output.condition_result | default(false) }}"
                   stage06_ran: "{{ steps.stage06-execute.output.condition_result | default(false) }}"
                   stage07_ran: "{{ steps.stage07-verify-and-exit.output.condition_result | default(false) }}"
@@ -4108,10 +4273,21 @@ steps:
               stage: upstream_reentry
               cycle_outcome: "{{ steps.evaluate-cycle.output.data.outcome }}"
               summary: "{{ steps.evaluate-cycle.output.data | get('summary') | default('') }}"
+              escalation_source: "{{ steps.evaluate-cycle.output.data | get('escalation_source') | default('') }}"
+              escalation_question: "{{ steps.evaluate-cycle.output.data | get('escalation_question') | default('') }}"
+              escalation_affected_scope: "{{ steps.evaluate-cycle.output.data | get('escalation_affected_scope') | default([]) }}"
+              escalation_decision_impact: "{{ steps.evaluate-cycle.output.data | get('escalation_decision_impact') | default('') }}"
+              escalation_known_facts: "{{ steps.evaluate-cycle.output.data | get('escalation_known_facts') | default([]) }}"
+              escalation_owner: "{{ steps.evaluate-cycle.output.data | get('escalation_owner') | default('') }}"
             message: |-
               [Mandatory Choice — Upstream Re-Entry Outside Stages 05-07]
               Engineering loop exited cleanly ({{ steps.evaluate-cycle.output.data.outcome }}) with completed work and evidence preserved.
               Summary: {{ steps.evaluate-cycle.output.data | get('summary') | default('Review scope expansion, contract conflict, governance drift, or missing fresh-version exit.') }}
+              Source: {{ steps.evaluate-cycle.output.data | get('escalation_source') | default('unspecified') }} | Owner: {{ steps.evaluate-cycle.output.data | get('escalation_owner') | default('sdd-analyst') }}
+              Question: {{ steps.evaluate-cycle.output.data | get('escalation_question') | default('None') }}
+              Affected scope: {{ (steps.evaluate-cycle.output.data | get('escalation_affected_scope') | default([])) | join(', ') | default('unspecified') }}
+              Decision impact: {{ steps.evaluate-cycle.output.data | get('escalation_decision_impact') | default('unspecified') }}
+              Known facts: {{ (steps.evaluate-cycle.output.data | get('escalation_known_facts') | default([])) | join('; ') | default('none recorded') }}
               Choose one exact option:
               - `authorize-expanded-scope`: authorize full expanded scope for re-entry (pure scope expansion only).
               - `select-partial-scope`: select a concrete included/excluded subset first, then separately confirm that subset.
@@ -4297,35 +4473,80 @@ steps:
             type: if
             condition: "{{ steps.upstream-reentry-gate.output.choice == 'return-to-upstream' }}"
             then:
-              - id: upstream-revise-spec
-                command: sdd.specify
-                mode: AUTHOR
-                max_attempts: 3
-                require_evidence: true
-                evidence_optional_for: [BLOCKED]
-                outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
-                input:
-                  args: >-
-                    Revise specification contract and applicable prototype outside Stages 05-07 for
-                    {{ inputs.goal }} addressing upstream exit ({{ steps.evaluate-cycle.output.data.outcome }}):
-                    {{ steps.upstream-reentry-gate.output.decisions | default([]) | to_json }}.
-                    Effective requirement context: {{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
-                    Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
-                    Report `prototype_applicability`, `prototype_path`, `prototype_reason`,
-                    `contract_path`, `contract_revision`, `summary`, `scope_included`, and `scope_excluded`.
+              - id: collect-upstream-clarification-if-needed
+                type: if
+                condition: "{{ (steps.evaluate-cycle.output.data | get('escalation_question') | default('')) != '' }}"
+                then:
+                  - id: collect-upstream-clarification
+                    type: gate
+                    record_decisions: true
+                    allow_text: true
+                    message: |-
+                      [Clarification Answer Required — Outside Stages 05-07]
+                      Source: {{ steps.evaluate-cycle.output.data | get('escalation_source') | default('unspecified') }}
+                      Question: {{ steps.evaluate-cycle.output.data | get('escalation_question') | default('') }}
+                      Affected scope: {{ (steps.evaluate-cycle.output.data | get('escalation_affected_scope') | default([])) | join(', ') }}
+                      Decision impact: {{ steps.evaluate-cycle.output.data | get('escalation_decision_impact') | default('') }}
+                      Known facts: {{ (steps.evaluate-cycle.output.data | get('escalation_known_facts') | default([])) | join('; ') }}
+                      Provide your answer (or choose `cancel` / `reject`).
+                    options: [cancel, reject]
+                    on_reject: abort
 
-              - id: check-upstream-revise-spec
-                type: switch
-                expression: "{{ steps.upstream-revise-spec.output.result.outcome }}"
-                on_unmatched: fail
-                cases:
-                  DRAFT_READY: []
-                  NEEDS_CLARIFICATION: []
-                  BLOCKED: []
+              - id: upstream-architect-propose-if-needed
+                type: if
+                condition: "{{ ((steps.collect-upstream-clarification.output.choice | default('')) != 'cancel') and ((steps.evaluate-cycle.output.data | get('escalation_owner') | default('')) == 'sdd-architect') }}"
+                then:
+                  - id: upstream-architect-propose
+                    command: sdd.architect
+                    mode: PROPOSE
+                    max_attempts: 3
+                    require_evidence: true
+                    evidence_optional_for: [NO_ARCHITECTURAL_CHANGE, BLOCKED]
+                    outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
+                    input:
+                      args: >-
+                        Read-only candidate architecture proposal outside Stages 05-07 for
+                        {{ inputs.goal }} resolving escalation
+                        {{ (steps.evaluate-cycle.output.data | get('escalation') | default('')) | to_json }}.
+                        Upstream clarification answers:
+                        {{ steps.collect-upstream-clarification.output.decisions | default([]) | to_json }}.
+
+              - id: upstream-revise-spec-if-not-cancelled
+                type: if
+                condition: "{{ (steps.collect-upstream-clarification.output.choice | default('')) != 'cancel' }}"
+                then:
+                  - id: upstream-revise-spec
+                    command: sdd.specify
+                    mode: AUTHOR
+                    max_attempts: 3
+                    require_evidence: true
+                    evidence_optional_for: [BLOCKED]
+                    outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
+                    input:
+                      args: >-
+                        Revise specification contract and applicable prototype outside Stages 05-07 for
+                        {{ inputs.goal }} addressing upstream exit ({{ steps.evaluate-cycle.output.data.outcome }}):
+                        {{ steps.upstream-reentry-gate.output.decisions | default([]) | to_json }}.
+                        Escalation context: {{ (steps.evaluate-cycle.output.data | get('escalation') | default('')) | to_json }}.
+                        Upstream clarification answers: {{ steps.collect-upstream-clarification.output.decisions | default([]) | to_json }}.
+                        Architect proposal: {{ (steps.upstream-architect-propose.output.result | default('')) | to_json }}.
+                        Effective requirement context: {{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
+                        Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
+                        Report `prototype_applicability`, `prototype_path`, `prototype_reason`,
+                        `contract_path`, `contract_revision`, `summary`, `scope_included`, and `scope_excluded`.
+
+                  - id: check-upstream-revise-spec
+                    type: switch
+                    expression: "{{ steps.upstream-revise-spec.output.result.outcome }}"
+                    on_unmatched: fail
+                    cases:
+                      DRAFT_READY: []
+                      NEEDS_CLARIFICATION: []
+                      BLOCKED: []
 
               - id: upstream-qa-and-reapprove
                 type: if
-                condition: "{{ steps.upstream-revise-spec.output.result.outcome == 'DRAFT_READY' }}"
+                condition: "{{ ((steps.collect-upstream-clarification.output.choice | default('')) != 'cancel') and (steps.upstream-revise-spec.output.result.outcome == 'DRAFT_READY') }}"
                 then:
                   - id: compute-upstream-context-digest
                     type: validate

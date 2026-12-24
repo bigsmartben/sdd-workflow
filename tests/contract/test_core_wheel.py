@@ -266,16 +266,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["request_id"] != task_request["request_id"]
     assert resumed["attempt"] == task_request["attempt"] + 1
 
-    from tests.workflows._exit_fixtures import make_tasks_json
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_doc = make_tasks_json(
-        [{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]
-    )
+    tasks_doc = make_deliver_exit_tasks_json()
     tasks_file.write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
     # Exercise by-ID read via built-wheel `sdd core read` and standalone `uv run --no-project contract_check.py read-artifact`
     core_read = engine("core", "read", "--kind", "tasks", "--path", tasks_rel, "--id", "T001")

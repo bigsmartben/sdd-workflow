@@ -18,6 +18,32 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Stage 05 domain-aware planning, authorization, research truth, and QA review binding (Issue #93)
+
+Issue #93 strengthens the Stage 05 → Stage 06 admission boundary without adding
+human gates inside Stages 05–07 or changing `tasks.json` `schema_version` (`"1.0"`):
+
+- **Additive optional `tasks.json` fields**: `domain_rules_version`,
+  `zero_tasks_reason`, `satisfied_by_evidence`, `planning_scope`, task-level
+  `context_refs`, `domain_ids`, `rule_ids`, `obligation_refs`,
+  `required_conditions`, Implementer-owned `verified_conditions` (on `RESEARCH`
+  tasks only), and `verification_coverage` fields `verification_kind`,
+  `domain_ids`, `rule_ids`, `participating_tasks`, and `not_applicable_reason`.
+- **Deterministic Stage 05 review & assignment guards**:
+  `stage05_review_snapshot` and `validate_stage05_review` bind QA `TASK_REVIEW`
+  to the live `tasks_planning_digest` (ignoring execution-only `status` /
+  `verified_evidence_refs` updates), enforce authorized closure on every
+  implementation ref and verification row, reject dangling `source_id`s or
+  objective conditions marked `HUMAN`, enforce severity/outcome consistency
+  (blocking any unresolved `HIGH`/`CRITICAL` finding under `ISSUES_FOUND`),
+  verify reverse coverage across FR/SC/anchors/UAT/domains/cross-domain rules/layers,
+  and keep `PENDING`/`INFEASIBLE`/partially-verified `CONDITIONALLY_FEASIBLE`
+  `RESEARCH` dependencies blocked regardless of Planner output.
+- **Legacy compatibility**: frozen pre-#91 `APPROVED` contracts remain
+  read-only (`domain_coverage_status: "UNVERIFIED_LEGACY"`) while still
+  enforcing FR/SC/anchor/UAT, version, authorization, verification-row, and
+  QA-review-binding checks.
+
 ## Clean cutover to `sdd-workflow` naming and `sdd-implementer` (Issue #92)
 
 Issue #92 performs an in-place Clean Cutover with no dual-track compatibility

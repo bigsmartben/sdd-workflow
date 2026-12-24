@@ -4723,7 +4723,20 @@ def _parse_tasks_document(
         violations.append(_violation(sv["code"], f"{rel}:{spath}", sv["message"]))
 
     raw_tasks = doc.get("tasks")
-    if not isinstance(raw_tasks, list) or not raw_tasks:
+    zero_reason = doc.get("zero_tasks_reason")
+    has_valid_zero_reason = (
+        isinstance(zero_reason, dict)
+        and zero_reason.get("category")
+        in {"PURE_GOVERNANCE", "PURE_DOCUMENTATION", "NON_ENGINEERING_RESEARCH", "ALREADY_SATISFIED_BY_EVIDENCE"}
+        and isinstance(zero_reason.get("reason"), str)
+        and bool(zero_reason.get("reason").strip())
+    )
+    if not isinstance(raw_tasks, list):
+        violations.append(_violation("EMPTY_TASKS_FILE", f"{rel}:$.tasks", "tasks.json defines no valid tasks."))
+        return [], {}, violations
+    if not raw_tasks:
+        if has_valid_zero_reason:
+            return [], {}, violations
         violations.append(_violation("EMPTY_TASKS_FILE", f"{rel}:$.tasks", "tasks.json defines no valid tasks."))
         return [], {}, violations
 
@@ -4747,6 +4760,22 @@ def _parse_tasks_document(
         deps = [d.strip() for d in raw_deps if isinstance(d, str) and d.strip()] if isinstance(raw_deps, list) else []
         raw_ev_refs = item.get("verified_evidence_refs")
         ev_refs = [e.strip() for e in raw_ev_refs if isinstance(e, str) and e.strip()] if isinstance(raw_ev_refs, list) else []
+        raw_ctx_refs = item.get("context_refs")
+        ctx_refs = [r.strip() for r in raw_ctx_refs if isinstance(r, str) and r.strip()] if isinstance(raw_ctx_refs, list) else []
+        raw_dom_ids = item.get("domain_ids")
+        dom_ids = [r.strip() for r in raw_dom_ids if isinstance(r, str) and r.strip()] if isinstance(raw_dom_ids, list) else []
+        raw_rule_ids = item.get("rule_ids")
+        rule_ids = [r.strip() for r in raw_rule_ids if isinstance(r, str) and r.strip()] if isinstance(raw_rule_ids, list) else []
+        raw_ob_refs = item.get("obligation_refs")
+        ob_refs = [r.strip() for r in raw_ob_refs if isinstance(r, str) and r.strip()] if isinstance(raw_ob_refs, list) else []
+        raw_req_conds = item.get("required_conditions")
+        req_conds = [r.strip() for r in raw_req_conds if isinstance(r, str) and r.strip()] if isinstance(raw_req_conds, list) else []
+        raw_ver_conds = item.get("verified_conditions")
+        ver_conds = (
+            {str(k): bool(v) for k, v in raw_ver_conds.items() if isinstance(k, str) and isinstance(v, bool)}
+            if isinstance(raw_ver_conds, dict)
+            else None
+        )
         task_obj = {
             "task_id": tid,
             "checked": status == "COMPLETED",
@@ -4757,10 +4786,16 @@ def _parse_tasks_document(
             "description": item.get("description").strip() if isinstance(item.get("description"), str) else "",
             "mode": item.get("mode"),
             "refs": refs,
+            "context_refs": ctx_refs,
+            "domain_ids": dom_ids,
+            "rule_ids": rule_ids,
+            "obligation_refs": ob_refs,
+            "required_conditions": req_conds,
             "depends": deps,
             "done_when": item.get("done_when").strip() if isinstance(item.get("done_when"), str) else "",
             "verified_evidence_refs": ev_refs,
             "research_conclusion": item.get("research_conclusion"),
+            "verified_conditions": ver_conds,
             "loc": loc,
         }
         tasks.append(task_obj)
@@ -4997,7 +5032,24 @@ def _validate_tasks_snapshot(
     violations: list[dict[str, str]] = list(snapshot.parse_violations)
     rel = snapshot.rel_path
     parsed = snapshot.tasks
+    zero_reason = snapshot.doc.get("zero_tasks_reason") if isinstance(snapshot.doc, dict) else None
+    has_valid_zero_reason = (
+        isinstance(zero_reason, dict)
+        and zero_reason.get("category")
+        in {"PURE_GOVERNANCE", "PURE_DOCUMENTATION", "NON_ENGINEERING_RESEARCH", "ALREADY_SATISFIED_BY_EVIDENCE"}
+        and isinstance(zero_reason.get("reason"), str)
+        and bool(zero_reason.get("reason").strip())
+    )
     if not parsed:
+        if has_valid_zero_reason and not violations:
+            return _result(
+                [],
+                mode=mode,
+                tasks_checked=0,
+                checked_tasks=[],
+                task_types_checked={},
+                zero_tasks_reason=zero_reason,
+            )
         if not any(v["code"] == "EMPTY_TASKS_FILE" for v in violations):
             violations.append(_violation("EMPTY_TASKS_FILE", rel, "tasks.json defines no valid tasks."))
         return _result(violations, mode=mode)
@@ -5276,7 +5328,8 @@ def _validate_tasks_snapshot(
                     )
                 )
         if ttype != "RESEARCH":
-            blocked_prereqs = sorted(_collect_direct_research_prereqs(tid, by_id) & feasibility_blocked_research)
+            direct_rdeps = _collect_direct_research_prereqs(tid, by_id)
+            blocked_prereqs = sorted(direct_rdeps & feasibility_blocked_research)
             if blocked_prereqs:
                 violations.append(
                     _violation(
@@ -5285,6 +5338,16 @@ def _validate_tasks_snapshot(
                         f"Task {tid!r} depends on infeasible/unresolved RESEARCH prerequisite(s) {blocked_prereqs!r}.",
                     )
                 )
+            if mode == "assignment":
+                pending_rdeps = sorted(r for r in direct_rdeps if r in by_id and not by_id[r]["checked"])
+                if pending_rdeps:
+                    violations.append(
+                        _violation(
+                            "RESEARCH_PENDING",
+                            f"{loc_prefix}.{tid}",
+                            f"Task {tid!r} cannot be assigned while RESEARCH prerequisite(s) {pending_rdeps!r} are still PENDING.",
+                        )
+                    )
 
     if mode in {"assignment", "completion"}:
         if not isinstance(assigned_tasks, list) or not assigned_tasks or not all(isinstance(t, str) and t.strip() for t in assigned_tasks):
@@ -6578,6 +6641,1441 @@ _FEASIBILITY_BLOCKING_CONCLUSIONS = frozenset(
 )
 
 
+def _stage05_source_info(
+    project_root: Path,
+    snapshot: TasksSnapshot | None,
+    *,
+    contract_path: str | None = None,
+    uat_path: str | None = None,
+    package_path: str | None = None,
+    work_kind: str = "DELIVER",
+) -> dict[str, Any]:
+    """Load live contract/uat/package metadata referenced by a Stage 05 tasks.json (read-only)."""
+    ctx = snapshot.doc.get("context") if (snapshot is not None and isinstance(snapshot.doc, dict) and isinstance(snapshot.doc.get("context"), dict)) else {}
+    ctx_kind = str(ctx.get("kind") or "").strip().lower()
+    norm_work_kind = (work_kind or "").strip().upper()
+    if ctx_kind == "experiment" or norm_work_kind == "EXPERIMENT":
+        source_kind = "experiment"
+    elif ctx_kind == "bug" or norm_work_kind == "BUG_FIX":
+        source_kind = "bug"
+    elif ctx_kind == "refactor" or norm_work_kind == "REFACTOR":
+        source_kind = "refactor"
+    else:
+        source_kind = "contract"
+
+    c_rel = (contract_path or "").strip() or (str(ctx.get("contract_path") or "").strip() if source_kind == "contract" else str(ctx.get("contract_path") or "").strip())
+    u_rel = (uat_path or "").strip() or str(ctx.get("uat_path") or "").strip()
+    p_rel = (package_path or "").strip()
+    if not p_rel:
+        if source_kind == "bug":
+            p_rel = str(ctx.get("bug_package_path") or "").strip()
+        elif source_kind == "refactor":
+            p_rel = str(ctx.get("refactor_package_path") or "").strip()
+
+    primary_rel = p_rel if (source_kind in {"bug", "refactor"} and p_rel) else c_rel
+    source_doc: dict[str, Any] | None = None
+    source_digest = ""
+    source_revision = ""
+    source_id = ""
+    if primary_rel:
+        try:
+            norm_p = validate_rel_path(primary_rel)
+            fp = checked_regular_file(project_root, norm_p)
+            raw = fp.read_bytes()
+            source_digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+            if norm_p.lower().endswith(".json"):
+                parsed = load_strict_json(fp)
+                if isinstance(parsed, dict):
+                    source_doc = parsed
+                    rev = parsed.get("revision") or parsed.get("product_version") or parsed.get("version") or ""
+                    source_revision = str(rev).strip() if rev else ""
+                    source_id = str(
+                        parsed.get("contract_id")
+                        or parsed.get("bug_id")
+                        or parsed.get("refactor_id")
+                        or parsed.get("experiment_id")
+                        or ""
+                    ).strip()
+            primary_rel = norm_p
+        except (OSError, ValueError, ContractIOError):
+            source_doc = None
+
+    contract_doc: dict[str, Any] | None = source_doc if (source_kind == "contract" or (primary_rel == c_rel and c_rel)) else None
+    if contract_doc is None and c_rel:
+        try:
+            norm_c = validate_rel_path(c_rel)
+            cfp = checked_regular_file(project_root, norm_c)
+            parsed_c = load_strict_json(cfp)
+            if isinstance(parsed_c, dict):
+                contract_doc = parsed_c
+                c_rel = norm_c
+        except (OSError, ValueError, ContractIOError):
+            contract_doc = None
+
+    uat_doc: dict[str, Any] | None = None
+    if not u_rel and isinstance(contract_doc, dict):
+        u_cfg = contract_doc.get("uat")
+        if isinstance(u_cfg, dict) and str(u_cfg.get("applicability") or "").upper() != "NOT_APPLICABLE":
+            raw_up = u_cfg.get("path")
+            if isinstance(raw_up, str) and raw_up.strip():
+                u_rel = raw_up.strip()
+    if u_rel and u_rel.lower().endswith(".json"):
+        try:
+            norm_u = validate_rel_path(u_rel)
+            ufp = checked_regular_file(project_root, norm_u)
+            parsed_u = load_strict_json(ufp)
+            if isinstance(parsed_u, dict):
+                uat_doc = parsed_u
+                u_rel = norm_u
+        except (OSError, ValueError, ContractIOError):
+            uat_doc = None
+
+    return {
+        "source_kind": source_kind,
+        "source_path": primary_rel,
+        "source_digest": source_digest,
+        "source_revision": source_revision,
+        "source_id": source_id,
+        "source_doc": source_doc,
+        "contract_path": c_rel,
+        "contract_doc": contract_doc,
+        "uat_path": u_rel,
+        "uat_doc": uat_doc,
+        "package_path": p_rel,
+        "package_doc": source_doc if source_kind in {"bug", "refactor"} else None,
+        "context": ctx,
+    }
+
+
+def _stage05_auth_info(
+    project_root: Path,
+    *,
+    authorization_ref: str | None = None,
+    authorized_refs: list[str] | None = None,
+    excluded_refs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Load authorization DEC-### digest and effective authorized/excluded refs."""
+    auth_rel = (authorization_ref or "").strip()
+    auth_digest = ""
+    auth_rev = ""
+    inc = list(_coerce_str_list(authorized_refs, "authorized_refs"))
+    exc = list(_coerce_str_list(excluded_refs, "excluded_refs"))
+    if auth_rel:
+        try:
+            norm_a = validate_rel_path(auth_rel)
+            afp = checked_regular_file(project_root, norm_a)
+            raw = afp.read_bytes()
+            auth_digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+            doc = load_strict_json(afp)
+            if isinstance(doc, dict):
+                target = doc.get("target") or {}
+                if isinstance(target, dict):
+                    rev = target.get("contract_revision") or target.get("version") or ""
+                    auth_rev = str(rev).strip() if rev else ""
+                scope = doc.get("scope") or {}
+                if isinstance(scope, dict):
+                    if not inc:
+                        inc = _coerce_str_list(scope.get("included"), "scope.included")
+                    if not exc:
+                        exc = _coerce_str_list(scope.get("excluded"), "scope.excluded")
+            auth_rel = norm_a
+        except (OSError, ValueError, ContractIOError):
+            pass
+    return {
+        "authorization_ref": auth_rel,
+        "authorization_digest": auth_digest,
+        "authorized_revision": auth_rev,
+        "authorized_refs": sorted(set(inc)),
+        "excluded_refs": sorted(set(exc)),
+    }
+
+
+def _is_ref_id_token(ref: str) -> bool:
+    return bool(
+        re.match(
+            r"^(?:FR|SC|US|UAT|OBL|F|EXP|REF|SCOPE|DOM|XDOM|COND|TGT)[-_0-9]",
+            ref,
+        )
+        or ref.startswith("proto:")
+    )
+
+
+def _build_contract_id_sets(
+    contract_doc: dict[str, Any] | None,
+    uat_doc: dict[str, Any] | None,
+    pkg_doc: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Derive exact source ID inventories and parent->child ownership maps."""
+    frs: set[str] = set()
+    scs: set[str] = set()
+    stories: set[str] = set()
+    anchors: set[str] = set()
+    uats: set[str] = set()
+    obligations: set[str] = set()
+    findings: set[str] = set()
+    refactors: set[str] = set()
+    experiments: set[str] = set()
+    cross_conds: set[str] = set()
+    domains: set[str] = set()
+    proto_to_frs: dict[str, set[str]] = {}
+    sc_to_frs: dict[str, set[str]] = {}
+    fr_to_stories: dict[str, set[str]] = {}
+    uat_to_reqs: dict[str, set[str]] = {}
+    uat_to_protos: dict[str, set[str]] = {}
+    uat_pass_criteria: dict[str, list[str]] = {}
+    uat_subjective: dict[str, list[str]] = {}
+    story_to_frs: dict[str, set[str]] = {}
+    obl_to_targets: dict[str, set[str]] = {}
+
+    if isinstance(contract_doc, dict):
+        for s in contract_doc.get("stories") or ():
+            if isinstance(s, dict) and isinstance(s.get("story_id"), str):
+                stories.add(s["story_id"])
+        for r in contract_doc.get("requirements") or ():
+            if isinstance(r, dict) and isinstance(r.get("req_id"), str):
+                rid = r["req_id"]
+                frs.add(rid)
+                for sid in r.get("story_refs") or ():
+                    if isinstance(sid, str):
+                        fr_to_stories.setdefault(rid, set()).add(sid)
+                        story_to_frs.setdefault(sid, set()).add(rid)
+                for did in r.get("domain_ids") or ():
+                    if isinstance(did, str) and did.strip():
+                        domains.add(did.strip())
+        for sc in contract_doc.get("success_criteria") or ():
+            if isinstance(sc, dict) and isinstance(sc.get("sc_id"), str):
+                scid = sc["sc_id"]
+                scs.add(scid)
+                sc_to_frs[scid] = {
+                    x for x in (sc.get("requirement_refs") or ()) if isinstance(x, str)
+                }
+        for ob in contract_doc.get("delivery_obligations") or ():
+            if isinstance(ob, dict) and isinstance(ob.get("obligation_id"), str):
+                oid = ob["obligation_id"]
+                obligations.add(oid)
+                obl_to_targets[oid] = {
+                    x for x in (ob.get("target_refs") or ()) if isinstance(x, str)
+                }
+                for did in ob.get("domain_ids") or ():
+                    if isinstance(did, str) and did.strip():
+                        domains.add(did.strip())
+        for da in contract_doc.get("domain_assessments") or ():
+            if isinstance(da, dict) and da.get("applicability") == "APPLICABLE" and isinstance(da.get("domain_id"), str):
+                domains.add(da["domain_id"])
+        for xc in contract_doc.get("cross_domain_conditions") or ():
+            if isinstance(xc, dict) and isinstance(xc.get("condition_id"), str):
+                cross_conds.add(xc["condition_id"])
+        proto = contract_doc.get("prototype")
+        if isinstance(proto, dict) and str(proto.get("applicability") or "").upper() == "REQUIRED":
+            for a in proto.get("anchors") or ():
+                if isinstance(a, dict) and isinstance(a.get("anchor"), str) and a["anchor"]:
+                    anc = f"proto:{a['anchor']}"
+                    anchors.add(anc)
+                    proto_to_frs[anc] = {
+                        x for x in (a.get("requirement_refs") or ()) if isinstance(x, str)
+                    }
+                elif isinstance(a, str) and a:
+                    anc = f"proto:{a}"
+                    anchors.add(anc)
+
+    if isinstance(uat_doc, dict):
+        for sc in uat_doc.get("scenarios") or ():
+            if isinstance(sc, dict) and isinstance(sc.get("uat_id"), str):
+                uid = sc["uat_id"]
+                uats.add(uid)
+                uat_to_reqs[uid] = {
+                    x for x in (sc.get("requirement_refs") or ()) if isinstance(x, str)
+                }
+                uat_to_protos[uid] = {
+                    f"proto:{x}" if not x.startswith("proto:") else x
+                    for x in (sc.get("prototype_refs") or ())
+                    if isinstance(x, str) and x.strip()
+                }
+                uat_pass_criteria[uid] = [
+                    x.strip() for x in (sc.get("pass_criteria") or ()) if isinstance(x, str) and x.strip()
+                ]
+                uat_subjective[uid] = [
+                    x.strip() for x in (sc.get("subjective_judgments") or ()) if isinstance(x, str) and x.strip()
+                ]
+
+    if isinstance(pkg_doc, dict):
+        if isinstance(pkg_doc.get("refactor_id"), str) and pkg_doc["refactor_id"]:
+            refactors.add(pkg_doc["refactor_id"])
+        if isinstance(pkg_doc.get("experiment_id"), str) and pkg_doc["experiment_id"]:
+            experiments.add(pkg_doc["experiment_id"])
+        for f in pkg_doc.get("findings") or ():
+            if isinstance(f, dict):
+                fid = f.get("finding_id")
+                disp = str(f.get("disposition") or "FIX").upper()
+                nature = str(f.get("finding_nature") or "").upper()
+                if isinstance(fid, str) and fid and disp == "FIX" and nature != "SPEC_CONFORMING":
+                    findings.add(fid)
+            elif isinstance(f, str) and f.strip():
+                findings.add(f.strip())
+
+    all_known = (
+        frs | scs | stories | anchors | uats | obligations | findings | refactors | experiments | cross_conds | domains
+    )
+    return {
+        "frs": frs,
+        "scs": scs,
+        "stories": stories,
+        "anchors": anchors,
+        "uats": uats,
+        "obligations": obligations,
+        "findings": findings,
+        "refactors": refactors,
+        "experiments": experiments,
+        "cross_conds": cross_conds,
+        "domains": domains,
+        "all_known": all_known,
+        "proto_to_frs": proto_to_frs,
+        "sc_to_frs": sc_to_frs,
+        "fr_to_stories": fr_to_stories,
+        "story_to_frs": story_to_frs,
+        "uat_to_reqs": uat_to_reqs,
+        "uat_to_protos": uat_to_protos,
+        "uat_pass_criteria": uat_pass_criteria,
+        "uat_subjective": uat_subjective,
+        "obl_to_targets": obl_to_targets,
+    }
+
+
+def _resolve_effective_authorized_closure(
+    auth_refs: set[str],
+    excl_refs: set[str],
+    inv: dict[str, Any],
+) -> tuple[set[str], set[str], bool]:
+    """Compute (effective_authorized_refs, effective_excluded_refs, full_contract_scope).
+
+    Explicit exclusions ALWAYS take precedence over inclusions.
+    Derived refs (stories/anchors/SCs/UATs) enter the authorized closure ONLY when
+    they do NOT carry an excluded or unauthorized sibling FR requirement!
+    """
+    is_all = "ALL" in auth_refs
+    eff_excl = set(excl_refs)
+    # Expand excluded stories to their FRs
+    for s_id in list(eff_excl):
+        if s_id in inv["story_to_frs"]:
+            eff_excl.update(inv["story_to_frs"][s_id])
+
+    if is_all:
+        eff_auth = set(inv["all_known"]) - eff_excl
+        eff_auth.add("ALL")
+        return eff_auth, eff_excl, True
+
+    eff_auth = set(auth_refs) - eff_excl
+    # If an authorized item is the contract_id/slug/story, expand its non-excluded children
+    for sid in list(eff_auth):
+        if sid in inv["story_to_frs"]:
+            for fid in inv["story_to_frs"][sid]:
+                if fid not in eff_excl:
+                    eff_auth.add(fid)
+
+    # Allow parent story label ONLY if at least one of its FRs is authorized (never expands peer FRs!)
+    for fid in list(eff_auth):
+        if fid in inv["fr_to_stories"]:
+            for sid in inv["fr_to_stories"][fid]:
+                if sid not in eff_excl:
+                    eff_auth.add(sid)
+
+    # Allow contract-scoped anchors / SCs / UATs ONLY when all of their requirement_refs lie inside eff_auth (and none excluded)
+    auth_frs = {r for r in eff_auth if r in inv["frs"]}
+    if auth_frs:
+        for anc, reqs in inv["proto_to_frs"].items():
+            if anc not in eff_excl and reqs and reqs.issubset(auth_frs):
+                eff_auth.add(anc)
+        for scid, reqs in inv["sc_to_frs"].items():
+            if scid not in eff_excl and reqs and reqs.issubset(auth_frs):
+                eff_auth.add(scid)
+        for uid, reqs in inv["uat_to_reqs"].items():
+            if uid in eff_excl:
+                continue
+            req_frs = {r for r in reqs if r in inv["frs"]}
+            if req_frs and req_frs.issubset(auth_frs) and not (reqs & eff_excl):
+                eff_auth.add(uid)
+        for oid, targets in inv["obl_to_targets"].items():
+            if oid in eff_excl:
+                continue
+            target_frs = {t for t in targets if t in inv["frs"]}
+            if target_frs and target_frs.issubset(auth_frs) and not (targets & eff_excl):
+                eff_auth.add(oid)
+
+    full_contract_scope = bool(inv["frs"]) and inv["frs"].issubset(eff_auth) and not (inv["frs"] & eff_excl)
+    return eff_auth, eff_excl, full_contract_scope
+
+
+def _validate_authorization_boundaries(
+    snapshot: TasksSnapshot,
+    *,
+    auth_refs: set[str],
+    excl_refs: set[str],
+    inv: dict[str, Any],
+    work_kind: str,
+    violations: list[dict[str, str]],
+) -> tuple[set[str], set[str], bool]:
+    """Validate EVERY task ref and verification_coverage row against authorized/excluded scope."""
+    eff_auth, eff_excl, full_scope = _resolve_effective_authorized_closure(auth_refs, excl_refs, inv)
+    if not auth_refs:
+        return eff_auth, eff_excl, full_scope
+    is_all = "ALL" in eff_auth
+    rel = snapshot.rel_path
+
+    for tid, task in sorted(snapshot.by_id.items()):
+        t_refs = set(task["refs"])
+        loc = task["loc"]
+        hit_excl = sorted(t_refs & eff_excl)
+        non_excl_refs = t_refs - eff_excl
+        has_auth_ref = bool(non_excl_refs) if is_all else bool(non_excl_refs & eff_auth)
+        if hit_excl:
+            # Separate, non-composite tasks referencing solely excluded refs are left
+            # to compute_task_assignment to deterministically exclude (EXCLUDED_REF).
+            # Only composite tasks mixing authorized + excluded refs fail review.
+            if has_auth_ref:
+                violations.append(
+                    _violation(
+                        "UNAUTHORIZED_COMPOSITE_TASK",
+                        loc,
+                        f"Task {tid!r} combines authorized reference(s) with explicitly excluded reference(s) {hit_excl!r}; explicit exclusions override inclusions.",
+                    )
+                )
+            continue
+        if is_all:
+            continue
+        # Every implementation ref on an authorized task MUST be authorized (never any-hit!)
+        unauthorized: list[str] = []
+        for ref in sorted(t_refs):
+            if ref in eff_auth:
+                continue
+            # Domain/rule IDs belong to the authorized requirement they protect if the task carries an authorized FR/F/REF/EXP
+            if ref.startswith(("DOM-", "XDOM-", "COND-")) and (t_refs & eff_auth):
+                continue
+            # Only non-ID descriptive labels pass when paired with an authorized ref; any FR/SC/UAT/F/proto/REF/EXP/OBL must be authorized
+            if _is_ref_id_token(ref):
+                unauthorized.append(ref)
+        if unauthorized:
+            # Cleanly separated unauthorized-only tasks are deterministically excluded at
+            # assignment time (OUT_OF_AUTHORIZED_SCOPE); composite tasks fail review.
+            if has_auth_ref:
+                violations.append(
+                    _violation(
+                        "UNAUTHORIZED_COMPOSITE_TASK",
+                        loc,
+                        f"Task {tid!r} implements unauthorized reference(s) {unauthorized!r} alongside authorized scope {sorted(auth_refs)!r}.",
+                    )
+                )
+
+    for idx, row in enumerate(snapshot.doc.get("verification_coverage") or ()):
+        if not isinstance(row, dict):
+            continue
+        rloc = f"{rel}:$.verification_coverage[{idx}]"
+        src = str(row.get("source_id") or "").strip()
+        if not src:
+            continue
+        if src in eff_excl:
+            violations.append(
+                _violation(
+                    "EXCLUDED_VERIFICATION_SOURCE",
+                    f"{rloc}.source_id",
+                    f"Verification row {row.get('condition_id')!r} targets explicitly excluded source_id {src!r}.",
+                )
+            )
+            continue
+        if is_all:
+            continue
+        # Legitimate NEGATIVE_GUARD rows cite an authorized requirement/rule; unauthorized sources are always blocked.
+        if src not in eff_auth and not src.startswith(("DOM-", "XDOM-", "COND-")):
+            if _is_ref_id_token(src) or inv["all_known"]:
+                violations.append(
+                    _violation(
+                        "UNAUTHORIZED_VERIFICATION_SOURCE",
+                        f"{rloc}.source_id",
+                        f"Verification row {row.get('condition_id')!r} targets unauthorized source_id {src!r} outside authorized scope {sorted(auth_refs)!r}.",
+                    )
+                )
+
+    return eff_auth, eff_excl, full_scope
+
+
+def _validate_verification_coverage_rows(
+    snapshot: TasksSnapshot,
+    *,
+    inv: dict[str, Any],
+    require_rows: bool,
+    violations: list[dict[str, str]],
+) -> None:
+    """Validate every verification_coverage row's source, nature (OBJECTIVE vs HUMAN), task, layer, and integration deps."""
+    rel = snapshot.rel_path
+    rows = snapshot.doc.get("verification_coverage") or []
+    by_id = snapshot.by_id
+    all_task_refs: set[str] = set()
+    for t in by_id.values():
+        all_task_refs.update(t["refs"])
+    has_delivery_tasks = any(t["task_type"] != "RESEARCH" for t in by_id.values())
+    objective_count = 0
+
+    for idx, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        rloc = f"{rel}:$.verification_coverage[{idx}]"
+        cid = str(row.get("condition_id") or "").strip()
+        src = str(row.get("source_id") or "").strip()
+        kind = str(row.get("kind") or "").strip().upper()
+        layer = str(row.get("layer") or "").strip().upper()
+        resp = row.get("responsible_task")
+
+        # 1. source_id resolution (check live inventory first, else task refs)
+        src_valid = False
+        if inv["all_known"]:
+            if src in inv["all_known"] or src.startswith(("DOM-", "XDOM-", "COND-")):
+                src_valid = True
+        else:
+            if src in all_task_refs or src.startswith(("DOM-", "XDOM-", "COND-")):
+                src_valid = True
+        if not src_valid:
+            violations.append(
+                _violation(
+                    "INVALID_VERIFICATION_SOURCE",
+                    f"{rloc}.source_id",
+                    f"Verification row {cid!r} references unknown source_id {src!r}.",
+                )
+            )
+
+        # 2. Prevent objective conditions from being disguised as HUMAN
+        if kind == "HUMAN":
+            is_obj_source = src.startswith(("FR-", "SC-", "proto:", "F-", "REF-", "OBL-", "DOM-", "XDOM-", "COND-"))
+            if is_obj_source:
+                violations.append(
+                    _violation(
+                        "OBJECTIVE_MARKED_AS_HUMAN",
+                        f"{rloc}.kind",
+                        f"Verification row {cid!r} marks objective source {src!r} as HUMAN; HUMAN is reserved strictly for subjective judgments.",
+                    )
+                )
+            elif src in inv["uat_subjective"] and not inv["uat_subjective"][src] and src in inv["uat_pass_criteria"]:
+                violations.append(
+                    _violation(
+                        "OBJECTIVE_MARKED_AS_HUMAN",
+                        f"{rloc}.kind",
+                        f"Verification row {cid!r} marks {src!r} as HUMAN even though {src!r} declares no subjective judgments.",
+                    )
+                )
+        elif kind == "OBJECTIVE":
+            objective_count += 1
+            if layer not in {"UNIT", "INTEGRATION", "DELIVERABLE"}:
+                violations.append(
+                    _violation(
+                        "INVALID_VERIFICATION_LAYER",
+                        f"{rloc}.layer",
+                        f"Objective verification row {cid!r} requires layer in UNIT/INTEGRATION/DELIVERABLE, got {layer!r}.",
+                    )
+                )
+            # 3. INTEGRATION rows must list participating tasks in depends (or participating_tasks subset of depends)
+            if layer == "INTEGRATION":
+                row_deps = {d for d in (row.get("depends") or ()) if isinstance(d, str)}
+                part_tasks = {d for d in (row.get("participating_tasks") or ()) if isinstance(d, str)}
+                if not row_deps:
+                    violations.append(
+                        _violation(
+                            "INCOMPLETE_INTEGRATION_DEPENDS",
+                            f"{rloc}.depends",
+                            f"INTEGRATION verification row {cid!r} must list participating task(s) in depends.",
+                        )
+                    )
+                elif part_tasks and not part_tasks.issubset(row_deps):
+                    missing_p = sorted(part_tasks - row_deps)
+                    violations.append(
+                        _violation(
+                            "INCOMPLETE_INTEGRATION_DEPENDS",
+                            f"{rloc}.participating_tasks",
+                            f"INTEGRATION verification row {cid!r} depends is missing participating task(s) {missing_p!r}.",
+                        )
+                    )
+                elif isinstance(resp, str) and resp in by_id and resp not in row_deps:
+                    missing_resp_dep = any(
+                        by_id[resp]["depends"] and d not in row_deps for d in by_id[resp]["depends"] if d in by_id and by_id[d]["task_type"] != "RESEARCH"
+                    )
+                    if missing_resp_dep:
+                        violations.append(
+                            _violation(
+                                "INCOMPLETE_INTEGRATION_DEPENDS",
+                                f"{rloc}.depends",
+                                f"INTEGRATION verification row {cid!r} should include responsible task {resp!r} and its participating chain in depends.",
+                            )
+                        )
+
+    if has_delivery_tasks:
+        if rows and objective_count == 0:
+            violations.append(
+                _violation(
+                    "OBJECTIVE_MARKED_AS_HUMAN",
+                    f"{rel}:$.verification_coverage",
+                    "Task graph contains delivery tasks but zero OBJECTIVE verification_coverage rows (only HUMAN rows).",
+                )
+            )
+        elif require_rows and not rows:
+            violations.append(
+                _violation(
+                    "MISSING_VERIFICATION_COVERAGE",
+                    f"{rel}:$.verification_coverage",
+                    "Authorized delivery tasks require non-empty OBJECTIVE verification_coverage rows.",
+                )
+            )
+
+
+def _format_stage05_metric(passed: int, total: int, *, na_reason: str | None = None) -> dict[str, Any]:
+    if total == 0:
+        return {
+            "covered": 0,
+            "total": 0,
+            "rate": None,
+            "status": "N/A",
+            "not_applicable_reason": na_reason or "Not applicable for current scope",
+        }
+    return {
+        "covered": passed,
+        "total": total,
+        "rate": round(passed / total, 4),
+        "status": "PASS" if passed == total else "FAIL",
+        "not_applicable_reason": None,
+    }
+
+
+def _validate_authorized_plan_coverage(
+    project_root: Path,
+    snapshot: TasksSnapshot,
+    source_info: dict[str, Any],
+    auth_info: dict[str, Any],
+    *,
+    eff_auth: set[str],
+    eff_excl: set[str],
+    inv: dict[str, Any],
+    work_kind: str,
+    qa_independent_domains: set[str],
+    violations: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Reverse-check approved contract/package obligations, versions, domains, cross-domain rules, and layers."""
+    dc = _import_data_contracts()
+    ctx = source_info["context"]
+    contract_doc = source_info["contract_doc"]
+    pkg_doc = source_info["package_doc"]
+    source_kind = source_info["source_kind"]
+    rel = snapshot.rel_path
+
+    # 1. Version / ID alignment between tasks.json context, live source, and authorization
+    if isinstance(contract_doc, dict):
+        live_rev = str(contract_doc.get("revision") or "").strip()
+        live_cid = str(contract_doc.get("contract_id") or "").strip()
+        ctx_rev = str(ctx.get("contract_revision") or "").strip()
+        ctx_cid = str(ctx.get("contract_id") or "").strip()
+        auth_rev = auth_info.get("authorized_revision") or ""
+        if ctx_cid and live_cid and ctx_cid != live_cid:
+            violations.append(
+                _violation(
+                    "CONTRACT_BINDING_MISMATCH",
+                    f"{rel}:$.context.contract_id",
+                    f"tasks.json context.contract_id {ctx_cid!r} does not match contract {live_cid!r}.",
+                )
+            )
+        if ctx_rev and live_rev and ctx_rev != live_rev:
+            violations.append(
+                _violation(
+                    "CONTRACT_VERSION_MISMATCH",
+                    f"{rel}:$.context.contract_revision",
+                    f"tasks.json targets contract revision {ctx_rev!r}, but live approved contract is {live_rev!r}.",
+                )
+            )
+        if ctx_rev and auth_rev and ctx_rev != auth_rev:
+            violations.append(
+                _violation(
+                    "CONTRACT_VERSION_MISMATCH",
+                    f"{rel}:$.context.contract_revision",
+                    f"tasks.json targets contract revision {ctx_rev!r}, but authorization covers {auth_rev!r}.",
+                )
+            )
+    if isinstance(pkg_doc, dict):
+        live_prev = str(pkg_doc.get("revision") or pkg_doc.get("product_version") or "").strip()
+        ctx_prev = str(ctx.get("refactor_revision") or "").strip()
+        if source_kind == "refactor" and ctx_prev and live_prev and ctx_prev != live_prev:
+            violations.append(
+                _violation(
+                    "CONTRACT_VERSION_MISMATCH",
+                    f"{rel}:$.context.refactor_revision",
+                    f"tasks.json targets refactor revision {ctx_prev!r}, but package is {live_prev!r}.",
+                )
+            )
+
+    # 2. Verify any satisfied_by_evidence declarations (live file exists, version matches)
+    satisfied_ids: set[str] = set()
+    live_src_rev = source_info.get("source_revision") or ""
+    for idx, entry in enumerate(snapshot.doc.get("satisfied_by_evidence") or ()):
+        if not isinstance(entry, dict):
+            continue
+        sid = str(entry.get("source_id") or "").strip()
+        ev_refs = [e for e in (entry.get("evidence_refs") or ()) if isinstance(e, str) and e.strip()]
+        crev = str(entry.get("contract_revision") or "").strip()
+        if crev and live_src_rev and crev != live_src_rev:
+            violations.append(
+                _violation(
+                    "STALE_SATISFIED_EVIDENCE",
+                    f"{rel}:$.satisfied_by_evidence[{idx}]",
+                    f"satisfied_by_evidence for {sid!r} targets stale revision {crev!r}, live is {live_src_rev!r}.",
+                )
+            )
+            continue
+        ev_ok = bool(ev_refs)
+        for er in ev_refs:
+            try:
+                norm_er = validate_rel_path(er)
+                raw_er = checked_regular_file(project_root, norm_er).read_bytes()
+                if not raw_er.strip():
+                    ev_ok = False
+                    break
+            except (OSError, ContractIOError):
+                ev_ok = False
+                break
+        if not ev_ok:
+            violations.append(
+                _violation(
+                    "STALE_SATISFIED_EVIDENCE",
+                    f"{rel}:$.satisfied_by_evidence[{idx}]",
+                    f"satisfied_by_evidence for {sid!r} lacks existing non-empty evidence file(s): {ev_refs!r}.",
+                )
+            )
+            continue
+        if sid:
+            satisfied_ids.add(sid)
+
+    # Delivery tasks (RESEARCH NEVER counts as delivery coverage!)
+    delivery_tasks = [t for t in snapshot.by_id.values() if t["task_type"] != "RESEARCH"]
+    covered_task_refs: set[str] = set(satisfied_ids)
+    covered_domains_in_tasks: set[str] = set()
+    covered_rules_in_tasks: set[str] = set()
+    for t in delivery_tasks:
+        covered_task_refs.update(t["refs"])
+        covered_task_refs.update(t.get("obligation_refs") or ())
+        covered_domains_in_tasks.update(t.get("domain_ids") or ())
+        covered_rules_in_tasks.update(t.get("rule_ids") or ())
+
+    ver_rows = [r for r in (snapshot.doc.get("verification_coverage") or ()) if isinstance(r, dict)]
+    obj_rows = [r for r in ver_rows if str(r.get("kind") or "").upper() == "OBJECTIVE"]
+    obj_sources = {str(r.get("source_id") or "").strip() for r in obj_rows}
+    covered_rules_in_ver: set[str] = set()
+    for r in obj_rows:
+        covered_rules_in_ver.update(r.get("rule_ids") or ())
+        sid = str(r.get("source_id") or "").strip()
+        if sid.startswith(("DOM-", "XDOM-")):
+            covered_rules_in_ver.add(sid)
+    all_covered_rules = covered_rules_in_tasks | covered_rules_in_ver | satisfied_ids
+    layers_present = {str(r.get("layer") or "").upper() for r in obj_rows}
+
+    is_all = "ALL" in eff_auth
+    def _in_auth(item_id: str) -> bool:
+        if item_id in eff_excl:
+            return False
+        return is_all or (item_id in eff_auth)
+
+    # Zero-tasks plan check
+    zero_reason = snapshot.doc.get("zero_tasks_reason")
+    if not snapshot.tasks and isinstance(zero_reason, dict):
+        cat = str(zero_reason.get("category") or "")
+        if cat == "ALREADY_SATISFIED_BY_EVIDENCE":
+            for sid in sorted(eff_auth - {"ALL"} - eff_excl):
+                if sid in inv["frs"] and sid not in satisfied_ids:
+                    violations.append(
+                        _violation(
+                            "MISSING_PLANNED_COVERAGE",
+                            f"{rel}:$.zero_tasks_reason",
+                            f"Zero-task plan claims ALREADY_SATISFIED_BY_EVIDENCE but {sid!r} lacks verified satisfied_by_evidence.",
+                        )
+                    )
+        return {
+            "domain_coverage_status": "N/A",
+            "zero_tasks_reason": cat,
+            "authorized_obligations": _format_stage05_metric(len(satisfied_ids), len(satisfied_ids), na_reason=cat),
+            "requirements": _format_stage05_metric(0, 0, na_reason=cat),
+            "success_criteria": _format_stage05_metric(0, 0, na_reason=cat),
+            "prototype_anchors": _format_stage05_metric(0, 0, na_reason=cat),
+            "uat_objective": _format_stage05_metric(0, 0, na_reason=cat),
+            "verification_layers": _format_stage05_metric(0, 0, na_reason=cat),
+            "cross_domain": _format_stage05_metric(0, 0, na_reason=cat),
+            "domains": {},
+        }
+
+    # 3. Reverse-check FRs, SCs, Anchors, UAT objective pass criteria
+    req_frs = sorted(fid for fid in inv["frs"] if _in_auth(fid))
+    miss_frs = [fid for fid in req_frs if fid not in covered_task_refs]
+    for fid in miss_frs:
+        violations.append(
+            _violation(
+                "MISSING_PLANNED_COVERAGE",
+                f"{rel}:$.tasks",
+                f"Authorized requirement {fid!r} has no responsible delivery task (RESEARCH does not count) and no satisfied_by_evidence.",
+            )
+        )
+
+    req_scs = sorted(scid for scid in inv["scs"] if _in_auth(scid))
+    miss_scs = [scid for scid in req_scs if scid not in covered_task_refs]
+    for scid in miss_scs:
+        violations.append(
+            _violation(
+                "MISSING_PLANNED_COVERAGE",
+                f"{rel}:$.tasks",
+                f"Authorized success criterion {scid!r} has no responsible delivery task.",
+            )
+        )
+
+    req_anchors = sorted(anc for anc in inv["anchors"] if _in_auth(anc))
+    ui_tasks = [t for t in delivery_tasks if t["task_type"] in {"FEATURE", "DEMO"}]
+    ui_refs = {ref for t in ui_tasks for ref in t["refs"]} | satisfied_ids
+    miss_anchors = [anc for anc in req_anchors if anc not in ui_refs]
+    for anc in miss_anchors:
+        violations.append(
+            _violation(
+                "MISSING_PLANNED_COVERAGE",
+                f"{rel}:$.tasks",
+                f"Authorized prototype anchor {anc!r} has no responsible UI FEATURE/DEMO task.",
+            )
+        )
+
+    req_uats = sorted(uid for uid in inv["uats"] if _in_auth(uid))
+    miss_uats = []
+    for uid in req_uats:
+        if inv["uat_pass_criteria"].get(uid) and uid not in obj_sources and uid not in satisfied_ids:
+            miss_uats.append(uid)
+            violations.append(
+                _violation(
+                    "MISSING_VERIFICATION_COVERAGE",
+                    f"{rel}:$.verification_coverage",
+                    f"Authorized UAT {uid!r} has objective pass criteria without any OBJECTIVE verification_coverage row.",
+                )
+            )
+        elif uid not in covered_task_refs:
+            miss_uats.append(uid)
+            violations.append(
+                _violation(
+                    "MISSING_PLANNED_COVERAGE",
+                    f"{rel}:$.tasks",
+                    f"Authorized UAT {uid!r} has no responsible delivery task.",
+                )
+            )
+
+    # Specialist findings (BUG_FIX)
+    req_findings = sorted(fid for fid in inv["findings"] if _in_auth(fid)) if source_kind == "bug" else []
+    for fid in req_findings:
+        if fid not in covered_task_refs:
+            violations.append(
+                _violation(
+                    "MISSING_PLANNED_COVERAGE",
+                    f"{rel}:$.tasks",
+                    f"Authorized bug finding {fid!r} has no responsible BUGFIX task.",
+                )
+            )
+
+    # 4. Domain & cross-domain rules (pre-#91 frozen APPROVED contracts stay UNVERIFIED_LEGACY)
+    target_has_domain_fields = isinstance(contract_doc, dict) and any(
+        k in contract_doc for k in ("domain_rules_version", "domain_assessments", "cross_domain_conditions", "scope_items")
+    )
+    is_legacy_contract = (
+        source_kind == "contract"
+        and isinstance(contract_doc, dict)
+        and str(contract_doc.get("lifecycle_state") or "").upper() == "APPROVED"
+        and not target_has_domain_fields
+        and not qa_independent_domains
+    )
+
+    domain_metrics: dict[str, Any] = {}
+    xdom_passed = 0
+    xdom_total = 0
+    domain_coverage_status = "UNVERIFIED_LEGACY" if is_legacy_contract else "VERIFIED"
+
+    if not is_legacy_contract and (inv["domains"] or qa_independent_domains):
+        try:
+            catalog = dc.load_domain_rules_catalog(project_root)
+        except Exception as exc:
+            violations.append(_violation("DOMAIN_RULES_LOAD_ERROR", ".sdd/contracts/domain-rules.json", str(exc)))
+            catalog = None
+        if isinstance(catalog, dict):
+            dom_catalog = {d["domain_id"]: d for d in catalog.get("domains") or () if isinstance(d, dict)}
+            author_domains = set(inv["domains"])
+            omitted_domains = sorted(qa_independent_domains - author_domains) if isinstance(contract_doc, dict) else []
+            for dom_id in omitted_domains:
+                violations.append(
+                    _violation(
+                        "OMITTED_DOMAIN_DETECTED",
+                        "domain_assessments",
+                        f"Independent QA TASK_REVIEW identified applicable domain {dom_id!r} missing from approved contract.",
+                    )
+                )
+            union_domains = sorted(author_domains | qa_independent_domains)
+            # Only enforce catalog REQUIRED rules when contract/tasks declare domain_ids or rule_ids or QA reports independent_domains
+            for dom_id in union_domains:
+                d_def = dom_catalog.get(dom_id)
+                if not d_def:
+                    continue
+                req_rules = [r["rule_id"] for r in (d_def.get("rules") or ()) if r.get("severity") == "REQUIRED"]
+                if not req_rules:
+                    domain_metrics[dom_id] = _format_stage05_metric(0, 0, na_reason="No REQUIRED rules in catalog")
+                    continue
+                passed_r = 0
+                for rid in req_rules:
+                    if rid in all_covered_rules:
+                        passed_r += 1
+                    else:
+                        violations.append(
+                            _violation(
+                                "MISSING_DOMAIN_RULE_PLAN",
+                                f"{rel}:$.tasks",
+                                f"Required rule {rid!r} for applicable domain {dom_id!r} is not mapped to any task rule_ids or OBJECTIVE verification_coverage row.",
+                            )
+                        )
+                domain_metrics[dom_id] = _format_stage05_metric(passed_r, len(req_rules))
+                if passed_r < len(req_rules):
+                    domain_coverage_status = "FAILED"
+
+            union_set = set(union_domains)
+            for xr in catalog.get("cross_domain_rules") or ():
+                if xr.get("severity") != "REQUIRED":
+                    continue
+                xr_doms = set(xr.get("domain_ids") or ())
+                if xr_doms and xr_doms.issubset(union_set):
+                    xrid = xr["rule_id"]
+                    xdom_total += 1
+                    if xrid in all_covered_rules:
+                        xdom_passed += 1
+                    else:
+                        violations.append(
+                            _violation(
+                                "MISSING_CROSS_DOMAIN_RULE_PLAN",
+                                f"{rel}:$.verification_coverage",
+                                f"Required cross-domain rule {xrid!r} ({xr['title']}) for {sorted(xr_doms)} is missing from tasks/verification_coverage.",
+                            )
+                        )
+            if xdom_passed < xdom_total:
+                domain_coverage_status = "FAILED"
+    elif is_legacy_contract:
+        domain_coverage_status = "UNVERIFIED_LEGACY"
+
+    # 5. Required verification layers check when contract/obligations require them
+    req_layers: set[str] = set()
+    if isinstance(contract_doc, dict):
+        for ob in contract_doc.get("delivery_obligations") or ():
+            if isinstance(ob, dict):
+                ob_targets = {t for t in (ob.get("target_refs") or ()) if isinstance(t, str)}
+                ob_frs = {t for t in ob_targets if t in inv["frs"]}
+                if not ob_frs or (ob_frs & set(req_frs)):
+                    for ly in ob.get("verification_layers") or ():
+                        if isinstance(ly, str) and ly.upper() in {"UNIT", "INTEGRATION", "DELIVERABLE"}:
+                            req_layers.add(ly.upper())
+    miss_layers = sorted(req_layers - layers_present)
+    for ly in miss_layers:
+        violations.append(
+            _violation(
+                "MISSING_VERIFICATION_LAYER",
+                f"{rel}:$.verification_coverage",
+                f"Authorized delivery obligations require verification layer {ly!r}, but no OBJECTIVE {ly!r} row exists.",
+            )
+        )
+
+    total_ob = len(req_frs) + len(req_findings)
+    passed_ob = (len(req_frs) - len(miss_frs)) + (len(req_findings) - sum(1 for fid in req_findings if fid not in covered_task_refs))
+    return {
+        "domain_coverage_status": domain_coverage_status,
+        "authorized_obligations": _format_stage05_metric(passed_ob, total_ob, na_reason="No FR/finding obligations in source"),
+        "requirements": _format_stage05_metric(len(req_frs) - len(miss_frs), len(req_frs), na_reason="No authorized FRs"),
+        "success_criteria": _format_stage05_metric(len(req_scs) - len(miss_scs), len(req_scs), na_reason="No authorized SCs"),
+        "prototype_anchors": _format_stage05_metric(len(req_anchors) - len(miss_anchors), len(req_anchors), na_reason="No REQUIRED prototype anchors in scope"),
+        "uat_objective": _format_stage05_metric(len(req_uats) - len(miss_uats), len(req_uats), na_reason="No authorized UAT scenarios"),
+        "verification_layers": _format_stage05_metric(len(req_layers) - len(miss_layers), len(req_layers), na_reason="No required layers declared"),
+        "cross_domain": _format_stage05_metric(xdom_passed, xdom_total, na_reason="No applicable cross-domain rules"),
+        "domains": domain_metrics,
+    }
+
+
+def _collect_affected_downstream_tasks(changed_ids: set[str], by_id: dict[str, dict[str, Any]]) -> list[str]:
+    dependents: dict[str, list[str]] = {tid: [] for tid in by_id}
+    for tid, task in by_id.items():
+        for dep in task["depends"]:
+            if dep in dependents:
+                dependents[dep].append(tid)
+    affected = set(changed_ids)
+    stack = list(changed_ids)
+    while stack:
+        cur = stack.pop()
+        for nxt in dependents.get(cur, ()):
+            if nxt not in affected:
+                affected.add(nxt)
+                stack.append(nxt)
+    return sorted(affected, key=_task_sort_key)
+
+
+def _validate_qa_task_review_result(
+    project_root: Path,
+    snapshot: TasksSnapshot,
+    source_info: dict[str, Any],
+    auth_info: dict[str, Any],
+    *,
+    expected_review_snapshot: Mapping[str, Any] | None,
+    qa_review_result: Mapping[str, Any] | None,
+    qa_review_evidence: list[str] | None,
+    governance_fingerprint: str | None,
+    violations: list[dict[str, str]],
+) -> tuple[bool, list[str], list[str], set[str]]:
+    """Validate QA TASK_REVIEW outcome, severity consistency, evidence, and snapshot freshness.
+
+    Returns ``(stale_detected, changed_tasks, affected_tasks, qa_independent_domains)``.
+    """
+    dc = _import_data_contracts()
+    live_planning_digest = dc.compute_tasks_planning_digest(snapshot.doc)
+    live_task_digests = dc.compute_task_planning_digests(snapshot.doc)
+    stale = False
+    changed_tasks: list[str] = []
+    affected_tasks: list[str] = []
+    qa_indep_domains: set[str] = set()
+
+    if not isinstance(qa_review_result, Mapping) or not qa_review_result:
+        violations.append(
+            _violation(
+                "MISSING_QA_TASK_REVIEW",
+                "qa_review_result",
+                "Independent QA TASK_REVIEW result is required before Stage 06 dispatch.",
+            )
+        )
+        return False, [], [], qa_indep_domains
+
+    outcome = str(qa_review_result.get("outcome") or "").strip().upper()
+    if outcome not in {"PASS", "ISSUES_FOUND"}:
+        violations.append(
+            _violation(
+                "QA_REVIEW_NOT_PASSED",
+                "qa_review_result.outcome",
+                f"Independent QA TASK_REVIEW must settle with PASS or non-blocking ISSUES_FOUND, got {outcome!r}.",
+            )
+        )
+
+    for ev_rel in qa_review_evidence or ():
+        try:
+            raw_ev = checked_regular_file(project_root, validate_rel_path(ev_rel)).read_bytes()
+            if not raw_ev.strip():
+                violations.append(
+                    _violation("EMPTY_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} is empty.")
+                )
+        except (OSError, ContractIOError) as exc:
+            violations.append(
+                _violation("MISSING_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} unreadable: {exc}")
+            )
+
+    raw_indep = qa_review_result.get("independent_domains")
+    if isinstance(raw_indep, list):
+        for entry in raw_indep:
+            if isinstance(entry, str) and entry.strip():
+                qa_indep_domains.add(entry.strip())
+            elif isinstance(entry, dict) and entry.get("applicability", "APPLICABLE") == "APPLICABLE":
+                did = entry.get("domain_id")
+                if isinstance(did, str) and did.strip():
+                    qa_indep_domains.add(did.strip())
+
+    # Severity / outcome consistency check (P1-7!)
+    findings = qa_review_result.get("findings")
+    if isinstance(findings, list):
+        for idx, item in enumerate(findings):
+            if not isinstance(item, dict):
+                violations.append(
+                    _violation(
+                        "QA_RESULT_CONTRADICTION",
+                        f"qa_review_result.findings[{idx}]",
+                        "QA finding entry must be an object declaring severity.",
+                    )
+                )
+                continue
+            sev = str(item.get("severity") or "").strip().upper()
+            resolved = bool(item.get("resolved", False))
+            blocking = bool(item.get("blocking", False))
+            if sev not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
+                violations.append(
+                    _violation(
+                        "QA_RESULT_CONTRADICTION",
+                        f"qa_review_result.findings[{idx}].severity",
+                        f"Invalid QA finding severity {sev!r}; expected CRITICAL/HIGH/MEDIUM/LOW.",
+                    )
+                )
+                continue
+            if not resolved and (sev in {"CRITICAL", "HIGH"} or blocking):
+                violations.append(
+                    _violation(
+                        "QA_RESULT_CONTRADICTION",
+                        f"qa_review_result.findings[{idx}]",
+                        f"QA outcome {outcome!r} contradicts unresolved {sev} finding ({item.get('summary') or item.get('condition_id') or 'blocking issue'}).",
+                    )
+                )
+    crit_open = qa_review_result.get("critical_open_count")
+    if isinstance(crit_open, int) and not isinstance(crit_open, bool) and crit_open > 0:
+        violations.append(
+            _violation(
+                "QA_RESULT_CONTRADICTION",
+                "qa_review_result.critical_open_count",
+                f"QA outcome {outcome!r} contradicts critical_open_count={crit_open}.",
+            )
+        )
+    conflicts = qa_review_result.get("unresolved_conflicts")
+    if isinstance(conflicts, list) and conflicts:
+        violations.append(
+            _violation(
+                "QA_RESULT_CONTRADICTION",
+                "qa_review_result.unresolved_conflicts",
+                f"QA outcome {outcome!r} contradicts unresolved_conflicts={conflicts!r}.",
+            )
+        )
+    missing_req = qa_review_result.get("missing_required_conditions")
+    if isinstance(missing_req, list) and missing_req:
+        violations.append(
+            _violation(
+                "QA_RESULT_CONTRADICTION",
+                "qa_review_result.missing_required_conditions",
+                f"QA outcome {outcome!r} contradicts missing_required_conditions={missing_req!r}.",
+            )
+        )
+
+    # Freshness / digest binding against pre-QA snapshot (P1-4!)
+    if isinstance(expected_review_snapshot, Mapping) and expected_review_snapshot:
+        exp_plan_digest = str(expected_review_snapshot.get("tasks_planning_digest") or "").strip()
+        if exp_plan_digest and exp_plan_digest != live_planning_digest:
+            stale = True
+            prev_per_task = expected_review_snapshot.get("task_planning_digests")
+            if isinstance(prev_per_task, Mapping):
+                changed_set = {
+                    tid
+                    for tid in (set(prev_per_task.keys()) | set(live_task_digests.keys()))
+                    if prev_per_task.get(tid) != live_task_digests.get(tid)
+                }
+                changed_tasks = sorted(changed_set, key=_task_sort_key)
+                affected_tasks = _collect_affected_downstream_tasks(changed_set, snapshot.by_id)
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "tasks_planning_digest",
+                    f"tasks.json planning content changed during QA review (reviewed {exp_plan_digest!r}, live {live_planning_digest!r}; changed={changed_tasks}, affected={affected_tasks}).",
+                )
+            )
+        exp_src_digest = str(expected_review_snapshot.get("source_digest") or "").strip()
+        if exp_src_digest and source_info.get("source_digest") and exp_src_digest != source_info["source_digest"]:
+            stale = True
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "source_digest",
+                    f"Governing source digest drifted during QA review (reviewed {exp_src_digest!r}, live {source_info['source_digest']!r}).",
+                )
+            )
+        exp_auth_digest = str(expected_review_snapshot.get("authorization_digest") or "").strip()
+        if exp_auth_digest and auth_info.get("authorization_digest") and exp_auth_digest != auth_info["authorization_digest"]:
+            stale = True
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "authorization_digest",
+                    f"Authorization digest drifted during QA review (reviewed {exp_auth_digest!r}, live {auth_info['authorization_digest']!r}).",
+                )
+            )
+        exp_gov = str(expected_review_snapshot.get("governance_fingerprint") or "").strip()
+        live_gov = (governance_fingerprint or "").strip()
+        if exp_gov and live_gov and exp_gov != live_gov:
+            stale = True
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "governance_fingerprint",
+                    "Governance baseline fingerprint drifted during QA review.",
+                )
+            )
+
+    expected_gov_fp = str((expected_review_snapshot or {}).get("governance_fingerprint") or governance_fingerprint or "").strip()
+    if expected_gov_fp:
+        live_gov_res = check_engineering_governance(project_root, expected=expected_gov_fp)
+        if not live_gov_res["valid"]:
+            violations.append(
+                _violation(
+                    "GOVERNANCE_DRIFT",
+                    ".sdd/memory/constitution.md",
+                    "Engineering governance baseline changed during Stage 05; reauthorize current scope.",
+                )
+            )
+
+    # Also honor self-cited digests/revisions emitted by QA if present
+    cited_plan_digest = str(qa_review_result.get("reviewed_tasks_planning_digest") or "").strip()
+    if cited_plan_digest and cited_plan_digest != live_planning_digest:
+        stale = True
+        violations.append(
+            _violation(
+                "STALE_QA_TASK_REVIEW",
+                "qa_review_result.reviewed_tasks_planning_digest",
+                f"QA reviewed tasks planning digest {cited_plan_digest!r} != live {live_planning_digest!r}.",
+            )
+        )
+    cited_rev = qa_review_result.get("reviewed_tasks_revision")
+    if cited_rev is not None and isinstance(snapshot.doc.get("revision"), int):
+        try:
+            cited_rev_int = int(cited_rev)
+        except (TypeError, ValueError):
+            cited_rev_int = -1
+        if cited_rev_int != snapshot.doc["revision"] and cited_plan_digest != live_planning_digest:
+            stale = True
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "qa_review_result.reviewed_tasks_revision",
+                    f"QA reviewed tasks revision {cited_rev!r} does not match live revision {snapshot.doc['revision']!r}.",
+                )
+            )
+
+    return stale, changed_tasks, affected_tasks, qa_indep_domains
+
+
+def stage05_review_snapshot(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Capture an immutable pre-QA Stage 05 planning/source/auth/governance snapshot digest."""
+    dc = _import_data_contracts()
+    tasks_path = str(inputs.get("tasks_path") or "").strip()
+    work_kind = str(inputs.get("work_kind") or "DELIVER").strip().upper()
+    snapshot, load_violations = load_tasks_snapshot(project_root, tasks_path)
+    if snapshot is None:
+        return _result(load_violations, outcome="BLOCKED", tasks_path=tasks_path)
+
+    source_info = _stage05_source_info(
+        project_root,
+        snapshot,
+        contract_path=str(inputs.get("contract_path") or "").strip() or None,
+        uat_path=str(inputs.get("uat_path") or "").strip() or None,
+        package_path=str(inputs.get("package_path") or "").strip() or None,
+        work_kind=work_kind,
+    )
+    auth_info = _stage05_auth_info(
+        project_root,
+        authorization_ref=str(inputs.get("authorization_ref") or "").strip() or None,
+        authorized_refs=_coerce_str_list(inputs.get("authorized_refs"), "authorized_refs"),
+        excluded_refs=_coerce_str_list(inputs.get("excluded_refs"), "excluded_refs"),
+    )
+    gov_fp = str(inputs.get("governance_fingerprint") or "").strip()
+    if not gov_fp:
+        gov_res = check_engineering_governance(project_root)
+        gov_fp = str(gov_res.get("fingerprint") or "")
+    rules_ver = ""
+    if isinstance(source_info["contract_doc"], dict) and isinstance(source_info["contract_doc"].get("domain_rules_version"), str):
+        rules_ver = source_info["contract_doc"]["domain_rules_version"]
+    elif isinstance(snapshot.doc.get("domain_rules_version"), str):
+        rules_ver = snapshot.doc["domain_rules_version"]
+    else:
+        try:
+            rules_ver = str(dc.load_domain_rules_catalog(project_root)["rules_version"])
+        except Exception:
+            rules_ver = ""
+
+    plan_digest = dc.compute_tasks_planning_digest(snapshot.doc)
+    task_digests = dc.compute_task_planning_digests(snapshot.doc)
+    binding_material = {
+        "tasks_path": snapshot.rel_path,
+        "tasks_planning_digest": plan_digest,
+        "source_path": source_info["source_path"],
+        "source_digest": source_info["source_digest"],
+        "source_revision": source_info["source_revision"],
+        "authorization_ref": auth_info["authorization_ref"],
+        "authorization_digest": auth_info["authorization_digest"],
+        "authorized_refs": auth_info["authorized_refs"],
+        "excluded_refs": auth_info["excluded_refs"],
+        "governance_fingerprint": gov_fp,
+        "rules_version": rules_ver,
+    }
+    binding_digest = "sha256:" + hashlib.sha256(
+        json.dumps(binding_material, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return _result(
+        [],
+        outcome="SNAPSHOT_READY",
+        tasks_path=snapshot.rel_path,
+        tasks_revision=snapshot.doc.get("revision", 1),
+        tasks_file_digest=snapshot.digest,
+        tasks_planning_digest=plan_digest,
+        task_ids=sorted(snapshot.by_id.keys(), key=_task_sort_key),
+        task_planning_digests=task_digests,
+        source_kind=source_info["source_kind"],
+        source_path=source_info["source_path"],
+        contract_path=source_info["contract_path"],
+        package_path=source_info["package_path"],
+        source_digest=source_info["source_digest"],
+        source_revision=source_info["source_revision"],
+        authorization_ref=auth_info["authorization_ref"],
+        authorization_digest=auth_info["authorization_digest"],
+        authorized_refs=auth_info["authorized_refs"],
+        excluded_refs=auth_info["excluded_refs"],
+        authorized_revision=auth_info["authorized_revision"],
+        governance_fingerprint=gov_fp,
+        rules_version=rules_ver,
+        review_binding_digest=binding_digest,
+    )
+
+
+def validate_stage05_review(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic Stage 05 admission gate verifying coverage, auth, versions, QA consistency & freshness."""
+    dc = _import_data_contracts()
+    strict = _coerce_bool_strict(inputs.get("strict"), False)
+    tasks_path = str(inputs.get("tasks_path") or "").strip()
+    work_kind = str(inputs.get("work_kind") or "DELIVER").strip().upper()
+    snapshot, load_violations = load_tasks_snapshot(project_root, tasks_path)
+    if snapshot is None:
+        return _result(
+            load_violations if strict else [],
+            outcome="BLOCKED",
+            details=load_violations,
+            tasks_path=tasks_path,
+            changed_tasks=[],
+            affected_tasks=[],
+            gap_fingerprint="",
+            tasks_planning_digest="",
+        )
+
+    violations: list[dict[str, str]] = []
+    graph_check = _validate_tasks_snapshot(project_root, snapshot, mode="graph")
+    if not graph_check["valid"]:
+        violations.extend(graph_check["violations"])
+
+    source_info = _stage05_source_info(
+        project_root,
+        snapshot,
+        contract_path=str(inputs.get("contract_path") or "").strip() or None,
+        uat_path=str(inputs.get("uat_path") or "").strip() or None,
+        package_path=str(inputs.get("package_path") or "").strip() or None,
+        work_kind=work_kind,
+    )
+    auth_info = _stage05_auth_info(
+        project_root,
+        authorization_ref=str(inputs.get("authorization_ref") or "").strip() or None,
+        authorized_refs=_coerce_str_list(inputs.get("authorized_refs"), "authorized_refs"),
+        excluded_refs=_coerce_str_list(inputs.get("excluded_refs"), "excluded_refs"),
+    )
+    inv = _build_contract_id_sets(
+        source_info["contract_doc"],
+        source_info["uat_doc"],
+        source_info["package_doc"],
+    )
+    expected_snap = inputs.get("expected_review_snapshot") if isinstance(inputs.get("expected_review_snapshot"), Mapping) else None
+    qa_review_result = inputs.get("qa_review_result") if isinstance(inputs.get("qa_review_result"), Mapping) else None
+    qa_review_evidence = _coerce_str_list(inputs.get("qa_review_evidence"), "qa_review_evidence") if inputs.get("qa_review_evidence") is not None else None
+    gov_fp = str(inputs.get("governance_fingerprint") or "").strip() or None
+
+    stale, changed_tasks, affected_tasks, qa_indep_domains = _validate_qa_task_review_result(
+        project_root,
+        snapshot,
+        source_info,
+        auth_info,
+        expected_review_snapshot=expected_snap,
+        qa_review_result=qa_review_result,
+        qa_review_evidence=qa_review_evidence,
+        governance_fingerprint=gov_fp,
+        violations=violations,
+    )
+
+    auth_set = set(auth_info["authorized_refs"])
+    excl_set = set(auth_info["excluded_refs"])
+    eff_auth, eff_excl, _ = _validate_authorization_boundaries(
+        snapshot,
+        auth_refs=auth_set,
+        excl_refs=excl_set,
+        inv=inv,
+        work_kind=work_kind,
+        violations=violations,
+    )
+
+    require_rows = bool(source_info["contract_doc"] or source_info["package_doc"])
+    _validate_verification_coverage_rows(
+        snapshot,
+        inv=inv,
+        require_rows=require_rows,
+        violations=violations,
+    )
+
+    coverage_summary = _validate_authorized_plan_coverage(
+        project_root,
+        snapshot,
+        source_info,
+        auth_info,
+        eff_auth=eff_auth,
+        eff_excl=eff_excl,
+        inv=inv,
+        work_kind=work_kind,
+        qa_independent_domains=qa_indep_domains,
+        violations=violations,
+    )
+
+    plan_digest = dc.compute_tasks_planning_digest(snapshot.doc)
+    violation_codes = {v["code"] for v in violations}
+    gap_material = sorted(
+        f"{v['code']}:{v['path']}:{v['message']}" for v in violations
+    )
+    gap_fp = (
+        "sha256:" + hashlib.sha256(json.dumps(gap_material, ensure_ascii=False).encode("utf-8")).hexdigest()
+        if gap_material
+        else ""
+    )
+    binding_digest = str((expected_snap or {}).get("review_binding_digest") or "")
+
+    if not violations:
+        outcome = "VALID"
+    elif "OMITTED_DOMAIN_DETECTED" in violation_codes or "GOVERNANCE_DRIFT" in violation_codes:
+        outcome = "UPSTREAM_REQUIRED"
+    elif stale and violation_codes <= {"STALE_QA_TASK_REVIEW"}:
+        outcome = "STALE_REVIEW"
+    elif "STALE_QA_TASK_REVIEW" in violation_codes and not (
+        violation_codes - {"STALE_QA_TASK_REVIEW"}
+    ):
+        outcome = "STALE_REVIEW"
+    elif violation_codes & {
+        "MISSING_PLANNED_COVERAGE",
+        "MISSING_VERIFICATION_COVERAGE",
+        "MISSING_VERIFICATION_LAYER",
+        "MISSING_DOMAIN_RULE_PLAN",
+        "MISSING_CROSS_DOMAIN_RULE_PLAN",
+        "INVALID_VERIFICATION_SOURCE",
+        "INVALID_VERIFICATION_LAYER",
+        "OBJECTIVE_MARKED_AS_HUMAN",
+        "INCOMPLETE_INTEGRATION_DEPENDS",
+        "CONTRACT_VERSION_MISMATCH",
+        "CONTRACT_BINDING_MISMATCH",
+        "OUT_OF_AUTHORIZED_SCOPE",
+        "UNAUTHORIZED_COMPOSITE_TASK",
+        "EXCLUDED_VERIFICATION_SOURCE",
+        "UNAUTHORIZED_VERIFICATION_SOURCE",
+        "STALE_SATISFIED_EVIDENCE",
+        "QA_RESULT_CONTRADICTION",
+        "DUPLICATE_TASK_GAP",
+        "TASK_DEPENDENCY_CYCLE",
+        "DANGLING_REFERENCE",
+    }:
+        outcome = "PLANNING_FIX_REQUIRED"
+    else:
+        outcome = "BLOCKED"
+
+    # Surface details cleanly for workflow switch (strict=False returns valid=True so switch handles outcome; strict=True fails)
+    return _result(
+        violations if strict else [],
+        outcome=outcome,
+        details=violations,
+        tasks_path=snapshot.rel_path,
+        tasks_planning_digest=plan_digest,
+        review_binding_digest=binding_digest,
+        changed_tasks=changed_tasks,
+        affected_tasks=affected_tasks,
+        gap_fingerprint=gap_fp,
+        coverage_summary=coverage_summary,
+    )
+
+
 def compute_task_assignment(
     project_root: Path,
     *,
@@ -6587,17 +8085,26 @@ def compute_task_assignment(
     excluded_refs: list[str] | None = None,
     excluded_tasks: list[str] | None = None,
     research_conclusions: Mapping[str, str] | None = None,
-    verified_research_conditions: Mapping[str, bool] | None = None,
+    verified_research_conditions: Mapping[str, Any] | None = None,
     explore_dir: str | None = None,
     max_batch: int | None = None,
+    contract_path: str | None = None,
+    uat_path: str | None = None,
+    package_path: str | None = None,
+    authorization_ref: str | None = None,
+    governance_fingerprint: str | None = None,
+    expected_review_snapshot: Mapping[str, Any] | None = None,
+    qa_review_result: Mapping[str, Any] | None = None,
+    qa_review_evidence: list[str] | None = None,
+    require_qa_review: bool = False,
+    require_coverage_check: bool = False,
 ) -> dict[str, Any]:
     """Deterministically compute the next non-empty, dependency-ordered task batch.
 
-    Replaces model-owned task selection: verifies task DAG integrity first,
-    fails closed on unknown ``work_kind`` or empty ``authorized_refs``, enforces
-    research feasibility gating (including ``CONDITIONALLY_FEASIBLE`` unless
-    verified and checked RESEARCH deps lacking a recorded conclusion), and
-    tracks batch deferrals separately from authorization exclusions.
+    Replaces model-owned task selection: reads and parses ``tasks.json`` exactly
+    once, verifies task DAG integrity, verification_coverage validity,
+    authorization boundaries, persisted-truth research feasibility gating, and
+    (when requested) Stage 05 coverage and QA TASK_REVIEW snapshot binding.
     Never mutates any file and never returns an empty ``TASKS_ASSIGNED``.
     """
     snapshot, load_violations = load_tasks_snapshot(project_root, tasks_path)
@@ -6626,6 +8133,163 @@ def compute_task_assignment(
 
     rel = snapshot.rel_path
     by_id: dict[str, dict[str, Any]] = snapshot.by_id
+    norm_work_kind = (work_kind or "").strip().upper()
+    if norm_work_kind not in _ASSIGNMENT_ALLOWED_TYPES:
+        return _result(
+            [
+                _violation(
+                    "UNKNOWN_WORK_KIND",
+                    rel,
+                    f"Unknown work_kind {work_kind!r}; allowed: {', '.join(sorted(_ASSIGNMENT_ALLOWED_TYPES))}.",
+                )
+            ],
+            outcome="BLOCKED",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+        )
+
+    source_info = _stage05_source_info(
+        project_root,
+        snapshot,
+        contract_path=contract_path,
+        uat_path=uat_path,
+        package_path=package_path,
+        work_kind=norm_work_kind,
+    )
+    auth_info = _stage05_auth_info(
+        project_root,
+        authorization_ref=authorization_ref,
+        authorized_refs=authorized_refs,
+        excluded_refs=excluded_refs,
+    )
+    inv = _build_contract_id_sets(
+        source_info["contract_doc"],
+        source_info["uat_doc"],
+        source_info["package_doc"],
+    )
+    auth_ref_set = set(auth_info["authorized_refs"])
+    excl_ref_set = set(auth_info["excluded_refs"])
+    enforce_auth_refs = "ALL" not in auth_ref_set
+    excl_task_set = set(_coerce_str_list(excluded_tasks, "excluded_tasks"))
+
+    gate_violations: list[dict[str, str]] = []
+    qa_indep_domains: set[str] = set()
+    if require_qa_review or expected_review_snapshot or qa_review_result:
+        _, _, _, qa_indep_domains = _validate_qa_task_review_result(
+            project_root,
+            snapshot,
+            source_info,
+            auth_info,
+            expected_review_snapshot=expected_review_snapshot,
+            qa_review_result=qa_review_result,
+            qa_review_evidence=qa_review_evidence,
+            governance_fingerprint=governance_fingerprint,
+            violations=gate_violations,
+        )
+
+    eff_auth, eff_excl, _ = _validate_authorization_boundaries(
+        snapshot,
+        auth_refs=auth_ref_set,
+        excl_refs=excl_ref_set,
+        inv=inv,
+        work_kind=norm_work_kind,
+        violations=gate_violations,
+    )
+
+    _validate_verification_coverage_rows(
+        snapshot,
+        inv=inv,
+        require_rows=require_coverage_check and bool(source_info["contract_doc"] or source_info["package_doc"]),
+        violations=gate_violations,
+    )
+
+    if require_coverage_check:
+        _validate_authorized_plan_coverage(
+            project_root,
+            snapshot,
+            source_info,
+            auth_info,
+            eff_auth=eff_auth,
+            eff_excl=eff_excl,
+            inv=inv,
+            work_kind=norm_work_kind,
+            qa_independent_domains=qa_indep_domains,
+            violations=gate_violations,
+        )
+
+    # Hard-block assignment on verification row errors, excluded verification sources,
+    # version mismatch, QA contradiction/staleness, or required coverage failure.
+    hard_block_codes = {
+        "INVALID_VERIFICATION_SOURCE",
+        "OBJECTIVE_MARKED_AS_HUMAN",
+        "INVALID_VERIFICATION_LAYER",
+        "EXCLUDED_VERIFICATION_SOURCE",
+        "UNAUTHORIZED_VERIFICATION_SOURCE",
+        "UNAUTHORIZED_COMPOSITE_TASK",
+        "CONTRACT_VERSION_MISMATCH",
+        "CONTRACT_BINDING_MISMATCH",
+        "STALE_QA_TASK_REVIEW",
+        "GOVERNANCE_DRIFT",
+        "QA_RESULT_CONTRADICTION",
+        "QA_REVIEW_NOT_PASSED",
+        "MISSING_QA_TASK_REVIEW",
+        "EMPTY_QA_EVIDENCE",
+        "MISSING_QA_EVIDENCE",
+        "MISSING_PLANNED_COVERAGE",
+        "MISSING_VERIFICATION_COVERAGE",
+        "MISSING_VERIFICATION_LAYER",
+        "MISSING_DOMAIN_RULE_PLAN",
+        "MISSING_CROSS_DOMAIN_RULE_PLAN",
+        "OMITTED_DOMAIN_DETECTED",
+        "STALE_SATISFIED_EVIDENCE",
+    }
+    blocking_v = [v for v in gate_violations if v["code"] in hard_block_codes]
+    if blocking_v:
+        return _result(
+            blocking_v,
+            outcome="BLOCKED",
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+            authorized_refs=sorted(auth_ref_set),
+            excluded_refs=sorted(excl_ref_set),
+        )
+
+    # Collect per-task authorization violation IDs so unauthorized composite tasks are excluded (and block if nothing valid remains)
+    auth_blocked_tasks: dict[str, str] = {}
+    for v in gate_violations:
+        if v["code"] in {"UNAUTHORIZED_COMPOSITE_TASK", "OUT_OF_AUTHORIZED_SCOPE"} and "$.tasks[" in v["path"]:
+            # Map violation back to task_id via message
+            m = re.search(r"Task '(T\d+)'", v["message"])
+            if m:
+                auth_blocked_tasks[m.group(1)] = v["code"]
+
+    # Verified zero-task plan
+    if not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict):
+        return _result(
+            [],
+            outcome="ALREADY_SATISFIED",
+            zero_tasks_verified=True,
+            zero_tasks_reason=snapshot.doc["zero_tasks_reason"],
+            tasks_path=rel,
+            work_kind=norm_work_kind,
+            explore_dir=explore_dir or "",
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+            assigned_task_types=[],
+            required_guides=[],
+            completed_tasks=[],
+            remaining_unchecked_count=0,
+            authorized_refs=sorted(auth_ref_set),
+            excluded_refs=sorted(excl_ref_set),
+            research_conclusions={},
+        )
 
     # Deterministic topological order (Kahn's algorithm, natural numeric tie-break)
     in_degree: dict[str, int] = {tid: 0 for tid in by_id}
@@ -6646,38 +8310,13 @@ def compute_task_assignment(
                 ready.append(nxt)
                 ready.sort(key=_task_sort_key)
 
-    norm_work_kind = (work_kind or "").strip().upper()
-    if norm_work_kind not in _ASSIGNMENT_ALLOWED_TYPES:
-        return _result(
-            [
-                _violation(
-                    "UNKNOWN_WORK_KIND",
-                    rel,
-                    f"Unknown work_kind {work_kind!r}; allowed: {', '.join(sorted(_ASSIGNMENT_ALLOWED_TYPES))}.",
-                )
-            ],
-            outcome="BLOCKED",
-            tasks_path=rel,
-            work_kind=norm_work_kind,
-            assigned_tasks=[],
-            excluded_tasks=[],
-            exclusion_reasons=[],
-        )
     allowed_types = _ASSIGNMENT_ALLOWED_TYPES[norm_work_kind]
-    auth_ref_set = set(_coerce_str_list(authorized_refs, "authorized_refs"))
-    enforce_auth_refs = "ALL" not in auth_ref_set
-    excl_ref_set = set(_coerce_str_list(excluded_refs, "excluded_refs"))
-    excl_task_set = set(_coerce_str_list(excluded_tasks, "excluded_tasks"))
-    conclusions = {
+    ext_conclusions = {
         str(k): str(v).strip().upper()
         for k, v in (research_conclusions or {}).items()
         if isinstance(k, str) and isinstance(v, str)
     }
-    verified_conds = {
-        str(k): _coerce_bool_strict(v, False)
-        for k, v in (verified_research_conditions or {}).items()
-        if isinstance(k, str)
-    }
+    raw_verified_conds = verified_research_conditions or {}
 
     completed_tasks = [tid for tid in topo_order if by_id[tid]["checked"]]
     unchecked_ids = [tid for tid in topo_order if not by_id[tid]["checked"]]
@@ -6697,7 +8336,11 @@ def compute_task_assignment(
             remaining_unchecked_count=0,
             authorized_refs=sorted(auth_ref_set),
             excluded_refs=sorted(excl_ref_set),
-            research_conclusions=conclusions,
+            research_conclusions={
+                tid: by_id[tid]["research_conclusion"]
+                for tid in by_id
+                if by_id[tid]["task_type"] == "RESEARCH" and by_id[tid].get("research_conclusion")
+            },
         )
 
     # Fail closed: empty authorized_refs MUST never fall back to select-all.
@@ -6721,17 +8364,69 @@ def compute_task_assignment(
             remaining_unchecked_count=len(unchecked_ids),
             authorized_refs=[],
             excluded_refs=sorted(excl_ref_set),
-            research_conclusions=conclusions,
+            research_conclusions={},
         )
 
+    # Reconcile persisted RESEARCH truth with verified external conclusions (NEVER let external FEASIBLE override PENDING or INFEASIBLE!)
+    effective_conclusions: dict[str, str] = {}
+    conflict_research: set[str] = set()
+    for tid, task in by_id.items():
+        if task["task_type"] != "RESEARCH":
+            continue
+        persisted = str(task.get("research_conclusion") or "").strip().upper()
+        external = ext_conclusions.get(tid, "")
+        if not task["checked"]:
+            # PENDING RESEARCH can never be marked feasible to unlock downstream tasks
+            if persisted:
+                effective_conclusions[tid] = persisted
+            continue
+        if persisted in _FEASIBILITY_BLOCKING_CONCLUSIONS and persisted != "CONDITIONALLY_FEASIBLE":
+            if external == "FEASIBLE":
+                conflict_research.add(tid)
+            effective_conclusions[tid] = persisted
+        elif persisted:
+            if external and external != persisted and external in _FEASIBILITY_BLOCKING_CONCLUSIONS:
+                effective_conclusions[tid] = external
+            else:
+                effective_conclusions[tid] = persisted
+        elif external:
+            effective_conclusions[tid] = external
+
+    def _conditions_all_verified(dep_id: str) -> bool:
+        dep_task = by_id[dep_id]
+        req_conds = list(dep_task.get("required_conditions") or ())
+        persisted_map = dep_task.get("verified_conditions") if isinstance(dep_task.get("verified_conditions"), dict) else {}
+        ext_entry = raw_verified_conds.get(dep_id)
+        if isinstance(ext_entry, Mapping):
+            merged = dict(persisted_map)
+            for ck, cv in ext_entry.items():
+                if isinstance(ck, str):
+                    merged[ck] = _coerce_bool_strict(cv, False)
+            if req_conds:
+                return all(merged.get(c) is True for c in req_conds)
+            return bool(merged) and all(v is True for v in merged.values())
+        if isinstance(ext_entry, bool) or isinstance(ext_entry, str):
+            flag = _coerce_bool_strict(ext_entry, False)
+            if req_conds and persisted_map:
+                return flag and all(persisted_map.get(c) is True for c in req_conds)
+            return flag
+        if req_conds:
+            return all(persisted_map.get(c) is True for c in req_conds)
+        return False
+
     def _research_block_reason(dep_id: str) -> str | None:
-        dep_conc = conclusions.get(dep_id)
-        if dep_conc is None:
+        dep_task = by_id[dep_id]
+        if not dep_task["checked"]:
+            return f"RESEARCH_PENDING:{dep_id}"
+        if dep_id in conflict_research:
+            return f"RESEARCH_CONCLUSION_CONFLICT:{dep_id}"
+        dep_conc = effective_conclusions.get(dep_id)
+        if not dep_conc:
             return f"AWAITING_RESEARCH_CONCLUSION:{dep_id}"
         if dep_conc == "CONDITIONALLY_FEASIBLE":
-            if verified_conds.get(dep_id) is True:
+            if _conditions_all_verified(dep_id):
                 return None
-            return f"RESEARCH_BLOCKED:{dep_id}:{dep_conc}"
+            return f"RESEARCH_CONDITION_UNVERIFIED:{dep_id}"
         if dep_conc == "CONDITIONALLY_FEASIBLE_VERIFIED":
             return None
         if dep_conc in _FEASIBILITY_BLOCKING_CONCLUSIONS:
@@ -6752,19 +8447,24 @@ def compute_task_assignment(
 
         if tid in excl_task_set:
             reason = "EXPLICITLY_EXCLUDED"
+        elif tid in auth_blocked_tasks:
+            reason = auth_blocked_tasks[tid]
         elif ttype not in allowed_types:
             reason = f"DISALLOWED_TYPE_FOR_{norm_work_kind}"
-        elif excl_ref_set and (refs & excl_ref_set):
+        elif eff_excl and (refs & eff_excl):
             reason = "EXCLUDED_REF"
-        elif enforce_auth_refs and not (refs & auth_ref_set):
+        elif enforce_auth_refs and not (refs & eff_auth):
             reason = "OUT_OF_AUTHORIZED_SCOPE"
         else:
-            # Check direct & transitive dependencies in topological order
             for dep in task["depends"]:
                 if dep not in by_id:
                     reason = "MISSING_PREREQUISITE"
                     break
                 dep_task = by_id[dep]
+                if dep_task["task_type"] == "RESEARCH" and ttype != "RESEARCH":
+                    reason = _research_block_reason(dep)
+                    if reason is not None:
+                        break
                 if dep in deferred_ids:
                     reason = "DEFERRED_BY_BATCH_PREREQUISITE"
                     break
@@ -6774,10 +8474,6 @@ def compute_task_assignment(
                 if not dep_task["checked"] and dep not in assigned_set:
                     reason = "UNSATISFIED_PREREQUISITE"
                     break
-                if dep_task["task_type"] == "RESEARCH" and ttype != "RESEARCH":
-                    reason = _research_block_reason(dep)
-                    if reason is not None:
-                        break
             if reason is None and ttype != "RESEARCH":
                 for rdep in sorted(_collect_direct_research_prereqs(tid, by_id), key=_task_sort_key):
                     reason = _research_block_reason(rdep)
@@ -6814,7 +8510,7 @@ def compute_task_assignment(
             remaining_unchecked_count=len(unchecked_ids),
             authorized_refs=sorted(auth_ref_set),
             excluded_refs=sorted(excl_ref_set),
-            research_conclusions=conclusions,
+            research_conclusions=effective_conclusions,
         )
 
     excl_id_list = [item["task_id"] for item in exclusion_reasons]
@@ -6826,9 +8522,9 @@ def compute_task_assignment(
         excluded_tasks=excl_id_list,
         work_kind=norm_work_kind,
         explore_dir=explore_dir or None,
-        research_conclusions=conclusions or None,
-        authorized_refs=sorted(auth_ref_set) if enforce_auth_refs else None,
-        excluded_refs=sorted(excl_ref_set) if excl_ref_set else None,
+        research_conclusions=effective_conclusions or None,
+        authorized_refs=sorted(eff_auth) if enforce_auth_refs else None,
+        excluded_refs=sorted(eff_excl) if eff_excl else None,
     )
     if not assign_check["valid"]:
         return _result(
@@ -6861,7 +8557,7 @@ def compute_task_assignment(
         remaining_unchecked_count=len(unchecked_ids),
         authorized_refs=sorted(auth_ref_set),
         excluded_refs=sorted(excl_ref_set),
-        research_conclusions=conclusions,
+        research_conclusions=effective_conclusions,
     )
 
 
@@ -7460,6 +9156,8 @@ def evaluate_cycle_state(
     tasks_outcome = str(inputs.get("tasks_outcome") or "").strip() if engineering_ran else ""
     qa_task_review_outcome = str(inputs.get("qa_task_review_outcome") or "").strip() if engineering_ran else ""
     qa_defect_source = str(inputs.get("qa_task_review_defect_source") or "").strip().upper() if engineering_ran else ""
+    stage05_review_data = inputs.get("stage05_review_data") if isinstance(inputs.get("stage05_review_data"), Mapping) else {}
+    stage05_review_outcome = str(stage05_review_data.get("outcome") or "").strip().upper() if engineering_ran else ""
     raw_planning_outcome = str(inputs.get("planning_outcome") or "").strip() if engineering_ran else ""
     if tasks_outcome == "NEEDS_CLARIFICATION":
         planning_outcome = "NEEDS_CLARIFICATION"
@@ -7567,6 +9265,12 @@ def evaluate_cycle_state(
         if not gov_check["valid"]:
             governance_valid = False
             gov_violations = list(gov_check["violations"])
+    stage05_details = stage05_review_data.get("details")
+    if isinstance(stage05_details, list) and any(
+        isinstance(item, Mapping) and item.get("code") == "GOVERNANCE_DRIFT"
+        for item in stage05_details
+    ):
+        governance_valid = False
 
     governance_applied = _coerce_bool_strict(inputs.get("governance_applied"), False) if engineering_ran else False
     requires_engineering = _coerce_bool_strict(inputs.get("requires_engineering"), True)
@@ -7579,12 +9283,15 @@ def evaluate_cycle_state(
     elif (
         planning_outcome in {"NEEDS_CLARIFICATION", "SPEC_ISSUES", "CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}
         or (qa_task_review_outcome == "CRITICAL_ISSUES" and qa_defect_source in {"SPEC", "ARCHITECTURE"})
+        or stage05_review_outcome == "UPSTREAM_REQUIRED"
         or implement_outcome in {"NEEDS_DECISION", "SCOPE_EXCEEDED", "CONTRACT_CONFLICT"}
         or converge_outcome in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED"}
         or verify_outcome == "CONTRACT_CONFLICT"
         or research_outcome == "NEEDS_DECISION"
     ):
         outcome = "EXIT_TO_UPSTREAM"
+    elif stage05_review_outcome in {"PLANNING_FIX_REQUIRED", "STALE_REVIEW", "BLOCKED"}:
+        outcome = "BLOCKED"
     elif governance_applied and not requires_engineering:
         outcome = "GOVERNANCE_APPLIED"
     elif assignment_outcome == "NO_ASSIGNABLE_TASKS":
@@ -7683,6 +9390,96 @@ def evaluate_cycle_state(
     else:
         outcome = "BLOCKED"
 
+    # Build structured escalation context so specific clarification questions survive outside Stages 05-07!
+    escalation: dict[str, Any] = {}
+    if outcome in {"EXIT_TO_UPSTREAM", "GOVERNANCE_DRIFT"}:
+        candidates = (
+            ("sdd-planner", "tasks", inputs.get("tasks_result")),
+            ("sdd-qa", "qa-prereq-review", inputs.get("qa_prereq_review_result")),
+            ("sdd-qa", "qa-task-review", inputs.get("qa_task_review_result")),
+            ("engine", "validate-task-review", stage05_review_data),
+            ("sdd-qa", "inventory-gaps", inputs.get("inventory_result")),
+            ("sdd-implementer", "implement", inputs.get("implement_result")),
+            ("sdd-qa", "converge", inputs.get("converge_result")),
+        )
+        chosen_role = ""
+        chosen_step = ""
+        chosen_payload: Mapping[str, Any] = {}
+        for c_role, c_step, c_raw in candidates:
+            if not isinstance(c_raw, Mapping) or not c_raw:
+                continue
+            c_out = str(c_raw.get("outcome") or "").strip().upper()
+            if c_out in {
+                "NEEDS_CLARIFICATION",
+                "SPEC_ISSUES",
+                "CONTRACT_CONFLICT",
+                "SCOPE_EXPANSION_REQUIRED",
+                "NEEDS_DECISION",
+                "SCOPE_EXCEEDED",
+                "UPSTREAM_REQUIRED",
+                "CRITICAL_ISSUES",
+            } or c_raw.get("question") or c_raw.get("questions"):
+                chosen_role = c_role
+                chosen_step = c_step
+                chosen_payload = c_raw
+                break
+        if outcome == "GOVERNANCE_DRIFT" and not chosen_payload:
+            chosen_role = "engine"
+            chosen_step = "engineering_governance"
+        raw_q = chosen_payload.get("question")
+        raw_qs = chosen_payload.get("questions")
+        questions: list[str] = []
+        if isinstance(raw_q, str) and raw_q.strip():
+            questions.append(raw_q.strip())
+        if isinstance(raw_qs, list):
+            for q in raw_qs:
+                qs = q.strip() if isinstance(q, str) else (str(q.get("question") or q.get("summary") or "").strip() if isinstance(q, dict) else "")
+                if qs and qs not in questions:
+                    questions.append(qs)
+        affected_scope = _coerce_str_list(chosen_payload.get("affected_scope"), "affected_scope")
+        known_facts = _coerce_str_list(chosen_payload.get("known_facts"), "known_facts")
+        decision_impact = str(chosen_payload.get("decision_impact") or "").strip()
+        ds = str(chosen_payload.get("defect_source") or qa_defect_source or "").strip().upper()
+        if outcome == "GOVERNANCE_DRIFT" or ds == "ARCHITECTURE":
+            owner = "sdd-architect"
+        elif ds == "RESEARCH":
+            owner = "sdd-analyst (sdd.research)"
+        elif ds == "PLANNING":
+            owner = "sdd-planner"
+        else:
+            owner = "sdd-analyst"
+        summary_parts: list[str] = []
+        if questions:
+            summary_parts.append(f"Question: {' | '.join(questions)}")
+        elif isinstance(chosen_payload.get("summary"), str) and chosen_payload["summary"].strip():
+            summary_parts.append(chosen_payload["summary"].strip())
+        elif stage05_review_data.get("details"):
+            first_d = stage05_review_data["details"][0]
+            if isinstance(first_d, dict) and first_d.get("message"):
+                summary_parts.append(str(first_d["message"]))
+        if affected_scope:
+            summary_parts.append(f"Affected scope: {', '.join(affected_scope)}")
+        if decision_impact:
+            summary_parts.append(f"Decision impact: {decision_impact}")
+        if known_facts:
+            summary_parts.append(f"Known facts: {'; '.join(known_facts)}")
+        if chosen_role:
+            summary_parts.append(f"Source: {chosen_role} ({chosen_step})")
+        summary_text = " | ".join(summary_parts) if summary_parts else "Review scope expansion, contract conflict, governance drift, or missing fresh-version exit."
+        escalation = {
+            "source_role": chosen_role,
+            "source_step": chosen_step,
+            "reason": str(chosen_payload.get("outcome") or outcome),
+            "defect_source": ds,
+            "routing_owner": owner,
+            "questions": questions,
+            "question": questions[0] if questions else "",
+            "affected_scope": affected_scope,
+            "decision_impact": decision_impact,
+            "known_facts": known_facts,
+            "summary": summary_text,
+        }
+
     # Canonical progress fingerprint: strictly excludes round, timestamp, request_id, or prose
     progress_material = {
         "outcome": outcome,
@@ -7709,6 +9506,15 @@ def evaluate_cycle_state(
         extra["governance_violations"] = gov_violations
     if remaining_unchecked_count is not None:
         extra["remaining_unchecked_count"] = remaining_unchecked_count
+    if escalation:
+        extra["summary"] = escalation["summary"]
+        extra["escalation"] = escalation
+        extra["escalation_source"] = f"{escalation['source_role']} ({escalation['source_step']})" if escalation["source_role"] else ""
+        extra["escalation_question"] = escalation["question"]
+        extra["escalation_affected_scope"] = escalation["affected_scope"]
+        extra["escalation_decision_impact"] = escalation["decision_impact"]
+        extra["escalation_known_facts"] = escalation["known_facts"]
+        extra["escalation_owner"] = escalation["routing_owner"]
     return _result(
         [],
         outcome=outcome,

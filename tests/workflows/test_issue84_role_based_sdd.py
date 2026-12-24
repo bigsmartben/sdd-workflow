@@ -222,12 +222,13 @@ def test_handoff_rejects_wrong_role_mode_missing_evidence_and_routing_pollution(
 
 def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_loop_gates(project: Path) -> None:
     """E2E-01 + #87: Three independent strict gates (confirm-requirements -> review-prototype -> authorize-post-freeze-delivery) with zero in-loop gates."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Add favorites toggle | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Add favorites toggle"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Add favorites feature, analyze and implement it")
     # Gate 1/3: Independent Requirement Confirmation (even on direct SPECIFY classification)
     req_gate = driver.reply(
@@ -308,11 +309,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
 
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        ["- [X] T001 [FEATURE] Add favorites toggle | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Add favorites toggle"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-901.json",
@@ -381,12 +378,13 @@ def test_e2e_05_readonly_audit_with_deviations_and_unauthorized_fix_stops_outsid
 
 def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits_loop(project: Path) -> None:
     """E2E-06 + NFR-11: QA TASK_REVIEW CRITICAL_ISSUES(PLANNING) loops autonomously; scope expansion exits loop cleanly."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Partial implementation | Refs: FR-001 | Depends: none | Done when: passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Partial implementation", done_when="passes"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Deliver with QA planning gap and later scope expansion")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
     driver.answer("authorize-delivery")
@@ -402,11 +400,7 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
     assert replan["type"] == "request" and replan["request"]["role"] == "sdd-planner"
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
-    _write_tasks_file(
-        project,
-        tasks_rel,
-        ["- [X] T001 [FEATURE] Partial implementation | Refs: FR-001 | Depends: none | Done when: passes"],
-    )
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Partial implementation", done_when="passes"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-906.json",
@@ -780,14 +774,16 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         root = tmp_path / name
         root.mkdir()
         core_install(root, source="replay-pin")
+        from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
         fx = stage_deliver_exit(root)
-        tasks_rel = _write_tasks_file(
-            root,
-            "specs/001-wrong-char-retry/v1/tasks.md",
-            [
-                "- [ ] T001 [FEATURE] Primary item | Refs: FR-001 | Depends: none | Done when: passes",
-                "- [ ] T002 [FEATURE] Excluded item | Refs: FR-099 | Depends: none | Done when: deferred",
-            ],
+        tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+        tpath = root / tasks_rel
+        tpath.parent.mkdir(parents=True, exist_ok=True)
+        excluded_task = {"task_id": "T002", "task_type": "FEATURE", "description": "Excluded item", "refs": ["FR-099"], "depends": [], "done_when": "deferred"}
+        tpath.write_text(
+            json.dumps(make_deliver_exit_tasks_json(description="Primary item", done_when="passes", extra_tasks=[excluded_task]), indent=2) + "\n",
+            encoding="utf-8",
         )
         d = UnifiedDriver(root, "Deterministic replay check")
         d.reply("classify-goal", result={"outcome": "DELIVER"})
@@ -797,13 +793,9 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         d.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
         d.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
         d.reply("qa-task-review", result={"outcome": "PASS"})
-        _write_tasks_file(
-            root,
-            tasks_rel,
-            [
-                "- [X] T001 [FEATURE] Primary item | Refs: FR-001 | Depends: none | Done when: passes",
-                "- [ ] T002 [FEATURE] Excluded item | Refs: FR-099 | Depends: none | Done when: deferred",
-            ],
+        tpath.write_text(
+            json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Primary item", done_when="passes", extra_tasks=[excluded_task]), indent=2) + "\n",
+            encoding="utf-8",
         )
         ev_rel = _write_task_evidence(
             root,
@@ -1313,12 +1305,13 @@ def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: P
 
 
 def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Main work | Refs: FR-001 | Depends: none | Done when: ok"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Main work", done_when="ok"), indent=2) + "\n", encoding="utf-8")
 
     # 1. TASK_REVIEW CRITICAL_ISSUES with defect_source=SPEC exits to upstream-reentry-gate (does NOT loop Planner)
     d_spec = UnifiedDriver(project, "Deliver hitting spec defect in TASK_REVIEW")

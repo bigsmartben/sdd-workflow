@@ -66,7 +66,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import get_test_gate_authority, make_tasks_json, stage_deliver_exit
+    from tests.workflows._exit_fixtures import get_test_gate_authority, make_deliver_exit_tasks_json, stage_deliver_exit
 
     authority = get_test_gate_authority()
 
@@ -122,7 +122,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     tasks_path = tmp_path / tasks_rel
     tasks_path.parent.mkdir(parents=True, exist_ok=True)
     tasks_path.write_text(
-        json.dumps(make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]), indent=2) + "\n",
+        json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n",
         encoding="utf-8",
     )
     qa_review = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
@@ -136,7 +136,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token) == {}
     bind()
     tasks_path.write_text(
-        json.dumps(make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"}]), indent=2) + "\n",
+        json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n",
         encoding="utf-8",
     )
     evd_rel = "specs/001-wrong-char-retry/v1/EVD-701.json"

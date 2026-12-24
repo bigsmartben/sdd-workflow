@@ -38,6 +38,7 @@ can register step types or expression functions.
   in `state.json`), and at most one `--gate-response` per `resume`. `validate`
   executes a fixed allowlist of read-only deterministic checks reusing the
   packaged `contract_check.py` (including `verify_authorization`,
+  `stage05_review_snapshot`, `validate_stage05_review`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, `engineering_governance`, `task_assignment`,
   `task_completion`, and exit guards — never arbitrary commands, script paths,
