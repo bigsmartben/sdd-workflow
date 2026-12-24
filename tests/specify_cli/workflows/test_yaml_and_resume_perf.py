@@ -352,3 +352,184 @@ steps:
     assert iterate_count == 2
     assert saw_nodes_shell
     assert not in_iterate
+
+
+def test_workflow_definition_from_yaml_reuses_yaml_cache_with_isolated_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _yaml.load_cached_yaml.cache_clear()
+    wf_path = tmp_path / "cached.yml"
+    wf_path.write_text(
+        """\
+schema_version: "1.0"
+workflow:
+  id: cached-def
+  name: Cached Def
+  version: "1.0.0"
+steps:
+  - id: ask
+    type: prompt
+    prompt: "hello"
+""",
+        encoding="utf-8",
+    )
+    calls = 0
+    original = _yaml.fast_safe_load
+
+    def counting_load(source):
+        nonlocal calls
+        calls += 1
+        return original(source)
+
+    monkeypatch.setattr(_yaml, "fast_safe_load", counting_load)
+
+    first = WorkflowDefinition.from_yaml(wf_path)
+    first.steps[0]["prompt"] = "MUTATED"
+    first.data["workflow"]["name"] = "MUTATED"
+    second = WorkflowDefinition.from_yaml(wf_path)
+
+    assert calls == 1
+    assert second.steps[0]["prompt"] == "hello"
+    assert second.name == "Cached Def"
+
+
+def test_checkpoint_uses_retired_shell_skips_load_definition_deepcopy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from specify_cli.workflows.engine import checkpoint_uses_retired_shell
+
+    engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
+    state = engine.execute(_make_prompt_workflow("no-shell-check"), {"goal": "ok"})
+
+    def fail_load_definition(self):
+        raise AssertionError("checkpoint_uses_retired_shell should read YAML read-only")
+
+    monkeypatch.setattr(RunState, "load_definition", fail_load_definition)
+    assert checkpoint_uses_retired_shell(state) is False
+
+    # Negative: a retired shell step in an unexpanded branch is still detected.
+    state.definition_path.write_text(
+        """\
+schema_version: "1.0"
+workflow:
+  id: no-shell-check
+  name: Shell Branch
+  version: "1.0.0"
+steps:
+  - id: gate-branch
+    type: if
+    condition: "{{ false }}"
+    then:
+      - id: legacy
+        type: shell
+        run: echo hi
+""",
+        encoding="utf-8",
+    )
+    assert checkpoint_uses_retired_shell(state) is True
+
+
+def test_run_state_save_skips_unchanged_inputs_json_and_updates_on_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = RunState(run_id="inputs-skip", workflow_id="demo", project_root=tmp_path)
+    state.inputs = {"goal": "initial"}
+
+    written: list[str] = []
+    original = RunState._atomic_write_json
+
+    @staticmethod
+    def spy_write(path: Path, data: dict) -> None:
+        written.append(path.name)
+        original(path, data)
+
+    monkeypatch.setattr(RunState, "_atomic_write_json", spy_write)
+
+    state.save()
+    state.save()
+    state.save()
+    assert written == ["state.json", "inputs.json", "state.json", "state.json"]
+
+    state.inputs = {"goal": "updated"}
+    state.save()
+    assert written == [
+        "state.json",
+        "inputs.json",
+        "state.json",
+        "state.json",
+        "state.json",
+        "inputs.json",
+    ]
+    assert json.loads((state.runs_dir / "inputs.json").read_text(encoding="utf-8")) == {
+        "inputs": {"goal": "updated"}
+    }
+
+
+def test_if_and_switch_children_share_parent_source_and_preserve_legacy_compat(
+    tmp_path: Path,
+) -> None:
+    defn = WorkflowDefinition.from_string(
+        """\
+schema_version: "1.0"
+workflow:
+  id: branch-share
+  name: Branch Share
+  version: "1.0.0"
+inputs:
+  route: {type: string, default: "a"}
+steps:
+  - id: outer-if
+    type: if
+    condition: "{{ true }}"
+    then:
+      - id: inner-switch
+        type: switch
+        expression: "{{ inputs.route }}"
+        cases:
+          a:
+            - id: ask-a
+              type: prompt
+              prompt: "branch a"
+        on_unmatched: fail
+"""
+    )
+    engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
+    state = engine.execute(defn, {"route": "a"})
+    assert state.status is RunStatus.PAUSED
+
+    raw = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
+    if_node = raw["execution"]["sequence"]["nodes"][0]
+    switch_node = if_node["children"][0]["nodes"][0]
+    assert "source" not in if_node["children"][0]
+    assert "source" not in switch_node["children"][0]
+
+    # Resume completes cleanly using shared branch sources.
+    req = handoff.pending_request(state)
+    assert req is not None
+    done = engine.resume(
+        state.run_id,
+        outcome=handoff.build_outcome(req["request_id"], "completed", output="ok"),
+    )
+    assert done.status is RunStatus.COMPLETED
+
+    # Negative: tampering matched_case or child node length is rejected on load.
+    bad_case = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
+    bad_case["execution"]["sequence"]["nodes"][0]["children"][0]["nodes"][0]["result"][
+        "output"
+    ]["matched_case"] = "nonexistent"
+    with pytest.raises(ValueError, match="Invalid execution"):
+        _execution.validate_execution(bad_case["execution"])
+
+    bad_len = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
+    bad_len["execution"]["sequence"]["nodes"][0]["children"][0]["nodes"].append(
+        {"phase": "ready"}
+    )
+    with pytest.raises(ValueError, match="Invalid execution"):
+        _execution.validate_execution(bad_len["execution"])
+
+    # Backward compatibility: legacy persisted if/switch child with explicit source still loads.
+    legacy = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
+    legacy["execution"]["sequence"]["nodes"][0]["children"][0]["source"] = (
+        _yaml.fast_safe_dump(defn.steps[0]["then"], sort_keys=False)
+    )
+    _execution.validate_execution(legacy["execution"])

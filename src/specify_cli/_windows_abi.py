@@ -39,3 +39,7 @@ class _IoStatusBlock(ctypes.Structure):
 
 
 _IoStatusBlockPointer = ctypes.POINTER(_IoStatusBlock)
+
+
+class _AttributeTagInfo(ctypes.Structure):
+    _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]

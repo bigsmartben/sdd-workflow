@@ -1,5 +1,6 @@
 """Shared test helpers for the Spec Kit test suite."""
 
+from functools import lru_cache
 import os
 import re
 import shutil
@@ -9,6 +10,7 @@ import pytest
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
+@lru_cache(maxsize=1)
 def _has_working_bash() -> bool:
     """Check whether a functional native bash is available.
 
@@ -56,11 +58,25 @@ def _has_working_bash() -> bool:
     return True
 
 
-HAS_BASH = _has_working_bash()
+requires_bash = pytest.mark.requires_bash
 
-requires_bash = pytest.mark.skipif(
-    not HAS_BASH, reason="working bash not available"
-)
+
+def __getattr__(name: str):
+    if name == "HAS_BASH":
+        return _has_working_bash()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "requires_bash: skip test when a functional native bash is unavailable",
+    )
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    if item.get_closest_marker("requires_bash") is not None and not _has_working_bash():
+        pytest.skip("working bash not available")
 
 
 def strip_ansi(text: str) -> str:

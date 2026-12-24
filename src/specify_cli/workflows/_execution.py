@@ -149,20 +149,70 @@ TRANSITIONS = {
 
 
 def shares_source(kind, index):
-    """Whether child ``index`` reads its steps from the parent occurrence."""
+    """Whether child ``index`` MUST read its steps from the parent occurrence."""
     return kind in {"workflow", "fan-out"} or (kind in LOOP_TYPES and index > 0)
+
+
+def _branch_steps(config: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Resolve the active branch step list for an ``if`` or ``switch`` node from *config*."""
+    kind = config.get("type")
+    result = node.get("result")
+    output = result.get("output") if isinstance(result, dict) else None
+    if not isinstance(output, dict):
+        raise ValueError(f"Invalid {kind} execution branch result")
+    if kind == "if":
+        cond = output.get("condition_result")
+        if type(cond) is not bool:
+            raise ValueError("Invalid if execution condition_result")
+        branch = config.get("then", []) if cond else config.get("else", [])
+        if branch is None and not cond:
+            return []
+        if not isinstance(branch, list):
+            raise ValueError("Invalid if branch steps")
+        return branch
+    if kind == "switch":
+        matched = output.get("matched_case")
+        if not isinstance(matched, str):
+            raise ValueError("Invalid switch execution matched_case")
+        if matched == "__default__":
+            default_steps = config.get("default", [])
+            if default_steps is None:
+                return []
+            if not isinstance(default_steps, list):
+                raise ValueError("Invalid switch default steps")
+            return default_steps
+        cases = config.get("cases", {})
+        if not isinstance(cases, dict):
+            raise ValueError("Invalid switch cases")
+        for case_key, case_steps in cases.items():
+            if str(case_key) == matched:
+                if not isinstance(case_steps, list):
+                    raise ValueError("Invalid switch case steps")
+                return case_steps
+        raise ValueError(f"Invalid execution: unknown switch matched_case {matched!r}")
+    raise ValueError(f"Step type {kind!r} has no shared branch steps")
+
+
+def _uses_shared_source(kind, index, child):
+    """Whether *child* resolves its steps from the parent occurrence instead of its own source."""
+    if shares_source(kind, index):
+        return True
+    return kind in {"if", "switch"} and isinstance(child, dict) and "source" not in child
 
 
 def child_steps(config, node, index):
     """Read a child sequence from its position in the parent occurrence."""
     kind = config.get("type")
-    if not shares_source(kind, index):
-        return steps_of(node["children"][index])
+    child = node["children"][index]
+    if not _uses_shared_source(kind, index, child):
+        return steps_of(child)
     if kind == "workflow":
         return load_cached_yaml(node["binding"]["definition"])["steps"]
     if kind == "fan-out":
         template = load_cached_yaml(node["template"])
         return [{"id": "item", **template}]
+    if kind in {"if", "switch"}:
+        return _branch_steps(config, node)
     return steps_of(node["children"][0])
 
 
@@ -238,7 +288,7 @@ def check_sequence(seq, steps=None, *, shared=False):
     for step, node in zip(steps, nodes):
         check_node(step, node)
         for index, child in enumerate(node.get("children", [])):
-            if shares_source(step.get("type"), index):
+            if _uses_shared_source(step.get("type"), index, child):
                 check_sequence(child, child_steps(step, node, index), shared=True)
             else:
                 check_sequence(child)
@@ -327,7 +377,7 @@ def check_node(step, node, *, changed=None, new_children=()):
         for index, child in enumerate(children):
             if changed is not None and not any(child is fresh for fresh in new_children):
                 continue
-            if shares_source(kind, index):
+            if _uses_shared_source(kind, index, child):
                 if shared_steps is None:
                     shared_steps = child_steps(step, node, index)
                 check_sequence_shape(child, shared_steps, shared=True)
@@ -897,7 +947,13 @@ class Execution:
                 result = replace(result, output=output)
             if result.status in {StepStatus.FAILED, StepStatus.PAUSED}:
                 return result
-            children = [sequence(result.next_steps)] if result.next_steps else []
+            if result.next_steps:
+                if kind in {"if", "switch"}:
+                    children = [occurrences(result.next_steps)]
+                else:
+                    children = [sequence(result.next_steps)]
+            else:
+                children = []
             if kind == "fan-out":
                 children = (
                     [occurrences([template]) for _ in result.output.get("items", [])]

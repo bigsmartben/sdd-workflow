@@ -40,8 +40,11 @@ Use this checkout's own environment:
 ```powershell
 uv sync --extra test
 .\.venv\Scripts\sdd.exe --help
-.\.venv\Scripts\python.exe -m pytest <affected-test-paths> -q
+.\.venv\Scripts\python.exe -m pytest <affected-test-paths> -n auto -q
 ```
+
+Use `-n auto` when running multi-file or full-suite test commands; omit `-n auto`
+(or pass `-n 0`) for single-test `-k` runs or `--pdb` debugging.
 
 Run only necessary targeted local tests using this checkout's environment (and
 native manual acceptance for Skill or Harness behavior); do not repeat tests
