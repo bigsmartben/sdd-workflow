@@ -13,7 +13,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Role, Modes & Goal
 
-Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes strictly read-only in one of two explicit modes:
+Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implementer`). Executes strictly read-only in one of two explicit modes:
 
 - **`SPEC_REVIEW` (pre-freeze, zero `tasks.json` required)**:
   - Audits draft `contract.json` (v2.0), applicable `prototype.html`, expectation-only `uat.json` (v1.0), refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, confirmed scope & delivery obligation coverage, independent vertical-domain and cross-domain rule coverage (loading `.sdd/contracts/domain-rules.json` on demand via `read-artifact`), and verification design before human review and freeze or specialist work-package authorization.
@@ -21,19 +21,19 @@ Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analy
   - Emit a structured `qa_coverage_report` bound to live `target_digest`, `target_revision`, `rules_version`, and `confirmed_gate_id` (when applicable), with separate non-blocking lists for `optional_gaps`, `deferred_items`, `unauthorized_obligations`, and `conditional_obligations`.
   - Does **not** require `tasks.json` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `contract.json`. For specialist packages, verify type-specific essentials: Research/Demo (question, falsification/verification criteria, environment/data isolation, mock boundaries, runnable entry), Refactor (explicit included/excluded paths, dual baselines, per-type targets for `COMPOSITE`, stop/recovery conditions), Bug (reproduction evidence, `F-###` boundary, regression criteria, and strict separation of `SPEC_CONFORMING` requirement changes from `FIX` scope).
 - **`TASK_REVIEW` (post-planning, requires `tasks.json`)**:
-  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `contract.json`, `prototype.html`, `uat.json`, and `tasks.json` (or non-Feature work packages and `tasks.json`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
+  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `contract.json`, `prototype.html`, `uat.json`, and `tasks.json` (or non-Feature work packages and `tasks.json`) produced by `__SDD_COMMAND_TASKS__` (`sdd-planner`).
 
 ## Operating Constraints
 
-**STRICTLY READ-ONLY**: Do **not** modify any files (including checklists, specs, tasks, code, or tests). Output a structured analysis report and domain result (`PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or `BLOCKED`). Recording version-bound checklist pass/fail status belongs to `__SPECKIT_COMMAND_CHECKLIST__` (`RECORD_REVIEW`). Never ask humans to approve remediation or emit routing directives.
-`.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
+**STRICTLY READ-ONLY**: Do **not** modify any files (including checklists, specs, tasks, code, or tests). Output a structured analysis report and domain result (`PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or `BLOCKED`). Recording version-bound checklist pass/fail status belongs to `__SDD_COMMAND_CHECKLIST__` (`RECORD_REVIEW`). Never ask humans to approve remediation or emit routing directives.
+`.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify, or delete it.
 
 Supports Feature contracts as well as non-Feature contexts via
 `--refactor-package <path>`, `--explore-dir <tests/explore/EXP-###-slug>`, or
 `--bug-package <bugs/<id>/bug-package.json>` passed to `{SCRIPT}` (add `--require-tasks` in `TASK_REVIEW`). Non-Feature
 checks never touch `.sdd/feature.json` and enforce strict `Refs` vs `Depends`
 separation (`UAT-###`/`F-###`/findings belong in `Refs:`, never `Depends:`),
-sole `sdd-planner` (`__SPECKIT_COMMAND_TASKS__`) graph ownership (no `__SPECKIT_COMMAND_CONVERGE__` writes), zero new `[UAT]`
+sole `sdd-planner` (`__SDD_COMMAND_TASKS__`) graph ownership (no `__SDD_COMMAND_CONVERGE__` writes), zero new `[UAT]`
 tasks, and experiment isolation (`tests/explore/`, `ci_discovery: excluded`,
 zero reverse imports).
 

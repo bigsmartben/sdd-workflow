@@ -17,9 +17,9 @@ import weakref
 
 import pytest
 
-from specify_cli import _file_handles, file_helper
-from specify_cli._file_handles import _WindowsFileIdentity
-from specify_cli.file_helper import (
+from sdd_workflow import _file_handles, file_helper
+from sdd_workflow._file_handles import _WindowsFileIdentity
+from sdd_workflow.file_helper import (
     FileHelper,
     FileHelperError,
     PathEscapeError,
@@ -659,7 +659,7 @@ def test_read_uses_opened_file_after_replacement(root, link, monkeypatch, allow,
         swapped = True
         return info
 
-    monkeypatch.setattr("specify_cli.file_helper.os.fstat", exchange)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.fstat", exchange)
     with files:
         assert files.read_bytes(selected) == b"inside"
     assert swapped
@@ -692,7 +692,7 @@ def test_read_rejects_replacement_during_open(root, link, monkeypatch, allow, ph
         return original_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {exchange})
-    monkeypatch.setattr("specify_cli.file_helper.os.open", exchange)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.open", exchange)
     with pytest.raises(OSError):
         FileHelper(root, allow_symlinks=allow).read_bytes(selected)
     assert swapped
@@ -718,7 +718,7 @@ def test_read_pins_parent_before_opening_leaf(root, link, monkeypatch):
         return original_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {exchange})
-    monkeypatch.setattr("specify_cli.file_helper.os.open", exchange)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.open", exchange)
     assert FileHelper(root).read_bytes("directory/file") == b"inside"
     assert swapped
 
@@ -938,7 +938,7 @@ def test_read_deep_path_with_small_descriptor_limit(root, allow):
 import resource
 import sys
 from pathlib import Path
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root, selected = map(Path, sys.argv[1:3])
 soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -1134,7 +1134,7 @@ def test_overwrite_text_io_errors_propagate(root, monkeypatch, allow):
 
         monkeypatch.setattr(file_helper, "_windows_overwrite_fd", denied_windows)
     else:
-        monkeypatch.setattr("specify_cli.file_helper.os.open", denied)
+        monkeypatch.setattr("sdd_workflow.file_helper.os.open", denied)
     with files:
         with pytest.raises(PermissionError, match="denied"):
             files.overwrite_text("new", "text")
@@ -1186,7 +1186,7 @@ def test_allow_read_and_atomic_update_preserve_chain_and_target(root, link, monk
         assert target.read_bytes() == b"old"
         replace(source, destination)
 
-    monkeypatch.setattr("specify_cli.file_helper.os.replace", observe)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.replace", observe)
     files.write_text(second, "new")
     assert len(replacements) == 1
     assert replacements[0][0].parent == target.parent
@@ -1622,7 +1622,7 @@ import os
 from pathlib import Path
 import resource
 import sys
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root, deepest = map(Path, sys.argv[1:3])
 stage, allow = sys.argv[3], sys.argv[4] == "True"
@@ -1731,7 +1731,7 @@ import os
 from pathlib import Path
 import resource
 import sys
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root, deepest = map(Path, sys.argv[1:3])
 stage, allow = sys.argv[3], sys.argv[4] == "True"
@@ -1780,7 +1780,7 @@ def test_deep_contained_link_delete_with_low_descriptor_limit(root, link, target
 from pathlib import Path
 import resource
 import sys
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root = Path(sys.argv[1])
 _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -2084,7 +2084,7 @@ def test_delete_closes_directory_descriptors(root, monkeypatch, depth, recursive
 @pytest.mark.skipif(os.name == "nt", reason="POSIX capability check")
 def test_delete_unsupported_backend_does_not_remove(root, monkeypatch):
     (root / "victim").write_text("keep")
-    monkeypatch.setattr("specify_cli.file_helper._DELETE_DIR_FD_SUPPORTED", False)
+    monkeypatch.setattr("sdd_workflow.file_helper._DELETE_DIR_FD_SUPPORTED", False)
     with pytest.raises(OSError) as exc:
         FileHelper(root).delete("victim")
     assert exc.value.errno == errno.ENOTSUP
@@ -2486,7 +2486,7 @@ def test_delete_rejects_replaced_root_before_validation(root, monkeypatch, allow
 def test_windows_delete_rejects_replaced_root_during_acquisition_portably(
     root, link, monkeypatch
 ):
-    import specify_cli.file_helper as module
+    import sdd_workflow.file_helper as module
 
     ancestor = root / "ancestor"
     project = ancestor / "project"
@@ -2917,10 +2917,10 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
             if consumer == "helper":
                 assert files.read_text("victim") == "keep"
             elif consumer == "policy":
-                from specify_cli._file_policy import read_project_options
+                from sdd_workflow._file_policy import read_project_options
                 assert read_project_options(project) == {}
             else:
-                from specify_cli.core.install import read_core_state
+                from sdd_workflow.core.install import read_core_state
                 assert read_core_state(project) == {"script": "ps"}
             with pytest.raises(PermissionError):
                 files.delete("victim")
@@ -2937,7 +2937,7 @@ def test_windows_readonly_helper_supports_traverse_only_ancestor(root, consumer)
 def test_windows_delete_holds_ancestors_until_io_completes_portably(
     root, link, monkeypatch, failure, recursive, windows_delete_model
 ):
-    import specify_cli.file_helper as module
+    import sdd_workflow.file_helper as module
 
     parent = root / "target/nested"
     parent.mkdir(parents=True)
@@ -3272,7 +3272,7 @@ def test_exclusive_create_rejects_existing_leaf_before_open(
         opened.append(Path(path))
         return real_open(path, flags, mode)
 
-    monkeypatch.setattr("specify_cli.file_helper.os.open", recording_open)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.open", recording_open)
     content = b"bad" if operation == "create_bytes" else "bad"
     with pytest.raises(FileExistsError) as error:
         getattr(files, operation)(alias, content)
@@ -3294,14 +3294,14 @@ def test_exclusive_create_rejects_dangling_leaf_with_windows_backend(
     original_target = os.readlink(alias)
     opened = []
     real_open = os.open
-    monkeypatch.delattr("specify_cli.file_helper.os.O_NOFOLLOW", raising=False)
+    monkeypatch.delattr("sdd_workflow.file_helper.os.O_NOFOLLOW", raising=False)
 
     def windows_open(path, flags, mode):
         opened.append(Path(path))
         assert flags & os.O_CREAT and flags & os.O_EXCL
         return real_open(Path(os.readlink(path)), flags, mode)
 
-    monkeypatch.setattr("specify_cli.file_helper.os.open", windows_open)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.open", windows_open)
     content = b"bad" if operation == "create_bytes" else "bad"
     with pytest.raises(FileExistsError) as error:
         getattr(FileHelper(root, allow_symlinks=True), operation)(alias, content)
@@ -3785,7 +3785,7 @@ def test_atomic_failure_cleans_temp_and_preserves_target(root, monkeypatch):
     def fail(*args):
         raise PermissionError("replacement denied")
 
-    monkeypatch.setattr("specify_cli.file_helper.os.replace", fail)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.replace", fail)
     with pytest.raises(PermissionError, match="replacement denied"):
         files.write_text("file", "new")
     assert files.read_text("file") == "old"
@@ -3798,7 +3798,7 @@ def test_native_permission_failure_is_not_suppressed(root, monkeypatch):
     def fail(*args, **kwargs):
         raise PermissionError("creation denied")
 
-    monkeypatch.setattr("specify_cli.file_helper.os.open", fail)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.open", fail)
     monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {fail})
     with pytest.raises(PermissionError, match="creation denied"):
         files.create_bytes("file", b"bad")
@@ -4035,7 +4035,7 @@ def test_native_windows_invalid_link_targets_rejected(root, link, monkeypatch, s
     files = FileHelper(root, allow_symlinks=True)
     with pytest.raises(PathEscapeError):
         files.symlink(spelling, "new")
-    monkeypatch.setattr("specify_cli.file_helper.os.readlink", lambda path: spelling)
+    monkeypatch.setattr("sdd_workflow.file_helper.os.readlink", lambda path: spelling)
     with pytest.raises(PathEscapeError):
         files.read_text(alias)
     with pytest.raises(PathEscapeError):

@@ -1,14 +1,14 @@
 """Version lookup fallback and failure behavior."""
 import importlib.metadata
 
-from specify_cli import _assets
-from specify_cli._assets import get_speckit_version
+from sdd_workflow import _assets
+from sdd_workflow._assets import get_sdd_version
 
-def test_get_speckit_version_returns_string():
-    version = get_speckit_version()
+def test_get_sdd_version_returns_string():
+    version = get_sdd_version()
     assert isinstance(version, str) and len(version) > 0
 
-def test_get_speckit_version_survives_invalid_metadata(monkeypatch):
+def test_get_sdd_version_survives_invalid_metadata(monkeypatch):
     """A corrupt installed distribution must fall back, not raise.
 
     ``InvalidMetadataError`` is not a ``PackageNotFoundError``, so catching
@@ -30,10 +30,10 @@ def test_get_speckit_version_survives_invalid_metadata(monkeypatch):
 
     monkeypatch.setattr(importlib.metadata, "version", _corrupt)
 
-    assert isinstance(get_speckit_version(), str)
+    assert isinstance(get_sdd_version(), str)
 
 
-def test_get_speckit_version_reads_pyproject_fallback(monkeypatch, tmp_path):
+def test_get_sdd_version_reads_pyproject_fallback(monkeypatch, tmp_path):
     """When the distribution is missing, a valid pyproject.toml is the source."""
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "demo"\nversion = "9.9.9"\n', encoding="utf-8"
@@ -45,7 +45,7 @@ def test_get_speckit_version_reads_pyproject_fallback(monkeypatch, tmp_path):
 
     monkeypatch.setattr(importlib.metadata, "version", _not_found)
 
-    assert get_speckit_version() == "9.9.9"
+    assert get_sdd_version() == "9.9.9"
 
 
 def test_unrelated_exception_from_version_lookup_propagates(monkeypatch):
@@ -62,7 +62,7 @@ def test_unrelated_exception_from_version_lookup_propagates(monkeypatch):
     monkeypatch.setattr(importlib.metadata, "version", _boom)
 
     try:
-        get_speckit_version()
+        get_sdd_version()
     except TypeError:
         pass  # narrowed: TypeError propagates
     else:
@@ -95,7 +95,7 @@ def test_unrelated_exception_from_pyproject_propagates(monkeypatch, tmp_path):
     monkeypatch.setattr(tomllib, "load", _boom_load)
 
     try:
-        get_speckit_version()
+        get_sdd_version()
     except RuntimeError:
         pass  # narrowed: RuntimeError propagates
     else:
@@ -129,4 +129,4 @@ def test_pyproject_io_error_returns_unknown(monkeypatch, tmp_path):
 
     monkeypatch.setattr(builtins, "open", _deny_read)
 
-    assert get_speckit_version() == "unknown"
+    assert get_sdd_version() == "unknown"

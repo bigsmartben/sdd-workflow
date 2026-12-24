@@ -29,7 +29,7 @@ guard = load_guard()
 
 @pytest.mark.parametrize("expression", ["stack.resolve(bundle_id)", "cached_at.replace(tzinfo=timezone.utc)"])
 def test_guard_ignores_non_filesystem_method_names(expression):
-    assert guard.scan_added_calls(expression, "src/specify_cli/domain.py", {1}) == []
+    assert guard.scan_added_calls(expression, "src/sdd_workflow/domain.py", {1}) == []
 
 
 @pytest.mark.parametrize(
@@ -61,7 +61,7 @@ def test_guard_ignores_non_filesystem_method_names(expression):
     ],
 )
 def test_guard_detects_filesystem_probes_and_mutations(statement, expected):
-    assert guard.scan_added_calls(statement, "src/specify_cli/domain.py", {2}) == [(2, expected)]
+    assert guard.scan_added_calls(statement, "src/sdd_workflow/domain.py", {2}) == [(2, expected)]
 
 
 def test_guard_evaluates_lambda_defaults_before_masking_body_parameters():
@@ -72,7 +72,7 @@ callback = lambda *, open=open('manifest'): open('value')
 path.exists()
 open('manifest')
 """
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {3, 4, 5, 6}) == [
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {3, 4, 5, 6}) == [
         (3, "file-path.read_text"), (4, "open"), (5, "file-path.exists"), (6, "open"),
     ]
 
@@ -89,7 +89,7 @@ class Reader:
         directory.replace('a', 'b')
         return file.read_text(), open('manifest').read()
 """
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {7, 8, 9, 10}) == [
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {7, 8, 9, 10}) == [
         (7, "file-path.exists"), (10, "file-path.read_text"), (10, "open"),
     ]
 
@@ -97,13 +97,13 @@ class Reader:
 @pytest.mark.parametrize("method", ["read_text", "exists"])
 def test_guard_tracks_expanded_paths(method):
     source = f"from pathlib import Path\nPath('~/manifest').expanduser().{method}()\n"
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {2}) == [(2, f"file-path.{method}")]
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {2}) == [(2, f"file-path.{method}")]
 
 
 @pytest.mark.parametrize("annotation", ["", ": str"])
 def test_guard_visits_assignment_target(annotation):
     source = f"from pathlib import Path\ncache[Path('manifest').read_text()]{annotation} = value\n"
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {2}) == [(2, "file-path.read_text")]
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {2}) == [(2, "file-path.read_text")]
 
 
 @pytest.mark.parametrize("iterator", ["iterdir()", "glob('*')", "rglob('*')"])
@@ -116,7 +116,7 @@ def test_guard_tracks_path_iteration_targets(iterator):
         f"    for child in files.{iterator}:\n"
         "        child.read_text()\n"
     )
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {4, 6}) == [(4, "file-path.read_text")]
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {4, 6}) == [(4, "file-path.read_text")]
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,7 @@ def test_guard_tracks_comprehension_bindings_and_restores_outer_scope(expression
         "    shadowed = " + expression.format(value="child.replace('a', 'b')", clauses="for child in ['a']") + "\n"
         "    return child.read_text()\n"
     )
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {3, 4, 5}) == [
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {3, 4, 5}) == [
         (3, "file-path.glob"), (3, "file-path.is_file"), (3, "file-path.iterdir"),
         (3, "file-path.read_text"), (5, "file-path.read_text"),
     ]
@@ -146,7 +146,7 @@ def test_guard_does_not_infer_paths_from_shadowed_sorted():
         "    for child in sorted(root.iterdir()):\n"
         "        child.replace('a', 'b')\n"
     )
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {4}) == []
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {4}) == []
 
 
 def test_guard_tracks_constructor_paths_across_methods():
@@ -162,7 +162,7 @@ def test_guard_tracks_constructor_paths_across_methods():
         "    def scan(self):\n"
         "        return self.directory.replace('a', 'b')\n"
     )
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {4, 10}) == [(4, "file-path.exists")]
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {4, 10}) == [(4, "file-path.exists")]
 
 
 @pytest.mark.parametrize(
@@ -173,7 +173,7 @@ def test_guard_tracks_constructor_paths_across_methods():
     ],
 )
 def test_guard_catches_temporary_file_creation(source):
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {2}) == [
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {2}) == [
         (2, "tempfile.TemporaryFile")
     ]
 
@@ -184,7 +184,7 @@ def test_guard_catches_path_binding_on_either_branch(path_first):
     if not path_first:
         branches.reverse()
     source = f"""from pathlib import Path
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 def load(root, scoped):
     if scoped:
         owner = {branches[0]}
@@ -192,7 +192,7 @@ def load(root, scoped):
         owner = {branches[1]}
     return owner.read_text("manifest")
 """
-    assert guard.scan_added_calls(source, "src/specify_cli/domain.py", {8}) == [
+    assert guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {8}) == [
         (8, "file-path.read_text")
     ]
 
@@ -209,9 +209,9 @@ def run_git(repo: Path, *args: str) -> str:
 
 def init_repo(tmp_path: Path) -> tuple[Path, str]:
     repo = tmp_path / "repo"
-    (repo / "src" / "specify_cli").mkdir(parents=True)
+    (repo / "src" / "sdd_workflow").mkdir(parents=True)
     run_git(repo, "init", "-q")
-    base_file = repo / "src" / "specify_cli" / "domain.py"
+    base_file = repo / "src" / "sdd_workflow" / "domain.py"
     base_file.write_text(
         "from pathlib import Path\n"
         "def existing():\n"
@@ -225,7 +225,7 @@ def init_repo(tmp_path: Path) -> tuple[Path, str]:
 
 def test_guard_checks_new_io_under_unchanged_sorted_loop(tmp_path):
     repo, _ = init_repo(tmp_path)
-    path = "src/specify_cli/domain.py"
+    path = "src/sdd_workflow/domain.py"
     loop = "from pathlib import Path\ndef scan(root: Path):\n    for child in sorted(root.iterdir()):\n"
     revisions = []
     for body in ("        pass\n", "        child.read_text()\n"):
@@ -238,7 +238,7 @@ def test_guard_checks_new_io_under_unchanged_sorted_loop(tmp_path):
 @pytest.mark.parametrize("kind", ["unchanged", "new-io", "from-exempt"])
 def test_guard_checks_renames_without_losing_following_record(tmp_path, kind):
     repo, _ = init_repo(tmp_path)
-    prefix = "src/specify_cli/"
+    prefix = "src/sdd_workflow/"
     old = prefix + ("_file_handles.py" if kind == "from-exempt" else "original.py")
     new = prefix + "renamed.py"
     source = "open('legacy')\n" + "\n".join(f"# padding line {i}" for i in range(10)) + "\n"
@@ -261,7 +261,7 @@ def test_guard_checks_renames_without_losing_following_record(tmp_path, kind):
 
 def test_guard_checks_direct_io_in_integration_state():
     assert guard.scan_added_calls(
-        "open('state')\n", "src/specify_cli/integration_state.py", {1}
+        "open('state')\n", "src/sdd_workflow/integration_state.py", {1}
     ) == [(1, "open")]
 
 
@@ -275,10 +275,10 @@ def test_guard_checks_direct_io_in_integration_state():
 )
 def test_guard_checks_reclassification_of_unchanged_calls(tmp_path, before, after, expected):
     repo, _ = init_repo(tmp_path)
-    path = "src/specify_cli/domain.py"
+    path = "src/sdd_workflow/domain.py"
     source = (
         "from pathlib import Path\n"
-        "from specify_cli.file_helper import FileHelper\n\n"
+        "from sdd_workflow.file_helper import FileHelper\n\n"
         "def load(root, other):\n"
         "    owner = {binding}\n"
         "    return owner.read_text('manifest')\n"
@@ -297,7 +297,7 @@ def migrate():
     Path("a.txt").read_text()
     open("b.txt", "w").write("x")
 """
-    violations = guard.scan_added_calls(source, "src/specify_cli/domain.py", {3, 4})
+    violations = guard.scan_added_calls(source, "src/sdd_workflow/domain.py", {3, 4})
     labels = {label for _, label in violations}
     assert "file-path.read_text" in labels
     assert "open" in labels
@@ -315,7 +315,7 @@ tempfile.TemporaryDirectory()
 remove_entry("c")
 """
     violations = guard.scan_added_calls(
-        source, "src/specify_cli/domain.py", {6, 7, 8, 9}
+        source, "src/sdd_workflow/domain.py", {6, 7, 8, 9}
     )
     labels = {label for _, label in violations}
     assert labels == {
@@ -330,7 +330,7 @@ def test_guard_distinguishes_filehelper_handoffs_from_direct_path_io():
 from pathlib import Path
 from ..file_helper import FileHelper as ScopedFiles
 from .._file_policy import project_files as policy_files
-from .._project import resolve_specify_project_files
+from .._project import resolve_sdd_project_files
 
 class Consumer:
     def __init__(self, owner: ScopedFiles | None):
@@ -347,12 +347,12 @@ def migrate(root: Path, incoming: "ScopedFiles"):
         scoped = root / "plain"
         scoped.read_text()
     with ExitStack() as owners:
-        managed = owners.enter_context(resolve_specify_project_files())
+        managed = owners.enter_context(resolve_sdd_project_files())
         managed.read_text("current")
         Path.write_bytes(root / "direct", b"x")
 """
     assert guard.scan_added_calls(
-        source, "src/specify_cli/workflows/domain.py", range(1, 26)
+        source, "src/sdd_workflow/workflows/domain.py", range(1, 26)
     ) == [(20, "file-path.read_text"), (24, "file-path.write_bytes")]
 
 
@@ -371,14 +371,14 @@ def migrate(root: LocalPath, stack, text: str, open):
     )
 """
     assert guard.scan_added_calls(
-        source, "src/specify_cli/domain.py", {*range(4, 10), 11}
+        source, "src/sdd_workflow/domain.py", {*range(4, 10), 11}
     ) == [(9, "file-path.replace"), (10, "file-path.write_text")]
 
 
 def test_guard_ignores_allowlisted_low_level_module():
     source = 'open("a.txt", "w").write("x")\n'
     assert guard.scan_added_calls(
-        source, "src/specify_cli/file_helper.py", {1}
+        source, "src/sdd_workflow/file_helper.py", {1}
     ) == []
 
 
@@ -390,16 +390,16 @@ def migrate():
     Path("added.txt").write_text("x")
 """
     assert guard.scan_added_calls(
-        source, "src/specify_cli/domain.py", {3, 4}
+        source, "src/sdd_workflow/domain.py", {3, 4}
     ) == []
     assert len(guard.scan_added_calls(
-        source, "src/specify_cli/domain.py", {5}
+        source, "src/sdd_workflow/domain.py", {5}
     )) == 1
 
 
 def test_guard_check_rejects_direct_io_in_new_domain_diff(tmp_path):
     repo, base = init_repo(tmp_path)
-    domain = repo / "src" / "specify_cli" / "domain.py"
+    domain = repo / "src" / "sdd_workflow" / "domain.py"
     domain.write_text(
         "from pathlib import Path\n"
         "def existing():\n"
@@ -414,13 +414,13 @@ def test_guard_check_rejects_direct_io_in_new_domain_diff(tmp_path):
 
     violations = guard.check(repo, base, head)
     assert [(path, line, qualified) for path, line, qualified in violations] == [
-        ("src/specify_cli/domain.py", 6, "file-path.read_text")
+        ("src/sdd_workflow/domain.py", 6, "file-path.read_text")
     ]
 
 
 def test_guard_check_ignores_unchanged_io_and_allowlisted_change(tmp_path):
     repo, base = init_repo(tmp_path)
-    domain = repo / "src" / "specify_cli" / "domain.py"
+    domain = repo / "src" / "sdd_workflow" / "domain.py"
     domain.write_text(
         "from pathlib import Path\n"
         "# Moving the existing call down must not count as new I/O.\n"
@@ -428,7 +428,7 @@ def test_guard_check_ignores_unchanged_io_and_allowlisted_change(tmp_path):
         "    return Path('existing.txt').read_text()\n",
         encoding="utf-8",
     )
-    low_level = repo / "src" / "specify_cli" / "file_helper.py"
+    low_level = repo / "src" / "sdd_workflow" / "file_helper.py"
     low_level.write_text(
         "def primitive():\n"
         "    open('primitive.tmp', 'w').write('x')\n",
@@ -442,7 +442,7 @@ def test_guard_check_ignores_unchanged_io_and_allowlisted_change(tmp_path):
 
 def test_guard_checks_new_file_with_non_ascii_path(tmp_path, monkeypatch):
     repo, base = init_repo(tmp_path)
-    path = "src/specify_cli/caf\u00e9.py"
+    path = "src/sdd_workflow/caf\u00e9.py"
     (repo / path).write_text("open('caf\u00e9')\n", encoding="utf-8")
     run_git(repo, "add", path)
     head = run_git(repo, "write-tree").strip()
@@ -469,7 +469,7 @@ def test_lint_step_uses_correct_base_when_main_has_drifted(tmp_path, event):
     pr_tree = run_git(repo, "write-tree").strip()
     pr_head = run_git(repo, "commit-tree", pr_tree, "-p", ancestor, "-m", "Unrelated PR").strip()
     run_git(repo, "read-tree", "--reset", "-u", tree)
-    path = repo / "src/specify_cli/domain.py"
+    path = repo / "src/sdd_workflow/domain.py"
     path.write_text("def existing():\n    return 'migrated elsewhere'\n", encoding="utf-8")
     run_git(repo, "add", ".")
     base = run_git(repo, "commit-tree", run_git(repo, "write-tree").strip(), "-p", ancestor, "-m", "Migrate main").strip()
@@ -505,4 +505,4 @@ def test_lint_step_uses_correct_base_when_main_has_drifted(tmp_path, event):
         env["FILE_HELPER_DIFF_HEAD"] = introduced
     result = subprocess.run(["bash", "-c", step["run"]], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "src/specify_cli/domain.py:1: open" in result.stdout
+    assert "src/sdd_workflow/domain.py:1: open" in result.stdout

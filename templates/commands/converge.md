@@ -13,7 +13,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Role, Modes & Goal
 
-Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes in one explicit mode (`VERIFY` or `AUDIT`; defaults to `AUDIT` when omitted):
+Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implementer`). Executes in one explicit mode (`VERIFY` or `AUDIT`; defaults to `AUDIT` when omitted):
 
 - **`VERIFY` (independent deliverable & baseline verification)**:
   - Runs standard test entries in the authorized environment or re-verifies valid same-version, same-environment, same-scope results; inspects real deliverables, refactor dual baselines (`BEHAVIOR_BASELINE` & `REFACTOR_TARGET_CHECK`), and experiment/demo evidence.

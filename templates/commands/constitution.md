@@ -16,7 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 Owned exclusively by Role `sdd-architect`. Executes in one explicit mode (`PROPOSE` or `APPLY`; defaults to `PROPOSE` when omitted):
 
 - **`PROPOSE` (strictly read-only — zero writes)**: consumes confirmed requirements and human clarification context from `$ARGUMENTS` (loading `.sdd/contracts/domain-rules.json` on demand when governance/domain impact applies), analyzes governance impact, delivery-phase constraints, rollback/compatibility boundaries, and candidate principle/boundary amendments before spec freeze without writing `.sdd/memory/constitution.md`.
-  - Never access `.sdd/memory/domain.md` outside explicit `__SPECKIT_COMMAND_ALIGN__`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`.
+  - Never access `.sdd/memory/domain.md` outside explicit `__SDD_COMMAND_ALIGN__`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`.
 - **`APPLY` (ratified governance update)**: updates `.sdd/memory/constitution.md` only after verified human `GOVERNANCE_DECISION` for delivery phase changes or major amendments, returning `RATIFIED`, `UNCHANGED`, `NEEDS_DECISION`, or `BLOCKED`.
 
 The constitution contains governance
@@ -25,7 +25,7 @@ map. It also declares the repository delivery phase (`OFFLINE_ITERATION` or
 `ONLINE_MAINTENANCE`) that downstream commands apply. It does not own product contracts,
 component interfaces, interaction sequences, feature-level compatibility rules, failure semantics,
 architectural invariants, or implementation design. Dependent templates, feature artifacts, and
-downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`; never read or modify it.
+downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`; never read or modify it.
 
 - Classify every part of the user input as:
   - governance principles or work constraints;
@@ -48,7 +48,7 @@ downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclu
   system, subsystem, or component responsibilities.
 - Record any extracted non-governance requests in a `Deferred Intents` section of the summary,
   preserving the original intent and noting its artifact layer (such as feature contracts owned
-  by `__SPECKIT_COMMAND_SPECIFY__`), without invoking or routing to another Skill.
+  by `__SDD_COMMAND_SPECIFY__`), without invoking or routing to another Skill.
 - If there are no deferred intents, omit the `Deferred Intents` section.
 
 ## Outline
@@ -85,7 +85,7 @@ Follow this execution flow:
      `## Delivery Phase` section and the version line. Every other amendment is
      **evidence-backed**, including any principle or boundary change made alongside it.
    - Constitution owns policy, scope, evidence acceptance, stable IDs and ratification.
-     `__SPECKIT_COMMAND_RESEARCH__` (or any compliant evidence producer) owns inventory,
+     `__SDD_COMMAND_RESEARCH__` (or any compliant evidence producer) owns inventory,
      classification, source inspection, dependency analysis, coverage accounting, candidate
      boundaries and drift reporting under `tests/research/`. Never invoke or delegate to
      another Skill, identify a caller, start or advance a workflow run, or perform a second
@@ -110,7 +110,7 @@ Follow this execution flow:
      other section, reclassify it as evidence-backed and apply this step in full.
    - Select a repository-level `constitution-sync` scope (e.g. `sys-repository`) under
      `tests/research/`. Accept valid matching snapshots and `evidence/<scope>.json`
-     records regardless of producer (`__SPECKIT_COMMAND_RESEARCH__` or pre-existing compliant
+     records regardless of producer (`__SDD_COMMAND_RESEARCH__` or pre-existing compliant
      evidence). For existing evidence run
      `uv run --no-project --python ">=3.11" python -X utf8 scripts/python/research_evidence.py sys-repository --json`
      substituting the scope slug. Match `record_sha256` to the snapshot and reject

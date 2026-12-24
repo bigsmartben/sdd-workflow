@@ -9,7 +9,7 @@ it. If Core is already installed, follow the [upgrade guide](../upgrade.md)
 before changing its pin.
 
 Use `sdd-workflow` (which routes constitution proposals to `sdd-architect` via
-`speckit.constitution`) to derive established conventions and system boundaries
+`sdd.constitution`) to derive established conventions and system boundaries
 from source code and executable engineering configurations (meeting its
 brownfield source-code inspection coverage gate rather than trusting prose
 docs), then specify one upcoming change rather than reconstructing a full

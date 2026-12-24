@@ -24,7 +24,7 @@ def projects(tmp_path):
 def test_explicit_init_dir_overrides_working_directory(projects, absolute):
     cwd, target = projects
     override = str(target) if absolute else f"../{target.name}/"
-    env = {**clean_env(), "SPECIFY_INIT_DIR": override}
+    env = {**clean_env(), "SDD_INIT_DIR": override}
     result = run(py_cmd(cwd, SCRIPT, "--json", "--paths-only"), cwd, env)
 
     assert result.returncode == 0, result.stderr
@@ -36,8 +36,8 @@ def test_init_dir_composes_with_feature_override(projects):
     feature = target / "specs" / "002-other"
     feature.mkdir()
     env = {
-        **clean_env(), "SPECIFY_INIT_DIR": str(target),
-        "SPECIFY_FEATURE_DIRECTORY": "specs/002-other", "SPECIFY_FEATURE": "custom-feature",
+        **clean_env(), "SDD_INIT_DIR": str(target),
+        "SDD_FEATURE_DIRECTORY": "specs/002-other", "SDD_FEATURE": "custom-feature",
     }
     result = run(py_cmd(cwd, SCRIPT, "--json", "--paths-only"), cwd, env)
 
@@ -49,13 +49,13 @@ def test_init_dir_composes_with_feature_override(projects):
 @pytest.mark.parametrize(("override", "expected"), [
     ("missing", "does not point to an existing directory"),
     ("file", "does not point to an existing directory"),
-    ("ordinary", "is not a Spec Kit project"),
+    ("ordinary", "is not a SDD Workflow project"),
 ])
 def test_invalid_init_dir_errors_without_fallback(projects, override, expected):
     cwd, _ = projects
     (cwd / "file").write_text("not a directory", encoding="utf-8")
     (cwd / "ordinary").mkdir()
-    env = {**clean_env(), "SPECIFY_INIT_DIR": override}
+    env = {**clean_env(), "SDD_INIT_DIR": override}
     result = run(py_cmd(cwd, SCRIPT, "--json", "--paths-only"), cwd, env)
 
     assert result.returncode == 1
@@ -67,7 +67,7 @@ def test_empty_init_dir_preserves_working_directory_discovery(projects):
     cwd, _ = projects
     subdir = cwd / "nested"
     subdir.mkdir()
-    result = run(py_cmd(cwd, SCRIPT, "--json", "--paths-only"), subdir, {**clean_env(), "SPECIFY_INIT_DIR": ""})
+    result = run(py_cmd(cwd, SCRIPT, "--json", "--paths-only"), subdir, {**clean_env(), "SDD_INIT_DIR": ""})
 
     assert result.returncode == 0, result.stderr
     assert Path(json_stdout(result)["FEATURE_DIR"]) == cwd / "specs" / "001-my-feature"

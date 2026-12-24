@@ -1,6 +1,6 @@
 # Module Research: [TARGET_MODULE_OR_TASK]
 <!--
-  Authoring contract for __SPECKIT_COMMAND_RESEARCH__ (remove authoring comments
+  Authoring contract for __SDD_COMMAND_RESEARCH__ (remove authoring comments
   when writing the snapshot):
   - Granularity: L4 Module (MOD-*). Pre-implementation source grounding: verify
     real data structures, exact module interface contracts & side effects,
@@ -9,7 +9,7 @@
   - Constitution positioning: cite applicable Constitution principles, evidence
     clauses, and parent SYS/SUB/CMP IDs by reference — never copy Constitution
     prose.
-  - Facts and constraints only: give __SPECKIT_COMMAND_IMPLEMENT__ verified
+  - Facts and constraints only: give __SDD_COMMAND_IMPLEMENT__ verified
     ground truth without prescribing the final implementation code or patch.
   - Never fabricate file paths, symbol names, coverage metrics, or test outputs.
 -->
@@ -57,7 +57,7 @@
 <!--
   Provide a Mermaid sequenceDiagram tracing real callers, target module
   symbols, callees, IO/persistence calls, and failure/rollback paths so
-  __SPECKIT_COMMAND_IMPLEMENT__ cannot break hidden call chains or ordering.
+  __SDD_COMMAND_IMPLEMENT__ cannot break hidden call chains or ordering.
 -->
 
 ```mermaid
@@ -100,4 +100,4 @@ sequenceDiagram
 
 ### Downstream Evidence Obligations
 
-- `[Cite Constitution evidence/quality clauses or contract criteria (e.g., positive/negative deterministic tests, before/after regression evidence, UAT) that __SPECKIT_COMMAND_IMPLEMENT__ must satisfy after editing code]`
+- `[Cite Constitution evidence/quality clauses or contract criteria (e.g., positive/negative deterministic tests, before/after regression evidence, UAT) that __SDD_COMMAND_IMPLEMENT__ must satisfy after editing code]`

@@ -328,7 +328,7 @@ class GateTestAuthority:
         interaction_id: str | None = None,
     ) -> dict[str, Any]:
         """Sign a real OpenSSH sshsig ``sdd_gate_attestation`` JSON file for *gate*."""
-        from specify_cli.workflows.step.gate import create_gate_attestation
+        from sdd_workflow.workflows.step.gate import create_gate_attestation
 
         gid = gate["gate_id"]
         out_rel = rel_path or f".sdd/attestations/gate-{gid}.json"

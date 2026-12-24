@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from specify_cli.core.install import core_install
-from specify_cli.core.roles import load_role_registry
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
-from specify_cli.workflows.handoff import build_outcome
-from specify_cli.workflows.step.gate import GateResponse
-from specify_cli.workflows.step.validate import ALLOWED_CHECKS
+from sdd_workflow.core.install import core_install
+from sdd_workflow.core.roles import load_role_registry
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
+from sdd_workflow.workflows.handoff import build_outcome
+from sdd_workflow.workflows.step.gate import GateResponse
+from sdd_workflow.workflows.step.validate import ALLOWED_CHECKS
 from tests.workflows._exit_fixtures import (
     stage_accept_exit,
     stage_deliver_exit,
@@ -160,7 +160,7 @@ def _write_task_evidence(
         "recorded_at": "2026-12-23T00:00:00Z",
         "execution_status": "PASSED",
         "actual_result": actual_result,
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
     }
     if test_asset is not None:
         doc["test_asset"] = test_asset
@@ -847,7 +847,7 @@ def test_unified_sdd_workflow_structural_invariants() -> None:
     assert set(raw["inputs"]) == {"goal"}
     assert "spec" not in raw["inputs"]
     assert "DIRECT_FIX" not in text
-    assert "speckit.triage" not in text
+    assert "sdd.triage" not in text
     assert "sdd-tasks" not in text
     assert "approve-and-authorize" not in text
 
@@ -884,14 +884,14 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
     assert req_gate["gate"]["strict_choice"] is True and req_gate["gate"]["require_provenance"] is True
 
     req = driver.answer("confirm-requirements")["request"]
-    assert req["role"] == "sdd-analyst" and req["operation"] == "speckit.specify" and req["mode"] == "AUTHOR"
+    assert req["role"] == "sdd-analyst" and req["operation"] == "sdd.specify" and req["mode"] == "AUTHOR"
 
     qa_design = driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001/v1/prototype.html"})["request"]
-    assert qa_design["role"] == "sdd-qa" and qa_design["operation"] == "speckit.checklist" and qa_design["mode"] == "DESIGN"
+    assert qa_design["role"] == "sdd-qa" and qa_design["operation"] == "sdd.checklist" and qa_design["mode"] == "DESIGN"
     qa_review = driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})["request"]
-    assert qa_review["role"] == "sdd-qa" and qa_review["operation"] == "speckit.analyze" and qa_review["mode"] == "SPEC_REVIEW"
+    assert qa_review["role"] == "sdd-qa" and qa_review["operation"] == "sdd.analyze" and qa_review["mode"] == "SPEC_REVIEW"
     qa_record = driver.reply("qa-spec-review", result={"outcome": "PASS"})["request"]
-    assert qa_record["role"] == "sdd-qa" and qa_record["operation"] == "speckit.checklist" and qa_record["mode"] == "RECORD_REVIEW"
+    assert qa_record["role"] == "sdd-qa" and qa_record["operation"] == "sdd.checklist" and qa_record["mode"] == "RECORD_REVIEW"
 
     gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-prototype"
@@ -904,7 +904,7 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
     roles = driver.dispatched_roles()
     assert "sdd-analyst" in roles and "sdd-qa" in roles
     assert "sdd-planner" not in roles
-    assert "sdd-implement" not in roles
+    assert "sdd-implementer" not in roles
 
 
 def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolation(project: Path) -> None:
@@ -937,7 +937,7 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
 
     driver = UnifiedDriver(project, "Run isolated speech API demo")
     req = driver.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})["request"]
-    assert req["role"] == "sdd-analyst" and req["operation"] == "speckit.research" and req["mode"] == "INVESTIGATE"
+    assert req["role"] == "sdd-analyst" and req["operation"] == "sdd.research" and req["mode"] == "INVESTIGATE"
 
     driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
     driver.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
@@ -963,17 +963,17 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
             "authorization_path": exp_dec,
         },
     )["request"]
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks" and plan_req["mode"] == "PLAN"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks" and plan_req["mode"] == "PLAN"
 
     qa_tr = driver.reply(
         "tasks",
         result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "EXPERIMENT", "explore_dir": exp_dir},
     )["request"]
-    assert qa_tr["role"] == "sdd-qa" and qa_tr["operation"] == "speckit.analyze" and qa_tr["mode"] == "TASK_REVIEW"
+    assert qa_tr["role"] == "sdd-qa" and qa_tr["operation"] == "sdd.analyze" and qa_tr["mode"] == "TASK_REVIEW"
 
-    # Engine deterministically executes assign-tasks and dispatches sdd-implement with DEMO guide only
+    # Engine deterministically executes assign-tasks and dispatches sdd-implementer with DEMO guide only
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement" and impl_req["operation"] == "speckit.implement"
+    assert impl_req["role"] == "sdd-implementer" and impl_req["operation"] == "sdd.implement"
     assert ".sdd/commands/implement/guides/demo.md" in impl_req["args"]
 
     _write_tasks_file(
@@ -991,20 +991,20 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
             "evidence_records": [ev_rel],
         },
     )["request"]
-    assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "speckit.converge" and verify_req["mode"] == "VERIFY"
+    assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
 
     conv_req = driver.reply("verify-experiment", result={"outcome": "DELIVERABLE_READY"})["request"]
-    assert conv_req["role"] == "sdd-qa" and conv_req["operation"] == "speckit.converge" and conv_req["mode"] == "AUDIT"
+    assert conv_req["role"] == "sdd-qa" and conv_req["operation"] == "sdd.converge" and conv_req["mode"] == "AUDIT"
 
     eval_req = driver.reply("converge-experiment", result={"outcome": "CONVERGED"})["request"]
-    assert eval_req["role"] == "sdd-analyst" and eval_req["operation"] == "speckit.research" and eval_req["mode"] == "EVALUATE"
+    assert eval_req["role"] == "sdd-analyst" and eval_req["operation"] == "sdd.research" and eval_req["mode"] == "EVALUATE"
 
     arch_req = driver.reply(
         "evaluate-experiment",
         result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", ev_rel]},
         evidence=[ev_rel],
     )["request"]
-    assert arch_req["role"] == "sdd-analyst" and arch_req["operation"] == "speckit.research" and arch_req["mode"] == "ARCHIVE"
+    assert arch_req["role"] == "sdd-analyst" and arch_req["operation"] == "sdd.research" and arch_req["mode"] == "ARCHIVE"
 
     # Engine deterministically runs evaluate-cycle -> FEASIBLE -> done
     done = driver.reply("archive-experiment", result={"outcome": "FEASIBLE"})
@@ -1026,14 +1026,14 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     inv_req = driver.reply("record-authorization", result=fx["auth"])["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "speckit.converge" and inv_req["mode"] == "AUDIT"
+    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge" and inv_req["mode"] == "AUDIT"
 
     plan_req = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement"
+    assert impl_req["role"] == "sdd-implementer"
 
     _write_tasks_file(
         project,
@@ -1061,9 +1061,9 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     assert driver.reply("converge", result=fx["converge"])["request"]["step_id"].startswith("handoff-acceptance")
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
-    # Only CLASSIFY ran for speckit.specify; never AUTHOR
+    # Only CLASSIFY ran for sdd.specify; never AUTHOR
     assert not any(
-        req.get("operation") == "speckit.specify" and req.get("mode") == "AUTHOR"
+        req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR"
         for req in driver.dispatched_requests()
     )
 
@@ -1088,7 +1088,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
     )
     driver = UnifiedDriver(project, "Refactor src/app.py responsibility")
     ref_req = driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})["request"]
-    assert ref_req["role"] == "sdd-analyst" and ref_req["operation"] == "speckit.refactor"
+    assert ref_req["role"] == "sdd-analyst" and ref_req["operation"] == "sdd.refactor"
 
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
     driver.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
@@ -1097,9 +1097,9 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-refactor-plan"
     driver.answer("approve")
     inv_req = driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "authorization_path": ref_dec})["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "speckit.converge"
+    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge"
     plan_req = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "REFACTOR"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
@@ -1146,7 +1146,7 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
     )
     driver = UnifiedDriver(project, "Fix crash F-001")
     bug_req = driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})["request"]
-    assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "speckit.bug"
+    assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "sdd.bug"
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001", "F-002"]})
     gate = driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate"
@@ -1155,11 +1155,11 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
         "record-fix-authorization",
         result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec},
     )["request"]
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement"
+    assert impl_req["role"] == "sdd-implementer"
     assert '"assigned_tasks": ["T001"]' in impl_req["args"]
     assert '"excluded_tasks": ["T002"]' in impl_req["args"]
     assert '[".sdd/commands/implement/guides/bugfix.md"]' in impl_req["args"]
@@ -1195,7 +1195,7 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
     driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
     # Converge emits REMEDIATION_SPEC_READY -> deterministic evaluate-cycle loops back to Planner REMEDIATE with ZERO gates!
     remed = driver.reply("converge", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "gap-1"})["request"]
-    assert remed["role"] == "sdd-planner" and remed["operation"] == "speckit.tasks" and remed["mode"] == "REMEDIATE"
+    assert remed["role"] == "sdd-planner" and remed["operation"] == "sdd.tasks" and remed["mode"] == "REMEDIATE"
     assert not (project / ".sdd" / "feature.json").exists()
 
     # Separate run: NEEDS_DECISION inside implement exits engineering loop cleanly to outside upstream-reentry-gate
@@ -1236,11 +1236,11 @@ def test_unified_sdd_audit_standalone_and_no_assignable_tasks_blocked(project: P
     # Standalone read-only AUDIT finishes directly without authorization or Tasks/Implement
     audit = UnifiedDriver(project, "Audit current build read-only")
     audit_req = audit.reply("classify-goal", result={"outcome": "AUDIT", "context_kind": "feature"})["request"]
-    assert audit_req["role"] == "sdd-qa" and audit_req["operation"] == "speckit.converge" and audit_req["mode"] == "AUDIT"
+    assert audit_req["role"] == "sdd-qa" and audit_req["operation"] == "sdd.converge" and audit_req["mode"] == "AUDIT"
     done = audit.reply("audit-readonly", result={"outcome": "CONVERGED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in audit.dispatched_roles()
-    assert "sdd-implement" not in audit.dispatched_roles()
+    assert "sdd-implementer" not in audit.dispatched_roles()
 
     # All tasks outside authorized scope -> deterministic assign-tasks returns NO_ASSIGNABLE_TASKS -> clean finish without implement
     tasks_rel = _write_tasks_file(
@@ -1269,7 +1269,7 @@ def test_unified_sdd_audit_standalone_and_no_assignable_tasks_blocked(project: P
     empty.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     done_empty = empty.reply("qa-task-review", result={"outcome": "PASS"})
     assert done_empty["type"] == "done" and done_empty["status"] == "completed"
-    assert "sdd-implement" not in empty.dispatched_roles()
+    assert "sdd-implementer" not in empty.dispatched_roles()
     sr = json.loads(empty.state_path.read_text(encoding="utf-8"))["step_results"]
     assign_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "assign-tasks")
     eval_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "evaluate-cycle")
@@ -1318,7 +1318,7 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     driver.reply("verify-deliverable", result=fx["deliverable"])
     # Round 1 converge requests remediation -> loops back automatically to tasks-remediate
     remed_req = driver.reply("converge", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "r1-gap"})["request"]
-    assert remed_req["role"] == "sdd-planner" and remed_req["operation"] == "speckit.tasks" and remed_req["mode"] == "REMEDIATE"
+    assert remed_req["role"] == "sdd-planner" and remed_req["operation"] == "sdd.tasks" and remed_req["mode"] == "REMEDIATE"
 
     # Planner adds T002 remediation task
     _write_tasks_file(
@@ -1417,12 +1417,12 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     driver.reply("present-uat-scenarios", result={"outcome": "SCENARIOS_READY"})
     driver.answer("report-deviations")
     bug_req = driver.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})["request"]
-    assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "speckit.bug"
+    assert bug_req["role"] == "sdd-analyst" and bug_req["operation"] == "sdd.bug"
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
     driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
     driver.answer("approve-all")
     plan_req = driver.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})["request"]
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(
@@ -1830,9 +1830,9 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
     bad.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED", "research_conclusions": {"T001": "INFEASIBLE"}})
     bad.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": only_dep, "work_kind": "DELIVER"})
     partial_or_done = bad.reply("qa-task-review", result={"outcome": "PASS"})
-    # T001 is already completed, T002 is blocked by T001:INFEASIBLE -> PARTIAL without dispatching sdd-implement
+    # T001 is already completed, T002 is blocked by T001:INFEASIBLE -> PARTIAL without dispatching sdd-implementer
     assert partial_or_done["type"] == "done" and partial_or_done["status"] == "completed"
-    assert "sdd-implement" not in bad.dispatched_roles()
+    assert "sdd-implementer" not in bad.dispatched_roles()
 
     # With independent T003 present -> deterministic assign-tasks excludes T002 and assigns ONLY T003 with bugfix guide
     ok = UnifiedDriver(project, "Deliver independent authorized task alongside infeasible research")
@@ -1843,7 +1843,7 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
     ok.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED", "research_conclusions": {"T001": "INFEASIBLE"}})
     ok.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = ok.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement"
+    assert impl_req["role"] == "sdd-implementer"
     assert '"assigned_tasks": ["T003"]' in impl_req["args"]
     assert '"excluded_tasks": ["T002"]' in impl_req["args"]
     assert '[".sdd/commands/implement/guides/bugfix.md"]' in impl_req["args"]

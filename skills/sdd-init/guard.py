@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from specify_cli.file_helper import FileHelper, FileHelperError
+from sdd_workflow.file_helper import FileHelper, FileHelperError
 
 LOCAL = Path(".sdd/connection")
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
@@ -22,7 +22,7 @@ def session_key(host, root, session):
 def inspect(root, run):
     """Use the same pinned interpreter as this connection, with no shell."""
     result = subprocess.run(
-        [sys.executable, "-I", "-X", "utf8", "-c", "from specify_cli import main; main()",
+        [sys.executable, "-I", "-X", "utf8", "-c", "from sdd_workflow import main; main()",
          "workflow", "next", run, "--json"],
         cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=8, check=True,
     )

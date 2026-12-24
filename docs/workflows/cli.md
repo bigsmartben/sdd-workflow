@@ -21,7 +21,7 @@ mapping in `.sdd/skills/sdd-workflow/SKILL.md` (rendered from
 `contracts/roles.json`) and invoke that exact native Role with `operation`,
 `mode`, and `args` (legacy `skill` dispatch is retired). For a `prompt` request,
 follow the resolved Main Agent `prompt`. Return the exact `request_id`. For
-built-in `speckit.*` command requests, supply the actual `--role <invoked_role>`,
+built-in `sdd.*` command requests, supply the actual `--role <invoked_role>`,
 `--mode <invoked_mode>`, and Harness-originated `--role-evidence <ref>` along
 with optional `--output-file`, `--result <json>` / `--result-file <file>`, and
 repeatable `--evidence <path>`. Output and result files must be regular UTF-8

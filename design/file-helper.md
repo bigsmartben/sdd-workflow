@@ -1,8 +1,8 @@
 # Scoped FileHelper and project policy
 
-`specify_cli.file_helper.FileHelper` owns filesystem operations under an
+`sdd_workflow.file_helper.FileHelper` owns filesystem operations under an
 explicitly established root. The project resolver validates the `.sdd`
-marker and any legacy policy file at the selected cwd or `SPECIFY_INIT_DIR`
+marker and any legacy policy file at the selected cwd or `SDD_INIT_DIR`
 boundary. It does not add ancestor discovery. Projectless invocations need
 no marker. Loading policy alone does not enforce it on unmigrated operations.
 
@@ -16,11 +16,11 @@ the compatibility policy.
 
 ## Policy handoff for dependent migrations
 
-`specify_cli._file_policy.read_project_options(root)` is the strict bootstrap
+`sdd_workflow._file_policy.read_project_options(root)` is the strict bootstrap
 reader. `project_files(root)` reads policy afresh and returns an immutable
 `FileHelper(root, allow_symlinks=...)`. Pass that returned operation owner
 explicitly to domain consumers; do not reconstruct a default helper and lose
-the policy. `specify_cli._project.resolve_specify_project_files()` performs the
+the policy. `sdd_workflow._project.resolve_sdd_project_files()` performs the
 normal existing-project resolution and returns the same handoff for new CLI
 adapters. Commands using another established root call `project_files` on
 their actually selected root. Retain a helper only for the current operation;
@@ -32,7 +32,7 @@ The shared CLI resolver uses a deny-mode probe for `.sdd`. Policy failures
 on JSON surfaces return an error on stderr and no success result on stdout.
 
 ```python
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 with FileHelper(project_root) as files:  # deny symlinks by default
     files.mkdir("generated", exist_ok=True)
@@ -175,7 +175,7 @@ descriptor-relative or change their documented concurrency limitations.
   rather than falling back to an overwriting rename. Path validation remains
   pathname-based; atomicity does not extend to parent directory changes.
   Callers own overwrite and rollback policy.
-- `temporary_directory(parent, prefix="speckit-")` is an in-root staging
+- `temporary_directory(parent, prefix="sdd-")` is an in-root staging
   context manager beneath an existing directory. `prefix` is a name fragment,
   not a path. If both the body and cleanup fail, the body exception propagates
   with cleanup details attached as a note. The yielded path uses the same
@@ -425,7 +425,7 @@ portable checks do not substitute for native Windows execution.
 ### Migration guard
 
 The lint job runs `.github/scripts/check_file_helper_migration.py` against
-changed Python files in `src/specify_cli`. It reports new or edited direct
+changed Python files in `src/sdd_workflow`. It reports new or edited direct
 filesystem call sites and unchanged call sites newly identifiable as direct
 I/O. Pull requests are checked against the first parent of the checked-out
 merge commit, so changes already on the base branch are not attributed to the

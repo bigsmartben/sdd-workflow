@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/sdd-init/verify.py"
@@ -42,7 +42,7 @@ def fixture(files, case):
     role_by_step = {
         "specify": "sdd-analyst",
         "tasks": "sdd-planner",
-        "implement": "sdd-implement",
+        "implement": "sdd-implementer",
         "converge": "sdd-qa",
     }
     for step in step_names:
@@ -54,7 +54,7 @@ def fixture(files, case):
             "status": "completed",
             "output": {"status": "completed", "exit_code": 0, "evidence": [path],
                        "request": {"request_id": step + "-id", "step_id": step,
-                                   "run_id": "r1", "operation": "speckit." + step,
+                                   "run_id": "r1", "operation": "sdd." + step,
                                    "role": role_by_step[step]}},
         }
     if is_deliver:

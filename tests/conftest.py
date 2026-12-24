@@ -1,4 +1,4 @@
-"""Shared test helpers for the Spec Kit test suite."""
+"""Shared test helpers for the SDD Workflow test suite."""
 
 from functools import lru_cache
 import os
@@ -25,9 +25,9 @@ def _has_working_bash() -> bool:
     filesystem and cannot handle native Windows paths used by the
     test fixtures.
 
-    Set SPECKIT_TEST_BASH=1 to force-enable bash tests regardless.
+    Set SDD_TEST_BASH=1 to force-enable bash tests regardless.
     """
-    if os.environ.get("SPECKIT_TEST_BASH") == "1":
+    if os.environ.get("SDD_TEST_BASH") == "1":
         return True
     if shutil.which("bash") is None:
         return False
@@ -84,15 +84,20 @@ def strip_ansi(text: str) -> str:
     return _ANSI_ESCAPE_RE.sub("", text)
 
 
-@pytest.fixture(autouse=True)
-def _strip_specify_env(monkeypatch):
-    """Drop any inherited SPECIFY_* vars for every test.
+_STRIPPED_SDD_ENV_VARS = (
+    "SDD_INIT_DIR",
+    "SDD_FEATURE",
+    "SDD_FEATURE_DIRECTORY",
+    "SDD_FEATURE_NO_PERSIST",
+    "SDD_WORKFLOW_RUN_ID",
+)
 
-    The Python CLI's project resolver (`_require_specify_project`) now honors
-    SPECIFY_INIT_DIR, and the shell resolvers honor SPECIFY_FEATURE* — so a
-    developer or CI runner with any SPECIFY_* var exported would silently
-    retarget (or hard-error) the many command/script tests that resolve a
-    project. Stripping them here keeps resolution tests deterministic; a test
-    that wants an override sets it explicitly via monkeypatch afterwards."""
-    for key in [k for k in os.environ if k.startswith("SPECIFY_")]:
+
+@pytest.fixture(autouse=True)
+def _strip_sdd_env(monkeypatch):
+    """Drop inherited SDD_* project/run override vars for every test.
+
+    Preserves test-harness flags such as ``SDD_TEST_WHEEL``,
+    ``SDD_TEST_WHEEL_PATH``, and ``SDD_TEST_BASH``."""
+    for key in _STRIPPED_SDD_ENV_VARS:
         monkeypatch.delenv(key, raising=False)

@@ -11,19 +11,19 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.core.install import core_install
-from specify_cli.core.manifest import CoreManifest
-from specify_cli.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import (
+from sdd_workflow.core.install import core_install
+from sdd_workflow.core.manifest import CoreManifest
+from sdd_workflow.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import (
     CHECKPOINT_SCHEMA,
     RunState,
     WorkflowDefinition,
     WorkflowEngine,
     is_resumable_checkpoint,
 )
-from specify_cli.workflows.handoff import HandoffError, build_outcome
+from sdd_workflow.workflows.handoff import HandoffError, build_outcome
 from tests.workflows._exit_fixtures import (
     stage_accept_exit,
     stage_deliver_exit,
@@ -69,7 +69,7 @@ def test_fourteen_commands_uniquely_mapped_across_six_roles_and_zero_sdd_tasks()
 
     assert tuple(registry.roles.keys()) == REQUIRED_ROLES
     assert len(registry.commands) == 14
-    assert registry.commands["speckit.tasks"].role == "sdd-planner"
+    assert registry.commands["sdd.tasks"].role == "sdd-planner"
 
     seen: dict[str, str] = {}
     for role_id, role in registry.roles.items():
@@ -109,30 +109,30 @@ def test_bugfix_only_assignment_loads_only_bugfix_guide(project: Path) -> None:
     ("kwargs", "expect_valid", "expected_code"),
     [
         # Align corpus isolation
-        (dict(actor="speckit.specify", role="sdd-analyst", path=".sdd/memory/domain.md", operation="read"), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
-        (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path=".sdd/memory/domain.md", operation="delete", human_approved=True), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
-        (dict(actor="speckit.align", role="sdd-analyst", mode="ALIGN", path=".sdd/memory/domain.md", operation="write"), True, None),
+        (dict(actor="sdd.specify", role="sdd-analyst", path=".sdd/memory/domain.md", operation="read"), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
+        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="APPLY", path=".sdd/memory/domain.md", operation="delete", human_approved=True), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
+        (dict(actor="sdd.align", role="sdd-analyst", mode="ALIGN", path=".sdd/memory/domain.md", operation="write"), True, None),
         # Architect PROPOSE vs APPLY + human approval gate
-        (dict(actor="speckit.architect", role="sdd-architect", mode="PROPOSE", path="blueprint.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
-        (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=True), True, None),
-        (dict(actor="speckit.constitution", role="sdd-architect", mode="PROPOSE", path=".sdd/memory/constitution.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.constitution", role="sdd-architect", mode="APPLY", path=".sdd/memory/constitution.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
+        (dict(actor="sdd.architect", role="sdd-architect", mode="PROPOSE", path="blueprint.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
+        (dict(actor="sdd.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=True), True, None),
+        (dict(actor="sdd.constitution", role="sdd-architect", mode="PROPOSE", path=".sdd/memory/constitution.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.constitution", role="sdd-architect", mode="APPLY", path=".sdd/memory/constitution.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
         # Planner vs Implementer tasks.json field separation + non-empty assignment
-        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="status"), False, "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="src/app.py", operation="write", has_assignment=False), False, "EMPTY_TASK_ASSIGNMENT"),
+        (dict(actor="sdd.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="status"), False, "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="src/app.py", operation="write", has_assignment=False), False, "EMPTY_TASK_ASSIGNMENT"),
         # Independent QA read-only & isolated evidence bounds
-        (dict(actor="speckit.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/contract.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.converge", role="sdd-qa", mode="AUDIT", path="specs/001/tasks.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.converge", role="sdd-qa", mode="VERIFY", path="src/app.py", operation="write", asset_category="product_implementation"), False, "OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.converge", role="sdd-qa", mode="VERIFY", path="tests/unit/test_x.py", operation="write", asset_category="test_assets", artifact_kind="formal_tests"), False, "OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.checklist", role="sdd-qa", mode="DESIGN", path="specs/001/uat.json", operation="write"), False, "UAT_EXPECTATION_WRITE_VIOLATION"),
+        (dict(actor="sdd.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/contract.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.converge", role="sdd-qa", mode="AUDIT", path="specs/001/tasks.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.converge", role="sdd-qa", mode="VERIFY", path="src/app.py", operation="write", asset_category="product_implementation"), False, "OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.converge", role="sdd-qa", mode="VERIFY", path="tests/unit/test_x.py", operation="write", asset_category="test_assets", artifact_kind="formal_tests"), False, "OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.checklist", role="sdd-qa", mode="DESIGN", path="specs/001/uat.json", operation="write"), False, "UAT_EXPECTATION_WRITE_VIOLATION"),
         # Cleanup PLAN vs unconfirmed APPLY
-        (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="PLAN", path="src/old.py", operation="delete"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path="src/old.py", operation="delete", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
+        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="PLAN", path="src/old.py", operation="delete"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="APPLY", path="src/old.py", operation="delete", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
         # Role mismatch & retired actor
-        (dict(actor="speckit.tasks", role="sdd-implement", mode="PLAN", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "ROLE_MISMATCH"),
+        (dict(actor="sdd.tasks", role="sdd-implementer", mode="PLAN", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "ROLE_MISMATCH"),
         (dict(actor="sdd-tasks", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "UNKNOWN_ACTOR"),
     ],
 )
@@ -207,7 +207,7 @@ def test_handoff_rejects_wrong_role_mode_missing_evidence_and_routing_pollution(
                 req["request_id"],
                 "completed",
                 evidence=[ev_file.name],
-                result={"outcome": "AUDIT", bad_key: "sdd-implement"},
+                result={"outcome": "AUDIT", bad_key: "sdd-implementer"},
                 invoked_role=req["role"],
                 invoked_mode=req["mode"],
                 role_evidence="native:sdd-analyst:1",
@@ -247,7 +247,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
     assert req_gate["gate"]["strict_choice"] is True and req_gate["gate"]["require_provenance"] is True
     spec_req = driver.answer("confirm-requirements")["request"]
-    assert spec_req["role"] == "sdd-analyst" and spec_req["operation"] == "speckit.specify" and spec_req["mode"] == "AUTHOR"
+    assert spec_req["role"] == "sdd-analyst" and spec_req["operation"] == "sdd.specify" and spec_req["mode"] == "AUTHOR"
 
     driver.reply(
         "specify",
@@ -283,7 +283,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     assert auth_gate["type"] == "gate" and auth_gate["gate"]["step_id"] == "authorize-post-freeze-delivery"
     assert auth_gate["gate"]["strict_choice"] is True and auth_gate["gate"]["require_provenance"] is True
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
     # Gate 3/3: Independent Delivery Authorization (separate gate_id & provenance from REVIEW_APPROVAL)
     rec_auth_req = driver.answer("authorize-delivery")["request"]
@@ -374,7 +374,7 @@ def test_e2e_05_readonly_audit_with_deviations_and_unauthorized_fix_stops_outsid
     aborted = fix_req.answer("reject")
     assert aborted["status"] == "aborted"
     assert "sdd-planner" not in fix_req.dispatched_roles()
-    assert "sdd-implement" not in fix_req.dispatched_roles()
+    assert "sdd-implementer" not in fix_req.dispatched_roles()
     assert spec_file.read_bytes() == spec_before
     assert tasks_file.read_bytes() == tasks_before
 
@@ -455,12 +455,12 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
     )
     assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
     arch_req = driver.answer("confirm-requirements")["request"]
-    assert arch_req["role"] == "sdd-architect" and arch_req["operation"] == "speckit.architect" and arch_req["mode"] == "PROPOSE"
+    assert arch_req["role"] == "sdd-architect" and arch_req["operation"] == "sdd.architect" and arch_req["mode"] == "PROPOSE"
     const_req = driver.reply(
         "propose-architecture",
         result={"outcome": "PROPOSAL_READY", "requires_constitution_amendment": True},
     )["request"]
-    assert const_req["role"] == "sdd-architect" and const_req["operation"] == "speckit.constitution" and const_req["mode"] == "PROPOSE"
+    assert const_req["role"] == "sdd-architect" and const_req["operation"] == "sdd.constitution" and const_req["mode"] == "PROPOSE"
     driver.reply("propose-constitution", result={"outcome": "PROPOSAL_READY"})
     spec_req = driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False})
     assert spec_req["request"]["step_id"].endswith("qa-checklist-design")
@@ -478,13 +478,13 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
             "governance_decision_path": gov_dec,
         },
     )["request"]
-    assert apply_const["role"] == "sdd-architect" and apply_const["operation"] == "speckit.constitution" and apply_const["mode"] == "APPLY"
+    assert apply_const["role"] == "sdd-architect" and apply_const["operation"] == "sdd.constitution" and apply_const["mode"] == "APPLY"
     apply_arch = driver.reply("apply-constitution", result={"outcome": "RATIFIED"})["request"]
-    assert apply_arch["role"] == "sdd-architect" and apply_arch["operation"] == "speckit.architect" and apply_arch["mode"] == "APPLY"
+    assert apply_arch["role"] == "sdd-architect" and apply_arch["operation"] == "sdd.architect" and apply_arch["mode"] == "APPLY"
     done = driver.reply("apply-architecture", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
 
 def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(project: Path) -> None:
@@ -496,20 +496,20 @@ def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(proje
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
     verify_req = driver.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})["request"]
-    assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "speckit.converge" and verify_req["mode"] == "VERIFY"
+    assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
     driver.reply("verify-deliverable", result=fx["deliverable"])
     driver.reply("converge", result=fx["converge"])
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
 
 def test_align_explicit_branch_and_cleanup_plan_drift_invalidates_confirmation(project: Path) -> None:
     # 1. Explicit ALIGN branch
     align_driver = UnifiedDriver(project, "Align repository domain terminology")
     align_req = align_driver.reply("classify-goal", result={"outcome": "ALIGN"})["request"]
-    assert align_req["role"] == "sdd-analyst" and align_req["operation"] == "speckit.align" and align_req["mode"] == "ALIGN"
+    assert align_req["role"] == "sdd-analyst" and align_req["operation"] == "sdd.align" and align_req["mode"] == "ALIGN"
     assert align_driver.reply("align", result={"outcome": "ALIGNED"})["type"] == "done"
 
     # 2. Explicit CLEANUP branch with commit drift invalidating prior confirmation
@@ -525,7 +525,7 @@ def test_align_explicit_branch_and_cleanup_plan_drift_invalidates_confirmation(p
 
     cleanup = UnifiedDriver(project, "Clean retired legacy file")
     plan_req = cleanup.reply("classify-goal", result={"outcome": "CLEANUP"}, evidence=["retired.txt"])["request"]
-    assert plan_req["role"] == "sdd-cleanup" and plan_req["operation"] == "speckit.cleanup" and plan_req["mode"] == "PLAN"
+    assert plan_req["role"] == "sdd-cleanup" and plan_req["operation"] == "sdd.cleanup" and plan_req["mode"] == "PLAN"
     gate = cleanup.reply(
         "cleanup-plan",
         result={"outcome": "PLAN_READY", "base_commit": head1, "planned_paths": ["retired.txt"]},
@@ -556,7 +556,7 @@ def test_align_explicit_branch_and_cleanup_plan_drift_invalidates_confirmation(p
         evidence=["retired.txt"],
     )
     apply_req = cleanup.answer("confirm-plan")["request"]
-    assert apply_req["role"] == "sdd-cleanup" and apply_req["operation"] == "speckit.cleanup" and apply_req["mode"] == "APPLY"
+    assert apply_req["role"] == "sdd-cleanup" and apply_req["operation"] == "sdd.cleanup" and apply_req["mode"] == "APPLY"
     done = cleanup.reply("cleanup-apply", result={"outcome": "CLEAN"}, evidence=["retired.txt"])
     assert done["type"] == "done" and done["status"] == "completed"
 
@@ -692,15 +692,15 @@ workflow:
   max_steps: 2
 steps:
   - id: s1
-    command: speckit.specify
+    command: sdd.specify
     mode: CLASSIFY
     outcomes: [SPECIFY, BLOCKED]
   - id: s2
-    command: speckit.converge
+    command: sdd.converge
     mode: AUDIT
     outcomes: [CONVERGED, BLOCKED]
   - id: s3
-    command: speckit.analyze
+    command: sdd.analyze
     mode: SPEC_REVIEW
     outcomes: [PASS, BLOCKED]
 """
@@ -745,7 +745,7 @@ steps:
     assert st2.budget.get("remaining_state") is not None
 
     # Reloaded checkpoint and CLI payload must preserve exhausted and remaining_state.
-    from specify_cli.workflows._commands import _workflow_run_payload
+    from sdd_workflow.workflows._commands import _workflow_run_payload
 
     reloaded_exhausted = RunState.load(st.run_id, project)
     assert reloaded_exhausted.budget.get("exhausted") is True
@@ -876,7 +876,7 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     }).encode("utf-8")
     old_state.write_bytes(old_payload)
 
-    from specify_cli.core.install import CoreInstallError
+    from sdd_workflow.core.install import CoreInstallError
 
     with pytest.raises(CoreInstallError, match="UNFINISHED_LEGACY_RUN"):
         core_install(proj, source="new-v2-pin")
@@ -925,7 +925,7 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
 
 def test_cross_artifact_sync_roles_ownership_workflow_templates_and_agents() -> None:
     import yaml
-    from specify_cli.core.install import plan_core_files
+    from sdd_workflow.core.install import plan_core_files
 
     roles_raw = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
     ownership = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
@@ -942,7 +942,7 @@ def test_cross_artifact_sync_roles_ownership_workflow_templates_and_agents() -> 
             assert o_spec.get("requires_human_decision") == m_spec.get("requires_human_decision")
             assert o_spec.get("requires_non_empty_assignment") == m_spec.get("requires_non_empty_assignment")
 
-    # 2. workflow.yml speckit.* outcomes are subsets of roles.json
+    # 2. workflow.yml sdd.* outcomes are subsets of roles.json
     wf = yaml.safe_load((REPO_ROOT / "workflows" / "sdd" / "workflow.yml").read_text(encoding="utf-8"))
 
     def walk(steps):
@@ -957,7 +957,7 @@ def test_cross_artifact_sync_roles_ownership_workflow_templates_and_agents() -> 
 
     for step in walk(wf["steps"]):
         cmd = step.get("command")
-        if isinstance(cmd, str) and cmd.startswith("speckit."):
+        if isinstance(cmd, str) and cmd.startswith("sdd."):
             mode = step.get("mode") or roles_raw["commands"][cmd]["default_mode"]
             allowed = set(roles_raw["commands"][cmd]["modes"][mode]["outcomes"])
             declared = set(step.get("outcomes") or [])
@@ -976,7 +976,7 @@ def test_cross_artifact_sync_roles_ownership_workflow_templates_and_agents() -> 
     agents = next(item for item in plan if item.rel.endswith("agents-template.md"))
     agents_text = agents.content.decode("utf-8")
     assert "{{ROLE_COMMAND_INDEX}}" not in agents_text
-    assert "__SPECKIT_COMMAND_" not in agents_text
+    assert "__SDD_COMMAND_" not in agents_text
 
 
 def test_b1_self_reported_scope_without_dec_cannot_enter_engineering(project: Path) -> None:
@@ -990,7 +990,7 @@ def test_b1_self_reported_scope_without_dec_cannot_enter_engineering(project: Pa
         result={"outcome": "AUTHORIZED", "scope": {"object_id": "unapproved", "included": ["ALL"], "excluded": []}},
     )
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
     # Fails closed at confirm-authorized instead of entering engineering-loop without DEC
     assert nxt["status"] == "failed"
 
@@ -999,15 +999,15 @@ def test_b4_fail_closed_ownership_and_isolation_matrix() -> None:
     """B4 + Role isolation: missing flags default closed; isolated evidence/index/research/cleanup enforced."""
     matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
     cases = [
-        (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write"), "MISSING_HUMAN_APPROVAL"),
-        (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path="old.txt", operation="delete"), "MISSING_HUMAN_APPROVAL"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="src/app.py", operation="write"), "EMPTY_TASK_ASSIGNMENT"),
-        (dict(actor="speckit.constitution", role="sdd-architect", path=".sdd/memory/constitution.md", operation="write"), "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="evidence/qa/EVD-1.json", operation="write", has_assignment=True), "EVIDENCE_ISOLATION_VIOLATION"),
-        (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="AGENTS.md", operation="write", field="agents_managed_index", human_approved=True), "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="research_evidence_verified"), "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="research_evidence_planning", has_assignment=True), "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path="src/other.py", operation="delete", human_approved=True, approved_paths=["src/retired.py"]), "OUT_OF_APPROVED_CLEANUP_PLAN"),
+        (dict(actor="sdd.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write"), "MISSING_HUMAN_APPROVAL"),
+        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="APPLY", path="old.txt", operation="delete"), "MISSING_HUMAN_APPROVAL"),
+        (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="src/app.py", operation="write"), "EMPTY_TASK_ASSIGNMENT"),
+        (dict(actor="sdd.constitution", role="sdd-architect", path=".sdd/memory/constitution.md", operation="write"), "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="evidence/qa/EVD-1.json", operation="write", has_assignment=True), "EVIDENCE_ISOLATION_VIOLATION"),
+        (dict(actor="sdd.architect", role="sdd-architect", mode="APPLY", path="AGENTS.md", operation="write", field="agents_managed_index", human_approved=True), "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="research_evidence_verified"), "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="research_evidence_planning", has_assignment=True), "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="APPLY", path="src/other.py", operation="delete", human_approved=True, approved_paths=["src/retired.py"]), "OUT_OF_APPROVED_CLEANUP_PLAN"),
     ]
     for kwargs, expected_code in cases:
         res = contract_check.check_ownership(matrix, **kwargs)
@@ -1249,7 +1249,7 @@ def test_e2e_02_spec_only_no_engineering_authorization_or_tasks(project: Path) -
     done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
 
 def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: Path) -> None:
@@ -1289,7 +1289,7 @@ def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: P
     bug.answer("approve-partial")
     plan_req = bug.reply("record-fix-authorization", result={"outcome": "FIX_AUTHORIZED", "authorization_path": bug_dec})["request"]
     # BUG skips redundant pre-task inventory-gaps and goes straight to Planner
-    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "speckit.tasks"
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
     bug.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
     impl_req = bug.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["assignment"] == ["T001"]
@@ -1305,11 +1305,11 @@ def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: P
     ro_res.reply("classify-goal", result={"outcome": "RESEARCH"})
     qa_ro = ro_res.reply("research", result={"outcome": "FEASIBLE"})["request"]
     assert qa_ro["step_id"].endswith("qa-readonly-research-review")
-    assert qa_ro["role"] == "sdd-qa" and qa_ro["operation"] == "speckit.analyze"
+    assert qa_ro["role"] == "sdd-qa" and qa_ro["operation"] == "sdd.analyze"
     done = ro_res.reply("qa-readonly-research-review", result={"outcome": "PASS"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in ro_res.dispatched_roles()
-    assert "sdd-implement" not in ro_res.dispatched_roles()
+    assert "sdd-implementer" not in ro_res.dispatched_roles()
 
 
 def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project: Path) -> None:
@@ -1433,4 +1433,4 @@ def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project:
     assert gate["type"] == "gate"
     assert gate["gate"]["step_id"] == "upstream-reentry-gate"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()

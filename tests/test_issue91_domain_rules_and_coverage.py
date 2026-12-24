@@ -33,8 +33,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import contract_check as cc  # noqa: E402
 import data_contracts as dc  # noqa: E402
-from specify_cli.core.data_contracts import read_artifact, update_artifact  # noqa: E402
-from specify_cli.core.install import core_install  # noqa: E402
+from sdd_workflow.core.data_contracts import read_artifact, update_artifact  # noqa: E402
+from sdd_workflow.core.install import core_install  # noqa: E402
 
 ALL_12_DOMAINS = [
     "DOM-WEB-UI",
@@ -238,7 +238,7 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
             tmp_path,
             artifact_kind="domain-rules",
             rel_path=".sdd/contracts/domain-rules.json",
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"rules_version": "9.9.9"},
@@ -249,7 +249,7 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
 
     matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
     own_res = cc.check_ownership(
-        matrix, actor="speckit.specify", path=".sdd/contracts/domain-rules.json", operation="write"
+        matrix, actor="sdd.specify", path=".sdd/contracts/domain-rules.json", operation="write"
     )
     assert own_res["valid"] is False
     assert "OWNERSHIP_VIOLATION" in {v["code"] for v in own_res["violations"]}
@@ -309,7 +309,7 @@ def test_align_domain_corpus_never_read_by_regular_domain_flows(tmp_path: Path) 
 
     # Ownership check still blocks non-Align actors from reading .sdd/memory/domain.md
     matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
-    for actor in ("speckit.specify", "speckit.clarify", "speckit.checklist", "speckit.analyze"):
+    for actor in ("sdd.specify", "sdd.clarify", "sdd.checklist", "sdd.analyze"):
         chk = cc.check_ownership(matrix, actor=actor, path=".sdd/memory/domain.md", operation="read")
         assert chk["valid"] is False
         assert "ALIGN_CORPUS_ISOLATION_VIOLATION" in {v["code"] for v in chk["violations"]}

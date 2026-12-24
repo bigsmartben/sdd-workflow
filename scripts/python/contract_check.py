@@ -810,7 +810,7 @@ def validate_contract(
                             f"Duplicate scope_id: {sid!r}.",
                             target_id=sid,
                             missing="unique scope_id",
-                            repair_owner="sdd-analyst (speckit.specify)",
+                            repair_owner="sdd-analyst (sdd.specify)",
                         )
                     )
                 else:
@@ -828,7 +828,7 @@ def validate_contract(
                             f"Duplicate cross-domain condition_id: {xcid!r}.",
                             target_id=xcid,
                             missing="unique condition_id",
-                            repair_owner="sdd-analyst (speckit.specify)",
+                            repair_owner="sdd-analyst (sdd.specify)",
                         )
                     )
                 else:
@@ -846,7 +846,7 @@ def validate_contract(
                             f"Duplicate open decision_id: {odid!r}.",
                             target_id=odid,
                             missing="unique decision_id",
-                            repair_owner="sdd-analyst (speckit.clarify)",
+                            repair_owner="sdd-analyst (sdd.clarify)",
                         )
                     )
                 else:
@@ -864,7 +864,7 @@ def validate_contract(
                             f"Duplicate clarification_id: {cid!r}.",
                             target_id=cid,
                             missing="unique clarification_id",
-                            repair_owner="sdd-analyst (speckit.clarify)",
+                            repair_owner="sdd-analyst (sdd.clarify)",
                         )
                     )
                 else:
@@ -906,7 +906,7 @@ def validate_contract(
                         f"summary.version_basis {vb!r} does not align with contract revision {revision!r} (or supersedes {sup!r}).",
                         target_id=str(revision),
                         missing=f"version_basis matching one of {sorted(valid_vbs)}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -920,7 +920,7 @@ def validate_contract(
                         f"Unresolved open item remains in contract summary: {open_item.strip()!r}.",
                         target_id=f"open_items[{idx}]",
                         missing=open_item.strip(),
-                        repair_owner="sdd-analyst (speckit.clarify)",
+                        repair_owner="sdd-analyst (sdd.clarify)",
                     )
                 )
 
@@ -940,7 +940,7 @@ def validate_contract(
                     f"Unresolved cross-domain conflict {odid!r}: {od.get('question')!r}.",
                     target_id=odid,
                     missing=str(od.get("question") or "conflict resolution"),
-                    repair_owner="sdd-analyst (speckit.clarify)",
+                    repair_owner="sdd-analyst (sdd.clarify)",
                 )
             )
         elif od_status == "OPEN" and od_sev in {"CRITICAL", "HIGH"}:
@@ -951,7 +951,7 @@ def validate_contract(
                     f"Unresolved {od_sev} decision {odid!r}: {od.get('question')!r}.",
                     target_id=odid,
                     missing=str(od.get("question") or "human decision"),
-                    repair_owner="sdd-analyst (speckit.clarify)",
+                    repair_owner="sdd-analyst (sdd.clarify)",
                 )
             )
         elif od_status == "DEFERRED":
@@ -970,7 +970,7 @@ def validate_contract(
                         f"Deferred decision {odid!r} must declare defer_reason, impact, and revisit_condition.",
                         target_id=odid,
                         missing="defer_reason, impact, and revisit_condition",
-                        repair_owner="sdd-analyst (speckit.clarify)",
+                        repair_owner="sdd-analyst (sdd.clarify)",
                     )
                 )
         elif od_status == "RESOLVED":
@@ -982,7 +982,7 @@ def validate_contract(
                         f"Resolved decision {odid!r} must record a concrete non-empty resolution.",
                         target_id=odid,
                         missing="resolution",
-                        repair_owner="sdd-analyst (speckit.clarify)",
+                        repair_owner="sdd-analyst (sdd.clarify)",
                     )
                 )
 
@@ -997,7 +997,7 @@ def validate_contract(
                 "requirement_types declares 'PROTOTYPE' but prototype.applicability is NOT_APPLICABLE.",
                 target_id="PROTOTYPE",
                 missing="prototype.applicability='REQUIRED' with valid prototype.html and anchors",
-                repair_owner="sdd-analyst (speckit.specify)",
+                repair_owner="sdd-analyst (sdd.specify)",
             )
         )
     if "FEATURE" in req_types_set and not uat_applicable:
@@ -1008,7 +1008,7 @@ def validate_contract(
                 "requirement_types declares 'FEATURE' but uat.applicability is NOT_APPLICABLE; Feature contracts require expectation-only uat.json.",
                 target_id="FEATURE",
                 missing="uat.applicability='REQUIRED' with valid expectation-only uat.json",
-                repair_owner="sdd-analyst (speckit.specify)",
+                repair_owner="sdd-analyst (sdd.specify)",
             )
         )
 
@@ -1027,7 +1027,7 @@ def validate_contract(
                     f"Declared requirement_type {rt!r} has no compatible delivery obligation (expected kind in {sorted(allowed_kinds)}).",
                     target_id=rt,
                     missing=f"delivery obligation with kind in {sorted(allowed_kinds)}",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
 
@@ -1070,7 +1070,7 @@ def validate_contract(
                         f"Conditional obligation {oid!r} must declare at least one concrete precondition.",
                         target_id=oid,
                         missing="non-empty preconditions for CONDITIONAL obligation",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         if ob_status == "DEFERRED":
@@ -1087,7 +1087,7 @@ def validate_contract(
                         f"Deferred obligation {oid!r} must declare defer_reason and revisit_condition.",
                         target_id=oid,
                         missing="defer_reason and revisit_condition",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         for tref in ob.get("target_refs") or ():
@@ -1103,7 +1103,7 @@ def validate_contract(
                         f"Obligation {oid!r} references unknown target {tref!r}.",
                         target_id=oid,
                         missing=f"target reference {tref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         for sref in ob.get("scope_refs") or ():
@@ -1117,7 +1117,7 @@ def validate_contract(
                         f"Obligation {oid!r} references EXCLUDED scope item {sref!r}.",
                         target_id=oid,
                         missing=f"removal of excluded scope {sref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
             elif parsed_ids["scope_items"] and SCOPE_ID_RE.fullmatch(sref) and sref not in parsed_ids["scope_items"]:
@@ -1128,7 +1128,7 @@ def validate_contract(
                         f"Obligation {oid!r} references unknown scope item {sref!r}.",
                         target_id=oid,
                         missing=f"scope reference {sref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
             else:
@@ -1145,7 +1145,7 @@ def validate_contract(
                         f"Obligation {oid!r} cannot depend on itself.",
                         target_id=oid,
                         missing="acyclic obligation dependencies",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
             elif dep not in parsed_ids["obligations"]:
@@ -1156,7 +1156,7 @@ def validate_contract(
                         f"Obligation {oid!r} depends on unknown obligation {dep!r}.",
                         target_id=oid,
                         missing=f"dependency obligation {dep!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -1180,7 +1180,7 @@ def validate_contract(
                         f"Cyclic obligation dependency detected: {' -> '.join(cycle_nodes)}.",
                         target_id=nxt,
                         missing="acyclic delivery obligation graph",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
             elif st == 0:
@@ -1211,7 +1211,7 @@ def validate_contract(
                         f"Clarification {cid!r} references unknown target {tref!r}.",
                         target_id=cid,
                         missing=f"target reference {tref!r}",
-                        repair_owner="sdd-analyst (speckit.clarify)",
+                        repair_owner="sdd-analyst (sdd.clarify)",
                     )
                 )
         if clr.get("sync_status") == "PENDING_SPECIFY_SYNC":
@@ -1219,10 +1219,10 @@ def validate_contract(
                 _violation(
                     "PENDING_SPECIFY_SYNC",
                     f"clarifications[{idx}].sync_status",
-                    f"Clarification {cid!r} still requires speckit.specify(AUTHOR) synchronization for affected artifacts.",
+                    f"Clarification {cid!r} still requires sdd.specify(AUTHOR) synchronization for affected artifacts.",
                     target_id=cid,
-                    missing="speckit.specify(AUTHOR) artifact synchronization",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    missing="sdd.specify(AUTHOR) artifact synchronization",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
 
@@ -1262,7 +1262,7 @@ def validate_contract(
                         f"Story {sid!r} declares user_visible=false without a concrete non_visible_reason.",
                         target_id=sid,
                         missing="concrete non_visible_reason",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
             continue
@@ -1274,7 +1274,7 @@ def validate_contract(
                     f"User-visible story {sid!r} has no covering UAT scenario in uat.json.",
                     target_id=sid,
                     missing=f"UAT scenario covering user-visible story {sid}",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
 
@@ -1297,7 +1297,7 @@ def validate_contract(
                     f"Conditional scope item {sid!r} requires a non-empty condition.",
                     target_id=sid,
                     missing="condition for CONDITIONAL scope item",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         if st == "DEFERRED" and not (
@@ -1313,7 +1313,7 @@ def validate_contract(
                     f"Deferred scope item {sid!r} requires defer_reason and revisit_condition.",
                     target_id=sid,
                     missing="defer_reason and revisit_condition",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         if st == "EXCLUDED":
@@ -1326,7 +1326,7 @@ def validate_contract(
                         f"Excluded scope item {sid!r} ({sc_sum!r}) also appears in summary.scope_included.",
                         target_id=sid,
                         missing="consistent exclusion without mixing into scope_included",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         for oref in sc_item.get("obligation_refs") or ():
@@ -1338,7 +1338,7 @@ def validate_contract(
                         f"Scope item {sid!r} references unknown obligation {oref!r}.",
                         target_id=sid,
                         missing=f"obligation {oref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         for tref in sc_item.get("target_refs") or ():
@@ -1350,7 +1350,7 @@ def validate_contract(
                         f"Scope item {sid!r} references unknown target {tref!r}.",
                         target_id=sid,
                         missing=f"target reference {tref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         if st in {"INCLUDED", "CONDITIONAL"}:
@@ -1363,7 +1363,7 @@ def validate_contract(
                         f"Included scope item {sid!r} has no covering delivery obligation or target reference.",
                         target_id=sid,
                         missing="obligation_refs or target_refs covering scope item",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -1381,7 +1381,7 @@ def validate_contract(
                     f"Duplicate domain assessment for {dom_id!r}.",
                     target_id=dom_id,
                     missing="unique domain_id per assessment",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         else:
@@ -1394,7 +1394,7 @@ def validate_contract(
                     f"Domain {dom_id!r} is not in contracts/domain-rules.json and does not use custom prefix 'DOM-CUSTOM-'.",
                     target_id=dom_id,
                     missing="registered domain_id or DOM-CUSTOM-<SLUG>",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         app = da.get("applicability")
@@ -1407,7 +1407,7 @@ def validate_contract(
                     f"Domain {dom_id!r} applicability is still NEEDS_CLARIFICATION.",
                     target_id=dom_id,
                     missing="resolved APPLICABLE or NOT_APPLICABLE domain decision",
-                    repair_owner="sdd-analyst (speckit.clarify)",
+                    repair_owner="sdd-analyst (sdd.clarify)",
                 )
             )
         elif app == "NOT_APPLICABLE" and (
@@ -1420,7 +1420,7 @@ def validate_contract(
                     f"NOT_APPLICABLE domain {dom_id!r} requires a concrete non-placeholder rationale.",
                     target_id=dom_id,
                     missing="concrete exclusion rationale",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         for ridx, rb in enumerate(da.get("rule_bindings") or ()):
@@ -1439,7 +1439,7 @@ def validate_contract(
                             f"Rule {rid!r} exemption requires a concrete non-placeholder not_applicable_reason.",
                             target_id=rid,
                             missing="concrete not_applicable_reason",
-                            repair_owner="sdd-analyst (speckit.specify)",
+                            repair_owner="sdd-analyst (sdd.specify)",
                         )
                     )
             elif rb_app == "APPLICABLE":
@@ -1452,7 +1452,7 @@ def validate_contract(
                             f"Required domain rule {rid!r} has no target_refs binding it to contract/UAT items.",
                             target_id=rid,
                             missing=f"target_refs satisfying {rid}",
-                            repair_owner="sdd-analyst (speckit.specify)",
+                            repair_owner="sdd-analyst (sdd.specify)",
                         )
                     )
                 for tref in trefs:
@@ -1464,7 +1464,7 @@ def validate_contract(
                                 f"Domain rule binding {rid!r} references unknown target {tref!r}.",
                                 target_id=rid,
                                 missing=f"target reference {tref!r}",
-                                repair_owner="sdd-analyst (speckit.specify)",
+                                repair_owner="sdd-analyst (sdd.specify)",
                             )
                         )
 
@@ -1481,7 +1481,7 @@ def validate_contract(
                     f"Cross-domain rule_id {xrule!r} is not defined in contracts/domain-rules.json.",
                     target_id=xcid,
                     missing=f"valid cross-domain rule_id instead of {xrule!r}",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         trefs = xcond.get("target_refs") or []
@@ -1493,7 +1493,7 @@ def validate_contract(
                     f"Cross-domain condition {xcid!r} must bind at least one target reference.",
                     target_id=xcid,
                     missing="target_refs for cross-domain condition",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
         for tref in trefs:
@@ -1505,7 +1505,7 @@ def validate_contract(
                         f"Cross-domain condition {xcid!r} references unknown target {tref!r}.",
                         target_id=xcid,
                         missing=f"target reference {tref!r}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -2024,7 +2024,7 @@ def check_ownership(
         raise ContractIOError(f"Unsupported operation {operation!r}; expected read, write, append, or delete.")
     norm_path = validate_rel_path(path) if path != "project-layout" else path
     capabilities = matrix.get("capabilities", {})
-    if roles_registry is None and actor.startswith("speckit."):
+    if roles_registry is None and actor.startswith("sdd."):
         roles_registry = load_roles_raw()
     role_cmds = (roles_registry or {}).get("commands") if isinstance(roles_registry, dict) else None
     reg_cmd = role_cmds.get(actor) if isinstance(role_cmds, dict) else None
@@ -2035,7 +2035,7 @@ def check_ownership(
 
     cap = dict(capabilities.get(actor) or {})
     if isinstance(reg_cmd, dict):
-        # Authoritative single source of truth from contracts/roles.json for speckit.* commands
+        # Authoritative single source of truth from contracts/roles.json for sdd.* commands
         cap["role"] = reg_cmd.get("role")
         cap["default_mode"] = reg_cmd.get("default_mode")
         cap["modes"] = reg_cmd.get("modes")
@@ -2171,11 +2171,11 @@ def check_ownership(
         # Path ownership takes precedence over a caller-supplied category or kind.
         asset_category = "test_assets"
         artifact_kind = "research_evidence"
-        if operation != "read" and actor != "speckit.research":
-            violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by speckit.research."))
+        if operation != "read" and actor != "sdd.research":
+            violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by sdd.research."))
         elif operation != "read" and effective_mode in {"EVALUATE", "ARCHIVE"}:
-            violations.append(_violation("MODE_WRITE_VIOLATION", norm_path, f"speckit.research in mode {effective_mode!r} writes only inside tests/explore/."))
-    if operation != "read" and actor == "speckit.research" and not research_path and not policy_path.startswith("tests/explore/"):
+            violations.append(_violation("MODE_WRITE_VIOLATION", norm_path, f"sdd.research in mode {effective_mode!r} writes only inside tests/explore/."))
+    if operation != "read" and actor == "sdd.research" and not research_path and not policy_path.startswith("tests/explore/"):
         violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research writes are restricted to tests/research/ or declared tests/explore/."))
 
     if artifact_kind is None:
@@ -2269,10 +2269,10 @@ def check_ownership(
                 )
             )
         allowed_req_writers = {
-            "spec": {"speckit.specify", "speckit.clarify"},
-            "prototype": {"speckit.specify"},
-            "uat_expectation": {"speckit.specify"},
-            "checklists": {"speckit.specify", "speckit.clarify", "speckit.checklist"},
+            "spec": {"sdd.specify", "sdd.clarify"},
+            "prototype": {"sdd.specify"},
+            "uat_expectation": {"sdd.specify"},
+            "checklists": {"sdd.specify", "sdd.clarify", "sdd.checklist"},
         }
         kind_key = artifact_kind if artifact_kind in allowed_req_writers else "spec"
         if actor not in allowed_req_writers[kind_key]:
@@ -2283,15 +2283,15 @@ def check_ownership(
         elif kind_key == "checklists":
             is_author_self_check = field == "author_self_check" or norm_path.endswith("/checklists/requirements.md") or norm_path == "checklists/requirements.md"
             is_qa_review = field == "qa_review_checklist" or (not is_author_self_check and "/checklists/" in f"/{norm_path}")
-            if is_author_self_check and actor == "speckit.checklist":
+            if is_author_self_check and actor == "sdd.checklist":
                 violations.append(
                     _violation(
                         "FIELD_OWNERSHIP_VIOLATION",
                         norm_path,
-                        "QA speckit.checklist maintains independent QA review checklists, not Analyst's built-in checklists/requirements.md.",
+                        "QA sdd.checklist maintains independent QA review checklists, not Analyst's built-in checklists/requirements.md.",
                     )
                 )
-            if is_qa_review and actor in {"speckit.specify", "speckit.clarify"}:
+            if is_qa_review and actor in {"sdd.specify", "sdd.clarify"}:
                 violations.append(
                     _violation(
                         "FIELD_OWNERSHIP_VIOLATION",
@@ -2305,32 +2305,32 @@ def check_ownership(
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Runtime field {field!r} must live in Engine checkpoints, never tasks.json.")
             )
-        elif field in {"checkboxes", "status", "verified_evidence_refs", "research_conclusion"} and actor != "speckit.implement":
+        elif field in {"checkboxes", "status", "verified_evidence_refs", "research_conclusion"} and actor != "sdd.implement":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may update {field!r} in tasks.json, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.implement' (sdd-implementer) may update {field!r} in tasks.json, not {actor!r}.")
             )
         elif field in {"task_graph", "phases", "context", "verification_coverage"}:
-            if actor != "speckit.tasks":
+            if actor != "sdd.tasks":
                 violations.append(
-                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may edit {field!r} in tasks.json, not {actor!r}.")
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.tasks' (sdd-planner) may edit {field!r} in tasks.json, not {actor!r}.")
                 )
         elif field == "convergence_phase":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; speckit.converge never writes tasks.json and speckit.tasks owns the task graph.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; sdd.converge never writes tasks.json and sdd.tasks owns the task graph.")
             )
-        elif field == "research_evidence_planning" and actor != "speckit.tasks":
+        elif field == "research_evidence_planning" and actor != "sdd.tasks":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may write research_evidence_planning in tasks.json, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.tasks' (sdd-planner) may write research_evidence_planning in tasks.json, not {actor!r}.")
             )
-        elif field == "research_evidence_verified" and actor != "speckit.implement":
+        elif field == "research_evidence_verified" and actor != "sdd.implement":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may write research_evidence_verified in tasks.json, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.implement' (sdd-implementer) may write research_evidence_verified in tasks.json, not {actor!r}.")
             )
-        elif field == "research_evidence_table" and actor not in {"speckit.tasks", "speckit.implement"}:
+        elif field == "research_evidence_table" and actor not in {"sdd.tasks", "sdd.implement"}:
             violations.append(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence in tasks.json.")
             )
-        elif field is None and actor not in {"speckit.tasks", "speckit.implement"}:
+        elif field is None and actor not in {"sdd.tasks", "sdd.implement"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.json.")
             )
@@ -2351,32 +2351,32 @@ def check_ownership(
             or field == "analyst_repro_baseline"
             or artifact_kind == "analyst_repro_baseline"
         )
-        if is_qa_evd and not (actor == "speckit.converge" and effective_mode == "VERIFY"):
+        if is_qa_evd and not (actor == "sdd.converge" and effective_mode == "VERIFY"):
             violations.append(
                 _violation(
                     "EVIDENCE_ISOLATION_VIOLATION",
                     norm_path,
-                    f"Only 'speckit.converge' in VERIFY mode may write isolated QA evidence ({norm_path!r}), not {actor!r}.",
+                    f"Only 'sdd.converge' in VERIFY mode may write isolated QA evidence ({norm_path!r}), not {actor!r}.",
                 )
             )
-        elif is_impl_evd and actor not in {"speckit.implement", "explore-experiment"}:
+        elif is_impl_evd and actor not in {"sdd.implement", "explore-experiment"}:
             violations.append(
                 _violation(
                     "EVIDENCE_ISOLATION_VIOLATION",
                     norm_path,
-                    f"Only 'speckit.implement' or 'explore-experiment' may write implement self-check evidence ({norm_path!r}), not {actor!r}.",
+                    f"Only 'sdd.implement' or 'explore-experiment' may write implement self-check evidence ({norm_path!r}), not {actor!r}.",
                 )
             )
-        elif is_analyst_evd and actor not in {"speckit.bug", "speckit.refactor"}:
+        elif is_analyst_evd and actor not in {"sdd.bug", "sdd.refactor"}:
             violations.append(
                 _violation(
                     "EVIDENCE_ISOLATION_VIOLATION",
                     norm_path,
-                    f"Only 'speckit.bug' or 'speckit.refactor' may write analyst repro/baseline evidence ({norm_path!r}), not {actor!r}.",
+                    f"Only 'sdd.bug' or 'sdd.refactor' may write analyst repro/baseline evidence ({norm_path!r}), not {actor!r}.",
                 )
             )
         elif (
-            actor == "speckit.converge"
+            actor == "sdd.converge"
             and effective_mode == "VERIFY"
             and policy_path.startswith("evidence/")
             and not policy_path.startswith("evidence/qa/")
@@ -2388,7 +2388,7 @@ def check_ownership(
                     f"QA VERIFY must write strictly inside isolated 'evidence/qa/', not {norm_path!r}.",
                 )
             )
-        elif actor == "speckit.cleanup" and approved_paths is not None:
+        elif actor == "sdd.cleanup" and approved_paths is not None:
             norm_approved = {
                 validate_rel_path(p) for p in approved_paths if isinstance(p, str) and p.strip()
             }
@@ -2419,47 +2419,47 @@ def check_ownership(
                 _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Verification execution results belong in version-bound evidence records, not expectation contracts.")
             )
         elif field == "repair_verification_links" and (
-            actor not in {"speckit.implement", "speckit.bug"} or operation != "append"
+            actor not in {"sdd.implement", "sdd.bug"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only speckit.implement or speckit.bug may append repair_verification_links, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd.implement or sdd.bug may append repair_verification_links, not {actor!r} via {operation!r}.")
             )
         elif field == "scenario_progress" and (
-            actor not in {"speckit.bug", "human"} or operation != "append"
+            actor not in {"sdd.bug", "human"} or operation != "append"
         ):
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only speckit.bug or a human may append scenario_progress, not {actor!r} via {operation!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only sdd.bug or a human may append scenario_progress, not {actor!r} via {operation!r}.")
             )
-        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"speckit.bug", "human"}:
+        elif field not in {"repair_verification_links", "scenario_progress"} and actor not in {"sdd.bug", "human"}:
             violations.append(
                 _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify acceptance.md.")
             )
 
-    if artifact_kind == "bug_packages" and operation != "read" and actor not in {"speckit.bug", "human"}:
+    if artifact_kind == "bug_packages" and operation != "read" and actor not in {"sdd.bug", "human"}:
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.bug' or a verified human may write bug packages, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.bug' or a verified human may write bug packages, not {actor!r}.")
         )
 
-    if artifact_kind == "refactor_packages" and operation != "read" and actor not in {"speckit.refactor", "human"}:
+    if artifact_kind == "refactor_packages" and operation != "read" and actor not in {"sdd.refactor", "human"}:
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.refactor' or a verified human may write refactor packages, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.refactor' or a verified human may write refactor packages, not {actor!r}.")
         )
 
     if (
         operation != "read"
         and actor in {
-            "speckit.specify",
-            "speckit.clarify",
-            "speckit.align",
-            "speckit.research",
-            "speckit.refactor",
-            "speckit.bug",
-            "speckit.architect",
-            "speckit.constitution",
-            "speckit.tasks",
-            "speckit.checklist",
-            "speckit.analyze",
-            "speckit.converge",
+            "sdd.specify",
+            "sdd.clarify",
+            "sdd.align",
+            "sdd.research",
+            "sdd.refactor",
+            "sdd.bug",
+            "sdd.architect",
+            "sdd.constitution",
+            "sdd.tasks",
+            "sdd.checklist",
+            "sdd.analyze",
+            "sdd.converge",
         }
         and (asset_category == "product_implementation" or artifact_kind in {"source_and_config", "formal_tests"})
     ):
@@ -2467,9 +2467,9 @@ def check_ownership(
             _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify product implementation or formal tests.")
         )
 
-    if artifact_kind == "constitution" and operation != "read" and actor != "speckit.constitution":
+    if artifact_kind == "constitution" and operation != "read" and actor != "sdd.constitution":
         violations.append(
-            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.constitution' (sdd-architect) may update constitution.md, not {actor!r}.")
+            _violation("OWNERSHIP_VIOLATION", norm_path, f"Only 'sdd.constitution' (sdd-architect) may update constitution.md, not {actor!r}.")
         )
 
     if artifact_kind in {"agents_entrypoint", "architecture_assets"} and operation != "read":
@@ -2481,12 +2481,12 @@ def check_ownership(
                     f"AGENTS.md managed entry/index sections belong to mechanical onboarding, not {actor!r}.",
                 )
             )
-        elif actor not in {"speckit.architect", "human"}:
+        elif actor not in {"sdd.architect", "human"}:
             violations.append(
                 _violation(
                     "OWNERSHIP_VIOLATION",
                     norm_path,
-                    f"Only 'speckit.architect' (APPLY with approval) or a human may update upper-tier asset {norm_path!r}, not {actor!r}.",
+                    f"Only 'sdd.architect' (APPLY with approval) or a human may update upper-tier asset {norm_path!r}, not {actor!r}.",
                 )
             )
 
@@ -7872,10 +7872,10 @@ def validate_contract_check(
                 _violation(
                     "PENDING_SPECIFY_SYNC",
                     "clarify_result.sync_targets",
-                    "Clarify flagged downstream artifact synchronization (requires_specify_sync/sync_targets), but speckit.specify(AUTHOR) sync did not complete with DRAFT_READY.",
+                    "Clarify flagged downstream artifact synchronization (requires_specify_sync/sync_targets), but sdd.specify(AUTHOR) sync did not complete with DRAFT_READY.",
                     target_id="sync-after-clarify",
-                    missing=f"speckit.specify(AUTHOR) sync for {clarify_result.get('sync_targets') or ['contract artifacts']}",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    missing=f"sdd.specify(AUTHOR) sync for {clarify_result.get('sync_targets') or ['contract artifacts']}",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
 
@@ -7909,7 +7909,7 @@ def validate_contract_check(
                         f"Author draft cites gate {author_result['confirmed_gate_id']!r}, expected current confirmed gate {gate_id!r}.",
                         target_id=gate_id,
                         missing="draft aligned with current Requirement Confirmation gate",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         if isinstance(author_result.get("confirmed_prompt_digest"), str) and author_result["confirmed_prompt_digest"].strip():
@@ -7921,7 +7921,7 @@ def validate_contract_check(
                         "Author draft cites a stale confirmed requirement prompt_digest.",
                         target_id=gate_id,
                         missing="draft aligned with current Requirement Confirmation prompt_digest",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
         binding = verified_gate.get("binding") if isinstance(verified_gate.get("binding"), dict) else {}
@@ -7971,7 +7971,7 @@ def validate_contract_check(
                             f"Author draft includes items explicitly excluded at requirement confirmation: {overlap}.",
                             target_id=overlap[0],
                             missing=f"removal of excluded scope {overlap}",
-                            repair_owner="sdd-analyst (speckit.specify)",
+                            repair_owner="sdd-analyst (sdd.specify)",
                         )
                     )
             if not contract_path and confirmed_included:
@@ -7985,7 +7985,7 @@ def validate_contract_check(
                                 f"Confirmed scope item {inc!r} is omitted from author_result.scope_included.",
                                 target_id=inc,
                                 missing=inc,
-                                repair_owner="sdd-analyst (speckit.specify)",
+                                repair_owner="sdd-analyst (sdd.specify)",
                             )
                         )
 
@@ -8081,7 +8081,7 @@ def validate_contract_check(
                         f"Contract includes items/IDs explicitly excluded at requirement confirmation: {overlap}.",
                         target_id=overlap[0],
                         missing=f"removal of excluded scope {overlap}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -8137,7 +8137,7 @@ def validate_contract_check(
                         f"Confirmed included scope item {inc!r} is missing from contract.json deliverables and scope.",
                         target_id=inc,
                         missing=inc,
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -8158,7 +8158,7 @@ def validate_contract_check(
                         f"Confirmed scope item {label!r} ({csum!r}) is omitted from contract.json.",
                         target_id=label,
                         missing=csum or csid,
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -8172,7 +8172,7 @@ def validate_contract_check(
                         f"Confirmed requirement_type {rt!r} is missing from contract.json requirement_types.",
                         target_id=rt,
                         missing=f"requirement_type {rt}",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -8198,7 +8198,7 @@ def validate_contract_check(
                         f"Confirmed {ckind} delivery obligation {coid or csum!r} is omitted from contract.json.",
                         target_id=coid or ckind,
                         missing=csum or f"{ckind} delivery obligation",
-                        repair_owner="sdd-analyst (speckit.specify)",
+                        repair_owner="sdd-analyst (sdd.specify)",
                     )
                 )
 
@@ -8271,7 +8271,7 @@ def _validate_specialist_package_essentials(
                     "Refactor work package must declare refactor_type.",
                     target_id=str(package_doc.get("refactor_id") or package_path),
                     missing="refactor_type",
-                    repair_owner="sdd-analyst (speckit.refactor)",
+                    repair_owner="sdd-analyst (sdd.refactor)",
                 )
             )
         baselines = package_doc.get("baseline_records")
@@ -8283,7 +8283,7 @@ def _validate_specialist_package_essentials(
                     "Refactor work package requires both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK records.",
                     target_id=str(package_doc.get("refactor_id") or package_path),
                     missing="two distinct dual baseline records",
-                    repair_owner="sdd-analyst (speckit.refactor)",
+                    repair_owner="sdd-analyst (sdd.refactor)",
                 )
             )
         if not package_doc.get("targets"):
@@ -8294,7 +8294,7 @@ def _validate_specialist_package_essentials(
                     "Refactor work package must declare verifiable target criteria.",
                     target_id=str(package_doc.get("refactor_id") or package_path),
                     missing="verifiable targets",
-                    repair_owner="sdd-analyst (speckit.refactor)",
+                    repair_owner="sdd-analyst (sdd.refactor)",
                 )
             )
         if rtype == "COMPOSITE":
@@ -8307,7 +8307,7 @@ def _validate_specialist_package_essentials(
                         "COMPOSITE refactor must declare at least two concrete composite_types.",
                         target_id=str(package_doc.get("refactor_id") or package_path),
                         missing="composite_types (>=2)",
-                        repair_owner="sdd-analyst (speckit.refactor)",
+                        repair_owner="sdd-analyst (sdd.refactor)",
                     )
                 )
             else:
@@ -8322,7 +8322,7 @@ def _validate_specialist_package_essentials(
                                     f"COMPOSITE refactor is missing verifiable target criteria for component type {ct!r}.",
                                     target_id=str(ct),
                                     missing=f"target criteria for {ct}",
-                                    repair_owner="sdd-analyst (speckit.refactor)",
+                                    repair_owner="sdd-analyst (sdd.refactor)",
                                 )
                             )
     elif target_kind == "bug":
@@ -8335,7 +8335,7 @@ def _validate_specialist_package_essentials(
                     "Bug package must declare at least one F-### finding.",
                     target_id=str(package_doc.get("bug_id") or package_path),
                     missing="F-### findings",
-                    repair_owner="sdd-analyst (speckit.bug)",
+                    repair_owner="sdd-analyst (sdd.bug)",
                 )
             )
         if not (isinstance(package_doc.get("product_version"), str) and package_doc["product_version"].strip()):
@@ -8346,7 +8346,7 @@ def _validate_specialist_package_essentials(
                     "Bug package must bind tested product_version.",
                     target_id=str(package_doc.get("bug_id") or package_path),
                     missing="product_version",
-                    repair_owner="sdd-analyst (speckit.bug)",
+                    repair_owner="sdd-analyst (sdd.bug)",
                 )
             )
         # Reject SPEC_CONFORMING / new behavior change mixed into FIX scope
@@ -8370,7 +8370,7 @@ def _validate_specialist_package_essentials(
                         f"Finding {fid!r} is SPEC_CONFORMING (new behavior expectation) and must be separated into Specify CHANGE_REQUEST, never authorized as FIX.",
                         target_id=fid,
                         missing="separation of SPEC_CONFORMING rule change from FIX scope",
-                        repair_owner="sdd-analyst (speckit.bug)",
+                        repair_owner="sdd-analyst (sdd.bug)",
                     )
                 )
     elif target_kind == "research":
@@ -8387,7 +8387,7 @@ def _validate_specialist_package_essentials(
                             f"Experimental research specification is missing required field {req_key!r}.",
                             target_id=str(package_doc.get("experiment_id") or package_path),
                             missing=req_key,
-                            repair_owner="sdd-analyst (speckit.research)",
+                            repair_owner="sdd-analyst (sdd.research)",
                         )
                     )
         demo_spec = package_doc.get("demo_spec") if isinstance(package_doc.get("demo_spec"), dict) else None
@@ -8402,7 +8402,7 @@ def _validate_specialist_package_essentials(
                             f"Runnable Demo specification is missing required field {req_key!r}.",
                             target_id=str(package_doc.get("experiment_id") or package_path),
                             missing=req_key,
-                            repair_owner="sdd-analyst (speckit.research)",
+                            repair_owner="sdd-analyst (sdd.research)",
                         )
                     )
 
@@ -8931,7 +8931,7 @@ def validate_qa_coverage(
                     "Deterministic Layer 1/2 contract validation reported GAPS_FOUND; QA PASS cannot override it.",
                     target_id=contract_path or target_kind,
                     missing="passing deterministic structural validation",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
 
@@ -8944,8 +8944,8 @@ def validate_qa_coverage(
                     "qa_checklist_design_result.outcome",
                     f"QA checklist design must complete with CHECKLIST_READY before gate admission, got {checklist_design.get('outcome')!r}.",
                     target_id="qa-checklist-design",
-                    missing="CHECKLIST_READY from speckit.checklist(DESIGN)",
-                    repair_owner="sdd-qa (speckit.checklist)",
+                    missing="CHECKLIST_READY from sdd.checklist(DESIGN)",
+                    repair_owner="sdd-qa (sdd.checklist)",
                 )
             )
     review_outcome = qa_review.get("outcome")
@@ -8956,8 +8956,8 @@ def validate_qa_coverage(
                 "qa_review_result.outcome",
                 f"Independent QA review must settle with PASS or ISSUES_FOUND, got {review_outcome!r}.",
                 target_id="qa-spec-review",
-                missing="PASS or non-blocking ISSUES_FOUND from speckit.analyze(SPEC_REVIEW)",
-                repair_owner="sdd-qa (speckit.analyze)",
+                missing="PASS or non-blocking ISSUES_FOUND from sdd.analyze(SPEC_REVIEW)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     if require_checklist:
@@ -8968,8 +8968,8 @@ def validate_qa_coverage(
                     "qa_checklist_record_result.outcome",
                     f"QA checklist review record must complete with REVIEW_RECORDED before gate admission, got {checklist_record.get('outcome')!r}.",
                     target_id="qa-checklist-record",
-                    missing="REVIEW_RECORDED from speckit.checklist(RECORD_REVIEW)",
-                    repair_owner="sdd-qa (speckit.checklist)",
+                    missing="REVIEW_RECORDED from sdd.checklist(RECORD_REVIEW)",
+                    repair_owner="sdd-qa (sdd.checklist)",
                 )
             )
         rec_out = checklist_record.get("review_outcome")
@@ -8981,7 +8981,7 @@ def validate_qa_coverage(
                     f"Checklist recorded review_outcome {rec_out!r} does not match QA review outcome {review_outcome!r}.",
                     target_id="qa-checklist-record",
                     missing=f"review_outcome matching {review_outcome!r}",
-                    repair_owner="sdd-qa (speckit.checklist)",
+                    repair_owner="sdd-qa (sdd.checklist)",
                 )
             )
 
@@ -8999,7 +8999,7 @@ def validate_qa_coverage(
                             f"QA evidence file {norm_ev!r} is empty (0 non-whitespace bytes).",
                             target_id=norm_ev,
                             missing="non-empty QA evidence content",
-                            repair_owner="sdd-qa (speckit.analyze / speckit.checklist)",
+                            repair_owner="sdd-qa (sdd.analyze / sdd.checklist)",
                         )
                     )
             except (OSError, ContractIOError) as exc:
@@ -9010,7 +9010,7 @@ def validate_qa_coverage(
                         f"QA evidence file {ev_rel!r} is missing or invalid: {exc}",
                         target_id=ev_rel,
                         missing="existing non-empty QA evidence file",
-                        repair_owner="sdd-qa (speckit.analyze / speckit.checklist)",
+                        repair_owner="sdd-qa (sdd.analyze / sdd.checklist)",
                     )
                 )
 
@@ -9166,7 +9166,7 @@ def validate_qa_coverage(
                         f"QA review digest {cited_digest!r} does not match live artifact digest {live_digest!r}; re-review affected items.",
                         target_id=target_rel or target_kind,
                         missing="fresh QA review bound to current artifact digest",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
         cited_rev = src_obj.get("target_revision") or src_obj.get("contract_revision")
@@ -9179,7 +9179,7 @@ def validate_qa_coverage(
                         f"QA review revision {cited_rev!r} does not match live revision {live_revision!r}.",
                         target_id=live_revision,
                         missing=f"fresh QA review for revision {live_revision!r}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
         cited_rules = src_obj.get("rules_version")
@@ -9192,7 +9192,7 @@ def validate_qa_coverage(
                         f"QA review rules_version {cited_rules!r} does not match active domain rules {expected_rules_ver!r} (catalog {current_rules_version!r}).",
                         target_id=expected_rules_ver,
                         missing=f"QA review against domain rules version {current_rules_version!r}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
         cited_gate = src_obj.get("confirmed_gate_id")
@@ -9205,7 +9205,7 @@ def validate_qa_coverage(
                         f"QA review binds stale confirmed_gate_id {cited_gate!r}; current Gate 1 is {gate_id!r}.",
                         target_id=gate_id,
                         missing=f"fresh QA review bound to Gate 1 {gate_id!r}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
         cited_ctx_digest = src_obj.get("scope_snapshot_digest") or src_obj.get("context_digest")
@@ -9218,7 +9218,7 @@ def validate_qa_coverage(
                         f"QA review scope_snapshot_digest {cited_ctx_digest!r} does not match latest effective context snapshot {live_context_digest!r}.",
                         target_id=live_context_digest,
                         missing="fresh QA review bound to latest effective scope/context snapshot",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
 
@@ -9263,7 +9263,7 @@ def validate_qa_coverage(
                 "Missing independent QA coverage report; new/revised drafts and specialist work packages cannot pass admission without independent coverage evidence.",
                 target_id=target_rel or target_kind,
                 missing="qa_coverage_report with independent_domains, coverage_items, rules_version, target_digest, target_revision, and confirmed_gate_id",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
         return _result(
@@ -9284,7 +9284,7 @@ def validate_qa_coverage(
                 "Independent QA review must supply non-empty evidence artifact(s).",
                 target_id="qa-spec-review",
                 missing="non-empty QA evidence path",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
 
@@ -9303,7 +9303,7 @@ def validate_qa_coverage(
                 "QA coverage report must bind live target_digest of the reviewed artifact.",
                 target_id=target_rel,
                 missing=f"target_digest={live_digest}",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     report_rev = (
@@ -9320,7 +9320,7 @@ def validate_qa_coverage(
                 f"QA coverage report must bind live target_revision ({live_revision!r}) of the reviewed artifact.",
                 target_id=live_revision,
                 missing=f"target_revision={live_revision}",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     report_rules_ver = report.get("rules_version") or qa_review.get("rules_version")
@@ -9332,7 +9332,7 @@ def validate_qa_coverage(
                 "QA coverage report must bind rules_version from contracts/domain-rules.json.",
                 target_id=current_rules_version,
                 missing=f"rules_version={current_rules_version}",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     report_gate = report.get("confirmed_gate_id") or qa_review.get("confirmed_gate_id")
@@ -9344,7 +9344,7 @@ def validate_qa_coverage(
                 f"QA coverage report must bind active confirmed_gate_id ({gate_id!r}); omitted Gate 1 bindings cannot pass.",
                 target_id=gate_id,
                 missing=f"confirmed_gate_id={gate_id}",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     report_ctx_digest = (
@@ -9361,7 +9361,7 @@ def validate_qa_coverage(
                 f"QA coverage report must bind latest scope_snapshot_digest ({live_context_digest!r}) when no Gate 1 applies.",
                 target_id=live_context_digest,
                 missing=f"scope_snapshot_digest={live_context_digest}",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
 
@@ -9393,7 +9393,7 @@ def validate_qa_coverage(
                 "QA coverage report must declare independent_domains identified independently from user intent and evidence.",
                 target_id="independent_domains",
                 missing="independent_domains list",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
     else:
@@ -9415,7 +9415,7 @@ def validate_qa_coverage(
                 f"Independent QA identified applicable domain {dom_id!r} that was omitted by Analyst.",
                 target_id=dom_id,
                 missing=f"domain assessment, rules, and deliverables for omitted domain {dom_id}",
-                repair_owner="sdd-analyst (speckit.specify)",
+                repair_owner="sdd-analyst (sdd.specify)",
             )
         )
 
@@ -9459,7 +9459,7 @@ def validate_qa_coverage(
                 "QA coverage report must include coverage_items.",
                 target_id="coverage_items",
                 missing="coverage_items list",
-                repair_owner="sdd-qa (speckit.analyze)",
+                repair_owner="sdd-qa (sdd.analyze)",
             )
         )
         raw_items = []
@@ -9533,7 +9533,7 @@ def validate_qa_coverage(
                     f"Catalog-REQUIRED rule {rule_id!r} cannot be downgraded to severity {reported_severity!r}.",
                     target_id=rule_id,
                     missing="severity='REQUIRED' matching domain-rules catalog",
-                    repair_owner="sdd-qa (speckit.analyze)",
+                    repair_owner="sdd-qa (sdd.analyze)",
                 )
             )
 
@@ -9549,7 +9549,7 @@ def validate_qa_coverage(
                         f"Catalog rule {rule_id!r} belongs to domain {owner_domain!r}, but coverage item attributed {item_domains!r}.",
                         target_id=rule_id,
                         missing=f"domain_ids including {owner_domain!r}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
                 dom_totals.setdefault(owner_domain, set()).add(rule_id)
@@ -9566,7 +9566,7 @@ def validate_qa_coverage(
                         f"Cross-domain catalog rule {rule_id!r} must be evaluated in dimension='cross_domain' for {sorted(expected_xdoms)}, got dimension={dim!r}, domains={item_domains!r}.",
                         target_id=rule_id,
                         missing=f"dimension='cross_domain' covering {sorted(expected_xdoms)}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
                 dim_totals["cross_domain"].add(rule_id)
@@ -9610,7 +9610,7 @@ def validate_qa_coverage(
                         f"Coverage item {item_id!r} marked NOT_APPLICABLE without concrete basis and QA approval (qa_approved_exemption=true).",
                         target_id=rule_id or item_id,
                         missing="concrete not_applicable_reason and qa_approved_exemption=true",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
             item_passed = False
@@ -9622,7 +9622,7 @@ def validate_qa_coverage(
                     f"Coverage item {item_id!r} remains DISPUTED and cannot be dropped from denominator.",
                     target_id=rule_id or item_id,
                     missing="resolution of disputed coverage item",
-                    repair_owner="sdd-analyst (speckit.clarify)",
+                    repair_owner="sdd-analyst (sdd.clarify)",
                 )
             )
             item_passed = False
@@ -9635,7 +9635,7 @@ def validate_qa_coverage(
                         f"Coverage item {item_id!r} claimed PASS without concrete target_refs and basis.",
                         target_id=rule_id or item_id,
                         missing="non-empty target_refs and judgment basis",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
                 item_passed = False
@@ -9649,7 +9649,7 @@ def validate_qa_coverage(
                             f"Coverage item {item_id!r} claimed PASS with unresolved target_refs: {unresolved}.",
                             target_id=unresolved[0],
                             missing=f"valid contract/UAT/prototype/package target reference(s) for {unresolved}",
-                            repair_owner="sdd-qa (speckit.analyze)",
+                            repair_owner="sdd-qa (sdd.analyze)",
                         )
                     )
                     item_passed = False
@@ -9663,7 +9663,7 @@ def validate_qa_coverage(
                     f"Required coverage item {item_id!r} ({rule_id or dim}) did not pass: conclusion={conclusion!r} ({basis or 'missing coverage'}).",
                     target_id=rule_id or item_id,
                     missing=basis or f"coverage for {rule_id or item_id}",
-                    repair_owner="sdd-analyst (speckit.specify)",
+                    repair_owner="sdd-analyst (sdd.specify)",
                 )
             )
             item_passed = False
@@ -9720,7 +9720,7 @@ def validate_qa_coverage(
                         f"Required catalog rule {rid!r} ({rule['title']}) for applicable domain {d_id!r} was not validly evaluated by QA.",
                         target_id=rid,
                         missing=f"QA evaluation of {rid}: {rule['title']}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
 
@@ -9740,7 +9740,7 @@ def validate_qa_coverage(
                         f"Required cross-domain rule {xrid!r} ({xr['title']}) for {sorted(xr_doms)} was not validly evaluated by QA.",
                         target_id=xrid,
                         missing=f"QA evaluation of {xrid}: {xr['title']}",
-                        repair_owner="sdd-qa (speckit.analyze)",
+                        repair_owner="sdd-qa (sdd.analyze)",
                     )
                 )
 
@@ -9757,7 +9757,7 @@ def validate_qa_coverage(
                     f"Confirmed scope item {skey!r} is missing a passing QA coverage check in dimension='confirmed_scope'.",
                     target_id=skey,
                     missing=f"QA coverage item in confirmed_scope for {skey!r}",
-                    repair_owner="sdd-qa (speckit.analyze)",
+                    repair_owner="sdd-qa (sdd.analyze)",
                 )
             )
     for okey in sorted(expected_obligations):
@@ -9772,7 +9772,7 @@ def validate_qa_coverage(
                     f"Active delivery obligation {okey!r} is missing a passing QA coverage check in dimension='delivery_obligations'.",
                     target_id=okey,
                     missing=f"QA coverage item in delivery_obligations for {okey!r}",
-                    repair_owner="sdd-qa (speckit.analyze)",
+                    repair_owner="sdd-qa (sdd.analyze)",
                 )
             )
     for akey in sorted(expected_acceptance):
@@ -9787,7 +9787,7 @@ def validate_qa_coverage(
                     f"Applicable acceptance target {akey!r} is missing a passing QA coverage check in dimension='acceptance_mapping'.",
                     target_id=akey,
                     missing=f"QA coverage item in acceptance_mapping for {akey!r}",
-                    repair_owner="sdd-qa (speckit.analyze)",
+                    repair_owner="sdd-qa (sdd.analyze)",
                 )
             )
 
@@ -9801,7 +9801,7 @@ def validate_qa_coverage(
                 f"QA coverage report still has {crit_open} unresolved critical open item(s).",
                 target_id="critical_open_count",
                 missing="zero unresolved critical open items",
-                repair_owner="sdd-analyst (speckit.clarify)",
+                repair_owner="sdd-analyst (sdd.clarify)",
             )
         )
     unresolved_conflicts = report.get("unresolved_conflicts")
@@ -9813,7 +9813,7 @@ def validate_qa_coverage(
                 f"QA coverage report lists unresolved cross-domain conflict(s): {unresolved_conflicts}.",
                 target_id="unresolved_conflicts",
                 missing="resolution of cross-domain conflicts",
-                repair_owner="sdd-analyst (speckit.clarify)",
+                repair_owner="sdd-analyst (sdd.clarify)",
             )
         )
 
@@ -10198,7 +10198,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_common(p_update)
     p_update.add_argument("--kind", required=True, choices=["tasks", "uat", "contract"])
     p_update.add_argument("--path", required=True, help="Project-relative JSON artifact path")
-    p_update.add_argument("--actor", required=True, help="Canonical operation ID (e.g. speckit.tasks, speckit.implement)")
+    p_update.add_argument("--actor", required=True, help="Canonical operation ID (e.g. sdd.tasks, sdd.implement)")
     p_update.add_argument("--role", help="Native Role name")
     p_update.add_argument("--mode", help="Controlled operation mode")
     p_update.add_argument("--patch", help="Inline JSON patch object")

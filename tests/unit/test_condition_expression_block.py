@@ -5,9 +5,9 @@ import re
 import pytest
 import yaml
 
-from specify_cli.workflows import expressions
-from specify_cli.workflows.base import StepContext
-from specify_cli.workflows.expressions import (
+from sdd_workflow.workflows import expressions
+from sdd_workflow.workflows.base import StepContext
+from sdd_workflow.workflows.expressions import (
     condition_has_malformed_expression_block,
     condition_is_interpolated_to_text,
     condition_is_never_evaluated,
@@ -25,10 +25,10 @@ from specify_cli.workflows.expressions import (
     _WORD_OPERATORS,
     format_condition_remediation,
 )
-from specify_cli.workflows.expressions import namespace
-from specify_cli.workflows.step.do_while import DoWhileStep
-from specify_cli.workflows.step.if_then import IfThenStep
-from specify_cli.workflows.step.while_loop import WhileStep
+from sdd_workflow.workflows.expressions import namespace
+from sdd_workflow.workflows.step.do_while import DoWhileStep
+from sdd_workflow.workflows.step.if_then import IfThenStep
+from sdd_workflow.workflows.step.while_loop import WhileStep
 
 STEP_CLASSES = [IfThenStep, WhileStep, DoWhileStep]
 

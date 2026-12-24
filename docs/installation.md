@@ -29,8 +29,8 @@ Open the target project in your Harness and invoke `sdd-init`. It:
 2. Resolves `agents-template` (respecting `.sdd/templates/overrides/agents-template.md`)
    to mechanically initialize or update the managed SDD entrypoint block in
    root `AGENTS.md`, preserving existing content. Ongoing product/system
-   governance content belongs to `sdd-architect` (`speckit.architect` /
-   `speckit.constitution`).
+   governance content belongs to `sdd-architect` (`sdd.architect` /
+   `sdd.constitution`).
 3. Runs `adapt_roles.py` to generate native project Role definitions for the
    target Harness directly from `.sdd/contracts/roles.json`, retires unmodified
    legacy vertical Skill copies (including `sdd-tasks`), preserves custom user

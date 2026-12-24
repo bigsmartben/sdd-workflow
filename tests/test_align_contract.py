@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from specify_cli.core.render import render_command
+from sdd_workflow.core.render import render_command
 from tests.script_helpers import (
     PROJECT_ROOT,
     clean_env,
@@ -110,7 +110,7 @@ def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> No
         text = cmd_path.read_text(encoding="utf-8")
         assert not read_pattern.search(text), (
             f"{cmd_path.name} must not read .sdd/memory/domain.md; "
-            "the DSL corpus is opt-in for explicit speckit.align invocations only"
+            "the DSL corpus is opt-in for explicit sdd.align invocations only"
         )
 
     agents_text = AGENTS_TEMPLATE.read_text(encoding="utf-8")
@@ -118,14 +118,14 @@ def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> No
 
     cleanup = render_command(COMMANDS_DIR / "cleanup.md", version="0.1.0").content
     assert (
-        "`.sdd/memory/domain.md` belongs exclusively to `speckit.align`. Never read, modify or delete it."
+        "`.sdd/memory/domain.md` belongs exclusively to `sdd.align`. Never read, modify or delete it."
         in " ".join(cleanup.split())
     )
 
 
 def test_rendered_align_command_preserves_paths_script_and_no_handoffs() -> None:
     rendered = render_command(ALIGN_CMD, version="0.1.0")
-    assert rendered.operation == "speckit.align"
+    assert rendered.operation == "sdd.align"
     assert ".sdd/.sdd/" not in rendered.content
     assert ".sdd/memory/domain.md" in rendered.content
     assert ".sdd/scripts/python/resolve_template.py align-template --json" in rendered.content

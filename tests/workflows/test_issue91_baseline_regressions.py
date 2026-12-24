@@ -23,8 +23,8 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import contract_check as cc  # noqa: E402
-from specify_cli.core.data_contracts import update_artifact  # noqa: E402
-from specify_cli.core.install import core_install  # noqa: E402
+from sdd_workflow.core.data_contracts import update_artifact  # noqa: E402
+from sdd_workflow.core.install import core_install  # noqa: E402
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver  # noqa: E402
 
 
@@ -188,7 +188,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
 def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(tmp_path: Path) -> None:
     """Clarify must remain forbidden from writing uat.json or prototype/obligations/digests,
     clarify.md must not instruct direct writes to those artifacts, and Engine must schedule
-    speckit.specify(AUTHOR) sync after clarify flags sync needed."""
+    sdd.specify(AUTHOR) sync after clarify flags sync needed."""
     core_install(tmp_path, source="issue91-pin")
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
@@ -197,7 +197,7 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
         tmp_path,
         artifact_kind="uat",
         rel_path=uat_rel,
-        actor="speckit.clarify",
+        actor="sdd.clarify",
         role="sdd-analyst",
         mode="CLARIFY",
         expected_digest=_sha256_file(tmp_path / uat_rel),
@@ -210,7 +210,7 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
         tmp_path,
         artifact_kind="contract",
         rel_path=contract_rel,
-        actor="speckit.clarify",
+        actor="sdd.clarify",
         role="sdd-analyst",
         mode="CLARIFY",
         expected_digest=_sha256_file(tmp_path / contract_rel),
@@ -225,7 +225,7 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
     assert "before updating `prototype.html`" not in clarify_md
     assert 'refresh `contract.json.content_digests["uat.json"]`' not in clarify_md
 
-    # 3. Workflow Engine must schedule speckit.specify(AUTHOR) sync before QA review
+    # 3. Workflow Engine must schedule sdd.specify(AUTHOR) sync before QA review
     driver = UnifiedDriver(tmp_path, "Clarify then sync prototype and UAT", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
@@ -268,8 +268,8 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
         },
     )
     assert after_clarify["type"] == "request"
-    assert after_clarify["request"]["operation"] == "speckit.specify", (
-        f"Expected Engine to schedule speckit.specify(AUTHOR) sync after clarify, got {after_clarify['request']}"
+    assert after_clarify["request"]["operation"] == "sdd.specify", (
+        f"Expected Engine to schedule sdd.specify(AUTHOR) sync after clarify, got {after_clarify['request']}"
     )
     assert after_clarify["request"]["mode"] == "AUTHOR"
 

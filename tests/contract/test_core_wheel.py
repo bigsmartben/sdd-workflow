@@ -13,19 +13,19 @@ from zipfile import ZipFile
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-PREFIX = "specify_cli/"
+PREFIX = "sdd_workflow/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 COMMANDS = {
     "align", "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
     "constitution", "converge", "implement", "refactor", "research", "specify", "tasks",
 }
 ROLES = {
-    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implement", "sdd-planner", "sdd-qa",
+    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implementer", "sdd-planner", "sdd-qa",
 }
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("SPECKIT_TEST_WHEEL") != "1",
-    reason="Set SPECKIT_TEST_WHEEL=1 to build and run the wheel through uvx",
+    os.environ.get("SDD_TEST_WHEEL") != "1",
+    reason="Set SDD_TEST_WHEEL=1 to build and run the wheel through uvx",
 )
 
 
@@ -40,7 +40,7 @@ def run(*args, cwd, env=None, expected=0):
 
 @pytest.fixture(scope="module")
 def wheel(tmp_path_factory):
-    built = os.environ.get("SPECKIT_TEST_WHEEL_PATH")
+    built = os.environ.get("SDD_TEST_WHEEL_PATH")
     if built:
         path = Path(built).resolve(strict=True)
         assert path.is_file() and path.suffix == ".whl"
@@ -57,7 +57,7 @@ def test_wheel_contains_only_core(wheel):
         (metadata,) = [p for p in paths if p.endswith(".dist-info/entry_points.txt")]
         config = configparser.ConfigParser()
         config.read_string(archive.read(metadata).decode("utf-8"))
-    assert dict(config["console_scripts"]) == {"sdd": "specify_cli:main"}
+    assert dict(config["console_scripts"]) == {"sdd": "sdd_workflow:main"}
     modules = {p.removeprefix(PREFIX).split("/", 1)[0] for p in paths if p.startswith(PREFIX)}
     assert modules == {
         "__init__.py", "_assets.py", "_cli.py", "_console.py", "_file_handles.py", "_file_policy.py",
@@ -164,7 +164,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert agents_result["TEMPLATE_CONTENT"] == (
         project / ".sdd" / "templates" / "agents-template.md"
     ).read_text(encoding="utf-8")
-    assert "__SPECKIT_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
+    assert "__SDD_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-architect" in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-tasks" not in agents_result["TEMPLATE_CONTENT"]
     align = (project / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
@@ -247,9 +247,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert inv_step["request"]["step_id"].split(":")[-1] == "inventory-gaps"
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
 
-    # Next step is Planner (speckit.tasks -> sdd-planner)
+    # Next step is Planner (sdd.tasks -> sdd-planner)
     task_request = next_action()["request"]
-    assert task_request["role"] == "sdd-planner" and task_request["operation"] == "speckit.tasks"
+    assert task_request["role"] == "sdd-planner" and task_request["operation"] == "sdd.tasks"
     state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
     # Stale request_id rejected without mutating checkpoint
@@ -293,11 +293,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "tasks", "--output-file", str(evidence), "--evidence", evidence.name,
         "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}),
     )
-    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implement!
+    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implementer!
     complete_req("qa-task-review", "--evidence", evidence.name, "--result", '{"outcome":"PASS"}')
 
     initial_implement = next_action()["request"]
-    assert initial_implement["role"] == "sdd-implement" and initial_implement["operation"] == "speckit.implement"
+    assert initial_implement["role"] == "sdd-implementer" and initial_implement["operation"] == "sdd.implement"
     checkpoint = state.read_bytes()
     # Missing --role/--mode/--role-evidence/--evidence rejected without mutating checkpoint
     run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
@@ -315,8 +315,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "core", "update",
         "--kind", "tasks",
         "--path", tasks_rel,
-        "--actor", "speckit.implement",
-        "--role", "sdd-implement",
+        "--actor", "sdd.implement",
+        "--role", "sdd-implementer",
         "--mode", "EXECUTE",
         "--expected-revision", str(core_read["revision"]),
         "--assigned-task", "T001",
@@ -339,7 +339,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "recorded_at": "2026-12-23T00:00:00Z",
         "execution_status": "PASSED",
         "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
     }), encoding="utf-8")
     complete_req("implement", "--evidence", evd_json_rel, "--result", json.dumps({
         "outcome": "COMPLETE",
@@ -413,9 +413,9 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         """Invoke the built wheel's WorkflowEngine in a separate process with the external test trust anchor."""
         script = (
             "import json, sys; from pathlib import Path; "
-            "from specify_cli.workflows.engine import WorkflowEngine; "
-            "from specify_cli.workflows._commands import _workflow_run_payload; "
-            "from specify_cli.workflows.step.gate import GateResponse; "
+            "from sdd_workflow.workflows.engine import WorkflowEngine; "
+            "from sdd_workflow.workflows._commands import _workflow_run_payload; "
+            "from sdd_workflow.workflows.step.gate import GateResponse; "
             "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
             "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
             "print(json.dumps(_workflow_run_payload(st)))"
@@ -668,4 +668,4 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     wheel_resume_with_authority(run_id, g3_id, "authorize-delivery", att3_rel)
     bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
     after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
-    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "speckit.converge"
+    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "sdd.converge"

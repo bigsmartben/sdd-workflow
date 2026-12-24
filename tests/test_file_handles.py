@@ -17,12 +17,12 @@ import weakref
 
 import pytest
 
-from specify_cli import _file_handles, file_helper
-from specify_cli import _file_handles as handles
-from specify_cli._file_handles import (
+from sdd_workflow import _file_handles, file_helper
+from sdd_workflow import _file_handles as handles
+from sdd_workflow._file_handles import (
     _WindowsFileIdentity, _windows_file_id, _windows_handle, _windows_stat,
 )
-from specify_cli.file_helper import FileHelper, UnsupportedPathError
+from sdd_workflow.file_helper import FileHelper, UnsupportedPathError
 
 
 @pytest.mark.parametrize("directory", [False, True])
@@ -210,7 +210,7 @@ def test_windows_identity_selected_extended_scheme_does_not_downgrade(identity_k
 
 @pytest.mark.parametrize("invalid", [False, True])
 def test_windows_filesystem_query_is_handle_relative_and_preserves_abi(monkeypatch, invalid):
-    from specify_cli import _windows_abi as abi
+    from sdd_workflow import _windows_abi as abi
 
     def query(handle, status, output, size, kind):
         assert handle == 0x1FFFFFFFF and size == 536 and kind == 5
@@ -397,12 +397,12 @@ for name in tuple(sys.modules):
 sys.meta_path.insert(0, NoCtypes())
 
 if sys.argv[1] == "help":
-    from specify_cli import main
+    from sdd_workflow import main
     sys.argv = ["specify", "--help"]
     main()
 else:
     from pathlib import Path
-    from specify_cli.file_helper import FileHelper
+    from sdd_workflow.file_helper import FileHelper
 
     root = Path(sys.argv[2])
     for allow in (False, True):
@@ -415,7 +415,7 @@ else:
             files.symlink("file", "nested/alias")
             assert files.read_text("nested/alias") == "updated"
         files.delete("nested", recursive=True)
-    assert "specify_cli._windows_abi" not in sys.modules
+    assert "sdd_workflow._windows_abi" not in sys.modules
     assert "_ctypes" not in sys.modules
 """, operation, str(tmp_path)],
         capture_output=True, text=True, check=False,
@@ -1179,7 +1179,7 @@ def test_windows_child_open_is_relative_and_closes_handles(monkeypatch, director
 @pytest.mark.skipif(os.name != "nt", reason="Native Windows synchronous directory I/O")
 @pytest.mark.parametrize("traverse", [False, True])
 def test_native_windows_relative_directory_handle_has_synchronous_mode(tmp_path, traverse):
-    from specify_cli import _windows_abi as abi
+    from sdd_workflow import _windows_abi as abi
 
     directory = tmp_path / "directory"
     directory.mkdir()
@@ -1579,7 +1579,7 @@ def test_windows_delete_anchors_operations_after_attribute_only_junction_change(
 @pytest.mark.parametrize("restricted", ["root", "parent"])
 @pytest.mark.parametrize("allow", [False, True])
 def test_windows_reads_do_not_require_folder_listing(tmp_path, restricted, allow):
-    from specify_cli._file_policy import read_project_options
+    from sdd_workflow._file_policy import read_project_options
 
     root = tmp_path / "project"
     directory = root / ".sdd"

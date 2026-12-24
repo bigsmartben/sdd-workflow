@@ -14,15 +14,15 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Outline
 
 Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points either read-only during Stage 01 pre-draft clarification (without requiring or fabricating a Feature) or across an active editable draft specification (`contract.json`, `DRAFT`/`IN_REVIEW` only).
-Record confirmed clarifications ONLY in Clarify-authorized fields of the active editable `contract.json` (`clarifications`, `open_decisions`, and requirement/story/entity/edge-case/summary/assumption fields) without mutating any `APPROVED` revision, touching `.sdd/memory/domain.md`, or directly writing `prototype.html`, `uat.json`, `prototype`, `uat`, `delivery_obligations`, or `content_digests`. Whenever a clarification requires updating `prototype.html`, `uat.json`, `prototype`/`uat` applicability, `delivery_obligations`, or `content_digests`, mark the clarification `sync_status: "PENDING_SPECIFY_SYNC"` and return `requires_specify_sync: true` with `sync_targets: [...]` so the Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize those artifacts.
+Record confirmed clarifications ONLY in Clarify-authorized fields of the active editable `contract.json` (`clarifications`, `open_decisions`, and requirement/story/entity/edge-case/summary/assumption fields) without mutating any `APPROVED` revision, touching `.sdd/memory/domain.md`, or directly writing `prototype.html`, `uat.json`, `prototype`, `uat`, `delivery_obligations`, or `content_digests`. Whenever a clarification requires updating `prototype.html`, `uat.json`, `prototype`/`uat` applicability, `delivery_obligations`, or `content_digests`, mark the clarification `sync_status: "PENDING_SPECIFY_SYNC"` and return `requires_specify_sync: true` with `sync_targets: [...]` so the Engine schedules `__SDD_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize those artifacts.
 
-Note: This clarification runs BEFORE `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
+Note: This clarification runs BEFORE `__SDD_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
 
 Execution steps:
 
 1. Check whether an active draft contract exists:
    - **Stage 01 pre-draft clarification (read-only)**: When no active draft `contract.json` exists yet (including standalone Research, Refactor, Bug, Architecture, or combined goals), do **not** fail on missing Feature artifacts and do **not** create or modify any file. Inspect only verifiable repository/contract facts and load `.sdd/contracts/domain-rules.json` on demand via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules`.
-     - Never access `.sdd/memory/domain.md` outside explicit `__SPECKIT_COMMAND_ALIGN__`.
+     - Never access `.sdd/memory/domain.md` outside explicit `__SDD_COMMAND_ALIGN__`.
    - **Active draft clarification**: Run `{SCRIPT}` from repo root **once** with the contract requirement enabled. Parse:
      - `FEATURE_DIR`
      - `AVAILABLE_DOCS`
@@ -36,7 +36,7 @@ Execution steps:
    Include `prototype.html` when `prototype.applicability == "REQUIRED"`. For a
    justified `NOT_APPLICABLE`, skip HTML and anchor checks. If a clarification
    would change applicability, stop before writing and return the decision
-   to `__SPECKIT_COMMAND_SPECIFY__` for a revised contract and review.
+   to `__SDD_COMMAND_SPECIFY__` for a revised contract and review.
    Verify `contract.json.lifecycle_state` is editable (`DRAFT` or `IN_REVIEW`); never mutate an `APPROVED` contract.
    A clarification may change only user-observable requirements
    and their exact mappings; it must not invent technical design. Compare
@@ -120,7 +120,7 @@ Execution steps:
        - NEVER use a topic label, section heading, or requirement id as the question itself. For example, `Acceptance device/runtime matrix (FR-023)` is INVALID — it is a label, not a question.
        - After the `?`, the only permitted suffix is an optional parenthesized requirement/question id. Exact format: `**Question:** <interrogative>?` or `**Question:** <interrogative>? (FR-023)`. Never put the id before the `?`, and never use the id (alone or with a topic label) as the whole prompt.
        - Immediately after the question line, add one plain-language "Why it matters" sentence (the stake for acceptance or shipping) before the recommendation/options.
-       - Use everyday wording; introduce jargon only if defined in the same sentence. Self-check: a reader who does not know Spec Kit must be able to answer from the Question line alone. Terse is fine; cryptic labels are not.
+       - Use everyday wording; introduce jargon only if defined in the same sentence. Self-check: a reader who does not know SDD Workflow must be able to answer from the Question line alone. Terse is fine; cryptic labels are not.
     - For multiple‑choice questions:
        - **Analyze all options** and determine the **most suitable option** based on:
           - Best practices for the project type
@@ -160,7 +160,7 @@ Execution steps:
     - For each integrated answer in this session:
        - Append an entry `{clarification_id: "CLR-###", session_date: "YYYY-MM-DD", question: "<question>", answer: "<final answer>", target_refs: ["..."], scope_refs: ["..."], domain_ids: ["..."], affects_artifacts: [...], sync_status: "SYNCED" | "PENDING_SPECIFY_SYNC"}` to `contract.json.clarifications[]` (no duplicate entries; always use `session_date`, never `date`).
        - Resolve matching entries in `contract.json.open_decisions[]` (marking `status: "RESOLVED"` with `resolution`, or `status: "DEFERRED"` ONLY for non-critical items with concrete `reason`, `impact`, and `revisit_condition`).
-    - Apply the clarification ONLY to Clarify-authorized fields of `contract.json` via controlled atomic update (`sdd core update --kind contract` or `contract_check.py update-artifact --kind contract` with `expected_digest`, `--actor speckit.clarify`, `--mode CLARIFY`; pass `--run-id` and `--request-id` during workflow runs):
+    - Apply the clarification ONLY to Clarify-authorized fields of `contract.json` via controlled atomic update (`sdd core update --kind contract` or `contract_check.py update-artifact --kind contract` with `expected_digest`, `--actor sdd.clarify`, `--mode CLARIFY`; pass `--run-id` and `--request-id` during workflow runs):
        - Functional ambiguity → Update or add an entry in `requirements[]`.
        - User interaction / actor distinction → Update `stories[]` with clarified role, constraint, or scenario.
        - Data shape / entities → Update `entities[]` preserving ordering; note added constraints succinctly.
@@ -170,7 +170,7 @@ Execution steps:
        - Terminology conflict → Normalize the canonical term across `contract.json` fields; retain an original only if necessary with a single note.
     - **Strict write boundary & Engine-scheduled Specify sync**:
       - Clarify MUST NOT write `prototype.html`, `uat.json`, `contract.json.prototype`, `contract.json.uat`, `contract.json.delivery_obligations`, `contract.json.domain_assessments`, `contract.json.cross_domain_conditions`, or `contract.json.content_digests`.
-      - Whenever a clarification changes visible UI/interaction behavior, UAT expectations, prototype/UAT applicability, delivery obligations, domain rule bindings, or external artifact digests, set `sync_status: "PENDING_SPECIFY_SYNC"` on the clarification entry, populate `affects_artifacts`, and return `requires_specify_sync: true` with explicit `sync_targets` (e.g. `["prototype", "uat", "delivery_obligations", "content_digests"]`) so the workflow Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize all dependent artifacts atomically before QA review.
+      - Whenever a clarification changes visible UI/interaction behavior, UAT expectations, prototype/UAT applicability, delivery obligations, domain rule bindings, or external artifact digests, set `sync_status: "PENDING_SPECIFY_SYNC"` on the clarification entry, populate `affects_artifacts`, and return `requires_specify_sync: true` with explicit `sync_targets` (e.g. `["prototype", "uat", "delivery_obligations", "content_digests"]`) so the workflow Engine schedules `__SDD_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize all dependent artifacts atomically before QA review.
     - If the clarification invalidates an earlier ambiguous statement inside `contract.json`, replace that statement instead of duplicating it. Leave no obsolete contradictory text.
     - Preserve stable IDs and unrelated sections.
     - Keep each inserted clarification minimal and testable (avoid narrative drift).

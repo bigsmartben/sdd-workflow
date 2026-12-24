@@ -1,6 +1,6 @@
 # Subsystem Research: [TARGET_SUBSYSTEM]
 <!--
-  Authoring contract for __SPECKIT_COMMAND_RESEARCH__ (remove authoring comments
+  Authoring contract for __SDD_COMMAND_RESEARCH__ (remove authoring comments
   when writing the snapshot):
   - Granularity: L2 Subsystem (SUB-*). Focus on component topology, cross-subsystem
     data models, sub-to-sub contracts, collaboration sequences, coupling hotspots,

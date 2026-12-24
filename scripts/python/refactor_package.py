@@ -195,7 +195,7 @@ def refactor_context(
                 raise ValueError(
                     f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {directory.as_posix()}; tasks.json is required"
                 ) from None
-            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run sdd.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 
     return {
@@ -261,7 +261,7 @@ def explore_context(
                 raise ValueError(
                     f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {normalized}; tasks.json is required"
                 ) from None
-            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run sdd.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
     return {
         "CONTEXT_KIND": "explore",
@@ -349,7 +349,7 @@ def bug_context(
                 raise ValueError(
                     f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {directory.as_posix()}; tasks.json is required"
                 ) from None
-            raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
+            raise ValueError(f"Run sdd.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 
     return {

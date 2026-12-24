@@ -1,5 +1,5 @@
 [project]
-name = "specify-cli"
+name = "sdd-workflow"
 version = "0.2.2"
 description = "SDD Workflow Skills, installer, and resumable workflow engine."
 readme = "README.md"
@@ -17,42 +17,42 @@ Repository = "https://github.com/bigsmartben/sdd-workflow"
 Issues = "https://github.com/bigsmartben/sdd-workflow/issues"
 
 [project.scripts]
-sdd = "specify_cli:main"
+sdd = "sdd_workflow:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/specify_cli"]
+packages = ["src/sdd_workflow"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # Core project templates
-"templates/acceptance-template.md" = "specify_cli/core_pack/templates/acceptance-template.md"
-"templates/agents-template.md" = "specify_cli/core_pack/templates/agents-template.md"
-"templates/align-template.md" = "specify_cli/core_pack/templates/align-template.md"
-"templates/checklist-template.md" = "specify_cli/core_pack/templates/checklist-template.md"
-"templates/constitution-template.md" = "specify_cli/core_pack/templates/constitution-template.md"
-"templates/prototype-template.md" = "specify_cli/core_pack/templates/prototype-template.md"
-"templates/refactor-template.md" = "specify_cli/core_pack/templates/refactor-template.md"
-"templates/uat-template.json" = "specify_cli/core_pack/templates/uat-template.json"
-"templates/research-component-template.md" = "specify_cli/core_pack/templates/research-component-template.md"
-"templates/research-module-template.md" = "specify_cli/core_pack/templates/research-module-template.md"
-"templates/research-subsystem-template.md" = "specify_cli/core_pack/templates/research-subsystem-template.md"
-"templates/research-system-template.md" = "specify_cli/core_pack/templates/research-system-template.md"
-"templates/research-tech-template.md" = "specify_cli/core_pack/templates/research-tech-template.md"
-"templates/spec-template.json" = "specify_cli/core_pack/templates/spec-template.json"
-"templates/tasks-template.json" = "specify_cli/core_pack/templates/tasks-template.json"
+"templates/acceptance-template.md" = "sdd_workflow/core_pack/templates/acceptance-template.md"
+"templates/agents-template.md" = "sdd_workflow/core_pack/templates/agents-template.md"
+"templates/align-template.md" = "sdd_workflow/core_pack/templates/align-template.md"
+"templates/checklist-template.md" = "sdd_workflow/core_pack/templates/checklist-template.md"
+"templates/constitution-template.md" = "sdd_workflow/core_pack/templates/constitution-template.md"
+"templates/prototype-template.md" = "sdd_workflow/core_pack/templates/prototype-template.md"
+"templates/refactor-template.md" = "sdd_workflow/core_pack/templates/refactor-template.md"
+"templates/uat-template.json" = "sdd_workflow/core_pack/templates/uat-template.json"
+"templates/research-component-template.md" = "sdd_workflow/core_pack/templates/research-component-template.md"
+"templates/research-module-template.md" = "sdd_workflow/core_pack/templates/research-module-template.md"
+"templates/research-subsystem-template.md" = "sdd_workflow/core_pack/templates/research-subsystem-template.md"
+"templates/research-system-template.md" = "sdd_workflow/core_pack/templates/research-system-template.md"
+"templates/research-tech-template.md" = "sdd_workflow/core_pack/templates/research-tech-template.md"
+"templates/spec-template.json" = "sdd_workflow/core_pack/templates/spec-template.json"
+"templates/tasks-template.json" = "sdd_workflow/core_pack/templates/tasks-template.json"
 # Command templates
-"templates/commands" = "specify_cli/core_pack/commands"
-"scripts/python" = "specify_cli/core_pack/scripts/python"
+"templates/commands" = "sdd_workflow/core_pack/commands"
+"scripts/python" = "sdd_workflow/core_pack/scripts/python"
 # Global host bootstrap Skill written by `sdd install`
-"skills/sdd-init" = "specify_cli/core_pack/skills/sdd-init"
+"skills/sdd-init" = "sdd_workflow/core_pack/skills/sdd-init"
 # Harness handoff contracts
-"contracts" = "specify_cli/core_pack/contracts"
+"contracts" = "sdd_workflow/core_pack/contracts"
 # Core workflow definition and shared entry Skill
-"workflows/entry.md" = "specify_cli/core_pack/workflows/entry.md"
-"workflows/sdd" = "specify_cli/core_pack/workflows/sdd"
+"workflows/entry.md" = "sdd_workflow/core_pack/workflows/entry.md"
+"workflows/sdd" = "sdd_workflow/core_pack/workflows/sdd"
 
 [project.optional-dependencies]
 test = [

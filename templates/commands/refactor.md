@@ -15,10 +15,10 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Owned exclusively by Role `sdd-analyst` (mode `SPECIFY`). This Command is a
 **read-only upstream specification producer** for refactoring; architecture
-impact proposals belong to `__SPECKIT_COMMAND_ARCHITECT__` (`sdd-architect`),
-migration execution belongs to `__SPECKIT_COMMAND_IMPLEMENT__` (`sdd-implement`),
+impact proposals belong to `__SDD_COMMAND_ARCHITECT__` (`sdd-architect`),
+migration execution belongs to `__SDD_COMMAND_IMPLEMENT__` (`sdd-implementer`),
 and independent post-change dual-baseline verification belongs to
-`__SPECKIT_COMMAND_CONVERGE__` (`VERIFY`, `sdd-qa`).
+`__SDD_COMMAND_CONVERGE__` (`VERIFY`, `sdd-qa`).
 
 - **Allowed writes**: ONLY the refactor specification (`refactors/<REF-###>/<vN>/spec.md`),
   versioned work package (`refactors/<REF-###>/<vN>/work-package.json`), and
@@ -30,9 +30,9 @@ and independent post-change dual-baseline verification belongs to
   product source code, formal tests, dependencies, `.sdd/memory/constitution.md`,
   any Feature contract (`contract.json`, `prototype.html`, `uat.json`),
   `.sdd/feature.json`, `tasks.json`, or human authorization records.
-  `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
+  `.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify, or delete it.
 - **No cross-Skill dispatch**: Never invoke another Skill, start or advance a
-  workflow run, auto-start `__SPECKIT_COMMAND_SPECIFY__` when baselines are
+  workflow run, auto-start `__SDD_COMMAND_SPECIFY__` when baselines are
   insufficient, or emit routing fields (`next_skill`, `next_command`,
   `next_step`, `dispatch`, `invoke`, `target_skill`).
 - **No fabricated Feature**: Refactoring supports **0, 1, or N** applicable
@@ -73,7 +73,7 @@ applicable approved contracts. Never record unapproved new behavior changes insi
   evidence already proves the target properties hold.
 - Return `BASELINE_INSUFFICIENT` when critical external behavior cannot be
   judged from contracts, tests, or observable behavior (never auto-start
-  `__SPECKIT_COMMAND_SPECIFY__`).
+  `__SDD_COMMAND_SPECIFY__`).
 - Return `BLOCKED` on unapproved scope expansion or Constitution conflict.
 
 ### 3. Establish Dual Baselines (Before Code Changes)

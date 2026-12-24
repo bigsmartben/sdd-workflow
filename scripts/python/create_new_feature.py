@@ -65,12 +65,12 @@ def _persistence_assignments(
         quoted_branch = "'" + branch_name.replace("'", "''") + "'"
         quoted_dir = "'" + feature_dir.replace("'", "''") + "'"
         return (
-            f"$env:SPECIFY_FEATURE = {quoted_branch}",
-            f"$env:SPECIFY_FEATURE_DIRECTORY = {quoted_dir}",
+            f"$env:SDD_FEATURE = {quoted_branch}",
+            f"$env:SDD_FEATURE_DIRECTORY = {quoted_dir}",
         )
     return (
-        f"export SPECIFY_FEATURE={shlex.quote(branch_name)}",
-        f"export SPECIFY_FEATURE_DIRECTORY={shlex.quote(feature_dir)}",
+        f"export SDD_FEATURE={shlex.quote(branch_name)}",
+        f"export SDD_FEATURE_DIRECTORY={shlex.quote(feature_dir)}",
     )
 
 
@@ -426,8 +426,8 @@ def main(argv: list[str] | None = None) -> int:
                 spec_file.touch()
 
         # Persist to .sdd/feature.json so downstream commands can find the
-        # feature, unless the orchestrator opted out via SPECIFY_FEATURE_NO_PERSIST (#4129).
-        if os.environ.get("SPECIFY_FEATURE_NO_PERSIST", "") not in ("1", "true"):
+        # feature, unless the orchestrator opted out via SDD_FEATURE_NO_PERSIST (#4129).
+        if os.environ.get("SDD_FEATURE_NO_PERSIST", "") not in ("1", "true"):
             persist_feature_json(repo_root, f"specs/{branch_name}")
 
         # Inform the user how to set feature state in their own shell.

@@ -44,7 +44,7 @@
     },
     "mode": {
       "enum": ["CREATE", "REVISE", "BASELINE"],
-      "description": "Authoring mode under speckit.specify."
+      "description": "Authoring mode under sdd.specify."
     },
     "created_at": {
       "type": "string",

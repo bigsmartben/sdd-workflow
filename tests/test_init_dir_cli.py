@@ -1,19 +1,19 @@
-"""Tests for the SPECIFY_INIT_DIR override in the Python CLI (`speckit`).
+"""Tests for the SDD_INIT_DIR override in the Python CLI (`sdd`).
 
 PR #2892 taught the shell resolver (`get_repo_root` / `Get-RepoRoot`) to honor
-SPECIFY_INIT_DIR, so the core slash-command scripts can target a member project
+SDD_INIT_DIR, so the core slash-command scripts can target a member project
 from a monorepo root. This extends the same validation rules to the Python CLI's
-project resolution — `_require_specify_project()` (the chokepoint for every
+project resolution — `_require_sdd_project()` (the chokepoint for every
 project-scoped subcommand) and the `workflow run <file>` standalone-YAML path —
 so those can target a member project without `cd` too.
 
 The contract mirrors `tests/test_script_init_dir.py`: the value names
 the project root (the directory *containing* `.sdd/`), relative paths
 resolve against cwd, and an invalid value hard-errors with no silent fallback to
-cwd. See proposals/monorepo-support and github/spec-kit discussion #2834.
+cwd. See proposals/monorepo-support and github/sdd-workflow discussion #2834.
 
-SPECIFY_* vars are stripped from the environment for every test by the autouse
-`_strip_specify_env` fixture in conftest.py; tests that want an override set it
+SDD_* project override vars are stripped from the environment for every test by the autouse
+`_strip_sdd_env` fixture in conftest.py; tests that want an override set it
 explicitly via monkeypatch.
 """
 
@@ -24,13 +24,13 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from specify_cli import app
+from sdd_workflow import app
 
 runner = CliRunner()
 
 
 def _make_project(root, name):
-    """Create <root>/<name>/.sdd (the minimal Spec Kit project marker)."""
+    """Create <root>/<name>/.sdd (the minimal SDD Workflow project marker)."""
     proj = root / name
     (proj / ".sdd").mkdir(parents=True)
     return proj
@@ -52,7 +52,7 @@ def _workflow_yaml(wf_id):
     )
 
 
-# ── chokepoint: _require_specify_project() via `workflow list` ───────────────
+# ── chokepoint: _require_sdd_project() via `workflow list` ───────────────
 # `workflow list` is the lightest subcommand routed through the chokepoint: it
 # resolves the project, then reads <project>/.sdd/workflows/. An empty
 # project prints "No local workflows"; a failed resolution prints the error
@@ -60,13 +60,13 @@ def _workflow_yaml(wf_id):
 
 
 def test_override_redirects_to_sibling_from_nonproject_cwd(tmp_path, monkeypatch):
-    """A valid SPECIFY_INIT_DIR resolves the target even when cwd is not itself a
-    project — without the override this would error 'Not a Spec Kit project'."""
+    """A valid SDD_INIT_DIR resolves the target even when cwd is not itself a
+    project — without the override this would error 'Not a SDD Workflow project'."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     web = _make_project(tmp_path, "web")
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(web))
+    monkeypatch.setenv("SDD_INIT_DIR", str(web))
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
@@ -76,7 +76,7 @@ def test_override_redirects_to_sibling_from_nonproject_cwd(tmp_path, monkeypatch
 def test_override_relative_path_normalized_against_cwd(tmp_path, monkeypatch):
     web = _make_project(tmp_path, "web")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", "web")
+    monkeypatch.setenv("SDD_INIT_DIR", "web")
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
@@ -87,7 +87,7 @@ def test_override_relative_path_normalized_against_cwd(tmp_path, monkeypatch):
 def test_override_trailing_slash_tolerated(tmp_path, monkeypatch):
     _make_project(tmp_path, "web")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", "web/")
+    monkeypatch.setenv("SDD_INIT_DIR", "web/")
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
@@ -95,7 +95,7 @@ def test_override_trailing_slash_tolerated(tmp_path, monkeypatch):
 
 
 def test_override_trusts_the_explicit_root_alias(tmp_path, monkeypatch):
-    from specify_cli._project import resolve_specify_project_root
+    from sdd_workflow._project import resolve_sdd_project_root
 
     project = _make_project(tmp_path, "web")
     (project / ".sdd" / "init-options.json").write_text(
@@ -106,12 +106,12 @@ def test_override_trusts_the_explicit_root_alias(tmp_path, monkeypatch):
         alias.symlink_to(project, target_is_directory=True)
     except (OSError, NotImplementedError) as exc:
         pytest.skip(f"Symlinks unavailable: {exc}")
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(alias))
-    assert resolve_specify_project_root() == project.resolve()
+    monkeypatch.setenv("SDD_INIT_DIR", str(alias))
+    assert resolve_sdd_project_root() == project.resolve()
 
 
 def test_cwd_marker_probe_propagates_permission_failure(tmp_path, monkeypatch):
-    from specify_cli._project import ProjectResolutionError, resolve_specify_project_root
+    from sdd_workflow._project import ProjectResolutionError, resolve_sdd_project_root
 
     project = _make_project(tmp_path, "web").resolve()
     monkeypatch.chdir(project)
@@ -124,7 +124,7 @@ def test_cwd_marker_probe_propagates_permission_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "lstat", deny_marker)
     with pytest.raises(ProjectResolutionError, match="marker access denied"):
-        resolve_specify_project_root()
+        resolve_sdd_project_root()
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX special files required")
@@ -136,18 +136,18 @@ def test_cwd_marker_probe_propagates_permission_failure(tmp_path, monkeypatch):
     ],
 )
 def test_project_diagnostic_for_fifo(tmp_path, monkeypatch, fifo_path, message):
-    from specify_cli._project import ProjectResolutionError, resolve_specify_project_root
+    from sdd_workflow._project import ProjectResolutionError, resolve_sdd_project_root
 
     fifo = tmp_path / fifo_path
     fifo.parent.mkdir(exist_ok=True)
     os.mkfifo(fifo)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ProjectResolutionError, match=message):
-        resolve_specify_project_root()
+        resolve_sdd_project_root()
 
 
 def test_unset_override_uses_cwd(tmp_path, monkeypatch):
-    """With SPECIFY_INIT_DIR unset, the project is the current directory."""
+    """With SDD_INIT_DIR unset, the project is the current directory."""
     cwd_proj = _make_project(tmp_path, "cwd")
     monkeypatch.chdir(cwd_proj)
 
@@ -157,11 +157,11 @@ def test_unset_override_uses_cwd(tmp_path, monkeypatch):
 
 
 def test_empty_override_treated_as_unset(tmp_path, monkeypatch):
-    """An empty SPECIFY_INIT_DIR behaves as unset (falls through to cwd), not as
+    """An empty SDD_INIT_DIR behaves as unset (falls through to cwd), not as
     '.' — which from a deep non-project cwd would otherwise diverge."""
     cwd_proj = _make_project(tmp_path, "cwd")
     monkeypatch.chdir(cwd_proj)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", "")
+    monkeypatch.setenv("SDD_INIT_DIR", "")
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code == 0, result.output
@@ -173,7 +173,7 @@ def test_override_nonexistent_errors_no_fallback(tmp_path, monkeypatch):
     there is no silent fallback to the cwd project."""
     cwd_proj = _make_project(tmp_path, "cwd")
     monkeypatch.chdir(cwd_proj)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(tmp_path / "does_not_exist"))
+    monkeypatch.setenv("SDD_INIT_DIR", str(tmp_path / "does_not_exist"))
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code != 0
@@ -193,11 +193,11 @@ def test_override_without_specify_errors_no_fallback(tmp_path, monkeypatch):
     nodot = tmp_path / "nodot"
     nodot.mkdir()
     monkeypatch.chdir(cwd_proj)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(nodot))
+    monkeypatch.setenv("SDD_INIT_DIR", str(nodot))
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code != 0
-    assert "not a Spec Kit project" in result.output
+    assert "not a SDD Workflow project" in result.output
     assert "No local workflows" not in result.output
 
 
@@ -208,7 +208,7 @@ def test_override_file_path_errors_no_fallback(tmp_path, monkeypatch):
     a_file = tmp_path / "afile"
     a_file.write_text("x")
     monkeypatch.chdir(cwd_proj)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(a_file))
+    monkeypatch.setenv("SDD_INIT_DIR", str(a_file))
 
     result = runner.invoke(app, ["workflow", "list"])
     assert result.exit_code != 0
@@ -219,7 +219,7 @@ def test_override_file_path_errors_no_fallback(tmp_path, monkeypatch):
 
 
 def test_override_redirects_workflow_run_file(tmp_path, monkeypatch):
-    """Running a standalone YAML with SPECIFY_INIT_DIR set uses the target as the
+    """Running a standalone YAML with SDD_INIT_DIR set uses the target as the
     project root: run artifacts land under the target, not cwd."""
     web = _make_project(tmp_path, "web")
     elsewhere = tmp_path / "elsewhere"
@@ -227,7 +227,7 @@ def test_override_redirects_workflow_run_file(tmp_path, monkeypatch):
     workflow_file = elsewhere / "wf.yml"
     workflow_file.write_text(_workflow_yaml("override-run"), encoding="utf-8")
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(web))
+    monkeypatch.setenv("SDD_INIT_DIR", str(web))
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file)], catch_exceptions=False)
     assert result.exit_code == 0, result.output
@@ -236,14 +236,14 @@ def test_override_redirects_workflow_run_file(tmp_path, monkeypatch):
 
 
 def test_override_invalid_errors_workflow_run_file(tmp_path, monkeypatch):
-    """An invalid SPECIFY_INIT_DIR hard-errors the file path too — no fallback to
+    """An invalid SDD_INIT_DIR hard-errors the file path too — no fallback to
     cwd's standalone-YAML behavior."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     workflow_file = elsewhere / "wf.yml"
     workflow_file.write_text(_workflow_yaml("x"), encoding="utf-8")
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(tmp_path / "does_not_exist"))
+    monkeypatch.setenv("SDD_INIT_DIR", str(tmp_path / "does_not_exist"))
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file)])
     assert result.exit_code != 0
@@ -267,7 +267,7 @@ def test_override_rejects_symlinked_specify(tmp_path, monkeypatch):
     workflow_file = elsewhere / "wf.yml"
     workflow_file.write_text(_workflow_yaml("symlink-run"), encoding="utf-8")
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(web))
+    monkeypatch.setenv("SDD_INIT_DIR", str(web))
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file)])
     assert result.exit_code != 0
@@ -289,7 +289,7 @@ def test_override_rejects_symlinked_specify_json_error_stays_off_stdout(tmp_path
     workflow_file = elsewhere / "wf.yml"
     workflow_file.write_text(_workflow_yaml("symlink-json-run"), encoding="utf-8")
     monkeypatch.chdir(elsewhere)
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(web))
+    monkeypatch.setenv("SDD_INIT_DIR", str(web))
 
     result = runner.invoke(app, ["workflow", "run", str(workflow_file), "--json"])
     assert result.exit_code != 0

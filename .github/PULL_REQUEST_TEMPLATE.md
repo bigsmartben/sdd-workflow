@@ -15,7 +15,7 @@ Set up this checkout's `.venv` using the [local development guide](https://githu
 ## AI Disclosure
 
 <!-- Per our Contributing guidelines, AI assistance must be disclosed. -->
-<!-- See: https://github.com/bigsmartben/sdd-workflow/blob/main/CONTRIBUTING.md#ai-contributions-in-spec-kit -->
+<!-- See: https://github.com/bigsmartben/sdd-workflow/blob/main/CONTRIBUTING.md#ai-contributions-in-sdd-workflow -->
 
 - [ ] I **did not** use AI assistance for this contribution
 - [ ] I **did** use AI assistance (fill in the disclosure below)

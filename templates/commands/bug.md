@@ -46,8 +46,8 @@ NOT:
 - modify application code, tests, dependencies, or configuration;
 - modify `contract.json`, `prototype.html`, `uat.json`, or any approved expectation;
 - modify, append to, or renumber `tasks.json` — all authorized fixes route
-  downstream through `__SPECKIT_COMMAND_TASKS__` and
-  `__SPECKIT_COMMAND_IMPLEMENT__` (no `DIRECT_FIX` bypass exists);
+  downstream through `__SDD_COMMAND_TASKS__` and
+  `__SDD_COMMAND_IMPLEMENT__` (no `DIRECT_FIX` bypass exists);
 - modify `.sdd/feature.json` or fabricate a Feature contract for standalone
   bugs;
 - fix anything without explicit human `FIX_AUTHORIZATION`;
@@ -59,7 +59,7 @@ Its only writes are `acceptance.md` (Feature-backed) or
 `bugs/<BUG-or-batch-id>/bug.md` (+ `bug-package.json` metadata when scoped),
 and isolated reproduction baseline evidence strictly under `evidence/analyst/`
 (never `evidence/qa/` or `evidence/implement/`). `.sdd/memory/domain.md`
-belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or
+belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify, or
 delete it.
 
 **Append-only history**: append new sessions, rounds, and UAT progress rows by
@@ -78,7 +78,7 @@ passing scenario gets no `F-###`, fix authorization, or regression record.
   evidence, but **NEVER** infer a defect or authorize product changes; classify
   disposition cleanly as `CLARIFY` or `DEFER`.
 - When the reviewer wants to change contracted behavior (`SPEC_CONFORMING`),
-  emit a self-contained `CHANGE_REQUEST` draft for `__SPECKIT_COMMAND_SPECIFY__`
+  emit a self-contained `CHANGE_REQUEST` draft for `__SDD_COMMAND_SPECIFY__`
   without editing the contract.
 
 ## Execution Steps
@@ -163,7 +163,7 @@ For every reproducible `MISSING` or `DEFECT` fix candidate:
 ### 7. Prepare Handoff Material (No Code/Task Edits)
 
 - `CHANGE_REQUEST`: self-contained behavior-change draft for
-  `__SPECKIT_COMMAND_SPECIFY__` (via `sdd-workflow`).
+  `__SDD_COMMAND_SPECIFY__` (via `sdd-workflow`).
 - `CLARIFY`: exact `[NEEDS CLARIFICATION: ...]` questions.
 - `NOT_REPRODUCED` / `BLOCKED`: exact conditions needed to resume under `F-###`.
 - For standalone bugs authorized for repair, document the `bug-package.json`
@@ -201,5 +201,5 @@ run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
 - Three dimensions remain separate (`NOT_REPRODUCED` != nature class;
   `SPEC_CONFORMING` != `FIX`).
 - Only verified human `DEC-### FIX_AUTHORIZATION` authorizes repairs, and all
-  authorized repairs enter `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`) →
-  `__SPECKIT_COMMAND_IMPLEMENT__` (`sdd-implement`) with zero `DIRECT_FIX` bypass.
+  authorized repairs enter `__SDD_COMMAND_TASKS__` (`sdd-planner`) →
+  `__SDD_COMMAND_IMPLEMENT__` (`sdd-implementer`) with zero `DIRECT_FIX` bypass.

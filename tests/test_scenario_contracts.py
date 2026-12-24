@@ -96,35 +96,35 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "sdd-analyst",
         "sdd-architect",
         "sdd-planner",
-        "sdd-implement",
+        "sdd-implementer",
         "sdd-qa",
         "sdd-cleanup",
     }
     expected_commands = {
-        "speckit.constitution",
-        "speckit.architect",
-        "speckit.align",
-        "speckit.research",
-        "speckit.specify",
-        "speckit.clarify",
-        "speckit.checklist",
-        "speckit.tasks",
-        "speckit.analyze",
-        "speckit.implement",
-        "speckit.converge",
-        "speckit.bug",
-        "speckit.refactor",
-        "speckit.cleanup",
+        "sdd.constitution",
+        "sdd.architect",
+        "sdd.align",
+        "sdd.research",
+        "sdd.specify",
+        "sdd.clarify",
+        "sdd.checklist",
+        "sdd.tasks",
+        "sdd.analyze",
+        "sdd.implement",
+        "sdd.converge",
+        "sdd.bug",
+        "sdd.refactor",
+        "sdd.cleanup",
     }
     assert expected_commands <= set(ownership["capabilities"])
     for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge"):
         assert retired not in ownership["capabilities"]
-    assert ownership["capabilities"]["speckit.converge"]["modes"]["AUDIT"]["writes"] == []
-    assert ownership["capabilities"]["speckit.converge"]["modes"]["VERIFY"]["writes"] == [
+    assert ownership["capabilities"]["sdd.converge"]["modes"]["AUDIT"]["writes"] == []
+    assert ownership["capabilities"]["sdd.converge"]["modes"]["VERIFY"]["writes"] == [
         "delivery_acceptance_records.evidence_records.qa_verification"
     ]
-    assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["speckit.align"]
-    assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["speckit.align"]
+    assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["sdd.align"]
+    assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["sdd.align"]
     assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
 
 
@@ -332,7 +332,7 @@ def test_producer_agnostic_evidence_equivalence(tmp_path: Path) -> None:
     base_ev = _load_fixture("deliver_valid.json")["state_ready_for_acceptance"]["evidence_records"][0]
     outputs = []
     for kind, pid, sess in (
-        ("vertical_skill", "sdd-implement", "s1"),
+        ("vertical_skill", "sdd-implementer", "s1"),
         ("vertical_skill", "sdd-research", "s2"),
         ("human_authority", "owner-alice", "s3"),
         ("external_verified_producer", "ci-runner-9", "s4"),
@@ -499,10 +499,10 @@ def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
     assert "ALIGN_CORPUS_ISOLATION_VIOLATION" in _violation_codes(
         contract_check.check_ownership(matrix, **ref_bad["align_corpus_read_by_research"])
     )
-    # Explicit speckit.align invocation is permitted to read/write .sdd/memory/domain.md.
+    # Explicit sdd.align invocation is permitted to read/write .sdd/memory/domain.md.
     assert contract_check.check_ownership(
         matrix,
-        actor="speckit.align",
+        actor="sdd.align",
         role="sdd-analyst",
         mode="ALIGN",
         path=".sdd/memory/domain.md",
@@ -591,13 +591,13 @@ def test_check_ownership_protects_core_paths_without_category_hints(
         path = path.upper()
 
     args = ("check-ownership", "--path", path, "--operation", operation)
-    denied = _run_validator(REPO_ROOT, *args, "--actor", "speckit.implement", "--role", "sdd-implement")
+    denied = _run_validator(REPO_ROOT, *args, "--actor", "sdd.implement", "--role", "sdd-implementer")
     assert denied.returncode == 1, denied.stdout
     assert violation in _violation_codes(json.loads(denied.stdout))
 
     if allowed_actor is None:
         assert _run_validator(
-            REPO_ROOT, "check-ownership", "--path", path, "--operation", "read", "--actor", "speckit.implement", "--role", "sdd-implement",
+            REPO_ROOT, "check-ownership", "--path", path, "--operation", "read", "--actor", "sdd.implement", "--role", "sdd-implementer",
         ).returncode == 0
     else:
         assert _run_validator(REPO_ROOT, *args, "--actor", allowed_actor).returncode == 0
@@ -710,7 +710,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
         project,
         "check-ownership",
         "--actor",
-        "speckit.specify",
+        "sdd.specify",
         "--role",
         "sdd-analyst",
         "--mode",
@@ -728,9 +728,9 @@ def test_validator_cli_exit_codes_security_and_read_only(
         project,
         "check-ownership",
         "--actor",
-        "speckit.implement",
+        "sdd.implement",
         "--role",
-        "sdd-implement",
+        "sdd-implementer",
         "--path",
         "specs/001-wrong-char-retry/v1/uat.json",
         "--operation",
@@ -781,7 +781,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
             str(installed_script),
             "check-ownership",
             "--actor",
-            "speckit.specify",
+            "sdd.specify",
             "--role",
             "sdd-analyst",
             "--mode",
@@ -803,7 +803,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
 def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None:
-    from specify_cli.core.install import core_install
+    from sdd_workflow.core.install import core_install
 
     project = _copy_ref_product(tmp_path)
     core_install(project, source="git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef")
@@ -812,7 +812,7 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
         shlex.split(
             'uv run --no-project --python ">=3.11" python -X utf8 '
             ".sdd/scripts/python/contract_check.py check-ownership "
-            "--actor speckit.tasks --role sdd-planner --path .sdd/memory/domain.md --operation read --json"
+            "--actor sdd.tasks --role sdd-planner --path .sdd/memory/domain.md --operation read --json"
         ),
         cwd=project,
         capture_output=True,
@@ -826,7 +826,7 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
 
 
 def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:
-    from specify_cli.core.install import core_install
+    from sdd_workflow.core.install import core_install
     from tests.script_helpers import clean_env, py_cmd, run
 
     project = _copy_ref_product(tmp_path)
@@ -835,7 +835,7 @@ def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> 
     uat_rel = contract["uat"]["path"]
     uat = project / uat_rel
     original_doc = json.loads(uat.read_text(encoding="utf-8"))
-    env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": str(uat.parent), "SPECIFY_FEATURE_NO_PERSIST": "1"}
+    env = {**clean_env(), "SDD_FEATURE_DIRECTORY": str(uat.parent), "SDD_FEATURE_NO_PERSIST": "1"}
 
     for bad_field in (None, {"status": "PASSED"}, {"actual_result": "PASSED"}):
         doc = deepcopy(original_doc)
@@ -856,7 +856,7 @@ def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> 
 
 
 def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Path) -> None:
-    from specify_cli.core.install import core_install
+    from sdd_workflow.core.install import core_install
     from tests.script_helpers import json_stdout, py_cmd, run
 
     project = _copy_ref_product(tmp_path)
@@ -913,7 +913,7 @@ def test_pending_accept_finding_requires_unresolved_evidence_and_disposition(
 
 
 def test_already_satisfied_refactor_passes_the_installed_closeout_validator(tmp_path: Path) -> None:
-    from specify_cli.core.install import core_install
+    from sdd_workflow.core.install import core_install
     from tests.script_helpers import json_stdout, py_cmd, run
 
     project = _copy_ref_product(tmp_path)
@@ -1047,11 +1047,11 @@ def test_research_asset_owner_and_retired_locations():
     matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
     def check(actor, path):
         return contract_check.check_ownership(matrix, actor=actor, path=path, operation="write")
-    assert check("speckit.research", "tests/research/tech-terminal.md")["valid"]
-    assert not check("speckit.implement", "tests/research/tech-terminal.md")["valid"]
-    assert not check("speckit.research", ".sdd/memory/research/tech-terminal.md")["valid"]
-    assert not check("speckit.research", "specs/001/research/a.md")["valid"]
-    assert check("speckit.research", "tests/explore/EXP-001-demo/README.md")["valid"]
+    assert check("sdd.research", "tests/research/tech-terminal.md")["valid"]
+    assert not check("sdd.implement", "tests/research/tech-terminal.md")["valid"]
+    assert not check("sdd.research", ".sdd/memory/research/tech-terminal.md")["valid"]
+    assert not check("sdd.research", "specs/001/research/a.md")["valid"]
+    assert check("sdd.research", "tests/explore/EXP-001-demo/README.md")["valid"]
 
 
 @pytest.mark.parametrize("bad_digests", [["pretend"], "pretend", {}, {"missing.py": "sha256:" + "a" * 64}, {"missing.py": "bad"}])
@@ -1899,18 +1899,18 @@ def test_verify_authorization_cli_binds_contract_and_revision(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("actor", "operation", "field", "valid", "code"),
     [
-        ("speckit.bug", "append", "scenario_progress", True, None),
+        ("sdd.bug", "append", "scenario_progress", True, None),
         ("human", "append", "scenario_progress", True, None),
-        ("speckit.bug", "append", "repair_verification_links", True, None),
-        ("speckit.implement", "append", "repair_verification_links", True, None),
-        ("speckit.implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.bug", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.bug", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.bug", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.bug", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("speckit.implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "append", "repair_verification_links", True, None),
+        ("sdd.implement", "append", "repair_verification_links", True, None),
+        ("sdd.implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
         ("sdd-triage", "append", "scenario_progress", False, "UNKNOWN_ACTOR"),
         ("sdd-tasks", "write", "task_graph", False, "UNKNOWN_ACTOR"),
     ],
@@ -1922,20 +1922,20 @@ def test_acceptance_record_is_append_only_with_field_level_owners(
     result = contract_check.check_ownership(
         matrix, actor=actor, path="specs/001/acceptance.md", operation=operation, field=field,
         asset_category="delivery_acceptance_records", artifact_kind="acceptance_findings",
-        has_assignment=(actor == "speckit.implement"),
+        has_assignment=(actor == "sdd.implement"),
     )
     assert result["valid"] is valid, result
     if code:
         assert code in _violation_codes(result)
     # The expectation baseline stays read-only for every actor.
-    for any_actor in ("speckit.bug", "speckit.refactor", "speckit.implement", "human", "workflow-engine"):
+    for any_actor in ("sdd.bug", "sdd.refactor", "sdd.implement", "human", "workflow-engine"):
         assert not contract_check.check_ownership(
             matrix, actor=any_actor, path=_ACC_UAT, operation="append", contract_state="APPROVED")["valid"]
 
 
 def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
     matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
-    for actor in ("speckit.specify", "speckit.research", "speckit.refactor", "speckit.bug", "speckit.converge"):
+    for actor in ("sdd.specify", "sdd.research", "sdd.refactor", "sdd.bug", "sdd.converge"):
         for op in ("write", "append", "delete"):
             res_tasks = contract_check.check_ownership(
                 matrix, actor=actor, path="specs/001/tasks.json", operation=op,
@@ -1952,20 +1952,20 @@ def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
             asset_category="product_implementation",
         )
         assert not res_code["valid"], (actor, res_code)
-    # Only speckit.tasks (sdd-planner) writes task_graph; only speckit.implement toggles checkboxes.
+    # Only sdd.tasks (sdd-planner) writes task_graph; only sdd.implement toggles checkboxes.
     assert contract_check.check_ownership(
-        matrix, actor="speckit.tasks", role="sdd-planner", path="bugs/BUG-001/tasks.json", operation="write",
+        matrix, actor="sdd.tasks", role="sdd-planner", path="bugs/BUG-001/tasks.json", operation="write",
         field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
     )["valid"]
     assert not contract_check.check_ownership(
-        matrix, actor="speckit.converge", role="sdd-qa", path="bugs/BUG-001/tasks.json", operation="append",
+        matrix, actor="sdd.converge", role="sdd-qa", path="bugs/BUG-001/tasks.json", operation="append",
         field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
     )["valid"]
     assert contract_check.check_ownership(
-        matrix, actor="speckit.bug", role="sdd-analyst", path="bugs/BUG-001/bug-package.json", operation="write",
+        matrix, actor="sdd.bug", role="sdd-analyst", path="bugs/BUG-001/bug-package.json", operation="write",
     )["valid"]
     assert contract_check.check_ownership(
-        matrix, actor="speckit.refactor", role="sdd-analyst", path="refactors/REF-001/v1/work-package.json", operation="write",
+        matrix, actor="sdd.refactor", role="sdd-analyst", path="refactors/REF-001/v1/work-package.json", operation="write",
     )["valid"]
 
 

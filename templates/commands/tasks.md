@@ -44,9 +44,9 @@ code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
 
 ### Role, Mode & Remediation Contract
 
-Owned exclusively by Role `sdd-planner` (operation `speckit.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph (`phases`, `tasks` planning fields, `verification_coverage`, and planning-stage `research_evidence[].planning_citation`) in `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0), and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `status` (`PENDING`/`COMPLETED`), overwrites Implementer-verified evidence (`verified_evidence_refs`, `research_conclusion`, `research_evidence[].verified_citation`), or edits contracts/code. Use `sdd core update` or `contract_check.py update-artifact` with role `sdd-planner` and `expected_digest`/`expected_revision` so Planner's write preserves existing execution status/evidence and rejects unauthorized status mutations atomically.
+Owned exclusively by Role `sdd-planner` (operation `sdd.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph (`phases`, `tasks` planning fields, `verification_coverage`, and planning-stage `research_evidence[].planning_citation`) in `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0), and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `status` (`PENDING`/`COMPLETED`), overwrites Implementer-verified evidence (`verified_evidence_refs`, `research_conclusion`, `research_evidence[].verified_citation`), or edits contracts/code. Use `sdd core update` or `contract_check.py update-artifact` with role `sdd-planner` and `expected_digest`/`expected_revision` so Planner's write preserves existing execution status/evidence and rejects unauthorized status mutations atomically.
 
-When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKIT_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.json` first**:
+When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SDD_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.json` first**:
 - Reuse an existing `PENDING` task whose `task_type`, `refs`, and observable `done_when`
   already cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
 - Only add a new typed task (next ID = max existing ID + 1) classified by
@@ -107,7 +107,7 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKI
      translated into an independently verifiable obligation, **STOP**. Do not
      invent or repair requirements, do not reinterpret the prototype/UAT, and
      do not write a new or partial `tasks.json`. Explain what must return to
-     `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
+     `__SDD_COMMAND_SPECIFY__` or `__SDD_COMMAND_CLARIFY__`.
 
 4. **Derive work packages**:
    - Apply Research planning below after source validation. Read existing

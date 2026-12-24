@@ -35,12 +35,12 @@
         "recorded_at": "2026-12-17T11:20:00Z",
         "execution_status": "PASSED",
         "actual_result": {"summary": "Tests pass, but responsibility check not performed.", "metrics": {}, "artifacts": []},
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"}
       }
     ]
   },
   "align_corpus_read_by_research": {
-    "actor": "speckit.research",
+    "actor": "sdd.research",
     "role": "sdd-analyst",
     "path": ".sdd/memory/domain.md",
     "operation": "read",

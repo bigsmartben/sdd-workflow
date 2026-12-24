@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
-from specify_cli.workflows.handoff import (
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
+from sdd_workflow.workflows.handoff import (
     HandoffError,
     build_outcome,
     normalize_domain_result,
@@ -67,7 +67,7 @@ class TestDomainResultContract:
             {"outcome": ""},
             {"outcome": "NEEDS_EVIDENCE", "next_skill": "sdd-research"},
             {"outcome": "NEEDS_EVIDENCE", "nested": [{"dispatch": "sdd-tasks"}]},
-            {"outcome": "NEEDS_EVIDENCE", "target_skill": "sdd-implement"},
+            {"outcome": "NEEDS_EVIDENCE", "target_skill": "sdd-implementer"},
         ],
     )
     def test_rejects_routing_directives_and_malformed_outcomes(self, bad):
@@ -91,7 +91,7 @@ workflow:
   version: "1.0.0"
 steps:
   - id: s1
-    command: speckit.tasks
+    command: sdd.tasks
     outcomes: [PLANNED, CALL_RESEARCH, PLANNED]
     input:
       args: "x"
@@ -112,7 +112,7 @@ workflow:
   version: "1.0.0"
 steps:
   - id: work
-    command: speckit.implement
+    command: sdd.implement
     input:
       args: "all"
   - id: route
@@ -166,7 +166,7 @@ workflow:
   version: "1.0.0"
 steps:
   - id: assess
-    command: speckit.implement
+    command: sdd.implement
     outcomes: [COMPLETE, NEEDS_EVIDENCE]
     input:
       args: "T003"
@@ -178,12 +178,12 @@ steps:
     progress_key: "{{ [steps.reassess.output.result.outcome | default(steps.assess.output.result.outcome), steps.reassess.output.result.gap | default(steps.assess.output.result.gap)] }}"
     steps:
       - id: research
-        command: speckit.research
+        command: sdd.research
         outcomes: [FEASIBLE, INFEASIBLE, UNRESOLVED]
         input:
           args: "{{ steps.reassess.output.result.gap | default(steps.assess.output.result.gap) }}"
       - id: reassess
-        command: speckit.implement
+        command: sdd.implement
         outcomes: [COMPLETE, NEEDS_EVIDENCE]
         input:
           args: "T003"
@@ -201,7 +201,7 @@ steps:
         )
         # Iteration 0: research -> FEASIBLE, reassess -> gap-2 (distinct progress!)
         req_res_0 = pending_request(state)
-        assert req_res_0["operation"] == "speckit.research"
+        assert req_res_0["operation"] == "sdd.research"
         assert req_res_0["role"] == "sdd-analyst"
         assert req_res_0["args"] == "gap-1"
         state = engine.resume(
@@ -298,7 +298,7 @@ steps:
     condition: "{{ steps.attempt.output.result.outcome == 'NEEDS_EVIDENCE' }}"
     steps:
       - id: attempt
-        command: speckit.research
+        command: sdd.research
         outcomes: [NEEDS_EVIDENCE, FEASIBLE]
         input:
           args: "probe"

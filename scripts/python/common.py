@@ -1,4 +1,4 @@
-"""Shared helpers for Spec Kit Python scripts."""
+"""Shared helpers for SDD Workflow Python scripts."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def _trim_trailing_separators(value: Path) -> str:
     return text
 
 
-def find_specify_root(start_dir: Path | None = None) -> Path | None:
+def find_sdd_root(start_dir: Path | None = None) -> Path | None:
     current = (start_dir or Path.cwd()).resolve()
     while True:
         if (current / ".sdd").is_dir():
@@ -28,8 +28,8 @@ def find_specify_root(start_dir: Path | None = None) -> Path | None:
         current = parent
 
 
-def resolve_specify_init_dir() -> Path:
-    raw = os.environ.get("SPECIFY_INIT_DIR", "")
+def resolve_sdd_init_dir() -> Path:
+    raw = os.environ.get("SDD_INIT_DIR", "")
     candidate = Path(raw)
     if not candidate.is_absolute():
         candidate = Path.cwd() / candidate
@@ -37,19 +37,19 @@ def resolve_specify_init_dir() -> Path:
         init_root = candidate.resolve(strict=True)
     except OSError:
         print(
-            f"ERROR: SPECIFY_INIT_DIR does not point to an existing directory: {raw}",
+            f"ERROR: SDD_INIT_DIR does not point to an existing directory: {raw}",
             file=sys.stderr,
         )
         raise SystemExit(1)
     if not init_root.is_dir():
         print(
-            f"ERROR: SPECIFY_INIT_DIR does not point to an existing directory: {raw}",
+            f"ERROR: SDD_INIT_DIR does not point to an existing directory: {raw}",
             file=sys.stderr,
         )
         raise SystemExit(1)
     if not (init_root / ".sdd").is_dir():
         print(
-            "ERROR: SPECIFY_INIT_DIR is not a Spec Kit project "
+            "ERROR: SDD_INIT_DIR is not a SDD Workflow project "
             f"(no .sdd/ directory): {init_root}",
             file=sys.stderr,
         )
@@ -58,15 +58,15 @@ def resolve_specify_init_dir() -> Path:
 
 
 def get_repo_root(script_file: Path | None = None) -> Path:
-    if os.environ.get("SPECIFY_INIT_DIR"):
-        return resolve_specify_init_dir()
+    if os.environ.get("SDD_INIT_DIR"):
+        return resolve_sdd_init_dir()
 
-    specify_root = find_specify_root()
-    if specify_root is not None:
-        return specify_root
+    sdd_root = find_sdd_root()
+    if sdd_root is not None:
+        return sdd_root
 
     if script_file is not None:
-        script_root = find_specify_root(script_file.resolve().parent)
+        script_root = find_sdd_root(script_file.resolve().parent)
         if script_root is not None:
             return script_root
 
@@ -76,7 +76,7 @@ def get_repo_root(script_file: Path | None = None) -> Path:
 
 
 def get_current_branch() -> str:
-    return os.environ.get("SPECIFY_FEATURE", "")
+    return os.environ.get("SDD_FEATURE", "")
 
 
 def read_feature_json_feature_directory(repo_root: Path) -> str:
@@ -134,13 +134,13 @@ def get_feature_paths(
     repo_root = get_repo_root(script_file)
     current_branch = get_current_branch()
 
-    # SPECIFY_FEATURE_NO_PERSIST is the environment-level equivalent of no_persist=True,
+    # SDD_FEATURE_NO_PERSIST is the environment-level equivalent of no_persist=True,
     # letting an orchestrator (multi-agent runner, CI matrix) guarantee that no
     # script invocation in the process tree writes .sdd/feature.json, even
     # scripts that don't pass no_persist themselves (#4128).
-    no_persist = no_persist or os.environ.get("SPECIFY_FEATURE_NO_PERSIST", "") in ("1", "true")
+    no_persist = no_persist or os.environ.get("SDD_FEATURE_NO_PERSIST", "") in ("1", "true")
 
-    feature_dir_raw = os.environ.get("SPECIFY_FEATURE_DIRECTORY", "")
+    feature_dir_raw = os.environ.get("SDD_FEATURE_DIRECTORY", "")
     if feature_dir_raw:
         feature_dir = Path(feature_dir_raw)
         if not feature_dir.is_absolute():
@@ -151,7 +151,7 @@ def get_feature_paths(
         stored = read_feature_json_feature_directory(repo_root)
         if not stored:
             print(
-                "ERROR: Feature directory not found. Set SPECIFY_FEATURE_DIRECTORY "
+                "ERROR: Feature directory not found. Set SDD_FEATURE_DIRECTORY "
                 "or ensure .sdd/feature.json contains feature_directory.",
                 file=sys.stderr,
             )
@@ -161,7 +161,7 @@ def get_feature_paths(
             feature_dir = repo_root / feature_dir
     else:
         print(
-            "ERROR: Feature directory not found. Set SPECIFY_FEATURE_DIRECTORY "
+            "ERROR: Feature directory not found. Set SDD_FEATURE_DIRECTORY "
             "or run the specify command to create .sdd/feature.json.",
             file=sys.stderr,
         )
@@ -435,11 +435,11 @@ def resolve_template_content(template_name: str, repo_root: Path) -> str | None:
     return text
 
 
-def format_speckit_command(command_name: str, repo_root: Path | None = None) -> str:
-    """Return the canonical Spec Kit operation ID (``speckit.<name>``) for a command."""
+def format_sdd_command(command_name: str, repo_root: Path | None = None) -> str:
+    """Return the canonical SDD Workflow operation ID (``sdd.<name>``) for a command."""
     name = command_name.lstrip("/")
-    if name.startswith(("speckit.", "speckit-")):
-        name = name[len("speckit.") :]
+    if name.startswith(("sdd.", "sdd-")):
+        name = name[len("sdd.") :]
     elif name.startswith("sdd-"):
         name = name[len("sdd-") :]
-    return f"speckit.{name.replace('-', '.')}"
+    return f"sdd.{name.replace('-', '.')}"

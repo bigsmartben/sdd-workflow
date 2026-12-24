@@ -77,7 +77,7 @@ def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
         assert not result.stdout
         if contents is None:
             assert "contract.json not found" in result.stderr
-            assert "speckit.specify" in result.stderr
+            assert "sdd.specify" in result.stderr
         elif contents == b"":
             assert "contract.json is empty" in result.stderr
         else:
@@ -135,7 +135,7 @@ def test_feature_directory_override_only_persists_in_normal_mode(repo, paths_onl
     feature.mkdir()
     state = repo / ".sdd" / "feature.json"
     before = state.read_bytes()
-    env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": "specs/002-other"}
+    env = {**clean_env(), "SDD_FEATURE_DIRECTORY": "specs/002-other"}
     args = ("--json", "--paths-only") if paths_only else ("--json",)
     result = invoke(repo, *args, env=env)
 

@@ -3,7 +3,7 @@
 Stdlib-only module so installed project scripts execute cleanly under
 ``uv run --no-project --python ">=3.11" python -X utf8`` without third-party
 dependencies. Core wraps these pure validation, projection, and patch functions
-with :class:`specify_cli.file_helper.FileHelper` for scoped locking and atomic
+with :class:`sdd_workflow.file_helper.FileHelper` for scoped locking and atomic
 replacement.
 """
 
@@ -1658,13 +1658,13 @@ def verify_active_request_binding(
                 except DataContractError:
                     continue
 
-    if actor == "speckit.implement" and not is_freeze_transition:
+    if actor == "sdd.implement" and not is_freeze_transition:
         if not bound_inputs:
             violations.append(
                 _violation(
                     "MISSING_TARGET_BINDING",
                     target_path or "input_versions",
-                    f"Active speckit.implement request {request_id!r} lacks Engine input_versions target binding.",
+                    f"Active sdd.implement request {request_id!r} lacks Engine input_versions target binding.",
                 )
             )
         elif target_path and target_path not in bound_inputs:
@@ -2178,16 +2178,16 @@ def _apply_tasks_patch(
     if violations:
         return candidate, applied_fields, violations
 
-    if actor == "speckit.tasks":
+    if actor == "sdd.tasks":
         if mode not in {"PLAN", "REMEDIATE", "PREREQUISITES"}:
             return candidate, applied_fields, [
-                _violation("INVALID_MODE", "mode", f"speckit.tasks mode {mode!r} cannot update tasks.json.")
+                _violation("INVALID_MODE", "mode", f"sdd.tasks mode {mode!r} cannot update tasks.json.")
             ]
         allowed_ops = {"upsert_tasks", "set_phases", "set_verification_coverage", "upsert_research_evidence_planning", "update_context"}
         unknown = sorted(set(patch.keys()) - allowed_ops)
         if unknown:
             return candidate, applied_fields, [
-                _violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"speckit.tasks cannot perform operation(s) {unknown!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"sdd.tasks cannot perform operation(s) {unknown!r}.")
             ]
 
         if "update_context" in patch:
@@ -2228,7 +2228,7 @@ def _apply_tasks_patch(
                             _violation(
                                 "FIELD_OWNERSHIP_VIOLATION",
                                 ep,
-                                f"Planner (speckit.tasks) cannot set Implementer-owned field(s) {impl_overlap!r}.",
+                                f"Planner (sdd.tasks) cannot set Implementer-owned field(s) {impl_overlap!r}.",
                             )
                         )
                         continue
@@ -2339,10 +2339,10 @@ def _apply_tasks_patch(
 
         return candidate, applied_fields, violations
 
-    if actor == "speckit.implement":
+    if actor == "sdd.implement":
         if mode != "EXECUTE":
             return candidate, applied_fields, [
-                _violation("INVALID_MODE", "mode", f"speckit.implement mode {mode!r} cannot update tasks.json.")
+                _violation("INVALID_MODE", "mode", f"sdd.implement mode {mode!r} cannot update tasks.json.")
             ]
         assigned_set = {t.strip() for t in (assigned_tasks or ()) if isinstance(t, str) and t.strip()}
         if not assigned_set:
@@ -2350,7 +2350,7 @@ def _apply_tasks_patch(
                 _violation(
                     "EMPTY_TASK_ASSIGNMENT",
                     "assigned_tasks",
-                    "Implementer (speckit.implement) requires explicit non-empty assigned_tasks to update tasks.json.",
+                    "Implementer (sdd.implement) requires explicit non-empty assigned_tasks to update tasks.json.",
                 )
             ]
         allowed_ops = {"mark_task_status", "update_research_evidence_verified"}
@@ -2360,7 +2360,7 @@ def _apply_tasks_patch(
                 _violation(
                     "FIELD_OWNERSHIP_VIOLATION",
                     "patch",
-                    f"Implementer (speckit.implement) cannot perform planning operation(s) {unknown!r}.",
+                    f"Implementer (sdd.implement) cannot perform planning operation(s) {unknown!r}.",
                 )
             ]
 
@@ -2503,12 +2503,12 @@ def _apply_uat_patch(
     applied_fields: list[str] = []
     candidate = copy.deepcopy(current_doc)
 
-    if actor != "speckit.specify" or mode != "AUTHOR":
+    if actor != "sdd.specify" or mode != "AUTHOR":
         return candidate, applied_fields, [
             _violation(
                 "UAT_EXPECTATION_WRITE_VIOLATION",
                 "actor",
-                f"Only speckit.specify (AUTHOR) may write uat.json, not {actor!r} ({mode!r}).",
+                f"Only sdd.specify (AUTHOR) may write uat.json, not {actor!r} ({mode!r}).",
             )
         ]
     if not isinstance(patch, Mapping) or not patch:
@@ -2589,16 +2589,16 @@ def _apply_contract_patch(
             )
         ]
 
-    if actor == "speckit.specify":
+    if actor == "sdd.specify":
         if mode != "AUTHOR":
             return candidate, applied_fields, [
-                _violation("MODE_WRITE_VIOLATION", "mode", f"speckit.specify mode {mode!r} cannot write contract.json.")
+                _violation("MODE_WRITE_VIOLATION", "mode", f"sdd.specify mode {mode!r} cannot write contract.json.")
             ]
         allowed_fields = _CONTRACT_AUTHOR_ALLOWED_FIELDS
-    elif actor == "speckit.clarify":
+    elif actor == "sdd.clarify":
         if mode != "CLARIFY":
             return candidate, applied_fields, [
-                _violation("MODE_WRITE_VIOLATION", "mode", f"speckit.clarify mode {mode!r} cannot write contract.json.")
+                _violation("MODE_WRITE_VIOLATION", "mode", f"sdd.clarify mode {mode!r} cannot write contract.json.")
             ]
         allowed_fields = _CONTRACT_CLARIFY_ALLOWED_FIELDS
     else:
@@ -2777,7 +2777,7 @@ def prepare_controlled_update(
 
     if req_ctx is not None:
         pending_req = req_ctx["request"]
-        if actor == "speckit.implement" and not is_freeze_transition:
+        if actor == "sdd.implement" and not is_freeze_transition:
             raw_assign = pending_req.get("assignment")
             engine_assigned = (
                 [t.strip() for t in raw_assign if isinstance(t, str) and t.strip()]
@@ -2792,7 +2792,7 @@ def prepare_controlled_update(
                         _violation(
                             "MISSING_ENGINE_ASSIGNMENT",
                             "assignment",
-                            f"Active speckit.implement request {request_id!r} has no Engine task assignment.",
+                            f"Active sdd.implement request {request_id!r} has no Engine task assignment.",
                         )
                     ],
                 }
@@ -2883,7 +2883,7 @@ def prepare_controlled_update(
     # Verify role & ownership matrix (including immutable contract_state!) before touching content
     matrix = cc.load_ownership_matrix(project_root)
     artifact_map = {"tasks": "tasks", "uat": "uat_expectation", "contract": "spec"}
-    has_assignment = bool(effective_assigned_tasks) if actor == "speckit.implement" else None
+    has_assignment = bool(effective_assigned_tasks) if actor == "sdd.implement" else None
     own = cc.check_ownership(
         matrix,
         actor=actor,
@@ -2941,9 +2941,9 @@ def prepare_controlled_update(
             }
         create_violations: list[dict[str, str]] = []
         if artifact_kind == "tasks":
-            if actor != "speckit.tasks":
+            if actor != "sdd.tasks":
                 create_violations.append(
-                    _violation("OWNERSHIP_VIOLATION", norm, f"Only speckit.tasks (sdd-planner) may create tasks.json, not {actor!r}.")
+                    _violation("OWNERSHIP_VIOLATION", norm, f"Only sdd.tasks (sdd-planner) may create tasks.json, not {actor!r}.")
                 )
             elif isinstance(patch.get("tasks"), list):
                 for idx, entry in enumerate(patch["tasks"]):
@@ -2973,14 +2973,14 @@ def prepare_controlled_update(
                                 "Planner cannot populate Implementer-owned verified_evidence_refs on creation.",
                             )
                         )
-        elif artifact_kind == "uat" and (actor != "speckit.specify" or effective_mode != "AUTHOR"):
+        elif artifact_kind == "uat" and (actor != "sdd.specify" or effective_mode != "AUTHOR"):
             create_violations.append(
-                _violation("UAT_EXPECTATION_WRITE_VIOLATION", norm, f"Only speckit.specify (AUTHOR) may create uat.json, not {actor!r}.")
+                _violation("UAT_EXPECTATION_WRITE_VIOLATION", norm, f"Only sdd.specify (AUTHOR) may create uat.json, not {actor!r}.")
             )
         elif artifact_kind == "contract":
-            if actor != "speckit.specify" or effective_mode != "AUTHOR":
+            if actor != "sdd.specify" or effective_mode != "AUTHOR":
                 create_violations.append(
-                    _violation("OWNERSHIP_VIOLATION", norm, f"Only speckit.specify (AUTHOR) may create contract.json, not {actor!r}.")
+                    _violation("OWNERSHIP_VIOLATION", norm, f"Only sdd.specify (AUTHOR) may create contract.json, not {actor!r}.")
                 )
             elif patch.get("lifecycle_state") == "APPROVED":
                 create_violations.append(

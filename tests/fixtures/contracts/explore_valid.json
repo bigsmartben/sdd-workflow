@@ -164,7 +164,7 @@
     },
     "producer": {
       "producer_kind": "vertical_skill",
-      "producer_id": "sdd-implement"
+      "producer_id": "sdd-implementer"
     },
     "test_asset": {
       "test_id": "TST-001",

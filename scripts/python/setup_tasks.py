@@ -10,7 +10,7 @@ from pathlib import Path
 try:
     from common import (
         TemplateResolutionError,
-        format_speckit_command,
+        format_sdd_command,
         get_feature_paths,
         get_repo_root,
         resolve_template,
@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - direct execution from unusual cwd
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from common import (
         TemplateResolutionError,
-        format_speckit_command,
+        format_sdd_command,
         get_feature_paths,
         get_repo_root,
         resolve_template,
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
             contract = validate_contract(paths)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
-            print(f"Run {format_speckit_command('specify', repo_root)} to repair the contract.", file=sys.stderr)
+            print(f"Run {format_sdd_command('specify', repo_root)} to repair the contract.", file=sys.stderr)
             return 1
         payload = {
             "FEATURE_DIR": str(paths.feature_dir),
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
             "Template 'tasks-template' was not found in "
             ".sdd/templates/overrides/ or .sdd/templates/. Add an override "
             "at .sdd/templates/overrides/tasks-template.json, or run the "
-            "sdd-init skill to install Spec Kit Core into this project.",
+            "sdd-init skill to install SDD Workflow Core into this project.",
             file=sys.stderr,
         )
         return 1

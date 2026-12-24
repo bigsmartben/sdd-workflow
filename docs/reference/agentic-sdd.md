@@ -21,26 +21,26 @@ After `sdd-init`, the Harness registers these six native Roles and maps the
 fourteen on-demand Command modules exclusively as follows (retired vertical
 Skills including `sdd-tasks` are no longer distributed):
 
-| Command (`speckit.*`) | Owning Role | Controlled Modes | Core Responsibility |
+| Command (`sdd.*`) | Owning Role | Controlled Modes | Core Responsibility |
 | --- | --- | --- | --- |
-| `speckit.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification (loading `.sdd/contracts/domain-rules.json` on demand); unified spec, prototype, UAT, author self-check, and post-Clarify artifact sync |
-| `speckit.align` | `sdd-analyst` | `ALIGN` | Explicit-only domain terminology alignment and `.sdd/memory/domain.md` DSL maintenance |
-| `speckit.clarify` | `sdd-analyst` | `CLARIFY` | Read-only Stage 01 targeted clarification (no Feature required) and Clarify-authorized `contract.json` updates under the unified question budget (Engine schedules `speckit.specify(AUTHOR)` for dependent artifact sync) |
-| `speckit.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE`, `ARCHIVE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions |
-| `speckit.bug` | `sdd-analyst` | `TRIAGE` | Append `F-###` findings, reproduction evidence, root/escape causes, and fix packages |
-| `speckit.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
-| `speckit.constitution` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance amendments (`PROPOSE`) and ratified `.sdd/memory/constitution.md` updates (`APPLY`) |
-| `speckit.architect` | `sdd-architect` | `PROPOSE`, `APPLY` | Pre-freeze candidate product/system architecture (`PROPOSE`) and ratified `AGENTS.md`/`user-case.md`/`blueprint.md` sync (`APPLY`) |
-| `speckit.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
-| `speckit.implement` | `sdd-implement` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and controlled `tasks.json` status/evidence fields on non-empty Engine assignments (loads matching guides only) |
-| `speckit.checklist` | `sdd-qa` | `DESIGN`, `RECORD_REVIEW` | Unchecked QA quality checklists and version-bound QA review conclusions |
-| `speckit.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.json` required) and post-planning coverage audit |
-| `speckit.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Independent deliverable/baseline verification (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
-| `speckit.cleanup` | `sdd-cleanup` | `PLAN`, `APPLY` | Explicit-only retired tracked asset deletion from a clean Git tree after human confirmation |
+| `sdd.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification (loading `.sdd/contracts/domain-rules.json` on demand); unified spec, prototype, UAT, author self-check, and post-Clarify artifact sync |
+| `sdd.align` | `sdd-analyst` | `ALIGN` | Explicit-only domain terminology alignment and `.sdd/memory/domain.md` DSL maintenance |
+| `sdd.clarify` | `sdd-analyst` | `CLARIFY` | Read-only Stage 01 targeted clarification (no Feature required) and Clarify-authorized `contract.json` updates under the unified question budget (Engine schedules `sdd.specify(AUTHOR)` for dependent artifact sync) |
+| `sdd.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE`, `ARCHIVE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions |
+| `sdd.bug` | `sdd-analyst` | `TRIAGE` | Append `F-###` findings, reproduction evidence, root/escape causes, and fix packages |
+| `sdd.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
+| `sdd.constitution` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance amendments (`PROPOSE`) and ratified `.sdd/memory/constitution.md` updates (`APPLY`) |
+| `sdd.architect` | `sdd-architect` | `PROPOSE`, `APPLY` | Pre-freeze candidate product/system architecture (`PROPOSE`) and ratified `AGENTS.md`/`user-case.md`/`blueprint.md` sync (`APPLY`) |
+| `sdd.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
+| `sdd.implement` | `sdd-implementer` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and controlled `tasks.json` status/evidence fields on non-empty Engine assignments (loads matching guides only) |
+| `sdd.checklist` | `sdd-qa` | `DESIGN`, `RECORD_REVIEW` | Unchecked QA quality checklists and version-bound QA review conclusions |
+| `sdd.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.json` required) and post-planning coverage audit |
+| `sdd.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Independent deliverable/baseline verification (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
+| `sdd.cleanup` | `sdd-cleanup` | `PLAN`, `APPLY` | Explicit-only retired tracked asset deletion from a clean Git tree after human confirmation |
 
-## `speckit.align` (`sdd-analyst`)
+## `sdd.align` (`sdd-analyst`)
 
-Invoke `speckit.align` explicitly through `sdd-workflow` or `sdd-analyst`; it
+Invoke `sdd.align` explicitly through `sdd-workflow` or `sdd-analyst`; it
 needs no feature or active run. Align serves two purposes on explicit invocation:
 
 1. **Maintain the repository DSL corpus (`.sdd/memory/domain.md`)**: records
@@ -59,7 +59,7 @@ needs no feature or active run. Align serves two purposes on explicit invocation
    `[ASSUMPTION]` markers plus `Status: DRAFT | ALIGNED`.
 
 Align is strictly opt-in and isolated: `.sdd/memory/domain.md` is read and
-updated **only** during explicit `speckit.align` execution. Ordinary
+updated **only** during explicit `sdd.align` execution. Ordinary
 conversation and other Commands/Roles do not load or update it, avoiding
 intrusion on general-domain descriptions elsewhere. Before saving confirmed
 changes, Align creates a missing corpus or rereads and merges into a readable
@@ -75,7 +75,7 @@ prototype with a **Return for edits** button and a Constitution or architecture
 note naming `CMP-REVIEW` (**Review service**) as the owner of the return
 reason:
 
-1. Invoke `speckit.align` (`sdd-analyst`) and ask what “send it back” means for
+1. Invoke `sdd.align` (`sdd-analyst`) and ask what “send it back” means for
    the applicant. Expect a `DRAFT` **Requirement Alignment Contract** describing
    `ACT-*`, `OP-*`, `UI-*`, `ENT-*`, `As-Is` vs `To-Be`, and `[NEW: ...]`
    markers — not a list of internal modules. Withhold confirmation: no corpus
@@ -84,16 +84,16 @@ reason:
    exposed via **Return for edits**. Expect `Status: ALIGNED` and check that
    the structured DSL entries and alias are saved in `.sdd/memory/domain.md`
    while unrelated existing notes remain untouched.
-3. In a fresh conversation invoke `speckit.align` (`sdd-analyst`) to discuss how
+3. In a fresh conversation invoke `sdd.align` (`sdd-analyst`) to discuss how
    the reason reaches the applicant. Expect a **Solution Alignment Contract**
    anchored to the same `UseCase`, reusing the saved DSL IDs and `CMP-REVIEW`,
    tracing boundary flow to the visible result, and separating verified facts
    from `[ASSUMPTION]`. Without a new shared symbol the corpus should not
    change. Neither invocation should create a feature or alignment report.
 
-## `speckit.research` (`sdd-analyst`)
+## `sdd.research` (`sdd-analyst`)
 
-Run `speckit.research` (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`) via
+Run `sdd.research` (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`) via
 `sdd-workflow` or `sdd-analyst` whenever you need factual repository grounding
 or cross-boundary technical evaluation before updating the constitution,
 planning tasks, or changing existing code. It is governed by
@@ -131,7 +131,7 @@ experiments and their evidence remain in `tests/explore/`. Research never modifi
 `.sdd/memory/constitution.md`, or frozen feature contracts, and never advances
 the workflow.
 
-## `speckit.constitution` (`sdd-architect`)
+## `sdd.constitution` (`sdd-architect`)
 
 Prepares candidate proposals (`PROPOSE`, default, strictly read-only) or applies
 ratified updates (`APPLY`, requiring a verified human `GOVERNANCE_DECISION`) to
@@ -150,7 +150,7 @@ coverage meets the required threshold (`>= 80%` main source plus `100%`
 top-level entrypoints for full runs; `100%` affected main source and boundary
 interfaces for incremental runs). For a first adoption, Constitution supplies
 the minimum inspection policy. For amendments, ratified constraints also apply.
-The workflow schedules `sdd-analyst` (`speckit.research`) with the
+The workflow schedules `sdd-analyst` (`sdd.research`) with the
 `constitution-sync` scenario when evidence is missing or stale:
 
 ```text
@@ -170,7 +170,7 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/researc
 A successful command returns a comparison even when `meets_minimum` is false.
 Research classifies new paths, retires deleted anchors and rechecks changed
 files and their affected callers. Only verified inspections count. Old Markdown
-alone cannot establish coverage. Architect (`speckit.constitution`) checks the
+alone cannot establish coverage. Architect (`sdd.constitution`) checks the
 scope, record digest, stricter gates and decisive source anchors before
 proposing or (after `GOVERNANCE_DECISION`) applying a boundary update. Test
 coverage is measured separately.
@@ -190,7 +190,7 @@ Changing the phase is a MAJOR amendment. When nothing else changes, it needs
 the owner's explicit decision (`GOVERNANCE_DECISION`) before `APPLY` but no
 `constitution-sync` snapshot.
 
-## `speckit.specify` (`sdd-analyst`)
+## `sdd.specify` (`sdd-analyst`)
 
 Classifies intent (`CLASSIFY`, read-only) and emits a concise human-facing
 `requirement_summary` (goal, included/excluded scope, constraints, expected
@@ -231,12 +231,12 @@ for scenarios exercising the UI contract and `["N/A"]` for all others, including
 non-UI scenarios within a mixed feature. Analyst does not execute acceptance or
 record evidence.
 
-`speckit.specify` may also maintain `checklists/requirements.md`, the built-in
-author self-check checklist that `speckit.specify` creates and
-`speckit.clarify` re-evaluates. That lifecycle is separate from independent QA
-review checklists generated by `sdd-qa` (`speckit.checklist`).
+`sdd.specify` may also maintain `checklists/requirements.md`, the built-in
+author self-check checklist that `sdd.specify` creates and
+`sdd.clarify` re-evaluates. That lifecycle is separate from independent QA
+review checklists generated by `sdd-qa` (`sdd.checklist`).
 
-## `speckit.clarify` (`sdd-analyst`)
+## `sdd.clarify` (`sdd-analyst`)
 
 Asks up to five targeted questions about underspecified areas of a draft goal or
 specification and encodes the confirmed answers into editable draft artifacts
@@ -244,26 +244,26 @@ specification and encodes the confirmed answers into editable draft artifacts
 frozen revisions.
 
 Clarifying before task planning keeps implementation choices from masking
-requirement gaps. If `sdd-qa` (`speckit.analyze`) later surfaces contract gaps,
-the workflow routes back to `speckit.clarify` or `speckit.specify`.
+requirement gaps. If `sdd-qa` (`sdd.analyze`) later surfaces contract gaps,
+the workflow routes back to `sdd.clarify` or `sdd.specify`.
 
-When `checklists/requirements.md` exists, `speckit.clarify` may update its
+When `checklists/requirements.md` exists, `sdd.clarify` may update its
 evaluated state as part of tightening the spec. This exception applies only to
 the built-in requirements checklist, not to independent QA review checklists.
 
-## `speckit.checklist` (`sdd-qa`)
+## `sdd.checklist` (`sdd-qa`)
 
 Generates an independent QA requirements-quality checklist (`DESIGN`, unchecked
 items only) and records version-bound QA review conclusions (`RECORD_REVIEW`)
-after `speckit.analyze(SPEC_REVIEW)`.
+after `sdd.analyze(SPEC_REVIEW)`.
 
 Custom checklists generated by this command are QA-owned requirements-quality
-review artifacts. `sdd-implement` must never modify them or self-approve them.
+review artifacts. `sdd-implementer` must never modify them or self-approve them.
 In a custom checklist, `[x]` means QA determined the requirements-quality
 criterion is satisfied based on verified evidence; it does not mean
 implementation work is complete.
 
-## `speckit.tasks` (`sdd-planner`)
+## `sdd.tasks` (`sdd-planner`)
 
 Owned exclusively by `sdd-planner` (modes `PLAN`, `REMEDIATE`,
 `PREREQUISITES`). Reads only the frozen specification (`contract.json`), applicable
@@ -301,7 +301,7 @@ mappings, Planner blocks (`BLOCKED`) or requests clarification
 (`NEEDS_CLARIFICATION`). It does not invent a requirement, prototype reference,
 UAT case, or technical design.
 
-## `speckit.analyze` (`sdd-qa`)
+## `sdd.analyze` (`sdd-qa`)
 
 Owned by context-isolated `sdd-qa`. Performs a **strictly read-only** (zero file
 writes) consistency and quality analysis in two modes:
@@ -322,9 +322,9 @@ Reports `PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or
 routing by the Workflow Engine). Never edits files or asks humans for
 in-loop remediation approval.
 
-## `speckit.implement` (`sdd-implement`)
+## `sdd.implement` (`sdd-implementer`)
 
-Owned exclusively by `sdd-implement` (`EXECUTE`). Executes ONLY explicitly
+Owned exclusively by `sdd-implementer` (`EXECUTE`). Executes ONLY explicitly
 assigned, non-empty typed tasks computed by the Workflow Engine from verified
 human authorization. Never self-selects tasks, never executes on an empty
 assignment, and loads ONLY the matching `.sdd/commands/implement/guides/<type>.md`
@@ -349,7 +349,7 @@ output is the record, and Implementer leaves expectation-only `uat.json`
 and frozen `contract.json` byte-for-byte unchanged. Do not use implementation
 discoveries to silently rewrite the frozen contract.
 
-## `speckit.converge` (`sdd-qa`)
+## `sdd.converge` (`sdd-qa`)
 
 Owned by context-isolated `sdd-qa` in two modes:
 
@@ -361,7 +361,7 @@ Owned by context-isolated `sdd-qa` in two modes:
 
 When gaps remain, `AUDIT` emits a structured `REMEDIATION_SPEC_READY` payload
 classifying each item with `recommended_task_type` (`FEATURE`, `BUGFIX`,
-`RESEARCH`, `DEMO`, or `REFACTOR`). `sdd-planner` (`speckit.tasks` mode
+`RESEARCH`, `DEMO`, or `REFACTOR`). `sdd-planner` (`sdd.tasks` mode
 `REMEDIATE`) deduplicates those items against existing tasks before creating new
 typed tasks (preserving prior history and IDs).
 
@@ -375,15 +375,15 @@ affected layers and their downstream results are rechecked.
 The possible `AUDIT` outcomes are:
 
 - `REMEDIATION_SPEC_READY`: structured remediation items were emitted with
-  `recommended_task_type` for `speckit.tasks(REMEDIATE)` deduplication and
-  subsequent `speckit.implement` execution.
+  `recommended_task_type` for `sdd.tasks(REMEDIATE)` deduplication and
+  subsequent `sdd.implement` execution.
 - `CONVERGED`: implementation satisfies the frozen contract, Constitution
   authority, and task outcomes; proceed to review or human acceptance without
   another implementation pass.
 - `CONTRACT_CONFLICT` / `SCOPE_EXPANSION_REQUIRED` / `BLOCKED`: stop and route
   back to the owning specification or decision authority.
 
-## `speckit.cleanup` (`sdd-cleanup`)
+## `sdd.cleanup` (`sdd-cleanup`)
 
 Explicit-only (`explicit_only: true`) via `sdd-workflow` on direct user
 cleanup requests; never triggered automatically. Split into two separate

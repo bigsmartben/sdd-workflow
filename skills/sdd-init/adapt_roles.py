@@ -19,13 +19,13 @@ from typing import Any
 
 import yaml
 
-from specify_cli.core.roles import (
+from sdd_workflow.core.roles import (
     FORBIDDEN_ROLE_NAMES,
     RoleRegistry,
     RoleSpec,
     load_role_registry,
 )
-from specify_cli.file_helper import FileHelper, FileHelperError, SymlinkDeniedError
+from sdd_workflow.file_helper import FileHelper, FileHelperError, SymlinkDeniedError
 
 HARNESS_ROLE_DIRS: dict[str, tuple[str, str]] = {
     "codex": (".codex/agents", ".toml"),
@@ -102,7 +102,7 @@ def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
             line += f" | on-demand guides: {guides}"
         lines.append(line)
     load_rule = (
-        "- Load ONLY the requested Command module and, for `speckit.implement`, ONLY the Guide(s) matching explicitly assigned Task Types."
+        "- Load ONLY the requested Command module and, for `sdd.implement`, ONLY the Guide(s) matching explicitly assigned Task Types."
         if has_guides
         else "- Load ONLY the requested Command module on demand."
     )
@@ -113,7 +113,7 @@ def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
             f"- Isolation: `{role.isolation}`.",
             load_rule,
             "- Effective permissions are the intersection of this Role ceiling, active Command+Mode scope, verified authorization, request scope, and Harness permissions.",
-            "- Never touch or read `.sdd/memory/domain.md` outside explicit `speckit.align`.",
+            "- Never touch or read `.sdd/memory/domain.md` outside explicit `sdd.align`.",
             "- Never invoke other Roles, start/advance workflows, or emit routing keys.",
         ]
     )
@@ -595,7 +595,7 @@ def apply_harness_roles(
         unchanged.extend(sync_unchanged)
         conflicts.extend(sync_conflicts)
 
-        # Remove stale managed legacy role files (e.g., if sdd-tasks ever existed)
+        # Remove stale managed legacy role files listed in FORBIDDEN_ROLE_NAMES
         stale_removed: list[str] = []
         for old_rel, old_hash in sorted(prior_files.items()):
             if old_rel in new_tracked:
@@ -614,6 +614,32 @@ def apply_harness_roles(
                 stale_removed.append(old_rel)
             else:
                 conflicts.append(old_rel)
+
+        # Also clean up or surface any leftover forbidden legacy role config in base_dir
+        base_dir, ext = HARNESS_ROLE_DIRS[harness]
+        for forbidden in sorted(FORBIDDEN_ROLE_NAMES):
+            forbidden_rel = f"{base_dir}/{forbidden}{ext}"
+            if forbidden_rel in stale_removed or forbidden_rel in conflicts:
+                continue
+            try:
+                files.stat(forbidden_rel)
+            except FileNotFoundError:
+                continue
+            except SymlinkDeniedError:
+                if force:
+                    _unlink_symlink_safely(files.canonical_root, forbidden_rel)
+                    stale_removed.append(forbidden_rel)
+                else:
+                    conflicts.append(forbidden_rel)
+                continue
+            except (FileHelperError, NotADirectoryError):
+                conflicts.append(forbidden_rel)
+                continue
+            if force:
+                files.delete(forbidden_rel, directory=False)
+                stale_removed.append(forbidden_rel)
+            else:
+                conflicts.append(forbidden_rel)
 
         retired_removed, retired_conflicts, updated_retired_hashes = _retire_legacy_harness_skills(
             files.canonical_root,

@@ -10,7 +10,7 @@
 | --- | --- |
 | **用户级引导（`sdd-init`）** | 通过 `uvx --from <approved-source> sdd install` 仅全局安装一次。负责项目级 Core 安装、`AGENTS.md` 受管入口机械初始化、原生 Role 适配与接入验证。 |
 | **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循环、按固定映射调用原生 Role，并以带来源证明（`--gate-source`）的严格选项呈现真人门禁。 |
-| **六个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师，取代原 `sdd-tasks`）、`sdd-implement`（软件工程师）、`sdd-qa`（独立 QA）、`sdd-cleanup`（显式退役清理执行者）。 |
+| **六个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师，取代原 `sdd-tasks`）、`sdd-implementer`（软件工程师）、`sdd-qa`（独立 QA）、`sdd-cleanup`（显式退役清理执行者）。 |
 | **14 个按需 Command 模块与 5 份专项 Guide** | 安装于 `.sdd/commands/` 与 `.sdd/commands/implement/guides/`（`FEATURE`、`BUGFIX`、`RESEARCH`、`DEMO`、`REFACTOR`），仅由所属 Role 按需加载，不注册为独立业务 Skill 或 Agent。 |
 | **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），强制严格选项门禁、多领域特征匹配与 Clarify→Specify 同步、只读确定性 `validate` 检查（`validate_contract`、`validate_qa_coverage`、`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
 
@@ -64,11 +64,11 @@
   只检查当前实现是否符合已批准规格，不要修改任何文件。
   ```
 
-  `sdd-qa` 以严格只读 `speckit.converge(AUDIT)` 输出带范围与依据的偏差报告后直接结束，不写工单、不改代码、不索取修复授权。
+  `sdd-qa` 以严格只读 `sdd.converge(AUDIT)` 输出带范围与依据的偏差报告后直接结束，不写工单、不改代码、不索取修复授权。
 
 - **显式领域对齐或退役资产清理**
-  - 仅在明确提出领域对齐时由 `sdd-analyst` 执行 `speckit.align` 维护 `.sdd/memory/domain.md`（与普通流程严格隔离）。
-  - 仅在明确提出清理时由 `sdd-cleanup` 执行 `speckit.cleanup(PLAN)` → 真人确认 → 基准提交复核 → `APPLY`，绝不自动触发。
+  - 仅在明确提出领域对齐时由 `sdd-analyst` 执行 `sdd.align` 维护 `.sdd/memory/domain.md`（与普通流程严格隔离）。
+  - 仅在明确提出清理时由 `sdd-cleanup` 执行 `sdd.cleanup(PLAN)` → 真人确认 → 基准提交复核 → `APPLY`，绝不自动触发。
 
 详见[八阶段流程、门禁与中断恢复](docs/workflows/scenarios.md)。
 
@@ -87,7 +87,7 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 3. 依据 `contracts/roles.json` 生成六个原生 Harness Role 配置，清理未修改的旧版垂直 Skill 复制件（含 `sdd-tasks`），并验证发现与交接。
 
 ```text
-请在当前仓库初始化 SDD Workflow：注册唯一业务入口 `sdd-workflow` 和六个原生 Role（`sdd-analyst`、`sdd-architect`、`sdd-planner`、`sdd-implement`、`sdd-qa`、`sdd-cleanup`），清理旧版垂直 Skill，并报告验证结果。
+请在当前仓库初始化 SDD Workflow：注册唯一业务入口 `sdd-workflow` 和六个原生 Role（`sdd-analyst`、`sdd-architect`、`sdd-planner`、`sdd-implementer`、`sdd-qa`、`sdd-cleanup`），清理旧版垂直 Skill，并报告验证结果。
 ```
 
 ## 关于项目

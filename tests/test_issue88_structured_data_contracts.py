@@ -37,15 +37,15 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import contract_check as cc  # noqa: E402
 import data_contracts as dc  # noqa: E402
 
-from specify_cli.core.data_contracts import read_artifact, update_artifact  # noqa: E402
-from specify_cli.core.install import (  # noqa: E402
+from sdd_workflow.core.data_contracts import read_artifact, update_artifact  # noqa: E402
+from sdd_workflow.core.install import (  # noqa: E402
     DATA_CONTRACT_VERSION,
     CoreInstallError,
     core_install,
     core_status,
 )
-from specify_cli.workflows.command_next import next_action  # noqa: E402
-from specify_cli.workflows.engine import (  # noqa: E402
+from sdd_workflow.workflows.command_next import next_action  # noqa: E402
+from sdd_workflow.workflows.engine import (  # noqa: E402
     RunState,
     WorkflowEngine,
     checkpoint_data_protocol_error,
@@ -427,7 +427,7 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.converge",
+        actor="sdd.converge",
         role="sdd-qa",
         mode="AUDIT",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
@@ -442,8 +442,8 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "description": "Hacked"}]},
         expected_revision=r0["revision"],
@@ -457,8 +457,8 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T002", "status": "COMPLETED"}]},
         expected_revision=r0["revision"],
@@ -473,8 +473,8 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-001"]}]},
         expected_digest=r0["digest"],
@@ -487,8 +487,8 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-001"]}]},
         expected_revision=2,
@@ -504,8 +504,8 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T002", "status": "COMPLETED"}]},
         expected_digest=r0["digest"],
@@ -520,7 +520,7 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.tasks",
+        actor="sdd.tasks",
         role="sdd-planner",
         mode="PLAN",
         patch={"upsert_tasks": [{"task_id": "T001", "status": "PENDING"}]},
@@ -533,7 +533,7 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.tasks",
+        actor="sdd.tasks",
         role="sdd-planner",
         mode="PLAN",
         patch={"upsert_tasks": [{"task_id": "T001", "task_type": "FEATURE", "description": "Rewrite done", "refs": ["FR-001"], "depends": [], "done_when": "x"}]},
@@ -546,7 +546,7 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.tasks",
+        actor="sdd.tasks",
         role="sdd-planner",
         mode="REMEDIATE",
         patch={
@@ -590,9 +590,9 @@ def test_controlled_updates_enforce_role_field_ownership_idempotency_and_concurr
             "--path",
             trel,
             "--actor",
-            "speckit.implement",
+            "sdd.implement",
             "--role",
-            "sdd-implement",
+            "sdd-implementer",
             "--mode",
             "EXECUTE",
             "--expected-revision",
@@ -635,13 +635,13 @@ def test_controlled_update_verifies_active_workflow_run_and_request_binding(tmp_
     assert pending["role"] == "sdd-analyst"
 
     before = tpath.read_bytes()
-    # Wrong role for active request (sdd-implement claiming sdd-analyst's pending request) fails without mutating
+    # Wrong role for active request (sdd-implementer claiming sdd-analyst's pending request) fails without mutating
     wrong_role = update_artifact(
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
         expected_revision=1,
@@ -658,8 +658,8 @@ def test_controlled_update_verifies_active_workflow_run_and_request_binding(tmp_
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
         expected_revision=1,
@@ -673,7 +673,7 @@ def test_controlled_update_verifies_active_workflow_run_and_request_binding(tmp_
 
 
 def test_core_cli_read_and_update_commands(tmp_path: Path) -> None:
-    from specify_cli import app
+    from sdd_workflow import app
 
     proj = _copy_ref(tmp_path)
     trel = "specs/001-wrong-char-retry/v1/tasks.json"
@@ -706,9 +706,9 @@ def test_core_cli_read_and_update_commands(tmp_path: Path) -> None:
                 "--path",
                 trel,
                 "--actor",
-                "speckit.implement",
+                "sdd.implement",
                 "--role",
-                "sdd-implement",
+                "sdd-implementer",
                 "--mode",
                 "EXECUTE",
                 "--expected-revision",
@@ -910,7 +910,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"title": "Should not write without digest"},
@@ -925,7 +925,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"title": "First Writer Title"},
@@ -942,7 +942,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"title": "Stale Second Writer Title"},
@@ -962,7 +962,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
             proj,
             artifact_kind="uat",
             rel_path=urel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={
@@ -990,7 +990,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
         proj,
         artifact_kind="uat",
         rel_path=urel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={
@@ -1018,7 +1018,7 @@ def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrenc
             proj,
             artifact_kind="uat",
             rel_path=urel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"remove_scenarios": ["UAT-099"]},
@@ -1054,8 +1054,8 @@ def test_pr90_finding2_symlinked_sdd_ancestor_blocks_lock_creation_before_mkdir(
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
         expected_revision=1,
@@ -1070,8 +1070,8 @@ def test_pr90_finding2_symlinked_sdd_ancestor_blocks_lock_creation_before_mkdir(
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
         expected_revision=1,
@@ -1133,7 +1133,7 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": trel, "work_kind": "DELIVER", "excluded_tasks": ["T002"]})
     impl_action = driver.reply("qa-task-review", result={"outcome": "PASS"})
     impl_req = impl_action["request"]
-    assert impl_req["operation"] == "speckit.implement"
+    assert impl_req["operation"] == "sdd.implement"
     assert impl_req["assignment"] == ["T001"]
     assert "T002" not in impl_req["assignment"]
     assert trel in impl_req["input_versions"]
@@ -1148,8 +1148,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             proj,
             artifact_kind="tasks",
             rel_path=trel,
-            actor="speckit.implement",
-            role="sdd-implement",
+            actor="sdd.implement",
+            role="sdd-implementer",
             mode="EXECUTE",
             patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
             expected_revision=1,
@@ -1164,8 +1164,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             proj,
             artifact_kind="tasks",
             rel_path=trel,
-            actor="speckit.implement",
-            role="sdd-implement",
+            actor="sdd.implement",
+            role="sdd-implementer",
             mode="EXECUTE",
             patch={"mark_task_status": [{"task_id": "T002", "status": "COMPLETED"}]},
             expected_revision=1,
@@ -1182,8 +1182,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             proj,
             artifact_kind="tasks",
             rel_path=other_trel,
-            actor="speckit.implement",
-            role="sdd-implement",
+            actor="sdd.implement",
+            role="sdd-implementer",
             mode="EXECUTE",
             patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
             expected_revision=1,
@@ -1201,8 +1201,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             proj,
             artifact_kind="tasks",
             rel_path=trel,
-            actor="speckit.implement",
-            role="sdd-implement",
+            actor="sdd.implement",
+            role="sdd-implementer",
             mode="EXECUTE",
             patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
             expected_revision=1,
@@ -1227,8 +1227,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
                 proj,
                 artifact_kind="tasks",
                 rel_path=trel,
-                actor="speckit.implement",
-                role="sdd-implement",
+                actor="sdd.implement",
+                role="sdd-implementer",
                 mode="EXECUTE",
                 patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
                 expected_revision=1,
@@ -1246,8 +1246,8 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
         proj,
         artifact_kind="tasks",
         rel_path=trel,
-        actor="speckit.implement",
-        role="sdd-implement",
+        actor="sdd.implement",
+        role="sdd-implementer",
         mode="EXECUTE",
         patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-101"]}]},
         expected_revision=1,
@@ -1269,9 +1269,9 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             "--path",
             trel,
             "--actor",
-            "speckit.implement",
+            "sdd.implement",
             "--role",
-            "sdd-implement",
+            "sdd-implementer",
             "--mode",
             "EXECUTE",
             "--expected-revision",
@@ -1306,7 +1306,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
             proj,
             artifact_kind="uat",
             rel_path=v1_urel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={
@@ -1341,7 +1341,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
             proj_absent,
             artifact_kind="uat",
             rel_path=v1_urel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch=replacement_doc,
@@ -1358,7 +1358,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
             proj,
             artifact_kind="uat",
             rel_path=v3_bad_rel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch=replacement_doc,
@@ -1375,7 +1375,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
         proj,
         artifact_kind="uat",
         rel_path=v3_bad_rel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch=v3_doc,
@@ -1386,7 +1386,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
         proj,
         artifact_kind="uat",
         rel_path=v3_bad_rel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={
@@ -1412,7 +1412,7 @@ def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revis
 
 def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_digests(tmp_path: Path) -> None:
     """Freezing contract.json to APPROVED must reject --allow-freeze, absent/wrong gate, tampered digests, and pass real signed Gate 2."""
-    from specify_cli import app
+    from sdd_workflow import app
     from tests.workflows._exit_fixtures import create_gate_test_authority
     from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
@@ -1450,7 +1450,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             proj,
             artifact_kind="contract",
             rel_path=new_crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch=approved_doc,
@@ -1519,7 +1519,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"lifecycle_state": "APPROVED"},
@@ -1543,7 +1543,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             "--path",
             crel,
             "--actor",
-            "speckit.specify",
+            "sdd.specify",
             "--role",
             "sdd-analyst",
             "--mode",
@@ -1580,7 +1580,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"lifecycle_state": "APPROVED"},
@@ -1598,7 +1598,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"lifecycle_state": "APPROVED"},
@@ -1617,7 +1617,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"lifecycle_state": "APPROVED", "title": "Mutated after Gate 2"},
@@ -1639,7 +1639,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"lifecycle_state": "APPROVED"},
@@ -1666,7 +1666,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"lifecycle_state": "APPROVED"},
@@ -1684,7 +1684,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
 
     # 5h. Real installed Core CLI (`sdd core update`) enforces external OS trust anchor:
     #     absent anchor and untrusted/invalid signer both reject without writing!
-    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+    from sdd_workflow.workflows.step.gate import attestation as gate_att_mod
 
     missing_anchor = tmp_path / "nonexistent-anchor-dir" / "gate-allowed-signers"
     attacker = create_gate_test_authority(tmp_path / "attacker_anchor", signer="attacker@example.test")
@@ -1696,7 +1696,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
         "--path",
         crel,
         "--actor",
-        "speckit.specify",
+        "sdd.specify",
         "--role",
         "sdd-analyst",
         "--mode",
@@ -1756,8 +1756,8 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
     """Every freeze-capable Gate 2 reapproval binds exact validated contract_digest/content_digests and rejects missing/stale bindings."""
     import yaml
 
-    from specify_cli import app
-    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+    from sdd_workflow import app
+    from sdd_workflow.workflows.step.gate import attestation as gate_att_mod
     from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _all_steps
 
     # 1. Static structural invariant: all 5 freeze-capable Gate 2 steps in workflow.yml bind contract_digest + content_digests
@@ -1831,7 +1831,7 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"lifecycle_state": "APPROVED"},
@@ -1874,7 +1874,7 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"lifecycle_state": "APPROVED"},
@@ -1895,7 +1895,7 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
         proj,
         artifact_kind="contract",
         rel_path=crel,
-        actor="speckit.specify",
+        actor="sdd.specify",
         role="sdd-analyst",
         mode="AUTHOR",
         patch={"lifecycle_state": "APPROVED"},
@@ -1920,7 +1920,7 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
                     "--path",
                     crel,
                     "--actor",
-                    "speckit.specify",
+                    "sdd.specify",
                     "--role",
                     "sdd-analyst",
                     "--mode",
@@ -1945,8 +1945,8 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
 
 def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_path: Path) -> None:
     """Valid non-UI/no-UAT draft with explicit empty content_digests={} preserves {} in Gate 2 binding and freezes via Core."""
-    from specify_cli import app
-    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+    from sdd_workflow import app
+    from sdd_workflow.workflows.step.gate import attestation as gate_att_mod
     from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
     proj = _copy_ref(tmp_path)
@@ -2034,7 +2034,7 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_p
             proj,
             artifact_kind="contract",
             rel_path=crel,
-            actor="speckit.specify",
+            actor="sdd.specify",
             role="sdd-analyst",
             mode="AUTHOR",
             patch={"lifecycle_state": "APPROVED"},
@@ -2063,7 +2063,7 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_p
                     "--path",
                     crel,
                     "--actor",
-                    "speckit.specify",
+                    "sdd.specify",
                     "--role",
                     "sdd-analyst",
                     "--mode",

@@ -12,5 +12,5 @@ def test_wheel_force_includes_only_python_project_scripts():
 
     assert {
         source: dest for source, dest in force_include.items()
-        if source.startswith("scripts/") or dest.startswith("specify_cli/core_pack/scripts/")
-    } == {"scripts/python": "specify_cli/core_pack/scripts/python"}
+        if source.startswith("scripts/") or dest.startswith("sdd_workflow/core_pack/scripts/")
+    } == {"scripts/python": "sdd_workflow/core_pack/scripts/python"}

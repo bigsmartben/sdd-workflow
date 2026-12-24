@@ -72,7 +72,7 @@
         "recorded_at": "2026-12-17T11:20:00Z",
         "execution_status": "PASSED",
         "actual_result": {"summary": "Observable external behavior matches pre-refactor baseline.", "metrics": {}, "artifacts": []},
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"}
       },
       {
         "schema_version": "1.0",

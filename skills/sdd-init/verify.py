@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from specify_cli.core.roles import load_role_registry
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.core.roles import load_role_registry
+from sdd_workflow.file_helper import FileHelper
 
 CASES = {
     "HC-001": "The mapped native Role produced a verified artifact for the pending ID",
@@ -99,7 +99,7 @@ def _expected_operation_and_role(files, step):
     except FileNotFoundError as exc:
         raise ValueError("Missing .sdd/contracts/roles.json in lab project") from exc
     registry = load_role_registry(contracts_dir)
-    operation = step if step.startswith("speckit.") else f"speckit.{step}"
+    operation = step if step.startswith("sdd.") else f"sdd.{step}"
     role = registry.role_for_operation(operation)
     require(role is not None)
     return operation, role

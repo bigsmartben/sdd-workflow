@@ -19,9 +19,9 @@
 ## Governance Authority & Index
 
 - **Global entrypoint**: `AGENTS.md` (this file) — supreme repository governance entrypoint, Agent collaboration boundaries, and routing index.
-- **Principles, delivery phase & system boundaries**: `.sdd/memory/constitution.md` — repository principles, declared delivery phase (`OFFLINE_ITERATION` in-place upgrade or `ONLINE_MAINTENANCE` online compatibility), verification obligations, and approved `SYS/SUB/CMP` responsibility boundaries (managed via `__SPECKIT_COMMAND_CONSTITUTION__` under Role `sdd-architect`).
-- **Upper-tier product & system blueprints**: `user-case.md` and `blueprint.md` (or project-equivalent authoritative paths indexed below) — cross-requirement product models and system invariants maintained by `sdd-architect` (`__SPECKIT_COMMAND_ARCHITECT__`) after human approval; candidate proposals carry zero governance authority.
-- **Domain DSL corpus (Align-only)**: `.sdd/memory/domain.md` — structured repository DSL corpus used and maintained **only** on explicit `__SPECKIT_COMMAND_ALIGN__` invocation (never read, modified, or deleted by other operations or Roles).
+- **Principles, delivery phase & system boundaries**: `.sdd/memory/constitution.md` — repository principles, declared delivery phase (`OFFLINE_ITERATION` in-place upgrade or `ONLINE_MAINTENANCE` online compatibility), verification obligations, and approved `SYS/SUB/CMP` responsibility boundaries (managed via `__SDD_COMMAND_CONSTITUTION__` under Role `sdd-architect`).
+- **Upper-tier product & system blueprints**: `user-case.md` and `blueprint.md` (or project-equivalent authoritative paths indexed below) — cross-requirement product models and system invariants maintained by `sdd-architect` (`__SDD_COMMAND_ARCHITECT__`) after human approval; candidate proposals carry zero governance authority.
+- **Domain DSL corpus (Align-only)**: `.sdd/memory/domain.md` — structured repository DSL corpus used and maintained **only** on explicit `__SDD_COMMAND_ALIGN__` invocation (never read, modified, or deleted by other operations or Roles).
 - **Authoritative Role & Command registry**: `.sdd/contracts/roles.json`, `.sdd/roles/*.md`, and `.sdd/commands/*.md` — single source of truth for the six native Roles, fourteen Command modules, operation modes, and five on-demand Implement Guides.
 - **Core pin & engine**: `.sdd/core.json` — pinned `source` and `engine` invocation (`uvx --from <source> sdd`).
 - **Authoritative docs**: [REPOSITORY_DOC_INDEX]

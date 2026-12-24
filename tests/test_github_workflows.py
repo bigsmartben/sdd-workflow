@@ -268,12 +268,12 @@ def test_release_workflow_simulation(
 uv() {
   if [ "$1" = build ]; then
     mkdir -p dist
-    touch dist/specify_cli-py3-none-any.whl
+    touch dist/sdd_workflow-py3-none-any.whl
   elif [ "$1" = run ]; then
-    test "$SPECKIT_TEST_WHEEL" = 1
-    test "$SPECKIT_TEST_WHEEL_PATH" = dist/specify_cli-py3-none-any.whl
-    test -f "$SPECKIT_TEST_WHEEL_PATH"
-    printf '%s' "$SPECKIT_TEST_WHEEL_PATH" > verified-wheel
+    test "$SDD_TEST_WHEEL" = 1
+    test "$SDD_TEST_WHEEL_PATH" = dist/sdd_workflow-py3-none-any.whl
+    test -f "$SDD_TEST_WHEEL_PATH"
+    printf '%s' "$SDD_TEST_WHEEL_PATH" > verified-wheel
   else
     return 2
   fi

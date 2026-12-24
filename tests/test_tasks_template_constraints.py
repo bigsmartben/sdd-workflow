@@ -48,8 +48,8 @@ def test_task_generation_blocks_incomplete_or_conflicting_contracts():
         "**STOP**",
         "do not write a new or partial `tasks.json`",
         "Do not invent or repair requirements",
-        "`__SPECKIT_COMMAND_SPECIFY__`",
-        "`__SPECKIT_COMMAND_CLARIFY__`",
+        "`__SDD_COMMAND_SPECIFY__`",
+        "`__SDD_COMMAND_CLARIFY__`",
     ):
         assert clause in validation, f"Missing Task blocking rule: {clause}"
 
@@ -206,7 +206,7 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
         "MISSING_TASK_TYPE",
         "INVALID_TASK_TYPE",
         "report `PARTIAL`, `BLOCKED`, `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, or `SCOPE_EXCEEDED`",
-        "report the contract conflict for `__SPECKIT_COMMAND_SPECIFY__`",
+        "report the contract conflict for `__SDD_COMMAND_SPECIFY__`",
     ):
         assert clause in text, f"Missing Implement scope/failure rule: {clause}"
     assert "Verify all required tasks are completed" not in text

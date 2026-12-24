@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.workflows import STEP_REGISTRY, get_step_type
-from specify_cli.workflows.base import RunStatus, StepContext, StepStatus
-from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
-from specify_cli.workflows.step.validate import FORBIDDEN_FIELDS, ValidateStep
+from sdd_workflow.workflows import STEP_REGISTRY, get_step_type
+from sdd_workflow.workflows.base import RunStatus, StepContext, StepStatus
+from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
+from sdd_workflow.workflows.step.validate import FORBIDDEN_FIELDS, ValidateStep
 from tests.workflows._exit_fixtures import make_tasks_json, stage_accept_exit, stage_deliver_exit
 
 
@@ -607,7 +607,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
         "input": {"summary": "safe", "sample_refs": [], "parameters": {}},
         "recorded_at": "2026-12-23T00:00:00Z",
         "execution_status": "PASSED",
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
         "test_asset": {"test_id": "EXP-001", "asset_path": "tests/explore/EXP-001-mixed/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []},
     }
     ev_r = {**ev_base, "evidence_id": "EVD-701", "subject": {"object_kind": "experiment", "object_id": "EXP-001", "target_refs": ["EXP-001", "T001"]}, "method": {"kind": "benchmark", "command_or_steps": "py", "reproducible": True}, "actual_result": {"summary": "metrics", "metrics": {"ms": 12}, "artifacts": []}}
@@ -745,7 +745,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
 
 def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_binding(tmp_path: Path) -> None:
     """Issue #87: REVIEW_APPROVAL and DELIVERY_AUTHORIZATION must come from distinct persisted Engine gates."""
-    from specify_cli.workflows.step.gate import compute_gate_prompt_digest
+    from sdd_workflow.workflows.step.gate import compute_gate_prompt_digest
     from tests.workflows._exit_fixtures import stage_deliver_exit, stage_human_decision
 
     fx = stage_deliver_exit(tmp_path)
@@ -1061,7 +1061,7 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
 
 def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusions(tmp_path: Path) -> None:
     """Issue #87: validate_contract blocks unconfirmed requirements and excluded scope creep."""
-    from specify_cli.workflows.step.gate import compute_gate_prompt_digest
+    from sdd_workflow.workflows.step.gate import compute_gate_prompt_digest
     from tests.workflows._exit_fixtures import stage_deliver_exit
 
     fx = stage_deliver_exit(tmp_path)

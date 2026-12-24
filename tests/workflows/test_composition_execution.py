@@ -8,9 +8,9 @@ import threading
 import pytest
 import yaml
 
-from specify_cli.workflows import STEP_REGISTRY
-from specify_cli.workflows.base import RunStatus, StepBase, StepResult, StepStatus
-from specify_cli.workflows.engine import (
+from sdd_workflow.workflows import STEP_REGISTRY
+from sdd_workflow.workflows.base import RunStatus, StepBase, StepResult, StepStatus
+from sdd_workflow.workflows.engine import (
     RunState,
     WorkflowDefinition,
     WorkflowEngine,
@@ -45,7 +45,7 @@ def probe(monkeypatch):
         type_key = "probe"
 
         def execute(self, config, context):
-            from specify_cli.workflows.expressions import evaluate_expression
+            from sdd_workflow.workflows.expressions import evaluate_expression
 
             counts[config["id"]] += 1
             value = evaluate_expression(config.get("value"), context)
@@ -105,7 +105,7 @@ def test_declared_output_and_scope_isolation(tmp_path, probe):
 
 
 def test_called_workflow_dir_resolves_definition_symlink(tmp_path, monkeypatch, probe):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     resolved_dir = tmp_path / "resolved-child"
     resolved_dir.mkdir()
@@ -354,8 +354,8 @@ def test_call_expression_errors_propagate_despite_continue_on_error(
 def test_output_failure_retries_only_finalization(
     tmp_path, monkeypatch, probe, handled
 ):
-    import specify_cli.workflows._execution as execution
-    from specify_cli.workflows.composition import CallError
+    import sdd_workflow.workflows._execution as execution
+    from sdd_workflow.workflows.composition import CallError
 
     install(tmp_path, definition("child", [{"id": "work", "type": "probe"}]))
     original = execution.evaluate_outputs
@@ -428,7 +428,7 @@ def test_resume_accepts_paused_and_failed_tree_backed_runs(tmp_path, probe, stat
 def test_resume_rejects_running_tree_backed_run_without_writes(tmp_path, probe):
     from pathlib import Path
 
-    from specify_cli.file_helper import FileHelper
+    from sdd_workflow.file_helper import FileHelper
 
     state = WorkflowEngine(tmp_path).execute(
         definition("parent", [{"id": "wait", "type": "probe", "await": True}])
@@ -659,7 +659,7 @@ def test_handled_failed_workflow_call_can_retain_blocked_child(tmp_path, probe):
 def test_bound_call_without_source_path_resumes_with_null_workflow_dir(
     tmp_path, monkeypatch, probe
 ):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     child = definition(
         "child",
@@ -686,7 +686,7 @@ def test_bound_call_without_source_path_resumes_with_null_workflow_dir(
 def test_checkpoint_failure_running_run_recovers_safely(
     tmp_path, monkeypatch, probe, failure_after_replace
 ):
-    from specify_cli.workflows._execution import CheckpointError
+    from sdd_workflow.workflows._execution import CheckpointError
 
     original = RunState._atomic_write_json
     failed = False
@@ -919,7 +919,7 @@ def test_resume_completion_log_failure_keeps_terminal_state(
 
 @pytest.mark.parametrize("failure", [KeyboardInterrupt, RuntimeError])
 def test_leave_failure_preserves_step_exception(tmp_path, monkeypatch, failure):
-    from specify_cli.workflows._execution import Execution
+    from sdd_workflow.workflows._execution import Execution
 
     class Explode(StepBase):
         type_key = "explode"
@@ -950,8 +950,8 @@ def test_leave_failure_preserves_step_exception(tmp_path, monkeypatch, failure):
 
 
 def test_checkpoint_failure_stops_concurrent_fan_out_logging(tmp_path, monkeypatch):
-    import specify_cli.workflows._execution as execution
-    from specify_cli.workflows._execution import CheckpointError
+    import sdd_workflow.workflows._execution as execution
+    from sdd_workflow.workflows._execution import CheckpointError
 
     items = {}
     first_committed = threading.Event()
@@ -1324,7 +1324,7 @@ def test_replay_does_not_execute_completed_fan_out_or_emit_callbacks(tmp_path, p
 
 
 def test_fan_out_item_aliases_are_projected_under_run_lock(tmp_path, monkeypatch):
-    from specify_cli.workflows._execution import Execution
+    from sdd_workflow.workflows._execution import Execution
 
     class PauseSecond(StepBase):
         type_key = "pause-second"
@@ -1368,7 +1368,7 @@ def test_fan_out_item_aliases_are_projected_under_run_lock(tmp_path, monkeypatch
 
 
 def test_replay_does_not_start_worker_threads(tmp_path, monkeypatch, probe):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     state = WorkflowEngine(tmp_path).execute(
         definition(
@@ -1421,7 +1421,7 @@ def test_fan_out_without_children_survives_replay(tmp_path, probe):
 def test_replay_does_not_evaluate_completed_loop_condition(
     tmp_path, monkeypatch, probe
 ):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     state = WorkflowEngine(tmp_path).execute(
         definition(
@@ -1452,7 +1452,7 @@ def test_replay_does_not_evaluate_completed_loop_condition(
 
 
 def test_replay_does_not_commit_completed_nodes(tmp_path, monkeypatch, probe):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     state = WorkflowEngine(tmp_path).execute(
         definition(
@@ -1540,8 +1540,8 @@ def test_fan_in_rejects_fan_out_item_alias():
 
 
 def test_fan_in_rejects_item_alias_at_runtime():
-    from specify_cli.workflows.base import StepContext
-    from specify_cli.workflows.step.fan_in import FanInStep
+    from sdd_workflow.workflows.base import StepContext
+    from sdd_workflow.workflows.step.fan_in import FanInStep
 
     result = FanInStep().execute(
         {"id": "join", "type": "fan-in", "wait_for": ["fan:template:0"]},
@@ -1839,7 +1839,7 @@ def test_unfinished_workflow_call_emits_events_on_resume(tmp_path, probe):
 def test_resumed_call_discards_status_of_previous_attempt(
     tmp_path, monkeypatch, probe, failure, expected
 ):
-    from specify_cli.workflows._execution import scope_summaries
+    from sdd_workflow.workflows._execution import scope_summaries
 
     explode = {"enabled": True}
 
@@ -1902,7 +1902,7 @@ def test_resumed_call_discards_status_of_previous_attempt(
 def test_retried_unbound_call_discards_status_of_failed_binding(
     tmp_path, monkeypatch, probe, failure, expected
 ):
-    from specify_cli.workflows._execution import scope_summaries
+    from sdd_workflow.workflows._execution import scope_summaries
 
     explode = {"enabled": True}
 
@@ -2041,7 +2041,7 @@ def test_resolution_failures_are_call_failures(tmp_path, probe, mode):
 def test_only_resolver_contract_errors_are_call_failures(
     tmp_path, monkeypatch, probe, error, handled
 ):
-    from specify_cli.workflows import engine as engine_module
+    from sdd_workflow.workflows import engine as engine_module
 
     install(tmp_path, definition("child", [{"id": "work", "type": "probe"}]))
 
@@ -2319,7 +2319,7 @@ def test_diamond_and_depth_limit(tmp_path, probe):
 
 
 def test_output_validation_rejects_reserved_and_yaml_native_values(tmp_path, probe):
-    from specify_cli.workflows.composition import require_json, validate_outputs
+    from sdd_workflow.workflows.composition import require_json, validate_outputs
 
     circular = []
     circular.append(circular)
@@ -2335,7 +2335,7 @@ def test_output_validation_rejects_reserved_and_yaml_native_values(tmp_path, pro
 
 
 def test_nested_gate_reporting_uses_active_occurrence(tmp_path, probe):
-    from specify_cli.workflows._commands import _workflow_run_payload
+    from sdd_workflow.workflows._commands import _workflow_run_payload
 
     install(
         tmp_path,
@@ -2371,7 +2371,7 @@ def test_nested_gate_reporting_uses_active_occurrence(tmp_path, probe):
     (RuntimeError, "failed"),
 ])
 def test_interrupted_bound_call_reports_run_outcome(tmp_path, monkeypatch, probe, failure, expected):
-    from specify_cli.workflows._commands import _workflow_run_payload
+    from sdd_workflow.workflows._commands import _workflow_run_payload
 
     class Explode(StepBase):
         type_key = "explode"
@@ -2400,7 +2400,7 @@ def test_interrupted_bound_call_reports_run_outcome(tmp_path, monkeypatch, probe
 
 
 def test_rebind_failure_has_one_failed_caller_outcome(tmp_path, probe):
-    from specify_cli.workflows._execution import scope_summaries
+    from sdd_workflow.workflows._execution import scope_summaries
 
     install(
         tmp_path,
@@ -2660,7 +2660,7 @@ def test_yaml_native_gate_template_survives_checkpoint_and_resume(tmp_path, monk
     assert state.status == RunStatus.PAUSED
     state = engine.resume(state.run_id)
     assert state.status == RunStatus.PAUSED
-    from specify_cli.workflows._execution import walk_execution
+    from sdd_workflow.workflows._execution import walk_execution
 
     gates = [config for config, _, _, _ in walk_execution(state.execution["sequence"])
              if config.get("type") == "gate"]
@@ -2689,7 +2689,7 @@ def test_resume_rejects_offset_skipping_blocked_step_without_writes(tmp_path, pr
 
 @pytest.mark.parametrize("scope", ["step", "if", "workflow", "fan-out"])
 def test_lifecycle_start_is_tree_backed_and_replay_does_not_restart(tmp_path, probe, scope):
-    from specify_cli.workflows._execution import walk_execution
+    from sdd_workflow.workflows._execution import walk_execution
 
     work = {"id": "work", "type": "probe"}
     steps = [work]
@@ -2768,8 +2768,8 @@ def test_non_fan_out_rejects_fan_out_fields(tmp_path, probe, field, value):
 @pytest.mark.parametrize("invalid", ["restart-completed", "override-phase", "finish-unfinished", "foreign-field"])
 def test_lifecycle_rejects_invalid_transitions_before_mutation(tmp_path, probe, invalid):
     from copy import deepcopy
-    from specify_cli.workflows._execution import Execution, Occurrence
-    from specify_cli.workflows.base import StepContext
+    from sdd_workflow.workflows._execution import Execution, Occurrence
+    from sdd_workflow.workflows.base import StepContext
 
     config = {"id": "branch", "type": "if", "condition": True,
               "then": [{"id": "wait", "type": "probe", "await": True}]}
@@ -2990,7 +2990,7 @@ def test_loop_snapshot_size_does_not_scale_with_body_length(tmp_path, probe):
 def test_loop_transition_validation_does_not_rewalk_prior_iterations(
     tmp_path, monkeypatch, probe
 ):
-    import specify_cli.workflows._execution as execution
+    import sdd_workflow.workflows._execution as execution
 
     original = execution.check_sequence_shape
     counts = []
@@ -3490,7 +3490,7 @@ def test_resumed_bound_workflow_call_is_persisted_before_it_starts(tmp_path, pro
 
 
 def test_workflow_call_start_checkpoint_failure_logs_no_start(tmp_path, monkeypatch, probe):
-    from specify_cli.workflows._execution import CheckpointError
+    from sdd_workflow.workflows._execution import CheckpointError
 
     install(tmp_path, definition("child", [{"id": "inner", "type": "probe"}]))
     original = RunState._atomic_write_json
@@ -3562,7 +3562,7 @@ def test_failed_fan_out_item_exception_reports_qualified_current_step_id(
 
 
 def test_paused_fan_out_gate_payload_reports_qualified_step_id(tmp_path):
-    from specify_cli.workflows._commands import _workflow_run_payload
+    from sdd_workflow.workflows._commands import _workflow_run_payload
 
     state = WorkflowEngine(tmp_path).execute(
         definition(
@@ -3586,7 +3586,7 @@ def test_paused_fan_out_gate_payload_reports_qualified_step_id(tmp_path):
 
 
 def test_gate_message_keeps_typed_template_result(tmp_path):
-    from specify_cli.workflows._commands import _workflow_run_payload
+    from sdd_workflow.workflows._commands import _workflow_run_payload
 
     workflow = definition(
         "parent",
@@ -3620,7 +3620,7 @@ def test_fan_out_worker_exception_stops_dispatch_before_earlier_items_finish(
 ):
     from types import SimpleNamespace
 
-    from specify_cli.workflows import _execution
+    from sdd_workflow.workflows import _execution
 
     halted_seen = threading.Event()
 
