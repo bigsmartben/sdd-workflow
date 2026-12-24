@@ -163,7 +163,7 @@ Execution steps:
        - Terminology conflict → Normalize the canonical term across all affected
          artifacts; retain an original only if necessary with a single note.
     - Apply the same requirement decision everywhere it is observable:
-      - Update `contract.json` via controlled atomic update (`sdd core update` or `contract_check.py update-artifact` with `expected_digest`/`expected_revision`).
+      - Update `contract.json` via controlled atomic update (`sdd core update` or `contract_check.py update-artifact` with `expected_digest`; pass `--run-id` and `--request-id` during workflow runs).
       - For REQUIRED, recheck the affected screens and scoped design inputs
         before updating `prototype.html` for the exact visible/interaction/state
         behavior fixed by that clarification, preserving or deliberately

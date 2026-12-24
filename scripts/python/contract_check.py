@@ -7187,10 +7187,18 @@ def validate_contract_check(
                 )
             )
     if not all_violations:
+        contract_digest = sha256_digest(checked_regular_file(project_root, validate_rel_path(contract_path)))
+        ext_digests = (
+            dict(contract_doc.get("content_digests") or {})
+            if isinstance(contract_doc, dict) and isinstance(contract_doc.get("content_digests"), dict)
+            else {}
+        )
         return _result(
             [],
             outcome="VALID",
             contract_path=contract_path,
+            contract_digest=contract_digest,
+            content_digests=ext_digests,
             confirmed_requirements_gate_id=confirmed_gate_id,
             active_author_result=author_result,
         )
@@ -7526,7 +7534,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("--run-id", help="Active workflow run ID for request verification")
     p_update.add_argument("--request-id", help="Active pending request ID")
     p_update.add_argument("--authorization", help="Project-relative DEC JSON path")
-    p_update.add_argument("--allow-freeze", action="store_true", help="Allow APPROVED lifecycle transition")
+    p_update.add_argument("--gate-id", help="Verified signed Gate 2 gate_id authorizing APPROVED contract freeze")
 
     return parser
 
@@ -7736,7 +7744,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_id=args.run_id,
                 request_id=args.request_id,
                 authorization_path=args.authorization,
-                allow_freeze_transition=args.allow_freeze,
+                gate_id=args.gate_id,
             )
         else:  # pragma: no cover
             raise ContractIOError(f"Unsupported command: {args.command}")

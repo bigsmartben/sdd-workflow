@@ -82,7 +82,7 @@ def core_update(
     run_id: str | None = typer.Option(None, "--run-id", help="Active workflow run ID for request binding."),
     request_id: str | None = typer.Option(None, "--request-id", help="Active pending request ID."),
     authorization_path: str | None = typer.Option(None, "--authorization", help="Project-relative DEC JSON path."),
-    allow_freeze: bool = typer.Option(False, "--allow-freeze", help="Allow APPROVED lifecycle transition."),
+    gate_id: str | None = typer.Option(None, "--gate-id", help="Verified signed Gate 2 gate_id authorizing APPROVED contract freeze."),
     project_path: Path | None = typer.Option(None, "--project-root", help="Explicit project root."),
     json_output: bool = typer.Option(True, "--json/--no-json", help="Emit JSON result."),
 ) -> None:
@@ -115,7 +115,7 @@ def core_update(
         run_id=run_id,
         request_id=request_id,
         authorization_path=authorization_path,
-        allow_freeze_transition=allow_freeze,
+        gate_id=gate_id,
     )
     emit_json(result)
     if not result.get("valid"):

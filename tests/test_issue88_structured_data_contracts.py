@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ REF_PRODUCT_DIR = FIXTURES_DIR / "reference_product"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
 import contract_check as cc  # noqa: E402
+import data_contracts as dc  # noqa: E402
 
 from specify_cli.core.data_contracts import read_artifact, update_artifact  # noqa: E402
 from specify_cli.core.install import (  # noqa: E402
@@ -865,3 +867,857 @@ def test_p4_compatibility_matrix_all_five_scenarios(tmp_path: Path) -> None:
     with pytest.raises(CoreInstallError, match="INVALID_TEMPLATE_OVERRIDE"):
         core_install(p5, source="pin-new")
     assert (p5 / ".sdd/core.json").read_bytes() == core_json_p5
+
+
+# ---------------------------------------------------------------------------
+# 8. PR #90 Review Security & Integrity Regressions (Core + Standalone)
+# ---------------------------------------------------------------------------
+
+
+def _create_dir_link(link_path: Path, target_dir: Path) -> None:
+    """Create a directory symlink (POSIX) or NTFS junction (Windows, no admin required)."""
+    if os.name == "nt":
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_path), str(target_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+    else:
+        link_path.symlink_to(target_dir, target_is_directory=True)
+
+
+def test_pr90_finding1_draft_contract_and_uat_require_expected_digest_concurrency(tmp_path: Path) -> None:
+    """Mutable contract.json and uat.json drafts must require expected_digest so concurrent writers cannot clobber each other."""
+    proj = _copy_ref(tmp_path)
+    crel = "specs/001-api-health/v1/contract.json"
+    urel = "specs/001-api-health/v1/uat.json"
+    cpath = proj / crel
+    upath = proj / urel
+
+    # Flip api-health contract to mutable DRAFT so AUTHOR edits are permitted
+    doc = json.loads(cpath.read_text(encoding="utf-8"))
+    doc["lifecycle_state"] = "DRAFT"
+    cpath.write_bytes(dc.canonical_json_bytes(doc))
+
+    d0 = _sha256_file(cpath)
+    before_c = cpath.read_bytes()
+
+    # 1. Supplying only expected_revision='v1' without expected_digest is rejected in BOTH Core and Standalone
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        res = fn(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"title": "Should not write without digest"},
+            expected_revision="v1",
+        )
+        assert res["valid"] is False
+        assert "MISSING_CONCURRENCY_TOKEN" in {v["code"] for v in res["violations"]}
+        assert cpath.read_bytes() == before_c
+
+    # 2. First writer succeeds with expected_digest=d0 -> d1; second writer with stale d0 fails in BOTH Core and Standalone
+    w1 = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"title": "First Writer Title"},
+        expected_digest=d0,
+        expected_revision="v1",
+    )
+    assert w1["valid"] is True and w1["changed"] is True
+    d1 = w1["digest"]
+    assert d1 != d0
+    after_w1 = cpath.read_bytes()
+
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        w2 = fn(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"title": "Stale Second Writer Title"},
+            expected_digest=d0,
+            expected_revision="v1",
+        )
+        assert w2["valid"] is False
+        assert "CONFLICT_STALE_VERSION" in {v["code"] for v in w2["violations"]}
+        assert cpath.read_bytes() == after_w1
+        assert json.loads(cpath.read_text(encoding="utf-8"))["title"] == "First Writer Title"
+
+    # 3. Same concurrency enforcement for mutable uat.json drafts
+    u0 = _sha256_file(upath)
+    before_u = upath.read_bytes()
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        no_dig = fn(
+            proj,
+            artifact_kind="uat",
+            rel_path=urel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={
+                "upsert_scenarios": [
+                    {
+                        "uat_id": "UAT-099",
+                        "title": "Draft check",
+                        "role": "operator",
+                        "preconditions": ["service running"],
+                        "actions": ["GET /health"],
+                        "expected_results": ["HTTP 200"],
+                        "pass_criteria": ["200 returned"],
+                        "requirement_refs": ["FR-001"],
+                        "prototype_refs": [],
+                    }
+                ]
+            },
+            expected_revision="v1",
+        )
+        assert no_dig["valid"] is False
+        assert "MISSING_CONCURRENCY_TOKEN" in {v["code"] for v in no_dig["violations"]}
+        assert upath.read_bytes() == before_u
+
+    u_ok = dc.standalone_update_artifact(
+        proj,
+        artifact_kind="uat",
+        rel_path=urel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={
+            "upsert_scenarios": [
+                {
+                    "uat_id": "UAT-099",
+                    "title": "Draft check",
+                    "role": "operator",
+                    "preconditions": ["service running"],
+                    "actions": ["GET /health"],
+                    "expected_results": ["HTTP 200"],
+                    "pass_criteria": ["200 returned"],
+                    "requirement_refs": ["FR-001"],
+                    "prototype_refs": [],
+                }
+            ]
+        },
+        expected_digest=u0,
+    )
+    assert u_ok["valid"] is True and u_ok["changed"] is True
+    after_u = upath.read_bytes()
+
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        u_stale = fn(
+            proj,
+            artifact_kind="uat",
+            rel_path=urel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"remove_scenarios": ["UAT-099"]},
+            expected_digest=u0,
+        )
+        assert u_stale["valid"] is False
+        assert "CONFLICT_STALE_VERSION" in {v["code"] for v in u_stale["violations"]}
+        assert upath.read_bytes() == after_u
+
+
+def test_pr90_finding2_symlinked_sdd_ancestor_blocks_lock_creation_before_mkdir(tmp_path: Path) -> None:
+    """When .sdd is linked to an external directory, neither standalone nor Core may create locks/ outside project_root."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    external_sdd = tmp_path / "external_sdd"
+    external_sdd.mkdir()
+    _create_dir_link(proj / ".sdd", external_sdd)
+
+    trel = "specs/001-api-health/v1/tasks.json"
+    tpath = proj / trel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_bytes(
+        dc.canonical_json_bytes(
+            make_tasks_json(
+                [{"task_id": "T001", "task_type": "FEATURE", "description": "Health", "refs": ["FR-001"], "done_when": "ok"}]
+            )
+        )
+    )
+    before = tpath.read_bytes()
+
+    # Standalone update must reject linked .sdd ancestor BEFORE creating external_sdd/locks/
+    st_res = dc.standalone_update_artifact(
+        proj,
+        artifact_kind="tasks",
+        rel_path=trel,
+        actor="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+        expected_revision=1,
+        assigned_tasks=["T001"],
+    )
+    assert st_res["valid"] is False
+    assert list(external_sdd.iterdir()) == []
+    assert tpath.read_bytes() == before
+
+    # Core FileHelper update must also reject linked .sdd ancestor without creating external_sdd/locks/
+    core_res = update_artifact(
+        proj,
+        artifact_kind="tasks",
+        rel_path=trel,
+        actor="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+        expected_revision=1,
+        assigned_tasks=["T001"],
+    )
+    assert core_res["valid"] is False
+    assert list(external_sdd.iterdir()) == []
+    assert tpath.read_bytes() == before
+
+    # Target parent ancestor symlink escape is also blocked before mkdir in _standalone_atomic_write
+    external_specs = tmp_path / "external_specs"
+    external_specs.mkdir()
+    _create_dir_link(proj / "linked_specs", external_specs)
+    with pytest.raises(dc.DataContractError):
+        dc._standalone_atomic_write(proj, "linked_specs/001/v1/tasks.json", b"{}\n")
+    assert list(external_specs.iterdir()) == []
+
+
+def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_authorization(tmp_path: Path) -> None:
+    """During an active workflow run, Engine request binding is authoritative over caller-supplied task/target/auth assertions."""
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
+
+    proj = tmp_path / "wf_bind_proj"
+    proj.mkdir()
+    core_install(proj, source="test-pin-88")
+    fx = stage_deliver_exit(proj)
+
+    trel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = proj / trel
+    tasks_doc = make_tasks_json(
+        [
+            {"task_id": "T001", "task_type": "FEATURE", "phase_id": "P1", "description": "Task 1", "refs": ["FR-001"], "depends": [], "done_when": "t1"},
+            {"task_id": "T002", "task_type": "FEATURE", "phase_id": "P1", "description": "Task 2", "refs": ["FR-001"], "depends": ["T001"], "done_when": "t2"},
+        ]
+    )
+    tpath.write_bytes(dc.canonical_json_bytes(tasks_doc))
+    # Create a second unrelated work package and a second unrelated DEC file
+    other_trel = "specs/002-other/v1/tasks.json"
+    other_tpath = proj / other_trel
+    other_tpath.parent.mkdir(parents=True, exist_ok=True)
+    other_tpath.write_bytes(tpath.read_bytes())
+
+    other_dec_rel = "specs/001-wrong-char-retry/v1/DEC-OTHER.json"
+    (proj / other_dec_rel).write_bytes((proj / fx["authorization_path"]).read_bytes())
+
+    # Drive real WorkflowEngine to paused `implement` with Engine assignment == ["T001"]
+    driver = UnifiedDriver(proj, "Deliver T001 first")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "DELIVER",
+            "context_kind": "feature",
+            "contract_path": fx["contract_path"],
+            "review_approval_path": fx["review_approval_path"],
+            "authorization_path": fx["authorization_path"],
+        },
+    )
+    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": trel, "work_kind": "DELIVER", "excluded_tasks": ["T002"]})
+    impl_action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    impl_req = impl_action["request"]
+    assert impl_req["operation"] == "speckit.implement"
+    assert impl_req["assignment"] == ["T001"]
+    assert "T002" not in impl_req["assignment"]
+    assert trel in impl_req["input_versions"]
+    assert impl_req["authorization"] == fx["authorization_path"]
+
+    before_t = tpath.read_bytes()
+    before_other = other_tpath.read_bytes()
+
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        # 3a. Omitting run_id/request_id while active paused run exists MUST fail closed
+        missing = fn(
+            proj,
+            artifact_kind="tasks",
+            rel_path=trel,
+            actor="speckit.implement",
+            role="sdd-implement",
+            mode="EXECUTE",
+            patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+            expected_revision=1,
+            assigned_tasks=["T001"],
+        )
+        assert missing["valid"] is False
+        assert "MISSING_REQUEST_BINDING" in {v["code"] for v in missing["violations"]}
+        assert tpath.read_bytes() == before_t
+
+        # 3b. Same request, self-reported unassigned task T002 MUST fail with ASSIGNMENT_MISMATCH
+        wrong_task = fn(
+            proj,
+            artifact_kind="tasks",
+            rel_path=trel,
+            actor="speckit.implement",
+            role="sdd-implement",
+            mode="EXECUTE",
+            patch={"mark_task_status": [{"task_id": "T002", "status": "COMPLETED"}]},
+            expected_revision=1,
+            assigned_tasks=["T002"],
+            run_id=driver.run,
+            request_id=impl_req["request_id"],
+        )
+        assert wrong_task["valid"] is False
+        assert "ASSIGNMENT_MISMATCH" in {v["code"] for v in wrong_task["violations"]}
+        assert tpath.read_bytes() == before_t
+
+        # 3c. Same request, wrong target work package MUST fail with TARGET_PATH_MISMATCH
+        wrong_target = fn(
+            proj,
+            artifact_kind="tasks",
+            rel_path=other_trel,
+            actor="speckit.implement",
+            role="sdd-implement",
+            mode="EXECUTE",
+            patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+            expected_revision=1,
+            assigned_tasks=["T001"],
+            run_id=driver.run,
+            request_id=impl_req["request_id"],
+        )
+        assert wrong_target["valid"] is False
+        assert "TARGET_PATH_MISMATCH" in {v["code"] for v in wrong_target["violations"]}
+        assert tpath.read_bytes() == before_t
+        assert other_tpath.read_bytes() == before_other
+
+        # 3d. Same request, mismatched authorization_path MUST fail with AUTHORIZATION_BINDING_MISMATCH
+        wrong_auth = fn(
+            proj,
+            artifact_kind="tasks",
+            rel_path=trel,
+            actor="speckit.implement",
+            role="sdd-implement",
+            mode="EXECUTE",
+            patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+            expected_revision=1,
+            assigned_tasks=["T001"],
+            run_id=driver.run,
+            request_id=impl_req["request_id"],
+            authorization_path=other_dec_rel,
+        )
+        assert wrong_auth["valid"] is False
+        assert "AUTHORIZATION_BINDING_MISMATCH" in {v["code"] for v in wrong_auth["violations"]}
+        assert tpath.read_bytes() == before_t
+
+    # 3e. Tampering the live bound DEC file blocks write even when caller omits authorization_path
+    dec_path = proj / fx["authorization_path"]
+    dec_orig = dec_path.read_bytes()
+    dec_tampered = json.loads(dec_orig.decode("utf-8"))
+    dec_tampered["verdict"] = "REJECT"
+    dec_path.write_bytes(dc.canonical_json_bytes(dec_tampered))
+    try:
+        for fn in (update_artifact, dc.standalone_update_artifact):
+            revoked = fn(
+                proj,
+                artifact_kind="tasks",
+                rel_path=trel,
+                actor="speckit.implement",
+                role="sdd-implement",
+                mode="EXECUTE",
+                patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED"}]},
+                expected_revision=1,
+                run_id=driver.run,
+                request_id=impl_req["request_id"],
+            )
+            assert revoked["valid"] is False
+            assert "DECISION_NOT_APPROVED" in {v["code"] for v in revoked["violations"]}
+            assert tpath.read_bytes() == before_t
+    finally:
+        dec_path.write_bytes(dec_orig)
+
+    # 3f. Positive: valid request uses Engine's persisted assignment even when caller omits assigned_tasks
+    ok_core = update_artifact(
+        proj,
+        artifact_kind="tasks",
+        rel_path=trel,
+        actor="speckit.implement",
+        role="sdd-implement",
+        mode="EXECUTE",
+        patch={"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-101"]}]},
+        expected_revision=1,
+        run_id=driver.run,
+        request_id=impl_req["request_id"],
+    )
+    assert ok_core["valid"] is True and ok_core["revision"] == 2
+
+    # Standalone CLI succeeds idempotently on the same Engine-bound request
+    cli_ok = subprocess.run(
+        [
+            sys.executable,
+            str(proj / ".sdd/scripts/python/contract_check.py"),
+            "update-artifact",
+            "--project-root",
+            str(proj),
+            "--kind",
+            "tasks",
+            "--path",
+            trel,
+            "--actor",
+            "speckit.implement",
+            "--role",
+            "sdd-implement",
+            "--mode",
+            "EXECUTE",
+            "--expected-revision",
+            "2",
+            "--run-id",
+            driver.run,
+            "--request-id",
+            impl_req["request_id"],
+            "--patch",
+            json.dumps({"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-101"]}]}),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_ok.returncode == 0, cli_ok.stdout + cli_ok.stderr
+    assert json.loads(cli_ok.stdout)["valid"] is True
+
+
+def test_pr90_finding4_frozen_uat_blocks_update_and_create_while_new_draft_revision_writable(tmp_path: Path) -> None:
+    """APPROVED v1 uat.json must reject both update and replacement create; new draft v2 uat.json stays writable."""
+    proj = _copy_ref(tmp_path)
+    v1_urel = "specs/001-wrong-char-retry/v1/uat.json"
+    v1_upath = proj / v1_urel
+    v1_before = v1_upath.read_bytes()
+    v1_digest = _sha256_file(v1_upath)
+
+    # 4a. Updating frozen APPROVED v1 uat.json with valid live digest is blocked in BOTH Core and Standalone
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        res = fn(
+            proj,
+            artifact_kind="uat",
+            rel_path=v1_urel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={
+                "upsert_scenarios": [
+                    {
+                        "uat_id": "UAT-001",
+                        "title": "Tampered frozen UAT",
+                        "role": "learner",
+                        "preconditions": ["x"],
+                        "actions": ["y"],
+                        "expected_results": ["z"],
+                        "pass_criteria": ["p"],
+                        "requirement_refs": ["FR-001"],
+                        "prototype_refs": ["retry-entry"],
+                    }
+                ]
+            },
+            expected_digest=v1_digest,
+        )
+        assert res["valid"] is False
+        assert "IMMUTABLE_APPROVED_REVISION" in {v["code"] for v in res["violations"]}
+        assert v1_upath.read_bytes() == v1_before
+
+    # 4b. Creating a replacement v1 uat.json when absent while v1 contract.json is APPROVED is blocked
+    proj_absent = tmp_path / "proj_absent"
+    shutil.copytree(proj, proj_absent)
+    absent_u = proj_absent / v1_urel
+    absent_u.unlink()
+    replacement_doc = json.loads(v1_before.decode("utf-8"))
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        res = fn(
+            proj_absent,
+            artifact_kind="uat",
+            rel_path=v1_urel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch=replacement_doc,
+            create=True,
+        )
+        assert res["valid"] is False
+        assert "IMMUTABLE_APPROVED_REVISION" in {v["code"] for v in res["violations"]}
+        assert not absent_u.exists()
+
+    # 4c. Creating a UAT in another folder claiming APPROVED peer revision v1 is also blocked
+    v3_bad_rel = "specs/001-wrong-char-retry/v3/uat.json"
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        res = fn(
+            proj,
+            artifact_kind="uat",
+            rel_path=v3_bad_rel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch=replacement_doc,
+            create=True,
+        )
+        assert res["valid"] is False
+        assert "IMMUTABLE_APPROVED_REVISION" in {v["code"] for v in res["violations"]}
+        assert not (proj / v3_bad_rel).exists()
+
+    # 4d. Positive: new draft revision v3 uat.json (contract_revision='v3') is creatable & updatable while v1 stays byte-identical
+    v3_doc = deepcopy(replacement_doc)
+    v3_doc["contract_revision"] = "v3"
+    created = update_artifact(
+        proj,
+        artifact_kind="uat",
+        rel_path=v3_bad_rel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch=v3_doc,
+        create=True,
+    )
+    assert created["valid"] is True and (proj / v3_bad_rel).is_file()
+    updated = dc.standalone_update_artifact(
+        proj,
+        artifact_kind="uat",
+        rel_path=v3_bad_rel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={
+            "upsert_scenarios": [
+                {
+                    "uat_id": "UAT-009",
+                    "title": "New v3 draft scenario",
+                    "role": "learner",
+                    "preconditions": ["ready"],
+                    "actions": ["practice"],
+                    "expected_results": ["ok"],
+                    "pass_criteria": ["pass"],
+                    "requirement_refs": ["FR-001"],
+                    "prototype_refs": [],
+                }
+            ]
+        },
+        expected_digest=created["digest"],
+    )
+    assert updated["valid"] is True and updated["changed"] is True
+    assert v1_upath.read_bytes() == v1_before
+
+
+def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_digests(tmp_path: Path) -> None:
+    """Freezing contract.json to APPROVED must reject --allow-freeze, absent/wrong gate, tampered digests, and pass real signed Gate 2."""
+    from specify_cli import app
+    from tests.workflows._exit_fixtures import create_gate_test_authority
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
+
+    proj = tmp_path / "freeze_gate2_proj"
+    proj.mkdir()
+    core_install(proj, source="test-pin-88")
+    fx = stage_deliver_exit(proj)
+
+    # Confirm caller-controlled --allow-freeze flag is completely removed from BOTH CLIs
+    with patch.object(Path, "cwd", return_value=proj):
+        bad_core_flag = CliRunner().invoke(app, ["core", "update", "--allow-freeze"])
+        assert bad_core_flag.exit_code != 0
+    bad_standalone_flag = subprocess.run(
+        [sys.executable, str(proj / ".sdd/scripts/python/contract_check.py"), "update-artifact", "--allow-freeze"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_standalone_flag.returncode != 0
+
+    crel = fx["contract_path"]
+    cpath = proj / crel
+    urel = "specs/001-wrong-char-retry/v1/uat.json"
+    upath = proj / urel
+    prel = "specs/001-wrong-char-retry/v1/prototype.html"
+    ppath = proj / prel
+
+    # 5a. Direct create=True with lifecycle_state='APPROVED' is always rejected
+    new_crel = "specs/001-wrong-char-retry/v9/contract.json"
+    approved_doc = json.loads(cpath.read_text(encoding="utf-8"))
+    approved_doc["revision"] = "v9"
+    approved_doc["lifecycle_state"] = "APPROVED"
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        bad_create = fn(
+            proj,
+            artifact_kind="contract",
+            rel_path=new_crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch=approved_doc,
+            create=True,
+        )
+        assert bad_create["valid"] is False
+        assert "MISSING_HUMAN_APPROVAL" in {v["code"] for v in bad_create["violations"]}
+        assert not (proj / new_crel).exists()
+
+    # Stage DRAFT contract.json with exact live external digests for real Gate 1 -> QA -> Gate 2 -> finalize-review flow
+    draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
+    draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["content_digests"] = {
+        prel: _sha256_file(ppath),
+        urel: _sha256_file(upath),
+    }
+    cpath.write_bytes(dc.canonical_json_bytes(draft_doc))
+    draft_bytes = cpath.read_bytes()
+    draft_digest = _sha256_file(cpath)
+
+    driver = UnifiedDriver(proj, "Freeze wrong-char-retry v1 via real signed Gate 2")
+    g1 = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": True,
+            "requirement_summary": {
+                "goal": "Retry wrong characters",
+                "scope_included": ["US1"],
+                "scope_excluded": ["Cloud sync"],
+                "constraints": ["Offline"],
+                "expected_outcome": "Wrong characters retried",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    g1_id = g1["gate"]["gate_id"]
+    driver.answer("confirm-requirements")
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "contract_path": crel,
+            "contract_revision": "v1",
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": prel,
+            "summary": "Draft v1 ready for review",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
+    g2_id = g2["gate"]["gate_id"]
+    assert g2["gate"]["binding"]["contract_digest"] == draft_digest
+    assert g2["gate"]["binding"]["content_digests"] == draft_doc["content_digests"]
+
+    fin_action = driver.answer("confirm-prototype")
+    fin_req = fin_action["request"]
+    assert fin_req["step_id"].split(":")[-1] == "finalize-review"
+
+    # 5b. Missing gate_id -> rejected without writing
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        r_no_gate = fn(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=draft_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+        )
+        assert r_no_gate["valid"] is False
+        assert "MISSING_GATE_RECORD" in {v["code"] for v in r_no_gate["violations"]}
+        assert cpath.read_bytes() == draft_bytes
+
+    # 5c. Wrong gate (citing Gate 1 confirm-requirements ID) -> rejected without writing
+    for fn in (update_artifact, dc.standalone_update_artifact):
+        r_wrong_gate = fn(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=draft_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+            gate_id=g1_id,
+        )
+        assert r_wrong_gate["valid"] is False
+        assert "GATE_BINDING_MISMATCH" in {v["code"] for v in r_wrong_gate["violations"]}
+        assert cpath.read_bytes() == draft_bytes
+
+    # 5d. Smuggling a content edit alongside lifecycle_state='APPROVED' -> rejected without writing
+    for fn in (
+        lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
+        lambda **kw: dc.standalone_update_artifact(proj, **kw),
+    ):
+        r_smuggle = fn(
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED", "title": "Mutated after Gate 2"},
+            expected_digest=draft_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+            gate_id=g2_id,
+        )
+        assert r_smuggle["valid"] is False
+        assert "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in r_smuggle["violations"]}
+        assert cpath.read_bytes() == draft_bytes
+
+    # 5e. Modifying external prototype.html or uat.json on disk after Gate 2 -> rejected (verify_digests=True!)
+    proto_orig = ppath.read_bytes()
+    ppath.write_bytes(proto_orig + b"<!-- modified after gate 2 -->\n")
+    try:
+        for fn in (
+            lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
+            lambda **kw: dc.standalone_update_artifact(proj, **kw),
+        ):
+            r_mod_proto = fn(
+                artifact_kind="contract",
+                rel_path=crel,
+                actor="speckit.specify",
+                role="sdd-analyst",
+                mode="AUTHOR",
+                patch={"lifecycle_state": "APPROVED"},
+                expected_digest=draft_digest,
+                run_id=driver.run,
+                request_id=fin_req["request_id"],
+                gate_id=g2_id,
+            )
+            assert r_mod_proto["valid"] is False
+            assert "CONTENT_DIGEST_MISMATCH" in {v["code"] for v in r_mod_proto["violations"]}
+            assert cpath.read_bytes() == draft_bytes
+    finally:
+        ppath.write_bytes(proto_orig)
+
+    # 5f. Modifying draft contract.json after Gate 2 -> rejected with STALE_GATE_DIGEST even with fresh expected_digest
+    mutated_draft = deepcopy(draft_doc)
+    mutated_draft["title"] = "Edited post-Gate2"
+    cpath.write_bytes(dc.canonical_json_bytes(mutated_draft))
+    mutated_bytes = cpath.read_bytes()
+    mutated_digest = _sha256_file(cpath)
+    try:
+        for fn in (
+            lambda **kw: update_artifact(proj, gate_trust_anchor=driver.gate_trust_anchor, **kw),
+            lambda **kw: dc.standalone_update_artifact(proj, **kw),
+        ):
+            r_stale_draft = fn(
+                artifact_kind="contract",
+                rel_path=crel,
+                actor="speckit.specify",
+                role="sdd-analyst",
+                mode="AUTHOR",
+                patch={"lifecycle_state": "APPROVED"},
+                expected_digest=mutated_digest,
+                run_id=driver.run,
+                request_id=fin_req["request_id"],
+                gate_id=g2_id,
+            )
+            assert r_stale_draft["valid"] is False
+            assert "STALE_GATE_DIGEST" in {v["code"] for v in r_stale_draft["violations"]}
+            assert cpath.read_bytes() == mutated_bytes
+    finally:
+        cpath.write_bytes(draft_bytes)
+
+    # 5g. Core re-verifies OpenSSH sshsig cryptographically: untrusted external anchor rejects freeze without writing
+    attacker = create_gate_test_authority(tmp_path / "attacker_anchor", signer="attacker@example.test")
+    r_untrusted = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED"},
+        expected_digest=draft_digest,
+        run_id=driver.run,
+        request_id=fin_req["request_id"],
+        gate_id=g2_id,
+        gate_trust_anchor=attacker.trust_anchor,
+    )
+    assert r_untrusted["valid"] is False
+    assert "UNVERIFIED_GATE_PROVENANCE" in {v["code"] for v in r_untrusted["violations"]}
+    assert cpath.read_bytes() == draft_bytes
+
+    # 5h. Positive Standalone CLI: valid signed Gate 2 freezes contract.json cleanly
+    cli_freeze = subprocess.run(
+        [
+            sys.executable,
+            str(proj / ".sdd/scripts/python/contract_check.py"),
+            "update-artifact",
+            "--project-root",
+            str(proj),
+            "--kind",
+            "contract",
+            "--path",
+            crel,
+            "--actor",
+            "speckit.specify",
+            "--role",
+            "sdd-analyst",
+            "--mode",
+            "AUTHOR",
+            "--expected-digest",
+            draft_digest,
+            "--run-id",
+            driver.run,
+            "--request-id",
+            fin_req["request_id"],
+            "--gate-id",
+            g2_id,
+            "--patch",
+            '{"lifecycle_state":"APPROVED"}',
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_freeze.returncode == 0, cli_freeze.stdout + cli_freeze.stderr
+    assert json.loads(cli_freeze.stdout)["valid"] is True
+    assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+
+    # 5i. Positive Core: restore draft and freeze via Core update_artifact with real external Ed25519 trust anchor,
+    # then complete finalize-review and confirm #87 Gate 3 (authorize-post-freeze-delivery) remains intact!
+    cpath.write_bytes(draft_bytes)
+    core_freeze = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="speckit.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED"},
+        expected_digest=draft_digest,
+        run_id=driver.run,
+        request_id=fin_req["request_id"],
+        gate_id=g2_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert core_freeze["valid"] is True and core_freeze["changed"] is True
+    assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+
+    # Update REVIEW_APPROVAL DEC to bind newly frozen contract.json digest + Gate 2 and complete finalize-review
+    rev_path = proj / fx["review_approval_path"]
+    rev_doc = json.loads(rev_path.read_text(encoding="utf-8"))
+    rev_doc["target"]["content_digests"][crel] = core_freeze["digest"]
+    rev_path.write_bytes(dc.canonical_json_bytes(rev_doc))
+    driver.bind_decision(fx["review_approval_path"], "confirm-prototype")
+    g3 = driver.reply(
+        "finalize-review",
+        result={
+            "outcome": "CONTRACT_APPROVED",
+            "human_decision_state": "APPROVED",
+            "contract_path": crel,
+            "review_approval_path": fx["review_approval_path"],
+        },
+    )
+    assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-post-freeze-delivery"

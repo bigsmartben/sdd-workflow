@@ -9,6 +9,7 @@ are shared with the packaged ``scripts/python/data_contracts.py`` module.
 from __future__ import annotations
 
 import importlib.util
+import stat
 import sys
 import threading
 from collections.abc import Mapping, Sequence
@@ -17,6 +18,7 @@ from types import ModuleType
 from typing import Any
 
 from ..file_helper import FileHelper, FileHelperError
+from ..workflows.step.gate.attestation import verify_gate_attestation
 from .install import locate_core_assets
 
 _LOADER_LOCK = threading.Lock()
@@ -151,15 +153,17 @@ def update_artifact(
     run_id: str | None = None,
     request_id: str | None = None,
     authorization_path: str | None = None,
-    allow_freeze_transition: bool = False,
+    gate_id: str | None = None,
+    gate_trust_anchor: Path | None = None,
 ) -> dict[str, Any]:
     """Perform a locked, validated, atomic controlled update via Core's FileHelper.
 
     Acquires an exclusive lock inside the project root via ``FileHelper.exclusive_lock``,
     re-reads the live artifact inside the lock, checks concurrency token/role/mode/request/
-    authorization/field ownership, validates full JSON Schema + domain rules, and atomically
-    replaces the file with ``FileHelper.write_bytes``. Any conflict, authorization failure,
-    or validation failure preserves the original file bytes untouched.
+    authorization/field ownership (and signed Gate 2 provenance for contract freeze),
+    validates full JSON Schema + domain rules, and atomically replaces the file with
+    ``FileHelper.write_bytes``. Any conflict, authorization failure, or validation failure
+    preserves the original file bytes untouched.
     """
     dc = _load_data_contracts()
     try:
@@ -189,6 +193,73 @@ def update_artifact(
     try:
         with FileHelper(project_root) as files:
             root = files.canonical_root
+
+            def _list_subdirs(rel_dir: str) -> list[str]:
+                try:
+                    norm_dir = dc.validate_rel_path(rel_dir)
+                except ValueError:
+                    return []
+                if not files.directory_exists(norm_dir):
+                    return []
+                names: list[str] = []
+                try:
+                    for entry in files.iterdir(norm_dir):
+                        try:
+                            if stat.S_ISDIR(files.stat(entry).st_mode):
+                                names.append(entry.name)
+                        except (FileHelperError, OSError):
+                            continue
+                except (FileHelperError, OSError):
+                    return []
+                return sorted(names)
+
+            def _list_json_files(rel_dir: str) -> list[str]:
+                try:
+                    norm_dir = "." if rel_dir in {"", "."} else dc.validate_rel_path(rel_dir)
+                except ValueError:
+                    return []
+                if norm_dir != "." and not files.directory_exists(norm_dir):
+                    return []
+                out: list[str] = []
+                try:
+                    for entry in files.iterdir(
+                        norm_dir, select=lambda name: name.lower().endswith(".json")
+                    ):
+                        try:
+                            if stat.S_ISREG(files.stat(entry).st_mode):
+                                out.append(
+                                    entry.name if norm_dir == "." else f"{norm_dir}/{entry.name}"
+                                )
+                        except (FileHelperError, OSError):
+                            continue
+                except (FileHelperError, OSError):
+                    return []
+                return sorted(out)
+
+            def _verify_attestation(
+                source: str,
+                *,
+                run_id: str,
+                gate_id: str,
+                step_id: str,
+                choice: str,
+                expected_prompt_digest: str | None,
+                expected_binding: dict[str, Any] | None,
+                expected_binding_digest: str | None,
+            ) -> dict[str, Any]:
+                return verify_gate_attestation(
+                    source,
+                    run_id=run_id,
+                    gate_id=gate_id,
+                    step_id=step_id,
+                    choice=choice,
+                    expected_prompt_digest=expected_prompt_digest,
+                    expected_binding=expected_binding,
+                    expected_binding_digest=expected_binding_digest,
+                    project_root=root,
+                    trust_anchor=gate_trust_anchor,
+                )
+
             files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
             with files.exclusive_lock(lock_rel):
                 try:
@@ -212,8 +283,11 @@ def update_artifact(
                     run_id=run_id,
                     request_id=request_id,
                     authorization_path=authorization_path,
-                    allow_freeze_transition=allow_freeze_transition,
+                    gate_id=gate_id,
                     read_bytes_fn=files.read_bytes,
+                    list_dir_fn=_list_subdirs,
+                    list_files_fn=_list_json_files,
+                    verify_gate_attestation_fn=_verify_attestation,
                 )
                 if not prepared["valid"]:
                     return prepared

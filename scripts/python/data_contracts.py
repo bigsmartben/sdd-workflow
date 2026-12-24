@@ -70,6 +70,19 @@ _FORBIDDEN_UAT_FIELDS = frozenset(
 )
 _CONTRACT_EDITABLE_STATES = frozenset({"DRAFT", "IN_REVIEW"})
 _CONTRACT_IMMUTABLE_STATES = frozenset({"APPROVED", "SUPERSEDED", "ABANDONED"})
+_FREEZE_FINALIZATION_GATE_RULES: dict[str, dict[str, tuple[str, str, str | None]]] = {
+    "finalize-review": {
+        "review-prototype": ("confirm-prototype", "prototype_review", "REQUIRED"),
+        "review-spec-summary": ("confirm-spec", "spec_review_summary", "NOT_APPLICABLE"),
+    },
+    "record-reapproval-after-reverify": {
+        "reapprove-after-reverify": ("confirm-spec", "review_reapproval", None),
+    },
+    "record-upstream-reapproval": {
+        "upstream-reapprove-prototype": ("confirm-prototype", "upstream_prototype_reapproval", "REQUIRED"),
+        "upstream-reapprove-spec": ("confirm-spec", "upstream_spec_reapproval", "NOT_APPLICABLE"),
+    },
+}
 _CONTRACT_CLARIFY_ALLOWED_FIELDS = frozenset(
     {"summary", "stories", "requirements", "success_criteria", "entities", "edge_cases", "assumptions", "clarifications"}
 )
@@ -111,13 +124,72 @@ def _violation(code: str, path: str, message: str) -> dict[str, str]:
     return {"code": code, "path": path, "message": message}
 
 
-def _is_symlink_or_reparse(path: Path) -> bool:
-    info = path.lstat()
+def _is_symlink_or_reparse_stat(info: os.stat_result) -> bool:
     reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     return bool(
         stat.S_ISLNK(info.st_mode)
         or (reparse_flag and (getattr(info, "st_file_attributes", 0) & reparse_flag))
     )
+
+
+def _is_symlink_or_reparse(path: Path) -> bool:
+    return _is_symlink_or_reparse_stat(path.lstat())
+
+
+def _ensure_in_root_parent(project_root: Path, norm_rel: str) -> tuple[Path, Path]:
+    """Validate every ancestor and containment inside *project_root* before creating any directory."""
+    try:
+        root_stat = project_root.lstat()
+    except OSError as exc:
+        raise DataContractError(f"Cannot inspect project root {project_root}: {exc}") from exc
+    if _is_symlink_or_reparse_stat(root_stat) or not stat.S_ISDIR(root_stat.st_mode):
+        raise DataContractError(f"Project root must be a real directory, not a symlink: {project_root}")
+    resolved_root = project_root.resolve()
+
+    parts = norm_rel.split("/")
+    current = project_root
+    for part in parts[:-1]:
+        nxt = current / part
+        try:
+            st = nxt.lstat()
+        except FileNotFoundError:
+            try:
+                current.resolve().relative_to(resolved_root)
+            except ValueError as exc:
+                raise DataContractError(f"Path escapes project root before creation: {norm_rel}") from exc
+            try:
+                nxt.mkdir(mode=0o755, exist_ok=False)
+            except FileExistsError:
+                pass
+            st = nxt.lstat()
+        if _is_symlink_or_reparse_stat(st):
+            raise DataContractError(f"Linked directory ancestor is not allowed: {norm_rel}")
+        if not stat.S_ISDIR(st.st_mode):
+            raise DataContractError(f"Expected directory ancestor for {norm_rel}")
+        try:
+            nxt.resolve().relative_to(resolved_root)
+        except ValueError as exc:
+            raise DataContractError(f"Directory ancestor escapes project root: {norm_rel}") from exc
+        current = nxt
+
+    target = current / parts[-1]
+    try:
+        tst = target.lstat()
+    except FileNotFoundError:
+        try:
+            target.parent.resolve().relative_to(resolved_root)
+        except ValueError as exc:
+            raise DataContractError(f"Target parent escapes project root: {norm_rel}") from exc
+    else:
+        if _is_symlink_or_reparse_stat(tst):
+            raise DataContractError(f"Linked file is not allowed: {norm_rel}")
+        if not stat.S_ISREG(tst.st_mode):
+            raise DataContractError(f"Expected regular file: {norm_rel}")
+        try:
+            target.resolve().relative_to(resolved_root)
+        except ValueError as exc:
+            raise DataContractError(f"Target escapes project root: {norm_rel}") from exc
+    return resolved_root, target
 
 
 def validate_rel_path(name: Any) -> str:
@@ -911,7 +983,344 @@ def project_contract_document(
     return payload
 
 
-# -- Request Binding & Controlled Field-Level Patch Engine ----------------
+# -- Request Binding, Owning Contract Resolution & Controlled Patch Engine --
+
+
+def _base_step_id(step_id: str) -> str:
+    parts = step_id.split(":")
+    if len(parts) >= 3 and parts[-1].isdigit():
+        return parts[-2]
+    return step_id
+
+
+def _compact_canonical_json_bytes(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _safe_list_subdirs(
+    project_root: Path,
+    rel_dir: str,
+    *,
+    list_dir_fn=None,
+) -> list[str]:
+    """Return sorted immediate subdirectory names under *rel_dir* without following symlinks."""
+    if list_dir_fn is not None:
+        return list(list_dir_fn(rel_dir))
+    norm = validate_rel_path(rel_dir)
+    current = project_root
+    try:
+        if _is_symlink_or_reparse(current):
+            return []
+        resolved_root = project_root.resolve()
+        for part in norm.split("/"):
+            current = current / part
+            st = current.lstat()
+            if _is_symlink_or_reparse_stat(st) or not stat.S_ISDIR(st.st_mode):
+                return []
+            current.resolve().relative_to(resolved_root)
+        out: list[str] = []
+        with os.scandir(current) as it:
+            for entry in it:
+                child = current / entry.name
+                try:
+                    cst = child.lstat()
+                except OSError:
+                    continue
+                if _is_symlink_or_reparse_stat(cst) or not stat.S_ISDIR(cst.st_mode):
+                    continue
+                try:
+                    child.resolve().relative_to(resolved_root)
+                except ValueError:
+                    continue
+                out.append(entry.name)
+        return sorted(out)
+    except (OSError, ValueError):
+        return []
+
+
+def _safe_list_json_files(
+    project_root: Path,
+    rel_dir: str,
+    *,
+    list_files_fn=None,
+) -> list[str]:
+    """Return sorted project-relative *.json file paths directly inside *rel_dir* without following symlinks."""
+    if list_files_fn is not None:
+        return list(list_files_fn(rel_dir))
+    norm = "" if rel_dir in {"", "."} else validate_rel_path(rel_dir)
+    current = project_root
+    try:
+        if _is_symlink_or_reparse(current):
+            return []
+        resolved_root = project_root.resolve()
+        if norm:
+            for part in norm.split("/"):
+                current = current / part
+                st = current.lstat()
+                if _is_symlink_or_reparse_stat(st) or not stat.S_ISDIR(st.st_mode):
+                    return []
+                current.resolve().relative_to(resolved_root)
+        out: list[str] = []
+        with os.scandir(current) as it:
+            for entry in it:
+                if not entry.name.lower().endswith(".json"):
+                    continue
+                child = current / entry.name
+                try:
+                    cst = child.lstat()
+                except OSError:
+                    continue
+                if _is_symlink_or_reparse_stat(cst) or not stat.S_ISREG(cst.st_mode):
+                    continue
+                try:
+                    child.resolve().relative_to(resolved_root)
+                except ValueError:
+                    continue
+                out.append(f"{norm}/{entry.name}" if norm else entry.name)
+        return sorted(out)
+    except (OSError, ValueError):
+        return []
+
+
+def _load_authorization_prerequisites(
+    project_root: Path,
+    norm_auth_path: str,
+    auth_doc: Mapping[str, Any],
+    *,
+    state: Mapping[str, Any] | None = None,
+    read_bytes_fn=None,
+    list_files_fn=None,
+) -> tuple[dict[str, Any], ...]:
+    """Load real prerequisite DEC JSON records declared by *auth_doc* for live verification."""
+    raw_prereqs = auth_doc.get("prerequisites")
+    if not isinstance(raw_prereqs, list) or not raw_prereqs:
+        return ()
+    wanted = {p.strip() for p in raw_prereqs if isinstance(p, str) and p.strip()}
+    if not wanted:
+        return ()
+
+    candidate_paths: list[str] = []
+    if isinstance(state, Mapping) and isinstance(state.get("step_results"), Mapping):
+        for rec in state["step_results"].values():
+            if not isinstance(rec, Mapping):
+                continue
+            out = rec.get("output")
+            if not isinstance(out, Mapping):
+                continue
+            res = out.get("result")
+            if isinstance(res, Mapping):
+                for key in ("review_approval_path", "prerequisite_path"):
+                    val = res.get(key)
+                    if isinstance(val, str) and val.strip():
+                        try:
+                            p_norm = validate_rel_path(val.strip())
+                            if p_norm not in candidate_paths and p_norm != norm_auth_path:
+                                candidate_paths.append(p_norm)
+                        except DataContractError:
+                            pass
+
+    parent_dir = Path(norm_auth_path).parent.as_posix()
+    for sib in _safe_list_json_files(project_root, parent_dir, list_files_fn=list_files_fn):
+        if sib != norm_auth_path and sib not in candidate_paths:
+            candidate_paths.append(sib)
+
+    loaded: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for cand in candidate_paths:
+        if wanted <= seen_ids:
+            break
+        raw, err = _read_optional_file(project_root, cand, read_bytes_fn=read_bytes_fn)
+        if err is not None or raw is None:
+            continue
+        try:
+            doc = load_strict_json_bytes(raw, cand)
+        except DataContractError:
+            continue
+        if isinstance(doc, dict):
+            did = doc.get("decision_id")
+            if isinstance(did, str) and did in wanted and did not in seen_ids:
+                loaded.append(doc)
+                seen_ids.add(did)
+    return tuple(loaded)
+
+
+def _read_optional_file(
+    project_root: Path,
+    rel_path: str,
+    *,
+    read_bytes_fn=None,
+) -> tuple[bytes | None, str | None]:
+    """Return ``(bytes, None)`` if present, ``(None, None)`` if missing, or ``(None, err)`` if unsafe/unreadable."""
+    try:
+        norm = validate_rel_path(rel_path)
+    except DataContractError as exc:
+        return None, str(exc)
+    if read_bytes_fn is not None:
+        try:
+            return read_bytes_fn(norm), None
+        except FileNotFoundError:
+            return None, None
+        except (OSError, ValueError) as exc:
+            return None, str(exc)
+    try:
+        target = checked_regular_file(project_root, norm)
+        return target.read_bytes(), None
+    except FileNotFoundError:
+        return None, None
+    except (OSError, DataContractError, ValueError) as exc:
+        return None, str(exc)
+
+
+def _find_active_paused_runs(
+    project_root: Path,
+    *,
+    read_bytes_fn=None,
+    list_dir_fn=None,
+) -> list[str]:
+    """Return run IDs of any active paused (or unreadable-state) workflow runs in the project."""
+    run_ids = _safe_list_subdirs(project_root, ".sdd/workflows/runs", list_dir_fn=list_dir_fn)
+    active: list[str] = []
+    for rid in run_ids:
+        if "/" in rid or "\\" in rid or ".." in rid or rid.startswith("."):
+            continue
+        state_rel = f".sdd/workflows/runs/{rid}/state.json"
+        raw, err = _read_optional_file(project_root, state_rel, read_bytes_fn=read_bytes_fn)
+        if err is not None:
+            active.append(rid)
+            continue
+        if raw is None:
+            continue
+        try:
+            st = load_strict_json_bytes(raw, state_rel)
+        except DataContractError:
+            active.append(rid)
+            continue
+        if isinstance(st, dict) and st.get("status") == "paused":
+            active.append(rid)
+    return active
+
+
+def _find_active_pending_request(state: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Locate the single active pending step request in a paused run checkpoint."""
+    recovery = state.get("recovery")
+    if isinstance(recovery, dict) and recovery.get("status") == "verification_required":
+        return None
+    execution = state.get("execution")
+    if isinstance(execution, dict):
+        # Depth-first in execution order (matching active_step: first unfinished leaf)
+        def _walk_seq(seq: Any) -> dict[str, Any] | None:
+            if not isinstance(seq, dict):
+                return None
+            for node in seq.get("nodes") or ():
+                if not isinstance(node, dict) or node.get("phase") == "done":
+                    continue
+                for child in node.get("children") or ():
+                    found = _walk_seq(child)
+                    if found is not None:
+                        return found
+                res = node.get("result")
+                if isinstance(res, dict) and res.get("status") == "paused":
+                    out = res.get("output")
+                    if isinstance(out, dict) and isinstance(out.get("request"), dict):
+                        return out["request"]
+            return None
+
+        found = _walk_seq(execution.get("sequence"))
+        if found is not None:
+            return found
+    if isinstance(state.get("step_results"), dict):
+        for rec in state["step_results"].values():
+            if isinstance(rec, dict) and rec.get("status") == "paused":
+                out = rec.get("output")
+                if isinstance(out, dict) and isinstance(out.get("request"), dict):
+                    return out["request"]
+    return None
+
+
+def _find_completed_gate_record(
+    state: Mapping[str, Any], gate_id: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Return ``(occurrence_step_id, decision_record)`` for a completed gate with *gate_id*."""
+    def _extract(rec: Any, fallback_step_id: str | None = None) -> tuple[str | None, dict[str, Any] | None]:
+        if not isinstance(rec, dict) or rec.get("type") != "gate" or rec.get("status") != "completed":
+            return None, None
+        out = rec.get("output")
+        if not isinstance(out, dict):
+            return None, None
+        decisions = out.get("decisions")
+        if isinstance(decisions, list):
+            for entry in reversed(decisions):
+                if isinstance(entry, dict) and entry.get("gate_id") == gate_id:
+                    step_id = fallback_step_id or (
+                        entry.get("step_id") if isinstance(entry.get("step_id"), str) else None
+                    )
+                    return step_id, dict(entry)
+        if out.get("gate_id") == gate_id:
+            synthesized: dict[str, Any] = {
+                "gate_id": gate_id,
+                "choice": out.get("choice"),
+                "question": out.get("message"),
+            }
+            for key in ("prompt_digest", "binding", "binding_digest", "provenance"):
+                if key in out:
+                    synthesized[key] = out[key]
+            return fallback_step_id, synthesized
+        return None, None
+
+    # Prefer step_results first because qualified loop keys carry the exact occurrence step_id
+    step_results = state.get("step_results")
+    if isinstance(step_results, dict):
+        best: tuple[str | None, dict[str, Any] | None] = (None, None)
+        for key, rec in step_results.items():
+            sid, found = _extract(rec, key if isinstance(key, str) else None)
+            if found is not None:
+                # Prefer qualified loop key (contains ':') when both alias and qualified exist
+                if best[1] is None or (isinstance(sid, str) and ":" in sid):
+                    best = (sid, found)
+        if best[1] is not None:
+            return best
+
+    execution = state.get("execution")
+    if isinstance(execution, dict):
+        stack: list[Any] = [execution.get("sequence")]
+        while stack:
+            seq = stack.pop()
+            if not isinstance(seq, dict):
+                continue
+            for node in seq.get("nodes") or ():
+                if not isinstance(node, dict):
+                    continue
+                sid, found = _extract(node.get("result"))
+                if found is not None:
+                    return sid, found
+                children = node.get("children")
+                if isinstance(children, list):
+                    stack.extend(children)
+    return None, None
+
+
+def _extract_bound_authorization_path(pending_req: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """Extract normalized authorization DEC path from a pending Engine request, if bound."""
+    raw_auth = pending_req.get("authorization")
+    candidate: str | None = None
+    if isinstance(raw_auth, str) and raw_auth.strip():
+        candidate = raw_auth.strip()
+    elif isinstance(raw_auth, Mapping):
+        auth_ref = raw_auth.get("authorization_ref")
+        if isinstance(auth_ref, str) and auth_ref.strip():
+            candidate = auth_ref.strip()
+    if candidate is None:
+        return None, None
+    try:
+        return validate_rel_path(candidate), None
+    except DataContractError as exc:
+        return None, str(exc)
 
 
 def verify_active_request_binding(
@@ -922,13 +1331,42 @@ def verify_active_request_binding(
     actor: str,
     role: str | None,
     mode: str | None,
+    target_path: str | None = None,
+    create: bool = False,
+    is_freeze_transition: bool = False,
     read_bytes_fn=None,
-) -> list[dict[str, str]]:
-    """Verify read-only that *(run_id, request_id)* names the active pending step request."""
+    list_dir_fn=None,
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """Verify read-only that *(run_id, request_id)* binds an active pending Engine request.
+
+    Never silently treats omitted IDs as a valid active-run write when an active paused
+    workflow run exists in the project. Preserves non-workflow standalone calls only when
+    no active paused workflow run exists (and never for contract freeze transitions).
+    """
     if not run_id and not request_id:
-        return []
+        if is_freeze_transition:
+            return None, [
+                _violation(
+                    "MISSING_HUMAN_APPROVAL",
+                    "request_binding",
+                    "Freezing contract.json to APPROVED requires an active Gate 2 finalization workflow request (--run-id and --request-id).",
+                )
+            ]
+        active_runs = _find_active_paused_runs(
+            project_root, read_bytes_fn=read_bytes_fn, list_dir_fn=list_dir_fn
+        )
+        if active_runs:
+            return None, [
+                _violation(
+                    "MISSING_REQUEST_BINDING",
+                    "request_binding",
+                    f"Active paused workflow run(s) {active_runs!r} exist; workflow-driven writes must supply both run_id and request_id bound to the pending Engine request.",
+                )
+            ]
+        return None, []
+
     if not run_id or not request_id:
-        return [
+        return None, [
             _violation(
                 "INVALID_REQUEST_BINDING",
                 "request_binding",
@@ -936,7 +1374,7 @@ def verify_active_request_binding(
             )
         ]
     if "/" in run_id or "\\" in run_id or ".." in run_id:
-        return [_violation("INVALID_REQUEST_BINDING", "run_id", f"Invalid run_id: {run_id!r}.")]
+        return None, [_violation("INVALID_REQUEST_BINDING", "run_id", f"Invalid run_id: {run_id!r}.")]
     rel = f".sdd/workflows/runs/{run_id}/state.json"
     try:
         if read_bytes_fn is not None:
@@ -945,9 +1383,9 @@ def verify_active_request_binding(
             raw = checked_regular_file(project_root, rel).read_bytes()
         state = load_strict_json_bytes(raw, rel)
     except (OSError, DataContractError, ValueError) as exc:
-        return [_violation("INVALID_REQUEST_BINDING", rel, f"Cannot read run state for {run_id!r}: {exc}")]
+        return None, [_violation("INVALID_REQUEST_BINDING", rel, f"Cannot read run state for {run_id!r}: {exc}")]
     if not isinstance(state, dict) or state.get("status") != "paused":
-        return [
+        return None, [
             _violation(
                 "INVALID_REQUEST_BINDING",
                 rel,
@@ -955,69 +1393,549 @@ def verify_active_request_binding(
             )
         ]
 
-    # Locate the active pending request in execution tree or step_results
-    pending_req: dict[str, Any] | None = None
-    execution = state.get("execution")
-    if isinstance(execution, dict):
-        stack: list[Any] = [execution.get("sequence")]
-        while stack and pending_req is None:
-            seq = stack.pop()
-            if not isinstance(seq, dict):
-                continue
-            for node in seq.get("nodes") or ():
-                if not isinstance(node, dict):
-                    continue
-                res = node.get("result")
-                if isinstance(res, dict) and res.get("status") == "paused":
-                    out = res.get("output")
-                    if isinstance(out, dict) and isinstance(out.get("request"), dict):
-                        pending_req = out["request"]
-                        break
-                children = node.get("children")
-                if isinstance(children, list):
-                    stack.extend(children)
-    if pending_req is None and isinstance(state.get("step_results"), dict):
-        for rec in state["step_results"].values():
-            if isinstance(rec, dict) and rec.get("status") == "paused":
-                out = rec.get("output")
-                if isinstance(out, dict) and isinstance(out.get("request"), dict):
-                    pending_req = out["request"]
-                    break
-
+    pending_req = _find_active_pending_request(state)
     if pending_req is None or pending_req.get("request_id") != request_id:
-        return [
+        return None, [
             _violation(
                 "INVALID_REQUEST_BINDING",
                 "request_id",
                 f"Request {request_id!r} is not the active pending request for run {run_id!r}.",
             )
         ]
+
     violations: list[dict[str, str]] = []
-    if pending_req.get("operation") and pending_req.get("operation") != actor:
-        violations.append(
+    req_kind = pending_req.get("kind")
+    step_base = _base_step_id(str(pending_req.get("step_id") or ""))
+
+    if is_freeze_transition:
+        if req_kind != "prompt" or step_base not in _FREEZE_FINALIZATION_GATE_RULES:
+            violations.append(
+                _violation(
+                    "INVALID_REQUEST_BINDING",
+                    "request_id",
+                    f"Active request step {pending_req.get('step_id')!r} (kind={req_kind!r}) is not a Gate 2 freeze-finalization step.",
+                )
+            )
+    else:
+        if req_kind != "command":
+            violations.append(
+                _violation(
+                    "INVALID_REQUEST_BINDING",
+                    "request_id",
+                    f"Active request {request_id!r} has kind={req_kind!r}; non-freeze writes require a matching command request.",
+                )
+            )
+        if pending_req.get("operation") != actor:
+            violations.append(
+                _violation(
+                    "INVALID_REQUEST_BINDING",
+                    "actor",
+                    f"Pending request operation is {pending_req.get('operation')!r}, not {actor!r}.",
+                )
+            )
+        if role and pending_req.get("role") and pending_req.get("role") != role:
+            violations.append(
+                _violation(
+                    "ROLE_MISMATCH",
+                    "role",
+                    f"Pending request role is {pending_req.get('role')!r}, not {role!r}.",
+                )
+            )
+        if mode and pending_req.get("mode") and pending_req.get("mode") != mode:
+            violations.append(
+                _violation(
+                    "MODE_MISMATCH",
+                    "mode",
+                    f"Pending request mode is {pending_req.get('mode')!r}, not {mode!r}.",
+                )
+            )
+
+    # Validate Engine target path binding (`input_versions`)
+    raw_inputs = pending_req.get("input_versions")
+    bound_inputs: dict[str, str] = {}
+    if isinstance(raw_inputs, Mapping):
+        for k, v in raw_inputs.items():
+            if isinstance(k, str) and isinstance(v, str):
+                try:
+                    bound_inputs[validate_rel_path(k)] = v
+                except DataContractError:
+                    continue
+
+    if actor == "speckit.implement" and not is_freeze_transition:
+        if not bound_inputs:
+            violations.append(
+                _violation(
+                    "MISSING_TARGET_BINDING",
+                    target_path or "input_versions",
+                    f"Active speckit.implement request {request_id!r} lacks Engine input_versions target binding.",
+                )
+            )
+        elif target_path and target_path not in bound_inputs:
+            violations.append(
+                _violation(
+                    "TARGET_PATH_MISMATCH",
+                    target_path,
+                    f"Target artifact {target_path!r} is not bound in active request input_versions {sorted(bound_inputs)!r}.",
+                )
+            )
+    elif bound_inputs and target_path and not create and not is_freeze_transition:
+        if target_path not in bound_inputs:
+            violations.append(
+                _violation(
+                    "TARGET_PATH_MISMATCH",
+                    target_path,
+                    f"Target artifact {target_path!r} is not bound in active request input_versions {sorted(bound_inputs)!r}.",
+                )
+            )
+
+    if violations:
+        return None, violations
+    return {
+        "state": state,
+        "request": pending_req,
+        "step_base": step_base,
+        "bound_inputs": bound_inputs,
+    }, []
+
+
+def _resolve_owning_contract_for_uat(
+    project_root: Path,
+    norm_uat_path: str,
+    *,
+    uat_doc: Mapping[str, Any] | None,
+    read_bytes_fn=None,
+    list_dir_fn=None,
+) -> tuple[dict[str, Any] | None, str | None, list[dict[str, str]]]:
+    """Resolve owning contract state for *norm_uat_path* via sibling and peer revision bindings."""
+    violations: list[dict[str, str]] = []
+    parent_posix = Path(norm_uat_path).parent.as_posix()
+    sibling_rel = "contract.json" if parent_posix in {"", "."} else f"{parent_posix}/contract.json"
+
+    owning_doc: dict[str, Any] | None = None
+    owning_state: str | None = None
+
+    raw, err = _read_optional_file(project_root, sibling_rel, read_bytes_fn=read_bytes_fn)
+    if err is not None:
+        return None, None, [
+            _violation(
+                "CORRUPT_OWNING_CONTRACT",
+                sibling_rel,
+                f"Cannot inspect owning sibling contract {sibling_rel!r} before writing UAT: {err}",
+            )
+        ]
+    if raw is not None:
+        try:
+            doc = load_strict_json_bytes(raw, sibling_rel)
+        except DataContractError as exc:
+            return None, None, [
+                _violation(
+                    "CORRUPT_OWNING_CONTRACT",
+                    sibling_rel,
+                    f"Owning sibling contract {sibling_rel!r} is corrupt: {exc}",
+                )
+            ]
+        if not isinstance(doc, dict):
+            return None, None, [
+                _violation(
+                    "CORRUPT_OWNING_CONTRACT",
+                    sibling_rel,
+                    f"Owning sibling contract {sibling_rel!r} must be a JSON object.",
+                )
+            ]
+        owning_doc = doc
+        st = doc.get("lifecycle_state")
+        owning_state = st if isinstance(st, str) else None
+        if owning_state in _CONTRACT_IMMUTABLE_STATES:
+            return owning_doc, owning_state, []
+        if isinstance(uat_doc, Mapping):
+            uat_cid = uat_doc.get("contract_id")
+            uat_rev = uat_doc.get("contract_revision")
+            if isinstance(uat_cid, str) and doc.get("contract_id") and uat_cid != doc.get("contract_id"):
+                violations.append(
+                    _violation(
+                        "CONTRACT_BINDING_MISMATCH",
+                        norm_uat_path,
+                        f"UAT contract_id {uat_cid!r} does not match sibling contract_id {doc.get('contract_id')!r}.",
+                    )
+                )
+            if isinstance(uat_rev, str) and doc.get("revision") and uat_rev != doc.get("revision"):
+                violations.append(
+                    _violation(
+                        "REVISION_MISMATCH",
+                        norm_uat_path,
+                        f"UAT contract_revision {uat_rev!r} does not match sibling contract revision {doc.get('revision')!r}.",
+                    )
+                )
+
+    # Also check peer revision directories under the same feature folder (e.g. specs/<feature>/v*/contract.json)
+    # so an immutable revision binding this UAT path or (contract_id, revision) cannot be bypassed.
+    parts = norm_uat_path.split("/")
+    scan_roots: list[str] = []
+    if len(parts) >= 3:
+        scan_roots.append("/".join(parts[:-2]))
+    if len(parts) >= 2:
+        p1 = "/".join(parts[:-1])
+        if p1 not in scan_roots:
+            scan_roots.append(p1)
+
+    uat_cid = uat_doc.get("contract_id") if isinstance(uat_doc, Mapping) else None
+    uat_rev = uat_doc.get("contract_revision") if isinstance(uat_doc, Mapping) else None
+
+    for scan_root in scan_roots:
+        for sub in _safe_list_subdirs(project_root, scan_root, list_dir_fn=list_dir_fn):
+            peer_rel = f"{scan_root}/{sub}/contract.json"
+            if peer_rel == sibling_rel:
+                continue
+            p_raw, p_err = _read_optional_file(project_root, peer_rel, read_bytes_fn=read_bytes_fn)
+            if p_err is not None or p_raw is None:
+                continue
+            try:
+                p_doc = load_strict_json_bytes(p_raw, peer_rel)
+            except DataContractError:
+                continue
+            if not isinstance(p_doc, dict):
+                continue
+            p_state = p_doc.get("lifecycle_state")
+            if p_state not in _CONTRACT_IMMUTABLE_STATES:
+                continue
+            p_uat = p_doc.get("uat") if isinstance(p_doc.get("uat"), Mapping) else {}
+            p_uat_path = p_uat.get("path") if isinstance(p_uat.get("path"), str) else None
+            p_digests = p_doc.get("content_digests") if isinstance(p_doc.get("content_digests"), Mapping) else {}
+            binds_path = (p_uat_path == norm_uat_path) or (norm_uat_path in p_digests)
+            binds_rev = (
+                isinstance(uat_cid, str)
+                and isinstance(uat_rev, str)
+                and p_doc.get("contract_id") == uat_cid
+                and p_doc.get("revision") == uat_rev
+            )
+            if binds_path or binds_rev:
+                return p_doc, str(p_state), []
+
+    return owning_doc, owning_state, violations
+
+
+def _verify_freeze_gate2_binding(
+    project_root: Path,
+    cc: Any,
+    *,
+    run_id: str,
+    step_base: str,
+    state: Mapping[str, Any],
+    gate_id: str | None,
+    norm_contract_path: str,
+    current_doc: Mapping[str, Any],
+    previous_digest: str,
+    read_bytes_fn=None,
+    verify_gate_attestation_fn=None,
+) -> list[dict[str, str]]:
+    """Verify signed #87 Gate 2 provenance and draft/revision/digest binding before freezing contract.json."""
+    if not isinstance(gate_id, str) or not gate_id.strip():
+        return [
+            _violation(
+                "MISSING_GATE_RECORD",
+                "gate_id",
+                "Transitioning contract.json to APPROVED requires --gate-id referencing the verified signed Gate 2 decision.",
+            )
+        ]
+    gate_id = gate_id.strip()
+    allowed_gates = _FREEZE_FINALIZATION_GATE_RULES.get(step_base) or {}
+    if not allowed_gates:
+        return [
             _violation(
                 "INVALID_REQUEST_BINDING",
-                "actor",
-                f"Pending request operation is {pending_req.get('operation')!r}, not {actor!r}.",
+                "request_id",
+                f"Active step {step_base!r} is not authorized to freeze contract.json.",
             )
-        )
-    if role and pending_req.get("role") and pending_req.get("role") != role:
+        ]
+
+    occ_step_id, gate_record = _find_completed_gate_record(state, gate_id)
+    if gate_record is None:
+        return [
+            _violation(
+                "GATE_RECORD_NOT_FOUND",
+                "gate_id",
+                f"Completed Gate 2 record {gate_id!r} was not found in run {run_id!r} checkpoint.",
+            )
+        ]
+
+    gate_step_raw = (
+        occ_step_id
+        or (gate_record.get("step_id") if isinstance(gate_record.get("step_id"), str) else "")
+    )
+    gate_step_base = _base_step_id(gate_step_raw)
+    if gate_step_base not in allowed_gates:
+        return [
+            _violation(
+                "GATE_BINDING_MISMATCH",
+                "gate_id",
+                f"Gate {gate_id!r} belongs to step {gate_step_raw!r}, which cannot authorize freeze during {step_base!r} (expected one of {sorted(allowed_gates)}).",
+            )
+        ]
+
+    expected_choice, expected_stage, expected_proto = allowed_gates[gate_step_base]
+
+    # Reuse #87 Engine gate provenance & record validator
+    verified_gate, gate_violations = cc._verify_gate_record_binding(
+        project_root,
+        gate_decision=gate_record,
+        run_id=run_id,
+        require_provenance=True,
+        expected_choices=(expected_choice,),
+        contract_path=norm_contract_path,
+    )
+    if gate_violations or verified_gate is None:
+        return list(gate_violations) or [
+            _violation("UNVERIFIED_GATE_PROVENANCE", "gate_id", f"Gate {gate_id!r} failed provenance validation.")
+        ]
+
+    violations: list[dict[str, str]] = []
+    binding = verified_gate.get("binding")
+    if not isinstance(binding, dict):
+        return [
+            _violation(
+                "GATE_BINDING_MISMATCH",
+                "gate_decision.binding",
+                f"Gate 2 record {gate_id!r} is missing its structured contract binding.",
+            )
+        ]
+
+    if binding.get("stage") != expected_stage:
         violations.append(
             _violation(
-                "ROLE_MISMATCH",
-                "role",
-                f"Pending request role is {pending_req.get('role')!r}, not {role!r}.",
+                "GATE_BINDING_MISMATCH",
+                "gate_decision.binding.stage",
+                f"Gate 2 stage {binding.get('stage')!r} does not match expected {expected_stage!r}.",
             )
         )
-    if mode and pending_req.get("mode") and pending_req.get("mode") != mode:
+
+    bound_contract = binding.get("contract_path")
+    if not isinstance(bound_contract, str) or not bound_contract.strip():
         violations.append(
             _violation(
-                "MODE_MISMATCH",
-                "mode",
-                f"Pending request mode is {pending_req.get('mode')!r}, not {mode!r}.",
+                "GATE_BINDING_MISMATCH",
+                "gate_decision.binding.contract_path",
+                f"Gate 2 record {gate_id!r} does not bind a contract_path.",
             )
         )
-    return violations
+    else:
+        try:
+            norm_bound_contract = validate_rel_path(bound_contract.strip())
+        except DataContractError as exc:
+            violations.append(_violation("GATE_BINDING_MISMATCH", "gate_decision.binding.contract_path", str(exc)))
+        else:
+            if norm_bound_contract != norm_contract_path:
+                violations.append(
+                    _violation(
+                        "GATE_BINDING_MISMATCH",
+                        "gate_decision.binding.contract_path",
+                        f"Gate 2 bound contract_path {norm_bound_contract!r}, not target {norm_contract_path!r}.",
+                    )
+                )
+
+    bound_rev = binding.get("contract_revision")
+    cur_rev = current_doc.get("revision")
+    if not isinstance(bound_rev, str) or not bound_rev.strip() or bound_rev.strip() != cur_rev:
+        violations.append(
+            _violation(
+                "VERSION_MISMATCH",
+                "gate_decision.binding.contract_revision",
+                f"Gate 2 bound revision {bound_rev!r}, not current contract revision {cur_rev!r}.",
+            )
+        )
+
+    # Verify binding_digest integrity
+    expected_binding_digest = sha256_bytes(_compact_canonical_json_bytes(binding))
+    persisted_binding_digest = verified_gate.get("binding_digest")
+    prov = verified_gate.get("provenance") if isinstance(verified_gate.get("provenance"), dict) else {}
+    if persisted_binding_digest != expected_binding_digest or prov.get("binding_digest") != expected_binding_digest:
+        violations.append(
+            _violation(
+                "STALE_GATE_DIGEST",
+                "gate_decision.binding_digest",
+                f"Gate 2 binding_digest does not match canonical digest of persisted binding for {gate_id!r}.",
+            )
+        )
+
+    # If Gate 2 bound the exact draft contract_digest or content_digests, enforce exact match
+    bound_contract_digest = binding.get("contract_digest")
+    if isinstance(bound_contract_digest, str) and bound_contract_digest.strip():
+        if bound_contract_digest.strip() != previous_digest:
+            violations.append(
+                _violation(
+                    "STALE_GATE_DIGEST",
+                    "gate_decision.binding.contract_digest",
+                    f"Draft contract.json changed after Gate 2 approval: gate bound {bound_contract_digest!r}, live draft is {previous_digest!r}.",
+                )
+            )
+    bound_content_digests = binding.get("content_digests")
+    if isinstance(bound_content_digests, dict) and bound_content_digests:
+        cur_digests = current_doc.get("content_digests")
+        if cur_digests != bound_content_digests:
+            violations.append(
+                _violation(
+                    "STALE_GATE_DIGEST",
+                    "gate_decision.binding.content_digests",
+                    "External content_digests in contract.json changed after Gate 2 approval.",
+                )
+            )
+
+    # Check prototype applicability & path match
+    cur_proto = current_doc.get("prototype") if isinstance(current_doc.get("prototype"), Mapping) else {}
+    cur_proto_app = cur_proto.get("applicability")
+    bound_proto_app = expected_proto or binding.get("prototype_applicability")
+    if bound_proto_app == "REQUIRED":
+        if cur_proto_app != "REQUIRED":
+            violations.append(
+                _violation(
+                    "GATE_BINDING_MISMATCH",
+                    "prototype.applicability",
+                    f"Gate 2 approved a REQUIRED prototype, but contract prototype.applicability is {cur_proto_app!r}.",
+                )
+            )
+        bound_proto_path = binding.get("prototype_path")
+        if isinstance(bound_proto_path, str) and bound_proto_path.strip():
+            try:
+                norm_proto = validate_rel_path(bound_proto_path.strip())
+            except DataContractError as exc:
+                violations.append(_violation("GATE_BINDING_MISMATCH", "gate_decision.binding.prototype_path", str(exc)))
+            else:
+                if cur_proto.get("path") != norm_proto:
+                    violations.append(
+                        _violation(
+                            "GATE_BINDING_MISMATCH",
+                            "prototype.path",
+                            f"Gate 2 bound prototype_path {norm_proto!r}, not contract prototype.path {cur_proto.get('path')!r}.",
+                        )
+                    )
+                cur_digests = current_doc.get("content_digests") if isinstance(current_doc.get("content_digests"), Mapping) else {}
+                if norm_proto not in cur_digests:
+                    violations.append(
+                        _violation(
+                            "MISSING_ARTIFACT_DIGEST",
+                            f"content_digests.{norm_proto}",
+                            f"Gate 2 prototype {norm_proto!r} is missing from contract content_digests.",
+                        )
+                    )
+    elif bound_proto_app == "NOT_APPLICABLE" and cur_proto_app != "NOT_APPLICABLE":
+        violations.append(
+            _violation(
+                "GATE_BINDING_MISMATCH",
+                "prototype.applicability",
+                f"Gate 2 approved a NOT_APPLICABLE spec summary, but contract prototype.applicability is {cur_proto_app!r}.",
+            )
+        )
+
+    if violations:
+        return violations
+
+    # Verify live signed attestation file on disk (regular non-symlink, exact SHA-256 & payload match)
+    att_rel = prov.get("attestation_path")
+    if not isinstance(att_rel, str) or not att_rel.strip():
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                "gate_decision.provenance.attestation_path",
+                f"Gate 2 provenance for {gate_id!r} is missing its signed attestation_path.",
+            )
+        ]
+    att_raw, att_err = _read_optional_file(project_root, att_rel.strip(), read_bytes_fn=read_bytes_fn)
+    if att_err is not None or att_raw is None:
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Signed Gate 2 attestation {att_rel!r} is missing or unreadable: {att_err or 'not found'}.",
+            )
+        ]
+    live_att_sha = sha256_bytes(att_raw)
+    if live_att_sha != prov.get("attestation_sha256"):
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Signed Gate 2 attestation {att_rel!r} digest mismatch (expected {prov.get('attestation_sha256')!r}, got {live_att_sha!r}).",
+            )
+        ]
+    try:
+        att_doc = load_strict_json_bytes(att_raw, att_rel)
+    except DataContractError as exc:
+        return [_violation("UNVERIFIED_GATE_PROVENANCE", att_rel, str(exc))]
+    if not isinstance(att_doc, dict) or att_doc.get("kind") != "sdd_gate_attestation" or att_doc.get("schema_version") != "1.0":
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Gate 2 attestation {att_rel!r} is not a valid sdd_gate_attestation v1.0 envelope.",
+            )
+        ]
+    att_payload = att_doc.get("payload")
+    att_sig = att_doc.get("signature")
+    if not isinstance(att_payload, dict) or not isinstance(att_sig, dict):
+        return [_violation("UNVERIFIED_GATE_PROVENANCE", att_rel, "Attestation missing payload or signature object.")]
+
+    att_step_id = att_payload.get("step_id")
+    if (
+        att_payload.get("run_id") != run_id
+        or att_payload.get("gate_id") != gate_id
+        or not isinstance(att_step_id, str)
+        or _base_step_id(att_step_id) != gate_step_base
+        or att_payload.get("choice") != expected_choice
+        or att_payload.get("prompt_digest") != verified_gate.get("prompt_digest")
+        or att_payload.get("binding_digest") != expected_binding_digest
+        or not isinstance(att_payload.get("binding"), dict)
+        or _compact_canonical_json_bytes(att_payload["binding"]) != _compact_canonical_json_bytes(binding)
+        or att_payload.get("signer") != prov.get("signer")
+        or att_payload.get("channel") != prov.get("channel")
+        or att_payload.get("harness") != prov.get("harness")
+        or att_payload.get("interaction_id") != prov.get("interaction_id")
+    ):
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Signed Gate 2 attestation {att_rel!r} payload does not match persisted Gate 2 record {gate_id!r}.",
+            )
+        ]
+    sig_text = att_sig.get("sig")
+    if (
+        att_sig.get("format") != "sshsig"
+        or att_sig.get("namespace") != "sdd-workflow-gate-v1"
+        or att_sig.get("principal") != prov.get("signer")
+        or not isinstance(sig_text, str)
+        or "-----BEGIN SSH SIGNATURE-----" not in sig_text
+        or "-----END SSH SIGNATURE-----" not in sig_text
+    ):
+        return [
+            _violation(
+                "UNVERIFIED_GATE_PROVENANCE",
+                att_rel,
+                f"Signed Gate 2 attestation {att_rel!r} lacks a valid sshsig signature block.",
+            )
+        ]
+
+    # When Core supplies cryptographic verification (or external trust anchor is provided), re-verify sshsig!
+    if verify_gate_attestation_fn is not None:
+        try:
+            verify_gate_attestation_fn(
+                att_rel.strip(),
+                run_id=run_id,
+                gate_id=gate_id,
+                step_id=att_step_id,
+                choice=expected_choice,
+                expected_prompt_digest=verified_gate.get("prompt_digest"),
+                expected_binding=binding,
+                expected_binding_digest=expected_binding_digest,
+            )
+        except Exception as exc:
+            return [
+                _violation(
+                    "UNVERIFIED_GATE_PROVENANCE",
+                    att_rel,
+                    f"Cryptographic Gate 2 signature verification failed: {exc}",
+                )
+            ]
+
+    return []
 
 
 def _apply_tasks_patch(
@@ -1437,7 +2355,7 @@ def _apply_contract_patch(
     actor: str,
     mode: str,
     patch: Mapping[str, Any],
-    allow_freeze_transition: bool = False,
+    freeze_verified: bool = False,
 ) -> tuple[dict[str, Any], list[str], list[dict[str, str]]]:
     violations: list[dict[str, str]] = []
     applied_fields: list[str] = []
@@ -1490,14 +2408,24 @@ def _apply_contract_patch(
 
     if "lifecycle_state" in patch:
         new_state = patch["lifecycle_state"]
-        if new_state == "APPROVED" and not allow_freeze_transition:
-            return candidate, applied_fields, [
-                _violation(
-                    "MISSING_HUMAN_APPROVAL",
-                    "lifecycle_state",
-                    "Transitioning contract.json to APPROVED requires verified human approval.",
-                )
-            ]
+        if new_state == "APPROVED":
+            if not freeze_verified:
+                return candidate, applied_fields, [
+                    _violation(
+                        "MISSING_HUMAN_APPROVAL",
+                        "lifecycle_state",
+                        "Transitioning contract.json to APPROVED requires an active Gate 2 finalization request and verified signed Gate 2 binding.",
+                    )
+                ]
+            if set(patch.keys()) != {"lifecycle_state"}:
+                extra_freeze_fields = sorted(set(patch.keys()) - {"lifecycle_state"})
+                return candidate, applied_fields, [
+                    _violation(
+                        "FIELD_OWNERSHIP_VIOLATION",
+                        "patch",
+                        f"Contract freeze transition may only set 'lifecycle_state', not mutate reviewed field(s) {extra_freeze_fields!r}.",
+                    )
+                ]
 
     for key, value in patch.items():
         if key == "clarifications" and isinstance(value, list):
@@ -1533,8 +2461,11 @@ def prepare_controlled_update(
     run_id: str | None = None,
     request_id: str | None = None,
     authorization_path: str | None = None,
-    allow_freeze_transition: bool = False,
+    gate_id: str | None = None,
     read_bytes_fn=None,
+    list_dir_fn=None,
+    list_files_fn=None,
+    verify_gate_attestation_fn=None,
 ) -> dict[str, Any]:
     """Validate authority, concurrency token, patch, schema, and domain rules; return candidate bytes.
 
@@ -1565,59 +2496,197 @@ def prepare_controlled_update(
             ],
         }
 
-    # Verify active workflow request binding if supplied
-    req_violations = verify_active_request_binding(
+    is_freeze_transition = (
+        artifact_kind == "contract"
+        and not create
+        and isinstance(patch, Mapping)
+        and patch.get("lifecycle_state") == "APPROVED"
+    )
+
+    roles_raw = cc.load_roles_raw(project_root) or {}
+    effective_mode = mode
+    if effective_mode is None:
+        cmd_meta = (roles_raw.get("commands") or {}).get(actor) or {}
+        effective_mode = cmd_meta.get("default_mode")
+
+    # Verify active workflow request binding (fail closed when an active paused run exists and IDs are omitted)
+    req_ctx, req_violations = verify_active_request_binding(
         project_root,
         run_id=run_id,
         request_id=request_id,
         actor=actor,
         role=role,
-        mode=mode,
+        mode=effective_mode,
+        target_path=norm,
+        create=create,
+        is_freeze_transition=is_freeze_transition,
         read_bytes_fn=read_bytes_fn,
+        list_dir_fn=list_dir_fn,
     )
     if req_violations:
         return {"valid": False, "path": norm, "violations": req_violations}
 
-    # Verify role & ownership matrix before touching content
+    # Resolve authoritative Engine assignment and authorization binding when a workflow request is active
+    effective_assigned_tasks: list[str] | None = (
+        list(assigned_tasks) if assigned_tasks is not None else None
+    )
+    effective_auth_path: str | None = authorization_path
+    bound_scope: tuple[str, ...] = ()
+
+    if req_ctx is not None:
+        pending_req = req_ctx["request"]
+        if actor == "speckit.implement" and not is_freeze_transition:
+            raw_assign = pending_req.get("assignment")
+            engine_assigned = (
+                [t.strip() for t in raw_assign if isinstance(t, str) and t.strip()]
+                if isinstance(raw_assign, list)
+                else []
+            )
+            if not engine_assigned:
+                return {
+                    "valid": False,
+                    "path": norm,
+                    "violations": [
+                        _violation(
+                            "MISSING_ENGINE_ASSIGNMENT",
+                            "assignment",
+                            f"Active speckit.implement request {request_id!r} has no Engine task assignment.",
+                        )
+                    ],
+                }
+            engine_set = set(engine_assigned)
+            if assigned_tasks is not None:
+                caller_list = [t.strip() for t in assigned_tasks if isinstance(t, str) and t.strip()]
+                if not caller_list or not set(caller_list).issubset(engine_set):
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [
+                            _violation(
+                                "ASSIGNMENT_MISMATCH",
+                                "assigned_tasks",
+                                f"Caller assigned_tasks {caller_list!r} does not match Engine request assignment {engine_assigned!r}.",
+                            )
+                        ],
+                    }
+                effective_assigned_tasks = caller_list
+            else:
+                effective_assigned_tasks = engine_assigned
+
+        bound_auth_ref, bound_auth_err = _extract_bound_authorization_path(pending_req)
+        if bound_auth_err is not None:
+            return {
+                "valid": False,
+                "path": norm,
+                "violations": [_violation("AUTHORIZATION_BINDING_MISMATCH", "authorization", bound_auth_err)],
+            }
+        if bound_auth_ref is not None:
+            if authorization_path is not None:
+                try:
+                    norm_caller_auth = validate_rel_path(authorization_path)
+                except DataContractError as exc:
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [_violation("AUTHORIZATION_BINDING_MISMATCH", "authorization", str(exc))],
+                    }
+                if norm_caller_auth != bound_auth_ref:
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [
+                            _violation(
+                                "AUTHORIZATION_BINDING_MISMATCH",
+                                "authorization",
+                                f"Caller authorization_path {norm_caller_auth!r} does not match Engine request authorization {bound_auth_ref!r}.",
+                            )
+                        ],
+                    }
+            effective_auth_path = bound_auth_ref
+            raw_scope = pending_req.get("scope")
+            if isinstance(raw_scope, list):
+                bound_scope = tuple(s.strip() for s in raw_scope if isinstance(s, str) and s.strip())
+
+    # Parse existing artifact early so contract_state can be passed to check_ownership
+    current_doc: dict[str, Any] | None = None
+    previous_digest: str | None = None
+    if current_raw is not None:
+        previous_digest = sha256_bytes(current_raw)
+        if not create:
+            try:
+                parsed_cur = load_strict_json_bytes(current_raw, norm)
+            except DataContractError as exc:
+                return {"valid": False, "path": norm, "violations": [_violation("CORRUPT_ARTIFACT", norm, str(exc))]}
+            if not isinstance(parsed_cur, dict):
+                return {"valid": False, "path": norm, "violations": [_violation("CORRUPT_ARTIFACT", norm, "Artifact must be a JSON object.")]}
+            current_doc = parsed_cur
+
+    # Resolve owning contract_state for requirement_contract writes (both contract.json and uat.json)
+    owning_contract_state: str | None = None
+    if artifact_kind == "contract" and isinstance(current_doc, dict):
+        st = current_doc.get("lifecycle_state")
+        owning_contract_state = st if isinstance(st, str) else None
+    elif artifact_kind == "uat":
+        uat_probe_doc = patch if create and isinstance(patch, Mapping) else current_doc
+        _, owning_contract_state, own_uat_violations = _resolve_owning_contract_for_uat(
+            project_root,
+            norm,
+            uat_doc=uat_probe_doc,
+            read_bytes_fn=read_bytes_fn,
+            list_dir_fn=list_dir_fn,
+        )
+        if own_uat_violations:
+            return {"valid": False, "path": norm, "violations": own_uat_violations}
+
+    # Verify role & ownership matrix (including immutable contract_state!) before touching content
     matrix = cc.load_ownership_matrix(project_root)
     artifact_map = {"tasks": "tasks", "uat": "uat_expectation", "contract": "spec"}
-    effective_mode = mode
-    if effective_mode is None:
-        roles_raw = cc.load_roles_raw(project_root) or {}
-        cmd_meta = (roles_raw.get("commands") or {}).get(actor) or {}
-        effective_mode = cmd_meta.get("default_mode")
-
-    has_assignment = bool(assigned_tasks) if actor == "speckit.implement" else None
+    has_assignment = bool(effective_assigned_tasks) if actor == "speckit.implement" else None
     own = cc.check_ownership(
         matrix,
         actor=actor,
         path=norm,
         operation="write",
         artifact_kind=artifact_map[artifact_kind],
+        contract_state=owning_contract_state,
         role=role,
         mode=effective_mode,
         has_assignment=has_assignment,
-        roles_registry=cc.load_roles_raw(project_root),
+        roles_registry=roles_raw,
     )
     if not own["valid"]:
         return {"valid": False, "path": norm, "violations": list(own["violations"])}
 
-    # Optional live authorization check
-    if authorization_path:
+    # Live authorization verification (mandatory whenever Engine request binds authorization or caller passes one)
+    if effective_auth_path:
         try:
+            norm_auth = validate_rel_path(effective_auth_path)
             auth_raw = (
-                read_bytes_fn(authorization_path)
+                read_bytes_fn(norm_auth)
                 if read_bytes_fn is not None
-                else checked_regular_file(project_root, validate_rel_path(authorization_path)).read_bytes()
+                else checked_regular_file(project_root, norm_auth).read_bytes()
             )
-            auth_doc = load_strict_json_bytes(auth_raw, authorization_path)
+            auth_doc = load_strict_json_bytes(auth_raw, norm_auth)
         except (OSError, DataContractError, ValueError) as exc:
             return {
                 "valid": False,
                 "path": norm,
-                "violations": [_violation("MISSING_AUTHORIZATION", authorization_path, str(exc))],
+                "violations": [_violation("MISSING_AUTHORIZATION", effective_auth_path, str(exc))],
             }
-        auth_res = cc.verify_authorization(project_root, auth_doc)
+        prereqs = _load_authorization_prerequisites(
+            project_root,
+            norm_auth,
+            auth_doc,
+            state=req_ctx["state"] if req_ctx is not None else None,
+            read_bytes_fn=read_bytes_fn,
+            list_files_fn=list_files_fn,
+        )
+        auth_res = cc.verify_authorization(
+            project_root,
+            auth_doc,
+            prerequisites=prereqs,
+            requested_scope=bound_scope,
+        )
         if not auth_res["valid"]:
             return {"valid": False, "path": norm, "violations": list(auth_res["violations"])}
 
@@ -1671,9 +2740,13 @@ def prepare_controlled_update(
                 create_violations.append(
                     _violation("OWNERSHIP_VIOLATION", norm, f"Only speckit.specify (AUTHOR) may create contract.json, not {actor!r}.")
                 )
-            elif patch.get("lifecycle_state") == "APPROVED" and not allow_freeze_transition:
+            elif patch.get("lifecycle_state") == "APPROVED":
                 create_violations.append(
-                    _violation("MISSING_HUMAN_APPROVAL", "lifecycle_state", "Cannot create contract.json directly in APPROVED state without human approval.")
+                    _violation(
+                        "MISSING_HUMAN_APPROVAL",
+                        "lifecycle_state",
+                        "Cannot create contract.json directly in APPROVED state; author a DRAFT/IN_REVIEW contract and freeze it after verified Gate 2 approval.",
+                    )
                 )
         if create_violations:
             return {"valid": False, "path": norm, "violations": create_violations}
@@ -1681,13 +2754,29 @@ def prepare_controlled_update(
         previous_digest = None
         applied_fields = sorted(candidate.keys())
     else:
-        if current_raw is None:
+        if current_raw is None or current_doc is None or previous_digest is None:
             return {
                 "valid": False,
                 "path": norm,
                 "violations": [_violation("MISSING_ARTIFACT", norm, f"Target artifact {norm!r} does not exist.")],
             }
-        if expected_digest is None and expected_revision is None:
+        # Optimistic concurrency checks:
+        # Mutable contract.json and uat.json drafts do not increment their contract revision ("v1"),
+        # so they ALWAYS require expected_digest to prevent silent stale overwrites.
+        if artifact_kind in {"contract", "uat"}:
+            if not isinstance(expected_digest, str) or not expected_digest.strip():
+                return {
+                    "valid": False,
+                    "path": norm,
+                    "violations": [
+                        _violation(
+                            "MISSING_CONCURRENCY_TOKEN",
+                            norm,
+                            f"Mutable {artifact_kind}.json updates require expected_digest because contract revision labels do not increment across draft edits.",
+                        )
+                    ],
+                }
+        elif expected_digest is None and expected_revision is None:
             return {
                 "valid": False,
                 "path": norm,
@@ -1699,13 +2788,6 @@ def prepare_controlled_update(
                     )
                 ],
             }
-        previous_digest = sha256_bytes(current_raw)
-        try:
-            current_doc = load_strict_json_bytes(current_raw, norm)
-        except DataContractError as exc:
-            return {"valid": False, "path": norm, "violations": [_violation("CORRUPT_ARTIFACT", norm, str(exc))]}
-        if not isinstance(current_doc, dict):
-            return {"valid": False, "path": norm, "violations": [_violation("CORRUPT_ARTIFACT", norm, "Artifact must be a JSON object.")]}
 
         if expected_digest is not None and expected_digest != previous_digest:
             return {
@@ -1719,18 +2801,24 @@ def prepare_controlled_update(
                     )
                 ],
             }
-        if expected_revision is not None and current_doc.get("revision") != expected_revision:
-            return {
-                "valid": False,
-                "path": norm,
-                "violations": [
-                    _violation(
-                        "CONFLICT_STALE_VERSION",
-                        norm,
-                        f"Stale expected_revision {expected_revision!r}; current live revision is {current_doc.get('revision')!r}.",
-                    )
-                ],
-            }
+        if expected_revision is not None:
+            live_rev = (
+                current_doc.get("contract_revision")
+                if artifact_kind == "uat"
+                else current_doc.get("revision")
+            )
+            if live_rev != expected_revision:
+                return {
+                    "valid": False,
+                    "path": norm,
+                    "violations": [
+                        _violation(
+                            "CONFLICT_STALE_VERSION",
+                            norm,
+                            f"Stale expected_revision {expected_revision!r}; current live revision is {live_rev!r}.",
+                        )
+                    ],
+                }
 
         if artifact_kind == "tasks":
             candidate, applied_fields, patch_violations = _apply_tasks_patch(
@@ -1738,7 +2826,7 @@ def prepare_controlled_update(
                 actor=actor,
                 mode=str(effective_mode or ""),
                 patch=patch,
-                assigned_tasks=assigned_tasks,
+                assigned_tasks=effective_assigned_tasks,
             )
             if patch_violations:
                 return {"valid": False, "path": norm, "violations": patch_violations}
@@ -1755,12 +2843,56 @@ def prepare_controlled_update(
             if patch_violations:
                 return {"valid": False, "path": norm, "violations": patch_violations}
         else:
+            freeze_verified = False
+            if is_freeze_transition:
+                if set(patch.keys()) != {"lifecycle_state"}:
+                    extra_freeze_fields = sorted(set(patch.keys()) - {"lifecycle_state"})
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [
+                            _violation(
+                                "FIELD_OWNERSHIP_VIOLATION",
+                                "patch",
+                                f"Contract freeze transition may only set 'lifecycle_state', not mutate reviewed field(s) {extra_freeze_fields!r}.",
+                            )
+                        ],
+                    }
+                if req_ctx is None or not run_id:
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [
+                            _violation(
+                                "MISSING_HUMAN_APPROVAL",
+                                "lifecycle_state",
+                                "Freezing contract.json to APPROVED requires an active Gate 2 finalization workflow request.",
+                            )
+                        ],
+                    }
+                freeze_violations = _verify_freeze_gate2_binding(
+                    project_root,
+                    cc,
+                    run_id=run_id,
+                    step_base=req_ctx["step_base"],
+                    state=req_ctx["state"],
+                    gate_id=gate_id,
+                    norm_contract_path=norm,
+                    current_doc=current_doc,
+                    previous_digest=previous_digest,
+                    read_bytes_fn=read_bytes_fn,
+                    verify_gate_attestation_fn=verify_gate_attestation_fn,
+                )
+                if freeze_violations:
+                    return {"valid": False, "path": norm, "violations": freeze_violations}
+                freeze_verified = True
+
             candidate, applied_fields, patch_violations = _apply_contract_patch(
                 current_doc,
                 actor=actor,
                 mode=str(effective_mode or ""),
                 patch=patch,
-                allow_freeze_transition=allow_freeze_transition,
+                freeze_verified=freeze_verified,
             )
             if patch_violations:
                 return {"valid": False, "path": norm, "violations": patch_violations}
@@ -1786,7 +2918,8 @@ def prepare_controlled_update(
             else:
                 seen_uats.add(uid)
     elif artifact_kind == "contract":
-        domain_res = cc.validate_contract(project_root, candidate, contract_path=norm, verify_digests=False)
+        verify_digests = candidate.get("lifecycle_state") == "APPROVED"
+        domain_res = cc.validate_contract(project_root, candidate, contract_path=norm, verify_digests=verify_digests)
         domain_violations.extend(domain_res["violations"])
 
     if domain_violations:
@@ -1816,12 +2949,7 @@ def prepare_controlled_update(
 def _standalone_exclusive_lock(project_root: Path, lock_rel: str) -> Iterator[None]:
     """Acquire an OS-level exclusive lock on an in-root lock file without FileHelper."""
     norm = validate_rel_path(lock_rel)
-    lock_path = project_root / norm
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    if _is_symlink_or_reparse(lock_path.parent):
-        raise DataContractError(f"Linked lock directory is not allowed: {norm}")
-    if lock_path.exists() and _is_symlink_or_reparse(lock_path):
-        raise DataContractError(f"Linked lock file is not allowed: {norm}")
+    resolved_root, lock_path = _ensure_in_root_parent(project_root, norm)
 
     with ExitStack() as stack:
         if sys.platform == "win32":
@@ -1830,6 +2958,14 @@ def _standalone_exclusive_lock(project_root: Path, lock_rel: str) -> Iterator[No
             flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
             fd = os.open(str(lock_path), flags, 0o600)
             stack.callback(os.close, fd)
+            # Re-verify post-open that the lock target remained a regular in-root file
+            st_post = lock_path.lstat()
+            if _is_symlink_or_reparse_stat(st_post) or not stat.S_ISREG(st_post.st_mode):
+                raise DataContractError(f"Linked or non-regular lock file is not allowed: {norm}")
+            try:
+                lock_path.resolve().relative_to(resolved_root)
+            except ValueError as exc:
+                raise DataContractError(f"Lock file escapes project root: {norm}") from exc
             while True:
                 os.lseek(fd, 0, os.SEEK_SET)
                 try:
@@ -1851,6 +2987,8 @@ def _standalone_exclusive_lock(project_root: Path, lock_rel: str) -> Iterator[No
             flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
             fd = os.open(str(lock_path), flags, 0o600)
             stack.callback(os.close, fd)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise DataContractError(f"Expected regular lock file: {norm}")
             fcntl.flock(fd, fcntl.LOCK_EX)
             stack.callback(fcntl.flock, fd, fcntl.LOCK_UN)
         yield
@@ -1858,17 +2996,7 @@ def _standalone_exclusive_lock(project_root: Path, lock_rel: str) -> Iterator[No
 
 def _standalone_atomic_write(project_root: Path, rel_path: str, content: bytes) -> None:
     norm = validate_rel_path(rel_path)
-    target = project_root / norm
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if _is_symlink_or_reparse(target.parent):
-        raise DataContractError(f"Linked parent directory is not allowed: {norm}")
-    if target.exists() and _is_symlink_or_reparse(target):
-        raise DataContractError(f"Linked target file is not allowed: {norm}")
-    resolved_root = project_root.resolve()
-    try:
-        target.parent.resolve().relative_to(resolved_root)
-    except ValueError as exc:
-        raise DataContractError(f"Target escapes project root: {norm}") from exc
+    _, target = _ensure_in_root_parent(project_root, norm)
 
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
     tmp_path = Path(tmp_name)
@@ -1956,7 +3084,8 @@ def standalone_update_artifact(
     run_id: str | None = None,
     request_id: str | None = None,
     authorization_path: str | None = None,
-    allow_freeze_transition: bool = False,
+    gate_id: str | None = None,
+    verify_gate_attestation_fn=None,
 ) -> dict[str, Any]:
     """Perform a locked, validated, atomic field-level update in standalone script mode."""
     try:
@@ -1972,44 +3101,48 @@ def standalone_update_artifact(
         }
 
     lock_rel = artifact_lock_relpath(norm)
-    with _standalone_exclusive_lock(project_root, lock_rel):
-        current_raw: bytes | None = None
-        target = project_root / norm
-        if target.exists() or target.is_symlink():
-            try:
-                current_raw = checked_regular_file(project_root, norm).read_bytes()
-            except (OSError, DataContractError) as exc:
-                return {"valid": False, "path": norm, "violations": [_violation("ARTIFACT_READ_ERROR", norm, str(exc))]}
+    try:
+        with _standalone_exclusive_lock(project_root, lock_rel):
+            current_raw, read_err = _read_optional_file(project_root, norm)
+            if read_err is not None:
+                return {"valid": False, "path": norm, "violations": [_violation("ARTIFACT_READ_ERROR", norm, read_err)]}
 
-        prepared = prepare_controlled_update(
-            project_root,
-            artifact_kind=artifact_kind,
-            rel_path=norm,
-            current_raw=current_raw,
-            actor=actor,
-            role=role,
-            mode=mode,
-            patch=patch,
-            expected_digest=expected_digest,
-            expected_revision=expected_revision,
-            create=create,
-            assigned_tasks=assigned_tasks,
-            run_id=run_id,
-            request_id=request_id,
-            authorization_path=authorization_path,
-            allow_freeze_transition=allow_freeze_transition,
-        )
-        if not prepared["valid"]:
+            prepared = prepare_controlled_update(
+                project_root,
+                artifact_kind=artifact_kind,
+                rel_path=norm,
+                current_raw=current_raw,
+                actor=actor,
+                role=role,
+                mode=mode,
+                patch=patch,
+                expected_digest=expected_digest,
+                expected_revision=expected_revision,
+                create=create,
+                assigned_tasks=assigned_tasks,
+                run_id=run_id,
+                request_id=request_id,
+                authorization_path=authorization_path,
+                gate_id=gate_id,
+                verify_gate_attestation_fn=verify_gate_attestation_fn,
+            )
+            if not prepared["valid"]:
+                return prepared
+
+            candidate_bytes = prepared.pop("candidate_bytes")
+            if prepared["changed"]:
+                try:
+                    _standalone_atomic_write(project_root, norm, candidate_bytes)
+                except (OSError, DataContractError) as exc:
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [_violation("WRITE_FAILED", norm, str(exc))],
+                    }
             return prepared
-
-        candidate_bytes = prepared.pop("candidate_bytes")
-        if prepared["changed"]:
-            try:
-                _standalone_atomic_write(project_root, norm, candidate_bytes)
-            except (OSError, DataContractError) as exc:
-                return {
-                    "valid": False,
-                    "path": norm,
-                    "violations": [_violation("WRITE_FAILED", norm, str(exc))],
-                }
-        return prepared
+    except (OSError, DataContractError) as exc:
+        return {
+            "valid": False,
+            "path": norm,
+            "violations": [_violation("WRITE_FAILED", lock_rel, str(exc))],
+        }

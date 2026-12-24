@@ -163,12 +163,15 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
      and reporting the upstream blocker), and continue executing remaining
      selected tasks whose dependencies are satisfied.
    - **Controlled field-level completion updates**: Update `tasks.json` ONLY via
-     `sdd core update --kind tasks --role sdd-implement ...` or
-     `contract_check.py update-artifact --kind tasks --role sdd-implement ...`
-     with `expected_digest` / `expected_revision` and `assigned_tasks`. Implementer
-     may update ONLY `status`, `verified_evidence_refs`, `research_conclusion`,
-     and `research_evidence[].verified_citation` for tasks in `assigned_tasks`,
-     and NEVER edits planning fields (`description`, `refs`, `depends`, `done_when`,
+     `sdd core update --kind tasks --actor speckit.implement --role sdd-implement --mode EXECUTE ...` or
+     `contract_check.py update-artifact --kind tasks --actor speckit.implement --role sdd-implement --mode EXECUTE ...`
+     with `expected_digest` / `expected_revision` and the active workflow `--run-id`
+     and `--request-id` (the Engine's persisted target `input_versions`, `assignment`,
+     and `authorization` binding are authoritative; never self-select tasks or bypass
+     active request binding). Implementer may update ONLY `status`,
+     `verified_evidence_refs`, `research_conclusion`, and
+     `research_evidence[].verified_citation` for Engine-assigned tasks, and NEVER
+     edits planning fields (`description`, `refs`, `depends`, `done_when`,
      `task_type`, `phases`, `verification_coverage`).
 
 7. **Completion validation**:

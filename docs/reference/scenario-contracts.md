@@ -439,8 +439,9 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contrac
   read-artifact --kind tasks --path specs/001/v1/tasks.json --id T001 --id T002 --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
-  update-artifact --kind tasks --path specs/001/v1/tasks.json --role sdd-implement \
-  --expected-revision 1 --assigned-task T001 --patch-file patch.json --json
+  update-artifact --kind tasks --path specs/001/v1/tasks.json --actor speckit.implement \
+  --role sdd-implement --mode EXECUTE --expected-revision 1 \
+  --run-id <run-id> --request-id <request-id> --patch-file patch.json --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   verify-authorization --decision dec-002.json --required-kind DELIVERY_AUTHORIZATION \
