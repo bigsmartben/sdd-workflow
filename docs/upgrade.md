@@ -18,6 +18,56 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Structured internal data contracts (`data_contract_version: 2`, Issue #88)
+
+This release migrates SDD's three high-frequency internal data contracts from
+Markdown parsing and duplicated facts to versioned JSON backed by JSON Schemas,
+by-ID read projections, and controlled locked atomic field-level updates:
+
+- `specs/<feature>/spec.md` + v1 `contract.json` → complete **`contract.json`**
+  (`contracts/requirement-contract.schema.json` v2.0, `templates/spec-template.json`)
+- `specs/<feature>/uat.md` → **`uat.json`**
+  (`contracts/uat-expectation.schema.json` v1.0, `templates/uat-template.json`)
+- `tasks.md` (Feature, Refactor, Bug, Explore) → **`tasks.json`**
+  (`contracts/tasks.schema.json` v1.0, `templates/tasks-template.json`)
+
+Workflow YAML (`workflows/sdd/workflow.yml`), Roles/Commands/Guides, human
+conversation summaries, `prototype.html`, `acceptance.md`, `bug.md`,
+`refactors/.../spec.md`, and historical archives remain unchanged. Users still
+never need to read or edit internal JSON artifacts during routine reviews.
+
+- **Non-self-referential freeze digests**: `contract.json.content_digests`
+  hashes ONLY external sibling artifacts (`uat.json` and applicable
+  `prototype.html`; self-hashing `contract.json` is rejected with
+  `SELF_REFERENTIAL_DIGEST`). External `DEC-###` records (`REVIEW_APPROVAL`,
+  `DELIVERY_AUTHORIZATION`) bind live SHA-256 digests of frozen `contract.json`
+  plus external artifacts, so mutating any of them invalidates authorization.
+- **By-ID read & controlled atomic updates**: Roles read targeted IDs via
+  `sdd core read` / `contract_check.py read-artifact` and apply role/field-scoped
+  updates with optimistic concurrency (`expected_digest` / `expected_revision`)
+  and OS file locks (`.sdd/locks/`, gitignored) via `sdd core update` /
+  `contract_check.py update-artifact`.
+- **Preflight before any write**: `sdd core status --json` and
+  `sdd core install --json` fail closed BEFORE modifying managed files if they
+  detect:
+  1. Legacy `.md` template overrides (`spec-template.md`, `uat-template.md`,
+     `tasks-template.md`) or schema-invalid `.json` overrides under
+     `.sdd/templates/overrides/`;
+  2. Unfinished (`status != "completed"`) legacy or pre-JSON workflow runs
+     (including `checkpoint_schema: 3` runs created before
+     `data_contract_version: 2`);
+  3. Active directories mixing old `.md` and new `.json` contracts (for example
+     both `tasks.md` and `tasks.json`, or `spec.md` alongside v2.0 `contract.json`).
+- **In-flight runs & historical assets**:
+  - Finish any unfinished runs on the previous pin before upgrading. Pre-JSON
+    unfinished runs are rejected strictly read-only by `workflow next`,
+    `workflow resume`, and `workflow complete` without mutating disk.
+  - Completed historical projects, approved legacy specs, `DEC-###` records,
+    `EVD-###` evidence, and completed runs are preserved untouched (zero auto-migration
+    and zero dual JSON+Markdown writes). Start new work on the JSON protocol.
+- **Rollback**: restore the previous reviewed pin and matching assets while
+  leaving run directories and user artifacts intact.
+
 ## Human-interaction minimization & separate mandatory gates (Issue #87)
 
 Issue #87 stays backward-compatible with `checkpoint_schema: 3`, existing

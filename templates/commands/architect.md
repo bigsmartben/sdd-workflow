@@ -24,9 +24,9 @@ Owned exclusively by Role `sdd-architect`. Every invocation executes in one expl
 
 ## Operating Constraints
 
-- Never replace Analyst in authoring per-feature requirement specifications (`spec.md`), prototypes (`prototype.html`), UAT expectations (`uat.md`), bug packages, or refactor work packages.
+- Never replace Analyst in authoring per-feature requirement specifications (`contract.json`), prototypes (`prototype.html`), UAT expectations (`uat.json`), bug packages, or refactor work packages.
 - `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
-- Never modify `tasks.md`, product source code, formal tests, `decisions/`, or `.sdd/workflows/runs/`.
+- Never modify `tasks.json`, product source code, formal tests, `decisions/`, or `.sdd/workflows/runs/`.
 - Never invoke another Role/Command, emit routing directives (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`), or start/advance a workflow run.
 
 ## Execution Steps

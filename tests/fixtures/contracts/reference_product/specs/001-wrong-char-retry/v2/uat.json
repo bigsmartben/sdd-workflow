@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "artifact": "uat-expectation",
+  "contract_id": "wrong-char-retry",
+  "contract_revision": "v2",
+  "scenarios": [
+    {
+      "uat_id": "UAT-001",
+      "title": "Retry only wrong characters in current round",
+      "role": "Learner",
+      "preconditions": [
+        "Completed a 10-character session with 3 mistakes."
+      ],
+      "actions": [
+        "Invoke retry session."
+      ],
+      "expected_results": [
+        "Only missed characters from current round are presented and score stays 7/10."
+      ],
+      "pass_criteria": [
+        "Current-round retry matches v1 behavior."
+      ],
+      "requirement_refs": [
+        "US1",
+        "FR-001",
+        "FR-002",
+        "SC-001"
+      ],
+      "prototype_refs": []
+    },
+    {
+      "uat_id": "UAT-002",
+      "title": "Hide retry entry when all answers are correct",
+      "role": "Learner",
+      "preconditions": [
+        "Completed a 10-character session with 10/10 correct answers."
+      ],
+      "actions": [
+        "Check retry availability."
+      ],
+      "expected_results": [
+        "Retry entry stays hidden."
+      ],
+      "pass_criteria": [
+        "Retry entry absent on 10/10 score."
+      ],
+      "requirement_refs": [
+        "FR-001"
+      ],
+      "prototype_refs": []
+    },
+    {
+      "uat_id": "UAT-003",
+      "title": "Filter wrong characters over the last 7 days",
+      "role": "Learner",
+      "preconditions": [
+        "Historical mistakes exist from both 3 days ago and 10 days ago."
+      ],
+      "actions": [
+        "Query 7-day wrong-character filter."
+      ],
+      "expected_results": [
+        "Only records within the last 7 days are returned."
+      ],
+      "pass_criteria": [
+        "Records older than 7 days are excluded."
+      ],
+      "requirement_refs": [
+        "US2",
+        "FR-003",
+        "SC-002"
+      ],
+      "prototype_refs": []
+    }
+  ]
+}

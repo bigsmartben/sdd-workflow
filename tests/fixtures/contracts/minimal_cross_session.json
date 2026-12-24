@@ -1,30 +1,152 @@
 {
   "description": "Minimal cross-session contract sample: approve v1 without coding, authorize delivery in a separate session, reject forged agent approval even with matching SHA-256.",
   "contract_v1": {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
+    "artifact": "requirement-contract",
     "contract_id": "wrong-char-retry",
     "revision": "v1",
+    "title": "Wrong-Character Retry (v1)",
     "lifecycle_state": "APPROVED",
     "mode": "CREATE",
-    "spec_path": "specs/001-wrong-char-retry/v1/spec.md",
-    "uat_path": "specs/001-wrong-char-retry/v1/uat.md",
+    "requirement_types": [
+      "FEATURE",
+      "PROTOTYPE"
+    ],
+    "summary": {
+      "background": "Learners need targeted practice on missed characters immediately after a quiz.",
+      "goal": "Allow retrying only wrong characters from the current round without mutating the original score.",
+      "current_problem": "Learners must restart the entire 10-character quiz to practice missed items.",
+      "scope_included": [
+        "Retry entry button on summary",
+        "Current-round wrong-character retry list",
+        "Unchanged original score banner"
+      ],
+      "scope_excluded": [
+        "Cross-session historical error bank"
+      ],
+      "constraints": [
+        "Original quiz score remains immutable during retry"
+      ],
+      "expected_outcome": "Learners retry only missed items and keep their original score.",
+      "open_items": []
+    },
+    "delivery_obligations": [
+      {
+        "obligation_id": "OBL-001",
+        "kind": "FEATURE",
+        "summary": "Deliver current-round wrong-character retry with preserved original score.",
+        "preconditions": [],
+        "acceptance_criteria": [
+          "Only missed characters appear in retry list and original score stays 7/10."
+        ],
+        "verification_layers": [
+          "UNIT",
+          "INTEGRATION",
+          "DELIVERABLE"
+        ],
+        "target_refs": [
+          "US1",
+          "FR-001",
+          "FR-002",
+          "SC-001",
+          "UAT-001",
+          "UAT-002"
+        ],
+        "status": "UNCONDITIONAL"
+      }
+    ],
     "prototype": {
       "applicability": "REQUIRED",
       "path": "specs/001-wrong-char-retry/v1/prototype.html",
-      "anchors": ["retry-entry", "retry-list", "score-keep"]
+      "scope": "Retry entry button, current-round retry list, unchanged original score banner.",
+      "design_basis": "Greenfield reference prototype for quiz summary retry controls.",
+      "anchors": [
+        {
+          "anchor": "retry-entry",
+          "requirement_refs": [
+            "FR-001"
+          ],
+          "behavior": "Retry entry trigger button visible only when wrong count > 0"
+        },
+        {
+          "anchor": "retry-list",
+          "requirement_refs": [
+            "FR-002"
+          ],
+          "behavior": "Displays only missed items from the current round"
+        },
+        {
+          "anchor": "score-keep",
+          "requirement_refs": [
+            "FR-002"
+          ],
+          "behavior": "Displays unchanged original quiz score"
+        }
+      ]
     },
-    "ids": {
-      "stories": ["US1"],
-      "requirements": ["FR-001", "FR-002"],
-      "success_criteria": ["SC-001"],
-      "uats": ["UAT-001", "UAT-002"],
-      "retained_behaviors": ["FR-002"]
+    "uat": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v1/uat.json"
     },
+    "stories": [
+      {
+        "story_id": "US1",
+        "title": "Retry only wrong characters from the current round",
+        "priority": "P1",
+        "narrative": "After finishing a 10-character quiz, the learner can retry only the characters missed in this round while preserving the original score. When all 10 are correct, the retry entry is hidden.",
+        "acceptance_scenarios": [
+          {
+            "given": "3 mistakes out of 10",
+            "when": "learner clicks retry",
+            "then": "only those 3 characters appear and score stays 7/10"
+          },
+          {
+            "given": "10/10 correct answers",
+            "when": "summary screen renders",
+            "then": "retry entry is hidden"
+          }
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "req_id": "FR-001",
+        "statement": "System MUST display a retry entry after a quiz finishes with one or more wrong characters, and hide the entry when all characters are answered correctly.",
+        "story_refs": [
+          "US1"
+        ]
+      },
+      {
+        "req_id": "FR-002",
+        "statement": "System MUST run the retry session using only the wrong characters from the current round without mutating the original quiz score.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      }
+    ],
+    "success_criteria": [
+      {
+        "sc_id": "SC-001",
+        "statement": "Given 3 wrong characters out of 10 (items 3, 5, 8), retrying presents only items 3, 5, and 8 and leaves the original 7/10 score unchanged.",
+        "requirement_refs": [
+          "FR-001",
+          "FR-002"
+        ]
+      }
+    ],
+    "entities": [],
+    "edge_cases": [
+      "All 10 answers correct hides retry entry"
+    ],
+    "assumptions": [
+      "Quiz rounds have fixed 10-character samples"
+    ],
+    "clarifications": [],
     "retired_ids": [],
     "content_digests": {
-      "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
       "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-      "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+      "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
     }
   },
   "review_approval": {
@@ -47,13 +169,20 @@
       "object_id": "wrong-char-retry",
       "version": "v1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
         "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
       }
     },
     "scope": {
-      "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+      "included": [
+        "US1",
+        "FR-001",
+        "FR-002",
+        "SC-001",
+        "UAT-001",
+        "UAT-002"
+      ],
       "excluded": []
     },
     "decided_at": "2026-12-16T09:00:00Z",
@@ -79,16 +208,25 @@
       "object_id": "wrong-char-retry",
       "version": "v1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
         "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
       }
     },
     "scope": {
-      "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+      "included": [
+        "US1",
+        "FR-001",
+        "FR-002",
+        "SC-001",
+        "UAT-001",
+        "UAT-002"
+      ],
       "excluded": []
     },
-    "prerequisites": ["DEC-001"],
+    "prerequisites": [
+      "DEC-001"
+    ],
     "decided_at": "2026-12-17T08:00:00Z",
     "rationale": "Authorize formal delivery of v1 in a new session."
   },
@@ -112,13 +250,15 @@
       "object_id": "wrong-char-retry",
       "version": "v1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
         "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
       }
     },
     "scope": {
-      "included": ["US1"],
+      "included": [
+        "US1"
+      ],
       "excluded": []
     },
     "decided_at": "2026-12-16T09:05:00Z"

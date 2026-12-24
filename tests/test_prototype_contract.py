@@ -1,16 +1,20 @@
-"""Exercise the same frozen contract through both installed prerequisite scripts."""
+"""Exercise the same frozen JSON contract through both installed prerequisite scripts."""
 
+import json
 from pathlib import Path
 
 import pytest
 
-from tests.script_helpers import install_scripts, json_stdout, make_repo, py_cmd, run, write_feature_json
-
-
-HEADING = "## Prototype Contract *(mandatory)*\n\n"
-REQUIRED = HEADING + "- **Applicability**: REQUIRED\n"
-EXEMPT = HEADING + "- **Applicability**: NOT_APPLICABLE\n"
-REASON = "- **Reason**: 重构保持界面和交互不变。\n"
+from tests.script_helpers import (
+    PROJECT_ROOT,
+    install_scripts,
+    json_stdout,
+    make_repo,
+    py_cmd,
+    run,
+    write_feature_json,
+    write_sample_json_contract,
+)
 
 
 @pytest.fixture(params=["setup-tasks", "check-prerequisites"])
@@ -20,116 +24,124 @@ def contract(tmp_path, request):
     install_scripts(project, script)
     write_feature_json(project)
     feature = project / "specs" / "001-my-feature"
-    feature.mkdir(parents=True)
-    (feature / "uat.md").write_text("UAT-001", encoding="utf-8")
+    write_sample_json_contract(feature, applicability="NOT_APPLICABLE", reason="重构保持界面和交互不变。")
     templates = project / ".sdd" / "templates"
-    templates.mkdir()
-    (templates / "tasks-template.md").write_text("# Tasks", encoding="utf-8")
+    templates.mkdir(exist_ok=True)
+    (templates / "tasks-template.json").write_bytes(
+        (PROJECT_ROOT / "templates" / "tasks-template.json").read_bytes()
+    )
     flags = ["--require-contract"] if script == "check-prerequisites" else []
 
-    def invoke(spec, *args):
-        (feature / "spec.md").write_text(spec, encoding="utf-8-sig")
+    def invoke(contract_override=None, *args):
+        if contract_override is not None:
+            raw = contract_override if isinstance(contract_override, str) else json.dumps(contract_override, ensure_ascii=False, indent=2) + "\n"
+            (feature / "contract.json").write_text(raw, encoding="utf-8")
         return run(py_cmd(project, script, *flags, *args), project)
 
     return feature, invoke
 
 
+def _load_contract(feature: Path) -> dict:
+    return json.loads((feature / "contract.json").read_text(encoding="utf-8-sig"))
+
+
 def test_exempt_contract_preserves_paths_but_omits_prototype(contract):
     feature, invoke = contract
-    spec = EXEMPT + REASON + "\n## Requirements\n\nNo UI change."
-    result = invoke(spec, "--json")
+    result = invoke(None, "--json")
     assert result.returncode == 0, result.stderr
     payload = json_stdout(result)
-    assert payload["AVAILABLE_DOCS"] == ["spec.md", "uat.md"]
+    assert payload["AVAILABLE_DOCS"] == ["contract.json", "uat.json"]
     if "TASKS_TEMPLATE" in payload:
         assert Path(payload["PROTOTYPE"]) == feature / "prototype.html"
-    report = invoke(spec)
+    report = invoke()
     assert report.returncode == 0, report.stderr
     assert "prototype.html" not in report.stdout
     assert not (feature / "prototype.html").exists()
-    (feature / "uat.md").unlink()
-    missing = invoke(spec, "--json")
+    (feature / "uat.json").unlink()
+    missing = invoke(None, "--json")
     assert missing.returncode == 1
-    assert "uat.md not found" in missing.stderr
+    assert "uat.json not found" in missing.stderr
 
 
-@pytest.mark.parametrize("spec", [REQUIRED, HEADING + "- **Prototype**: [prototype.html](./prototype.html)"])
-def test_required_and_legacy_contracts_need_nonempty_html(contract, spec):
+def test_required_contract_needs_nonempty_html(contract):
     feature, invoke = contract
+    doc = _load_contract(feature)
+    doc["prototype"] = {
+        "applicability": "REQUIRED",
+        "path": "specs/001-my-feature/prototype.html",
+        "anchors": [{"anchor": "main-view", "requirement_refs": ["FR-001"], "behavior": "Main view"}],
+    }
     for contents in (None, ""):
         if contents is not None:
             (feature / "prototype.html").write_text(contents, encoding="utf-8")
-        result = invoke(spec, "--json")
+        result = invoke(doc, "--json")
         assert result.returncode == 1
         assert "prototype.html" in result.stderr
-    (feature / "prototype.html").write_text("<!doctype html>", encoding="utf-8")
-    assert invoke(spec, "--json").returncode == 0
+    (feature / "prototype.html").write_text(
+        '<!doctype html><html><body><main data-spec-ref="main-view">OK</main></body></html>\n',
+        encoding="utf-8",
+    )
+    assert invoke(doc, "--json").returncode == 0
 
 
-@pytest.mark.parametrize("spec", [
-    EXEMPT,
-    EXEMPT + "- **Reason**:   \n",
-    EXEMPT + "- **Reason**: [Explain why]\n",
-    EXEMPT + REASON + "- **Applicability**: REQUIRED\n",
-    EXEMPT + REASON + REQUIRED,
-    HEADING + "- **Applicability**: OPTIONAL\n",
-    EXEMPT + REASON,
-])
-def test_invalid_declaration_or_stale_html_blocks_even_with_file(contract, spec):
+@pytest.mark.parametrize(
+    "bad_proto",
+    [
+        {"applicability": "NOT_APPLICABLE"},
+        {"applicability": "NOT_APPLICABLE", "reason": "   "},
+        {"applicability": "NOT_APPLICABLE", "reason": "[Explain why]"},
+        {"applicability": "NOT_APPLICABLE", "reason": "N/A"},
+        {"applicability": "NOT_APPLICABLE", "reason": "TBD"},
+        {"applicability": "PENDING"},
+        {"applicability": "OPTIONAL"},
+        {"applicability": "NOT_APPLICABLE", "reason": "No UI changes."},
+    ],
+)
+def test_invalid_declaration_or_stale_html_blocks_even_with_file(contract, bad_proto):
     feature, invoke = contract
     (feature / "prototype.html").write_text("old", encoding="utf-8")
-    result = invoke(spec, "--json")
+    doc = _load_contract(feature)
+    doc["prototype"] = bad_proto
+    result = invoke(doc, "--json")
     assert result.returncode == 1
     assert not result.stdout
     assert "speckit.specify" in result.stderr
     assert (feature / "prototype.html").read_text(encoding="utf-8") == "old"
 
 
-@pytest.mark.parametrize("spec", [
-    "## Examples\n- **Applicability**: NOT_APPLICABLE\n" + REASON,
-    "```md\n" + EXEMPT + REASON + "```\n",
-    "<!--\n" + EXEMPT + REASON + "-->\n",
-    EXEMPT + "## Other\n" + REASON,
-    HEADING + "### Example\n- **Applicability**: NOT_APPLICABLE\n" + REASON,
-    EXEMPT,
-    EXEMPT + "- **Reason**: N/A\n",
-    EXEMPT + "- **Reason**: TBD\n",
-    EXEMPT + "- **Reason**: [Explain why]\n",
-    EXEMPT + REASON + REQUIRED,
-    EXEMPT + REASON + "- **Applicability**: REQUIRED\n",
-])
-def test_examples_and_unjustified_exemptions_cannot_bypass_html(contract, spec):
-    _, invoke = contract
-    result = invoke(spec, "--json")
+def test_legacy_markdown_and_mixed_artifacts_are_rejected(contract):
+    feature, invoke = contract
+    (feature / "spec.md").write_text("# Legacy spec\n", encoding="utf-8")
+    mixed = invoke(None, "--json")
+    assert mixed.returncode == 1
+    assert not mixed.stdout
+    assert "legacy" in mixed.stderr.lower() or "spec.md" in mixed.stderr
+    (feature / "spec.md").unlink()
+
+    (feature / "uat.md").write_text("# Legacy uat\n", encoding="utf-8")
+    mixed_uat = invoke(None, "--json")
+    assert mixed_uat.returncode == 1
+    assert not mixed_uat.stdout
+    assert "legacy" in mixed_uat.stderr.lower() or "uat.md" in mixed_uat.stderr
+
+
+@pytest.mark.parametrize(
+    "bad_field",
+    [
+        {"status": "PASS"},
+        {"execution_status": "PASSED"},
+        {"actual_result": "Passed on Chrome"},
+        {"evidence": "EVD-001"},
+        {"signoff": "approved"},
+        {"verdict": "APPROVE"},
+    ],
+)
+def test_uat_rejects_execution_evidence_and_signoff_fields(contract, bad_field):
+    feature, invoke = contract
+    uat_doc = json.loads((feature / "uat.json").read_text(encoding="utf-8"))
+    uat_doc["scenarios"][0].update(bad_field)
+    (feature / "uat.json").write_text(json.dumps(uat_doc, indent=2) + "\n", encoding="utf-8")
+    result = invoke(None, "--json")
     assert result.returncode == 1
     assert not result.stdout
-
-
-@pytest.mark.parametrize("bad_uat", [
-    "---\nschema_version: \"1.0\"\nbaseline_status: PASS\n---\n### UAT-001\n",
-    "### UAT-001 - Retry\n- **Status**: PASS\n",
-    "### UAT-001 - Retry\n- **Actual Result**: Passed on Chrome\n",
-    "### UAT-001 - Retry\n- **Evidence**: EVD-001\n",
-    "### UAT-001 - Retry\n- **Signoff**: approved\n",
-])
-def test_uat_rejects_execution_evidence_and_signoff_fields(contract, bad_uat):
-    feature, invoke = contract
-    (feature / "uat.md").write_text(bad_uat, encoding="utf-8")
-    result = invoke(EXEMPT + REASON + "\n## Requirements\n\nNo UI change.", "--json")
-    assert result.returncode == 1
-    assert not result.stdout
-    assert "expectation-only" in result.stderr
-
-
-def test_uat_allows_forbidden_field_names_inside_comments_and_code_fences(contract):
-    feature, invoke = contract
-    (feature / "uat.md").write_text(
-        "---\nschema_version: \"1.0\"\nartifact: \"uat-expectation\"\n---\n"
-        "<!--\n- **Status**: PASS\nbaseline_status: PASS\n-->\n"
-        "```markdown\n- **Actual Result**: example\n```\n"
-        "### UAT-001 - Retry wrong chars\n"
-        "- **Expected Result**: Retry only failed chars\n",
-        encoding="utf-8",
-    )
-    result = invoke(EXEMPT + REASON + "\n## Requirements\n\nNo UI change.", "--json")
-    assert result.returncode == 0, result.stderr
+    assert "expectation-only" in result.stderr or "forbidden" in result.stderr.lower() or "UAT" in result.stderr

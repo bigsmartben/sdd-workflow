@@ -356,7 +356,7 @@ def _dispatch_check(
             ),
             authorized_refs=_coerce_list(resolved_inputs.get("authorized_refs"), "authorized_refs"),
             excluded_refs=_coerce_list(resolved_inputs.get("excluded_refs"), "excluded_refs"),
-            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", True)),
+            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", False)),
             allowed_legacy_uat_ids=_coerce_list(
                 resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
             ),

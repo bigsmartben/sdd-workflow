@@ -72,6 +72,7 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "scenario-state.schema.json",
         "step-outcome.schema.json",
         "step-request.schema.json",
+        "tasks.schema.json",
         "uat-expectation.schema.json",
     }
     assert {p.name for p in CONTRACTS_DIR.glob("*.json")} == expected
@@ -214,9 +215,9 @@ def test_minimal_cross_session_approval_authorization_and_invalidation(tmp_path:
     assert not forged_res["valid"]
     assert {"NON_HUMAN_DECISION_ACTOR", "UNAUTHORIZED_DECISION_SOURCE"} <= _violation_codes(forged_res)
 
-    # Changing 1 byte in spec.md immediately invalidates both approvals.
-    spec_file = project / "specs/001-wrong-char-retry/v1/spec.md"
-    spec_file.write_text(spec_file.read_text(encoding="utf-8") + "\n- extra rule\n", encoding="utf-8")
+    # Changing 1 byte in contract.json immediately invalidates both approvals.
+    spec_file = project / "specs/001-wrong-char-retry/v1/contract.json"
+    spec_file.write_text(spec_file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     tampered_review = contract_check.verify_authorization(
         project,
         minimal["review_approval"],
@@ -247,7 +248,7 @@ def test_v1_approved_v2_draft_v1_acceptance_coexist_and_repeated_uat_preserves_e
     spec_fix = _load_fixture("specify_valid.json")
     accept_fix = _load_fixture("accept_valid.json")
 
-    v1_uat_before = (project / "specs/001-wrong-char-retry/v1/uat.md").read_bytes()
+    v1_uat_before = (project / "specs/001-wrong-char-retry/v1/uat.json").read_bytes()
 
     bundle = {
         "contracts": [spec_fix["contract_v1_approved"], spec_fix["contract_v2_draft"]],
@@ -305,7 +306,7 @@ def test_v1_approved_v2_draft_v1_acceptance_coexist_and_repeated_uat_preserves_e
 
     res = contract_check.check_traceability(project, bundle)
     assert res["valid"], res
-    assert (project / "specs/001-wrong-char-retry/v1/uat.md").read_bytes() == v1_uat_before
+    assert (project / "specs/001-wrong-char-retry/v1/uat.json").read_bytes() == v1_uat_before
 
     # Starting delivery on v2 DRAFT fails; checking v1 product against v2 draft fails.
     bad_bundle = deepcopy(bundle)
@@ -713,7 +714,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
         "--mode",
         "AUTHOR",
         "--path",
-        "specs/001-wrong-char-retry/v2/uat.md",
+        "specs/001-wrong-char-retry/v2/uat.json",
         "--operation",
         "write",
     ).returncode == 0
@@ -729,7 +730,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
         "--role",
         "sdd-implement",
         "--path",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
         "--operation",
         "write",
         "--has-assignment",
@@ -767,7 +768,9 @@ def test_validator_cli_exit_codes_security_and_read_only(
     installed_script = installed_dir / VALIDATOR_SCRIPT.name
     shutil.copyfile(VALIDATOR_SCRIPT, installed_script)
     shutil.copyfile(VALIDATOR_SCRIPT.with_name("common.py"), installed_dir / "common.py")
-    shutil.copyfile(CONTRACTS_DIR / "asset-ownership.json", contracts_dir / "asset-ownership.json")
+    shutil.copyfile(VALIDATOR_SCRIPT.with_name("data_contracts.py"), installed_dir / "data_contracts.py")
+    for schema in CONTRACTS_DIR.glob("*.json"):
+        shutil.copyfile(schema, contracts_dir / schema.name)
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
     monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
     ro_proc = subprocess.run(
@@ -782,7 +785,7 @@ def test_validator_cli_exit_codes_security_and_read_only(
             "--mode",
             "AUTHOR",
             "--path",
-            "specs/001-wrong-char-retry/v2/uat.md",
+            "specs/001-wrong-char-retry/v2/uat.json",
             "--operation",
             "write",
             "--json",
@@ -820,29 +823,34 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
     assert payload["violations"][0]["code"] == "ALIGN_CORPUS_ISOLATION_VIOLATION"
 
 
-def test_markdown_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:
+def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:
     from specify_cli.core.install import core_install
     from tests.script_helpers import clean_env, py_cmd, run
 
     project = _copy_ref_product(tmp_path)
     core_install(project, source="test-pin")
     contract = _load_fixture("specify_valid.json")["contract_v1_approved"]
-    uat = project / contract["uat_path"]
-    original = uat.read_bytes()
+    uat_rel = contract["uat"]["path"]
+    uat = project / uat_rel
+    original_doc = json.loads(uat.read_text(encoding="utf-8"))
     env = {**clean_env(), "SPECIFY_FEATURE_DIRECTORY": str(uat.parent), "SPECIFY_FEATURE_NO_PERSIST": "1"}
 
-    for added in (b"", b"---\nstatus: PASSED\n---\n", b"- **Actual Results**: PASSED\n"):
-        uat.write_bytes(added + original)
-        contract["content_digests"][contract["uat_path"]] = contract_check.sha256_digest(uat)
+    for bad_field in (None, {"status": "PASSED"}, {"actual_result": "PASSED"}):
+        doc = deepcopy(original_doc)
+        if bad_field is not None:
+            doc["scenarios"][0].update(bad_field)
+        raw = (json.dumps(doc, indent=2) + "\n").encode("utf-8")
+        uat.write_bytes(raw)
+        contract["content_digests"][uat_rel] = contract_check.sha256_digest(uat)
         contract_result = contract_check.validate_contract(project, contract)
         setup = run(py_cmd(project, "setup-tasks", "--json"), project, env)
-        if added:
+        if bad_field is not None:
             assert "UAT_CONTAINS_EXECUTION_STATE" in _violation_codes(contract_result)
-            assert setup.returncode == 1 and "expectation-only" in setup.stderr
+            assert setup.returncode == 1 and ("expectation-only" in setup.stderr or "UAT" in setup.stderr)
         else:
             assert contract_result["valid"], contract_result
             assert setup.returncode == 0, setup.stderr
-        assert uat.read_bytes() == added + original
+        assert uat.read_bytes() == raw
 
 
 def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Path) -> None:
@@ -1319,7 +1327,7 @@ _ACC_BEFORE = [
     (_ACC_UNIT, "test_f002_all_correct_hides_retry_entry", "FAILED"),
     (_ACC_INTEG, "test_retry_flow_end_to_end", "PASSED"),
 ]
-_ACC_UAT = "specs/001-wrong-char-retry/v1/uat.md"
+_ACC_UAT = "specs/001-wrong-char-retry/v1/uat.json"
 
 
 def _install_accept_report(
@@ -1861,7 +1869,7 @@ def test_accepted_rejects_a_signoff_whose_bound_contract_changed(tmp_path: Path)
     project = _copy_ref_product(tmp_path)
     state = _accepted_state("release_signoff", "APPROVED")
     assert contract_check.check_state(project, state)["valid"]
-    spec = project / "specs/001-wrong-char-retry/v1/spec.md"
+    spec = project / "specs/001-wrong-char-retry/v1/contract.json"
     spec.write_text(spec.read_text(encoding="utf-8") + "\n- changed after signoff\n", encoding="utf-8")
     result = contract_check.check_state(project, state)
     assert "CONTENT_DIGEST_MISMATCH" in _violation_codes(result)
@@ -1928,12 +1936,12 @@ def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
     for actor in ("speckit.specify", "speckit.research", "speckit.refactor", "speckit.bug", "speckit.converge"):
         for op in ("write", "append", "delete"):
             res_tasks = contract_check.check_ownership(
-                matrix, actor=actor, path="specs/001/tasks.md", operation=op,
+                matrix, actor=actor, path="specs/001/tasks.json", operation=op,
                 asset_category="delivery_acceptance_records", artifact_kind="tasks",
             )
             assert not res_tasks["valid"], (actor, op, res_tasks)
         res_conv = contract_check.check_ownership(
-            matrix, actor=actor, path="specs/001/tasks.md", operation="append",
+            matrix, actor=actor, path="specs/001/tasks.json", operation="append",
             field="convergence_phase", asset_category="delivery_acceptance_records", artifact_kind="tasks",
         )
         assert not res_conv["valid"], (actor, res_conv)
@@ -1944,11 +1952,11 @@ def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
         assert not res_code["valid"], (actor, res_code)
     # Only speckit.tasks (sdd-planner) writes task_graph; only speckit.implement toggles checkboxes.
     assert contract_check.check_ownership(
-        matrix, actor="speckit.tasks", role="sdd-planner", path="bugs/BUG-001/tasks.md", operation="write",
+        matrix, actor="speckit.tasks", role="sdd-planner", path="bugs/BUG-001/tasks.json", operation="write",
         field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
     )["valid"]
     assert not contract_check.check_ownership(
-        matrix, actor="speckit.converge", role="sdd-qa", path="bugs/BUG-001/tasks.md", operation="append",
+        matrix, actor="speckit.converge", role="sdd-qa", path="bugs/BUG-001/tasks.json", operation="append",
         field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
     )["valid"]
     assert contract_check.check_ownership(

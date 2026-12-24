@@ -74,7 +74,7 @@
       "boundaries": [
         "Never approves, freezes, or authorizes requirements or delivery on behalf of a human.",
         "Never authors upper-tier repository governance or authoritative architecture blueprints.",
-        "Never creates or edits tasks.md, product source code, formal test code, or runtime checkpoints.",
+        "Never creates or edits tasks.json, product source code, formal test code, or runtime checkpoints.",
         "Never substitutes author self-checks for independent QA review or delivery verdicts.",
         "Reads or writes .sdd/memory/domain.md ONLY during explicit speckit.align execution; never leaks Align corpus into other operations.",
         "Never dispatches other Roles or starts/advances workflow runs."
@@ -114,14 +114,14 @@
         "Candidate proposals (PROPOSE) are strictly read-only and carry zero governance authority.",
         "Never replaces Analyst in authoring requirement specs or per-feature business expectations.",
         "Never modifies constitution.md, AGENTS.md governance content, user-case.md, or blueprint.md without matching human approval / GOVERNANCE_DECISION.",
-        "Never reads or writes .sdd/memory/domain.md, tasks.md, product code, tests, or runtime checkpoints.",
+        "Never reads or writes .sdd/memory/domain.md, tasks.json, product code, tests, or runtime checkpoints.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     },
     "sdd-planner": {
       "display_name": "Planner",
       "title": "Engineering Planner",
-      "summary": "Sole owner of typed engineering task graphs (tasks.md): decomposes approved delivery obligations and verification requirements into FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR tasks with Refs, Depends, Done when, and deduplicated remediation.",
+      "summary": "Sole owner of typed engineering task graphs (tasks.json): decomposes approved delivery obligations and verification requirements into FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR tasks with Refs, Depends, Done when, and deduplicated remediation.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
@@ -150,7 +150,7 @@
       "boundaries": [
         "Never expands authorization scope or selects the current execution batch (Engine computes deterministic task assignment).",
         "Never edits requirement contracts, governance assets, product code, or test code.",
-        "Never toggles task completion checkboxes ([ ] / [X]) or overwrites Implementer-verified evidence rows.",
+        "Never toggles task completion status or verified_evidence_refs or overwrites Implementer-verified evidence entries.",
         "Never writes runtime continuation pointers or checkpoints, never uses retired BUILD or new UAT task types.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
@@ -158,7 +158,7 @@
     "sdd-implement": {
       "display_name": "Implementer",
       "title": "Software Engineer",
-      "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion checkboxes strictly within an explicit non-empty Engine task assignment and verified authorization, loading only the task-type Guides matching assigned tasks.",
+      "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion status/verified evidence refs strictly within an explicit non-empty Engine task assignment and verified authorization, loading only the task-type Guides matching assigned tasks.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
@@ -482,7 +482,7 @@
       "default_mode": "TRIAGE",
       "modes": {
         "TRIAGE": {
-          "description": "Append F-### findings with reproduction evidence, version binding, root/escape cause, fix boundary, and regression criteria without touching product code or tasks.md.",
+          "description": "Append F-### findings with reproduction evidence, version binding, root/escape cause, fix boundary, and regression criteria without touching product code or tasks.json.",
           "reads": [
             "governance.constitution",
             "requirement_contract",
@@ -812,7 +812,7 @@
       "default_mode": "TASK_REVIEW",
       "modes": {
         "SPEC_REVIEW": {
-          "description": "Strictly read-only pre-freeze specification review for ambiguity, completeness, testability, and verification coverage without requiring tasks.md.",
+          "description": "Strictly read-only pre-freeze specification review for ambiguity, completeness, testability, and verification coverage without requiring tasks.json.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -862,7 +862,7 @@
       "default_mode": "AUDIT",
       "modes": {
         "VERIFY": {
-          "description": "Independent deliverable verification: run standard test suites or re-verify valid same-version/same-env/same-scope results and record isolated QA verification evidence without editing code, tests, specs, or tasks.md.",
+          "description": "Independent deliverable verification: run standard test suites or re-verify valid same-version/same-env/same-scope results and record isolated QA verification evidence without editing code, tests, specs, or tasks.json.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -891,7 +891,7 @@
           ]
         },
         "AUDIT": {
-          "description": "Strictly read-only convergence audit and pre-task gap inventory (supports pre-delivery gap inventory without tasks.md); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
+          "description": "Strictly read-only convergence audit and pre-task gap inventory (supports pre-delivery gap inventory without tasks.json); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",

@@ -1,26 +1,38 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/requirement-contract.schema.json",
-  "title": "SDD Requirement Contract Metadata",
-  "description": "Versioned, content-bound product behavior contract combining spec.md, applicable prototype.html, and expectation-only uat.md.",
+  "title": "SDD Unified Requirement Contract (v2.0)",
+  "description": "Single authoritative versioned requirement contract (contract.json). Holds aligned requirements, stories, FRs, SCs, delivery obligations, domain-specific fields, prototype applicability/anchors, and UAT references. ID sets are derived by code rather than duplicated. content_digests binds external artifacts only (uat.json and applicable prototype.html) and must never self-hash contract.json; external DEC-### records bind frozen contract.json digests.",
   "type": "object",
   "required": [
     "schema_version",
+    "artifact",
     "contract_id",
+    "title",
     "revision",
     "lifecycle_state",
-    "spec_path",
-    "uat_path",
+    "mode",
+    "requirement_types",
+    "summary",
+    "delivery_obligations",
     "prototype",
-    "ids",
+    "uat",
+    "stories",
+    "requirements",
+    "success_criteria",
     "content_digests"
   ],
   "properties": {
-    "schema_version": {"const": "1.0"},
+    "schema_version": {"const": "2.0"},
+    "artifact": {"const": "requirement-contract"},
     "contract_id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$",
       "description": "Stable feature/contract identifier across revisions."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
     },
     "revision": {
       "type": "string",
@@ -32,7 +44,11 @@
     },
     "mode": {
       "enum": ["CREATE", "REVISE", "BASELINE"],
-      "description": "Authoring mode under sdd-specify."
+      "description": "Authoring mode under speckit.specify."
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 1
     },
     "supersedes": {
       "type": ["string", "null"],
@@ -42,11 +58,142 @@
       "type": ["string", "null"],
       "pattern": "^v[1-9][0-9]*$"
     },
-    "spec_path": {"type": "string", "minLength": 1},
-    "uat_path": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Path to the single expectation-only UAT contract (uat.md or JSON representation)."
+    "requirement_types": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "ARCHITECTURE/GOVERNANCE",
+          "FEATURE",
+          "BUGFIX",
+          "REFACTOR",
+          "RESEARCH",
+          "PROTOTYPE",
+          "DEMO"
+        ]
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "background",
+        "goal",
+        "current_problem",
+        "scope_included",
+        "scope_excluded",
+        "constraints",
+        "expected_outcome",
+        "open_items"
+      ],
+      "properties": {
+        "background": {"type": "string", "minLength": 1},
+        "goal": {"type": "string", "minLength": 1},
+        "current_problem": {"type": "string", "minLength": 1},
+        "scope_included": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "scope_excluded": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "constraints": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "expected_outcome": {"type": "string", "minLength": 1},
+        "open_items": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": false
+    },
+    "delivery_obligations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "obligation_id",
+          "kind",
+          "summary",
+          "preconditions",
+          "acceptance_criteria",
+          "verification_layers",
+          "target_refs",
+          "status"
+        ],
+        "properties": {
+          "obligation_id": {
+            "type": "string",
+            "pattern": "^OBL-[0-9]{3,}$"
+          },
+          "kind": {
+            "enum": ["SPEC", "FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR", "GOVERNANCE"]
+          },
+          "summary": {"type": "string", "minLength": 1},
+          "preconditions": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1}
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "verification_layers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN"]}
+          },
+          "authorization_scope": {
+            "type": "object",
+            "required": ["included", "excluded"],
+            "properties": {
+              "included": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1}
+              },
+              "excluded": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1}
+              }
+            },
+            "additionalProperties": false
+          },
+          "target_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "status": {
+            "enum": ["UNCONDITIONAL", "CONDITIONAL", "UNAUTHORIZED"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "domain_specific": {
+      "type": "object",
+      "properties": {
+        "architecture_governance_impact": {
+          "type": ["string", "null"]
+        },
+        "dual_baselines": {
+          "type": ["string", "object", "null"]
+        },
+        "reproduction_bounds": {
+          "type": ["string", "object", "null"]
+        },
+        "isolation": {
+          "type": ["string", "object", "null"]
+        }
+      },
+      "additionalProperties": false
     },
     "prototype": {
       "type": "object",
@@ -55,18 +202,74 @@
         "applicability": {"enum": ["REQUIRED", "NOT_APPLICABLE"]},
         "path": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1},
+        "design_basis": {"type": "string", "minLength": 1},
+        "scope": {"type": "string", "minLength": 1},
         "anchors": {
           "type": "array",
+          "minItems": 1,
           "items": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+            "type": "object",
+            "required": ["anchor", "requirement_refs", "behavior"],
+            "properties": {
+              "anchor": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+              },
+              "requirement_refs": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,})$"
+                }
+              },
+              "behavior": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
       "allOf": [
         {
           "if": {"properties": {"applicability": {"const": "REQUIRED"}}},
-          "then": {"required": ["path", "anchors"]}
+          "then": {
+            "required": ["path", "anchors"],
+            "properties": {"reason": false}
+          }
+        },
+        {
+          "if": {"properties": {"applicability": {"const": "NOT_APPLICABLE"}}},
+          "then": {
+            "required": ["reason"],
+            "properties": {"path": false, "anchors": false}
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "uat": {
+      "type": "object",
+      "required": ["applicability"],
+      "properties": {
+        "applicability": {"enum": ["REQUIRED", "NOT_APPLICABLE"]},
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\.json$"
+        },
+        "reason": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"applicability": {"const": "REQUIRED"}}},
+          "then": {
+            "required": ["path"],
+            "properties": {"reason": false}
+          }
         },
         {
           "if": {"properties": {"applicability": {"const": "NOT_APPLICABLE"}}},
@@ -78,49 +281,140 @@
       ],
       "additionalProperties": false
     },
-    "ids": {
-      "type": "object",
-      "required": ["stories", "requirements", "success_criteria", "uats"],
-      "properties": {
-        "stories": {
-          "type": "array",
-          "items": {"type": "string", "pattern": "^US[1-9][0-9]*$"}
+    "stories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["story_id", "title", "priority", "narrative"],
+        "properties": {
+          "story_id": {
+            "type": "string",
+            "pattern": "^US[1-9][0-9]*$"
+          },
+          "title": {"type": "string", "minLength": 1},
+          "priority": {
+            "type": "string",
+            "pattern": "^P[1-9][0-9]*$"
+          },
+          "narrative": {"type": "string", "minLength": 1},
+          "why_priority": {"type": "string"},
+          "independent_test": {"type": "string"},
+          "acceptance_scenarios": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["given", "when", "then"],
+              "properties": {
+                "given": {"type": "string", "minLength": 1},
+                "when": {"type": "string", "minLength": 1},
+                "then": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false
+            }
+          }
         },
-        "requirements": {
-          "type": "array",
-          "items": {"type": "string", "pattern": "^FR-[0-9]{3,}$"}
+        "additionalProperties": false
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["req_id", "statement"],
+        "properties": {
+          "req_id": {
+            "type": "string",
+            "pattern": "^FR-[0-9]{3,}$"
+          },
+          "statement": {"type": "string", "minLength": 1},
+          "story_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^US[1-9][0-9]*$"}
+          },
+          "retained": {"type": "boolean"}
         },
-        "success_criteria": {
-          "type": "array",
-          "items": {"type": "string", "pattern": "^SC-[0-9]{3,}$"}
+        "additionalProperties": false
+      }
+    },
+    "success_criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sc_id", "statement"],
+        "properties": {
+          "sc_id": {
+            "type": "string",
+            "pattern": "^SC-[0-9]{3,}$"
+          },
+          "statement": {"type": "string", "minLength": 1},
+          "requirement_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^FR-[0-9]{3,}$"}
+          }
         },
-        "uats": {
-          "type": "array",
-          "items": {"type": "string", "pattern": "^UAT-[0-9]{3,}$"}
+        "additionalProperties": false
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "description"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "description": {"type": "string", "minLength": 1},
+          "attributes": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1}
+          }
         },
-        "retained_behaviors": {
-          "type": "array",
-          "items": {"type": "string", "pattern": "^FR-[0-9]{3,}$"}
-        }
-      },
-      "additionalProperties": false
+        "additionalProperties": false
+      }
+    },
+    "edge_cases": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "clarifications": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["session_date", "question", "answer"],
+        "properties": {
+          "session_date": {"type": "string", "minLength": 1},
+          "question": {"type": "string", "minLength": 1},
+          "answer": {"type": "string", "minLength": 1},
+          "target_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "additionalProperties": false
+      }
     },
     "retired_ids": {
       "type": "array",
+      "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,}|UAT-[0-9]{3,}|[a-z0-9][a-z0-9._:-]*)$"
+        "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,}|UAT-[0-9]{3,}|OBL-[0-9]{3,}|[a-z0-9][a-z0-9._:-]*)$"
       },
       "description": "Retired IDs that MUST NOT be recycled in subsequent revisions."
     },
     "content_digests": {
       "type": "object",
-      "minProperties": 1,
       "additionalProperties": {
         "type": "string",
         "pattern": "^sha256:[0-9a-f]{64}$"
       },
-      "description": "Project-relative contract file paths mapped to live SHA-256 digests."
+      "description": "Project-relative external artifact paths (uat.json and applicable prototype.html) mapped to live SHA-256 digests. Must never include contract.json itself."
     },
     "producer": {
       "type": "object",
@@ -129,7 +423,10 @@
         "producer_id": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
-    }
+    },
+    "spec_path": false,
+    "uat_path": false,
+    "ids": false
   },
   "additionalProperties": false
 }

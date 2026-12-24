@@ -6,11 +6,11 @@ This guide never expands permissions beyond the active authorization, `assigned_
 
 ## 1. Entry Inputs & Scope Boundaries
 
-- Read the task's `Refs:`, `Depends:`, and `Done when:` in `tasks.md`.
-- Read the frozen `spec.md`, applicable `prototype.html` (`REQUIRED` or legacy),
-  read-only `uat.md`, and Constitution `## Verification Obligations` (template
+- Read the assigned task's `refs`, `depends`, and `done_when` by `task_id` from `tasks.json` (using `contract_check.py read-artifact --kind tasks` or `sdd core read`).
+- Read the referenced items from frozen `contract.json`, applicable `prototype.html` (`REQUIRED`),
+  read-only `uat.json` (by `uat_id`), and Constitution `## Verification Obligations` (template
   defaults apply if absent) plus `## Delivery Phase`.
-- Keep `spec.md`, `prototype.html`, `uat.md`, `.sdd/memory/constitution.md`,
+- Keep `contract.json`, `prototype.html`, `uat.json`, `.sdd/memory/constitution.md`,
   `.sdd/memory/domain.md`, `decisions/`, and `.sdd/workflows/runs/` untouched.
 - Never alter frozen requirements, UI anchor contracts, or UAT expectations to
   make failing code or tests pass.
@@ -64,7 +64,7 @@ This guide never expands permissions beyond the active authorization, `assigned_
 
 ## 4. Check-Off Conditions & Failure Handling
 
-- Mark `[X]` in `tasks.md` **only** when:
+- Mark `status: "COMPLETED"` and append `verified_evidence_refs` in `tasks.json` (via controlled field-level update `update-artifact` / `sdd core update`) **only** when:
   - `Done when:` holds on the current build,
   - every required automated test was discovered and passed from the standard
     entry without an Agent session,

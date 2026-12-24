@@ -31,10 +31,10 @@ Skills including `sdd-tasks` are no longer distributed):
 | `speckit.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
 | `speckit.constitution` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance amendments (`PROPOSE`) and ratified `.sdd/memory/constitution.md` updates (`APPLY`) |
 | `speckit.architect` | `sdd-architect` | `PROPOSE`, `APPLY` | Pre-freeze candidate product/system architecture (`PROPOSE`) and ratified `AGENTS.md`/`user-case.md`/`blueprint.md` sync (`APPLY`) |
-| `speckit.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.md` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
-| `speckit.implement` | `sdd-implement` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and task checkboxes on non-empty Engine assignments (loads matching guides only) |
+| `speckit.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
+| `speckit.implement` | `sdd-implement` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and controlled `tasks.json` status/evidence fields on non-empty Engine assignments (loads matching guides only) |
 | `speckit.checklist` | `sdd-qa` | `DESIGN`, `RECORD_REVIEW` | Unchecked QA quality checklists and version-bound QA review conclusions |
-| `speckit.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.md` required) and post-planning coverage audit |
+| `speckit.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.json` required) and post-planning coverage audit |
 | `speckit.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Independent deliverable/baseline verification (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
 | `speckit.cleanup` | `sdd-cleanup` | `PLAN`, `APPLY` | Explicit-only retired tracked asset deletion from a clean Git tree after human confirmation |
 
@@ -197,18 +197,14 @@ Classifies intent (`CLASSIFY`, read-only) and emits a concise human-facing
 outcome, open items, version basis) so the user completes **Requirement
 Confirmation** (`confirm-requirements`) before any specification or prototype is
 authored. After confirmation, `AUTHOR` creates or updates the unified internal
-requirement specification contract (`spec.md`, `contract.json`, expectation-only
-`uat.md`) for Agent/Engine verification, plus a self-contained `prototype.html`
+structured JSON requirement contract (`contract.json` v2.0, expectation-only
+`uat.json` v1.0) for Agent/Engine verification, plus a self-contained `prototype.html`
 for human review whenever UI or interaction changes. Analyst writes the business
-requirements, delivery obligations (`OBL-###`), and success criteria in `spec.md`
-first. Under `## Prototype Contract`, use one of two forms (mandatory only for
-`FEATURE`, `PROTOTYPE`, and `DEMO` specifications).
-
-For any new or changed interface, interaction or state:
-
-```markdown
-- **Applicability**: REQUIRED
-```
+requirements, delivery obligations (`OBL-###`), and success criteria in `contract.json`
+first. Under `prototype`, declare `"applicability": "REQUIRED"` (with `path` and
+`anchors[]`) or `"applicability": "NOT_APPLICABLE"` (with concrete `reason` and
+no HTML). `contract.json.content_digests` hashes ONLY external sibling artifacts
+(`uat.json` and applicable `prototype.html`), never `contract.json` itself.
 
 Determine the design basis for each affected screen before writing HTML.
 An existing backend can have a greenfield UI. A new module that shares an
@@ -222,23 +218,16 @@ existing application's layout and components has a brownfield UI.
 For example, a design for an export dialog does not authorize redesigning
 the surrounding order list. Clarify material conflicts or inaccessible
 required designs before proceeding. Analyst writes a self-contained
-`prototype.html` and adds its exact anchors to the spec. The approved HTML
+`prototype.html` and adds its exact anchors to `contract.json`. The approved HTML
 defines the visuals and behavior Implement must reproduce.
 
-For a feature that preserves the UI and interactions:
+For a feature that preserves the UI and interactions, set
+`"applicability": "NOT_APPLICABLE"` with a specific `"reason"` and omit the
+prototype HTML. Never infer an exemption from a missing file.
 
-```markdown
-- **Applicability**: NOT_APPLICABLE
-- **Reason**: This refactor changes only internal storage and preserves every user flow.
-```
-
-Keep these labels and values verbatim, including in translated specifications.
-Omit the prototype and its links in this case. Older specs without the field
-still require HTML. Never infer an exemption from a missing file.
-
-Analyst writes expectation-only `uat.md` last when applicable. Every UAT
+Analyst writes expectation-only `uat.json` last when applicable. Every UAT
 captures expectations and references requirements. Use exact prototype anchors
-for scenarios exercising the UI contract and `N/A` for all others, including
+for scenarios exercising the UI contract and `["N/A"]` for all others, including
 non-UI scenarios within a mixed feature. Analyst does not execute acceptance or
 record evidence.
 
@@ -251,7 +240,7 @@ review checklists generated by `sdd-qa` (`speckit.checklist`).
 
 Asks up to five targeted questions about underspecified areas of a draft goal or
 specification and encodes the confirmed answers into editable draft artifacts
-(`spec.md`, and `prototype.html` / `uat.md` as applicable). Never mutates
+(`contract.json`, and `prototype.html` / `uat.json` as applicable). Never mutates
 frozen revisions.
 
 Clarifying before task planning keeps implementation choices from masking
@@ -277,17 +266,19 @@ implementation work is complete.
 ## `speckit.tasks` (`sdd-planner`)
 
 Owned exclusively by `sdd-planner` (modes `PLAN`, `REMEDIATE`,
-`PREREQUISITES`). Reads only the frozen specification (`spec.md`), applicable
-`prototype.html`, `uat.md`, and project constitution/governance references (plus
+`PREREQUISITES`). Reads only the frozen specification (`contract.json`), applicable
+`prototype.html`, `uat.json`, and project constitution/governance references (plus
 non-authoritative research evidence citations under
-`research_evidence_planning`). It does not inspect the source tree, an existing
+`research_evidence[].planning_citation`). It does not inspect the source tree, an existing
 `plan.md`, or other technical design artifacts.
 
-The command writes `tasks.md` as dependency-ordered work packages that are
-independently deliverable and expressed at the requirement level. A package
-states the intended outcome and the source contract references it fulfills; it
-does not select a stack, architecture, framework, file, module, directory, or
-implementation path.
+The command writes `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0)
+via controlled atomic updates (`sdd core update` / `contract_check.py update-artifact`)
+as dependency-ordered work packages that are independently deliverable and expressed
+at the requirement level. Coverage totals are derived programmatically rather than
+duplicated in a manual table. A package states the intended outcome and the source
+contract references it fulfills; it does not select a stack, architecture, framework,
+file, module, directory, or implementation path.
 
 Planner guarantees that at least one package maps to every:
 
@@ -296,15 +287,14 @@ Planner guarantees that at least one package maps to every:
 - prototype `data-spec-ref` (when applicable)
 - `UAT-*` acceptance scenario (when applicable)
 
-Engineering obligations use five typed tasks (`[FEATURE]`, `[BUGFIX]`,
-`[RESEARCH]`, `[DEMO]`, `[REFACTOR]`; retired `[BUILD]` is rejected and never
-defaulted to `[FEATURE]`). Verification is mandatory: each task's `Done when`
+Engineering obligations use five typed tasks (`FEATURE`, `BUGFIX`,
+`RESEARCH`, `DEMO`, `REFACTOR`; retired `BUILD` is rejected and never
+defaulted to `FEATURE`). Verification is mandatory: each task's `done_when`
 names the automated tests that must pass from the project's standard test entry
-without an Agent session, and a `## Verification Coverage` section lists every
-objective condition with its layer (unit, integration, deliverable) and
-responsible task. Subjective judgments stay reserved for human acceptance.
-Planner no longer generates `[UAT]` execution packages; older `tasks.md` files
-that contain them remain valid.
+without an Agent session, and `verification_coverage[]` lists every
+objective condition with its layer (`UNIT`, `INTEGRATION`, `DELIVERABLE`) and
+responsible task. Subjective judgments stay reserved for human acceptance (`HUMAN`).
+Planner never generates `UAT` execution packages.
 
 When the frozen contract contains a conflict or cannot supply one of those
 mappings, Planner blocks (`BLOCKED`) or requests clarification
@@ -316,11 +306,11 @@ UAT case, or technical design.
 Owned by context-isolated `sdd-qa`. Performs a **strictly read-only** (zero file
 writes) consistency and quality analysis in two modes:
 
-- **`SPEC_REVIEW`**: pre-freeze review across `spec.md`, applicable
-  `prototype.html`, `uat.md`, and package specs (`tasks.md` is **not**
+- **`SPEC_REVIEW`**: pre-freeze review across `contract.json`, applicable
+  `prototype.html`, `uat.json`, and package specs (`tasks.json` is **not**
   required).
 - **`TASK_REVIEW`**: post-planning audit of obligation traceability, task
-  dependencies, gaps, and verification layers across `tasks.md` and frozen
+  dependencies, gaps, and verification layers across `tasks.json` and frozen
   contracts.
 
 Reports `PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or
@@ -338,9 +328,12 @@ file(s) for `assigned_tasks`.
 
 Makes the technical decisions Planner intentionally leaves open, including the
 stack, architecture, libraries, file structure, interfaces, and implementation
-paths. It executes `tasks.md` in dependency order and owns the automated tests:
-it writes them first, wires them into the project's standard test entry, and
-makes them run without an Agent session.
+paths. It reads assigned tasks and referenced contract/UAT entries by ID via
+`sdd core read` / `contract_check.py read-artifact`, executes them in dependency
+order, updates only `status`/`verified_evidence_refs`/`research_conclusion`/
+`research_evidence[].verified_citation` via controlled atomic updates, and owns
+the automated tests: it writes them first, wires them into the project's standard
+test entry, and makes them run without an Agent session.
 
 Before executing tasks, it reads checklist checkbox state strictly read-only.
 Self-check outputs are written only under `evidence/implement/` (never under
@@ -348,13 +341,9 @@ Self-check outputs are written only under `evidence/implement/` (never under
 
 A work package is complete only when its covering tests were discovered and
 passed on the current build from the standard test entry. The native test
-output is the record, and Implementer leaves expectation-only `uat.md`
-byte-for-byte unchanged. Implementer preserves all `User / Role`,
-`Preconditions`, `User Actions`, `Expected Result`, requirement and prototype
-references, and UAT identifiers untouched. A legacy `[UAT]` task is checked off
-only when every objective condition it covers has a passing current-build
-result. Do not use implementation discoveries to silently rewrite the frozen
-contract.
+output is the record, and Implementer leaves expectation-only `uat.json`
+and frozen `contract.json` byte-for-byte unchanged. Do not use implementation
+discoveries to silently rewrite the frozen contract.
 
 ## `speckit.converge` (`sdd-qa`)
 
@@ -362,7 +351,7 @@ Owned by context-isolated `sdd-qa` in two modes:
 
 - **`VERIFY`**: independent deliverable/baseline verification writing isolated
   QA verification evidence ONLY under `evidence/qa/` (never editing code,
-  tests, specs, or `tasks.md`).
+  tests, specs, or `tasks.json`).
 - **`AUDIT`**: strictly read-only convergence audit and pre-task gap inventory
   (zero file writes).
 

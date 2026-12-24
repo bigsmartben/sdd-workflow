@@ -5,7 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.script_helpers import clean_env, install_scripts, json_stdout, make_repo, py_cmd, run, write_feature_json
+from tests.script_helpers import (
+    clean_env,
+    install_scripts,
+    json_stdout,
+    make_repo,
+    py_cmd,
+    run,
+    write_feature_json,
+    write_sample_json_contract,
+)
 
 SCRIPT = "check-prerequisites"
 
@@ -15,10 +24,8 @@ def repo(tmp_path):
     repo = make_repo(tmp_path, "project [v2]")
     install_scripts(repo, SCRIPT)
     feature = repo / "specs" / "001-功能"
-    feature.mkdir(parents=True)
     write_feature_json(repo, "specs/001-功能")
-    for name in ("spec.md", "prototype.html", "uat.md", "tasks.md"):
-        (feature / name).write_text("Content", encoding="utf-8")
+    write_sample_json_contract(feature, applicability="REQUIRED", with_tasks=True)
     return repo
 
 
@@ -35,7 +42,7 @@ def test_json_reports_frozen_contract_and_selected_tasks_on_legacy_stdout(repo):
     assert result.returncode == 0, result.stderr
     payload = json_stdout(result)
     assert Path(payload["FEATURE_DIR"]) == repo / "specs" / "001-功能"
-    assert payload["AVAILABLE_DOCS"] == ["spec.md", "prototype.html", "uat.md", "tasks.md"]
+    assert payload["AVAILABLE_DOCS"] == ["contract.json", "prototype.html", "uat.json", "tasks.json"]
 
 
 def test_text_lists_documents_on_a_legacy_code_page(repo):
@@ -45,34 +52,42 @@ def test_text_lists_documents_on_a_legacy_code_page(repo):
 
     assert result.returncode == 0, result.stderr
     assert "AVAILABLE_DOCS:" in result.stdout
-    for name in ("spec.md", "prototype.html", "uat.md"):
+    for name in ("contract.json", "prototype.html", "uat.json"):
         assert f"[OK] {name}" in result.stdout
-    assert "tasks.md" not in result.stdout
+    assert "tasks.json" not in result.stdout
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
-@pytest.mark.parametrize("contents", [None, b"", b"# Spec\n", b" \t\n"])
+@pytest.mark.parametrize("contents", [None, b"", b"valid", b" \t\n"])
 def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
-    spec = repo / "specs" / "001-功能" / "spec.md"
+    spec = repo / "specs" / "001-功能" / "contract.json"
+    valid_bytes = spec.read_bytes()
     if contents is None:
         spec.unlink()
+    elif contents == b"valid":
+        before = spec.stat().st_mtime_ns
     else:
         spec.write_bytes(contents)
         before = spec.stat().st_mtime_ns
     args = ("--json", "--require-contract") if json_mode else ("--require-contract",)
     result = invoke(repo, *args)
 
-    if contents in (None, b""):
+    if contents != b"valid":
         assert result.returncode == 1
         assert not result.stdout
-        assert ("spec.md not found" if contents is None else "spec.md is empty") in result.stderr
-        assert "speckit.specify" in result.stderr
+        if contents is None:
+            assert "contract.json not found" in result.stderr
+            assert "speckit.specify" in result.stderr
+        elif contents == b"":
+            assert "contract.json is empty" in result.stderr
+        else:
+            assert "contract.json" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
     if contents is None:
         assert not spec.exists()
     else:
-        assert spec.read_bytes() == contents
+        assert spec.read_bytes() == (valid_bytes if contents == b"valid" else contents)
         assert spec.stat().st_mtime_ns == before
 
 
@@ -81,8 +96,8 @@ def test_contract_diagnostics_do_not_modify_spec(repo, json_mode, contents):
     [
         (None, (), "Feature directory not found"),
         ("prototype.html", ("--require-contract",), "prototype.html not found"),
-        ("uat.md", ("--require-contract",), "uat.md not found"),
-        ("tasks.md", ("--require-tasks",), "tasks.md not found"),
+        ("uat.json", ("--require-contract",), "uat.json not found"),
+        ("tasks.json", ("--require-tasks",), "tasks.json not found"),
     ],
 )
 def test_negative_cases_are_stderr_only(repo, filename, flags, expected):

@@ -66,7 +66,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import get_test_gate_authority, stage_deliver_exit
+    from tests.workflows._exit_fixtures import get_test_gate_authority, make_tasks_json, stage_deliver_exit
 
     authority = get_test_gate_authority()
 
@@ -118,10 +118,13 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert tasks["role"] == "sdd-planner"
     bind()
     check_stop(tasks)
-    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tasks_path = tmp_path / tasks_rel
     tasks_path.parent.mkdir(parents=True, exist_ok=True)
-    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_path.write_text(
+        json.dumps(make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]), indent=2) + "\n",
+        encoding="utf-8",
+    )
     qa_review = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
     assert qa_review["role"] == "sdd-qa" and qa_review["mode"] == "TASK_REVIEW"
     # Deterministic compute_task_assignment runs automatically after qa-task-review!
@@ -132,7 +135,10 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token)["action"] == "pause"
     assert guard("check", token) == {}
     bind()
-    tasks_path.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+    tasks_path.write_text(
+        json.dumps(make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"}]), indent=2) + "\n",
+        encoding="utf-8",
+    )
     evd_rel = "specs/001-wrong-char-retry/v1/EVD-701.json"
     (tmp_path / evd_rel).write_text(json.dumps({
         "schema_version": "1.0", "evidence_id": "EVD-701", "evidence_kind": "REGRESSION_CHECK",

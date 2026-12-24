@@ -18,13 +18,14 @@ Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`CLASSIF
 - **`CLASSIFY` (strictly read-only — zero file writes)**:
   - Inspect existing repository contracts (`specs/`), `refactors/`, `bugs/`, `tests/explore/`, `acceptance.md`, upper-tier governance (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`), and build/version bindings without creating a Feature, editing `.sdd/feature.json`, or modifying any file.
   - Classify the user intent into one primary entry outcome (`SPECIFY`, `ARCHITECTURE`, `RESEARCH`, `REFACTOR`, `BUG`, `DELIVER`, `AUDIT`, `ACCEPT`, `ALIGN`, `CLEANUP`, `NEEDS_CLARIFICATION`, `VERSION_MISMATCH`, `DEFERRED`, `PAUSED`, `BLOCKED`).
-  - Populate a concise, human-presentable unified **`requirement_summary`** reusing the `Requirement Summary` structure from `spec-template.md`: `background`, `goal`, `current_problem`, `scope_included` (explicitly included capabilities/items), `scope_excluded` (concrete exclusions / out-of-scope items), `constraints`, `expected_outcome`, `open_items`, and `version_basis` (target contract/revision/build baseline). Use plain end-user language so the human can review and confirm requirements without reading internal engineering files.
+  - Populate a concise, human-presentable unified **`requirement_summary`** reusing the `summary` object structure from `spec-template.json`: `background`, `goal`, `current_problem`, `scope_included` (explicitly included capabilities/items), `scope_excluded` (concrete exclusions / out-of-scope items), `constraints`, `expected_outcome`, `open_items`, and `version_basis` (target contract/revision/build baseline). Use plain end-user language so the human can review and confirm requirements without reading internal engineering files.
   - Identify all applicable Requirement Types (`ARCHITECTURE/GOVERNANCE`, `FEATURE`, `BUGFIX`, `REFACTOR`, `RESEARCH`, `PROTOTYPE`, `DEMO`), combined **Delivery Obligations** (each tagged `UNCONDITIONAL`, `CONDITIONAL`, or `UNAUTHORIZED` with preconditions — e.g., research + runnable demo + conditional feature integration), `context_kind` (`feature`, `experiment`, `bug`, `refactor`, `architecture`, or `none`), `requires_engineering` (`true` / `false`), `audit_fix_requested` (`true` / `false`), `requires_architect_proposal` (`true` / `false`), `prototype_applicability` (`REQUIRED` or `NOT_APPLICABLE` when determinable), and exact version/baseline status. Never auto-switch a mismatched build to a newer draft.
   - Stop immediately after returning the structured JSON classification result.
 - **`AUTHOR` (draft authoring / revision / baseline)**:
   - Must consume the human-confirmed Requirement Summary (`confirmed_requirements`, `confirmed_gate_id`, `confirmed_prompt_digest`, confirmed `scope_included`, `scope_excluded`, `constraints`, and `version_basis`) when provided — NEVER ignore confirmed scope or regenerate solely from the raw original `goal`, and NEVER include explicitly excluded items.
-  - Authors internal machine-verifiable requirement contracts (`spec.md`, `contract.json` when applicable, expectation-only `uat.md`, and author self-check `checklists/requirements.md`, which never substitutes for independent QA review by `sdd-qa`) plus the experienceable `prototype.html` whenever UI or interaction changes apply (`REQUIRED`).
-  - Keep `spec.md`, `contract.json`, `uat.md`, and checklists complete as internal Agent/program contracts without requiring humans to read them during specification review; users review UI features via `prototype.html` and non-UI changes via the confirmed Requirement Summary plus explicit `NOT_APPLICABLE` reason.
+  - Authors internal machine-verifiable requirement contracts as versioned JSON (`contract.json` v2.0 conforming to `requirement-contract.schema.json`, expectation-only `uat.json` v1.0 conforming to `uat-expectation.schema.json`, and author self-check `checklists/requirements.md`, which never substitutes for independent QA review by `sdd-qa`) plus the experienceable `prototype.html` whenever UI or interaction changes apply (`REQUIRED`). Never write dual `spec.md` or `uat.md` files alongside the JSON contracts.
+  - Keep `contract.json`, `uat.json`, and checklists complete as internal Agent/program contracts without requiring humans to read them during specification review; users review UI features via `prototype.html` and non-UI changes via the confirmed Requirement Summary plus explicit `NOT_APPLICABLE` reason.
+  - Record `content_digests` inside `contract.json` ONLY for external sibling artifacts (`uat.json` and applicable `prototype.html`); NEVER include `contract.json` itself in its own `content_digests` (external human `DEC-###` records bind the live digest of frozen `contract.json` + external artifacts). Use `sdd core update` or `contract_check.py update-artifact` (with `expected_digest`) for atomic schema-validated draft writes to `contract.json` and `uat.json` (and `sdd core read` / `contract_check.py read-artifact` when reading specific existing IDs); freezing `contract.json` to `APPROVED` is strictly routed through pinned Core `sdd core update --kind contract ... --run-id ... --request-id ... --gate-id <gate2_id>` after verified signed Gate 2 approval.
   - Never fabricate a Feature contract or touch `.sdd/feature.json` for pure governance, standalone research, bug, or refactor requests.
   - When a requirement impacts system boundaries (`SYS/SUB/CMP`), data ownership, cross-system dependencies, public interface compatibility, architectural invariants, or upper-tier governance, explicitly report `requires_architect_proposal: true` and `architecture_impact` so Architect (`sdd-architect`) can analyze candidate designs before freeze.
 
@@ -63,9 +64,9 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
     - Run the same resolver command again, replacing the literal `spec-template` template argument in `{SCRIPT}` with `uat-template`, and parse `TEMPLATE_CONTENT` as `UAT_TEMPLATE_CONTENT`.
     - The shared resolver selects the project override if present, otherwise the Core template. If any call fails, stop and report the resolution error. Do not bypass the resolver or copy a template file directly from disk.
     - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
-    - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md` (or the active draft revision directory under `SPECIFY_FEATURE_DIRECTORY` when revising alongside an already `APPROVED` `vN`)
-    - Set `UAT_FILE` to `SPECIFY_FEATURE_DIRECTORY/uat.md` (or the active draft revision directory's `uat.md`)
-    - Treat `SPEC_TEMPLATE_CONTENT` and `UAT_TEMPLATE_CONTENT` as the starting structures. Do not copy template files from disk: each resolved value is the active template.
+    - Set `CONTRACT_FILE` (`SPEC_FILE`) to `SPECIFY_FEATURE_DIRECTORY/contract.json` (or the active draft revision directory under `SPECIFY_FEATURE_DIRECTORY` when revising alongside an already `APPROVED` `vN`)
+    - Set `UAT_FILE` to `SPECIFY_FEATURE_DIRECTORY/uat.json` (or the active draft revision directory's `uat.json`)
+    - Treat `SPEC_TEMPLATE_CONTENT` (`spec-template.json`) and `UAT_TEMPLATE_CONTENT` (`uat-template.json`) as the starting JSON structures. Do not copy template files from disk: each resolved value is the active template.
     - Persist the resolved path to `.sdd/feature.json`:
      ```json
      {
@@ -81,7 +82,7 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
     - You must only create one feature per `__SPECKIT_COMMAND_SPECIFY__` invocation
     - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
 
-3. Read the resolved templates. Always produce `spec.md` and expectation-only `uat.md`. Defer HTML template resolution until the business scope is complete.
+3. Read the resolved JSON templates (`spec-template.json` and `uat-template.json`). Always produce schema-valid `contract.json` (v2.0) and expectation-only `uat.json` (v1.0). Defer HTML template resolution until the business scope is complete.
 
 4. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
    Apply its `## Delivery Phase`; an absent or unfilled declaration means `ONLINE_MAINTENANCE`.
@@ -122,10 +123,10 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
        Use reasonable defaults for unspecified details (document assumptions in Assumptions section)
     6. Complete the business specification before designing UI
         - Identify key entities and business rules where data is involved. Define edge cases and measurable, technology-agnostic Success Criteria (`SC-###`) with quantitative and qualitative outcomes verifiable without implementation details.
-        - Draft the business requirements, scenarios and success criteria using `SPEC_TEMPLATE_CONTENT`. The business scope must stand on its own. Defer actual prototype links and anchor mappings until the HTML exists.
-    7. Decide prototype applicability and write `SPEC_FILE` with the business specification and mandatory `## Prototype Contract` section. Keep this heading, field labels and status values in English even with an override. Use exactly one declaration:
-        - `- **Applicability**: REQUIRED` for any new or changed user interface or interaction, including a single control, layout, feedback or state change. A refactor with UI changes still requires a prototype. Mixed features require it for the affected UI.
-        - `- **Applicability**: NOT_APPLICABLE` only when there is no such change (for example, behavior-preserving refactoring or an internal data migration). Include `- **Reason**: <specific justification>` on one line. Omit HTML, prototype links and anchor tables. If an old prototype remains, stop and report the conflict without deleting it. Skip to step 10.
+        - Draft the structured business requirements (`stories`, `requirements`, `success_criteria`, `entities`, `edge_cases`, `assumptions`, `delivery_obligations`, `summary`) using `SPEC_TEMPLATE_CONTENT` (`spec-template.json`). The business scope must stand on its own. Defer actual prototype links and `prototype.anchors` mappings until the HTML exists.
+    7. Decide prototype applicability and write `CONTRACT_FILE` (`contract.json`) with the complete v2.0 schema fields and mandatory `prototype` contract object (`applicability` uses exact English enum values even with an override):
+        - `prototype.applicability: "REQUIRED"` for any new or changed user interface or interaction, including a single control, layout, feedback or state change. A refactor with UI changes still requires a prototype. Mixed features require it for the affected UI.
+        - `prototype.applicability: "NOT_APPLICABLE"` only when there is no such change (for example, behavior-preserving refactoring or an internal data migration). Include a concrete non-empty `prototype.reason`, set `prototype.path: null`, `prototype.design_basis: null`, and `prototype.anchors: []`. If an old `prototype.html` remains, stop and report the conflict without deleting it. Skip to step 10.
         - If the scope is unclear, clarify before proceeding. Missing designs, missing access or time pressure cannot justify an exemption.
     8. **Required before drafting any prototype HTML** (REQUIRED only)
         - Locate the target screen or closest comparable flow. Inspect its components, tokens, typography, spacing, colors, terminology, responsive layout and interaction states. Record repository-relative paths and observations in working context only. If no relevant UI exists after inspection, identify any reusable design system. Classify the target UI independently of repository age. A reusable UI baseline makes it Brownfield, even for a new screen. Without one it is Greenfield, even in an existing backend repository.
@@ -135,7 +136,7 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
           - **Greenfield with a reference**: reproduce the specified aspects of the supplied design and extend its conventions to required uncovered states.
           - **Brownfield without a reference**: preserve the existing product and apply only the specified changes using nearby flows and shared components.
           - **Brownfield with a reference**: apply the supplied design within its intended scope. Preserve the existing UI elsewhere and use local patterns for uncovered details.
-        - In `spec.md`, summarize the design basis, scope, preserved behavior and changes in product terms. Map each change to a requirement. If design exposes a missing business decision, resolve it in the specification first. Repeat this step before revising affected UI.
+        - In `contract.json` (`prototype.design_basis`), summarize the design basis, scope, preserved behavior and changes in product terms, and map each changed UI requirement via `prototype.anchors`. If design exposes a missing business decision, resolve it in the specification first. Repeat this step before revising affected UI.
     9. Generate the executable delivery prototype (REQUIRED only)
         - Run the resolver again, replacing the literal `spec-template` argument in `{SCRIPT}` with `prototype-template`. Parse `TEMPLATE_CONTENT` as `PROTOTYPE_TEMPLATE_CONTENT` and set `PROTOTYPE_FILE` to `SPECIFY_FEATURE_DIRECTORY/prototype.html`. Stop on resolution failure.
         - Follow the design basis above. Use generic presentation guidance only for gaps. Preserve the existing context needed to deliver the specified change.
@@ -161,16 +162,16 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
         - Show privacy and data-use explanations only for the current action and the exact data it handles. Do not combine unrelated future-step data flows or cross-feature permissions into the current screen
         - Make the page credible as production UI: every visible control must represent a real user action with a clear reason to be there
         - Treat the prototype as a construction contract. Do not soften the command with "for reference", "inspiration", or discretionary redesign language
-        - Write raw standalone HTML to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT`. Remove placeholders, sample guidance and template comments. Never substitute a code fence or external link. Backfill the link and exact requirement-to-anchor mappings in `SPEC_FILE`.
+        - Write raw standalone HTML to `PROTOTYPE_FILE` using `PROTOTYPE_TEMPLATE_CONTENT`. Remove placeholders, sample guidance and template comments. Never substitute a code fence or external link. Backfill `prototype.path` (`prototype.html`), `prototype.anchors`, and the SHA-256 of `prototype.html` in `contract.json.content_digests`.
     10. Generate the UAT baseline last
-        - Derive observable acceptance from `spec.md` and, for changed UI, `prototype.html`. Never infer expectations from an existing implementation in `CREATE`/`REVISE` mode; in `BASELINE` mode record observed behavior as unapproved draft expectations for explicit human decision. Include preserved behavior for refactors.
+        - Derive observable acceptance from `contract.json` and, for changed UI, `prototype.html`. Never infer expectations from an existing implementation in `CREATE`/`REVISE` mode; in `BASELINE` mode record observed behavior as unapproved draft expectations for explicit human decision. Include preserved behavior for refactors.
         - Assign unique, stable `UAT-###` identifiers without recycling any retired ID.
-        - For every UAT, record the user/role, preconditions, ordered actions, observable expected result, pass criteria, requirement references, and optional `Subjective Judgments` cues reserved for human review. Use exact `data-spec-ref` values for scenarios exercising the UI contract. Use `N/A` for scenarios outside it, even in a mixed feature.
-        - Keep `uat.md` strictly expectation-only: record no execution status (`PENDING`, `PASS`, `FAIL`, `BLOCKED`), actual result, evidence, deviation, or human signoff fields inside `uat.md` (those belong exclusively in separate version-bound `EVD-###` and `DEC-###` records).
-        - Ensure every user story with user-visible behavior has at least one UAT
-        - Write the expectation-only baseline to `UAT_FILE` using `UAT_TEMPLATE_CONTENT`. Replace placeholders and the sample UAT. Omit the prototype link for NOT_APPLICABLE.
+        - For every UAT scenario in `uat.json.scenarios[]`, record `uat_id`, `title`, `journey`, `role`, `preconditions`, `actions`, `expected_results`, `pass_criteria`, `requirement_refs`, `prototype_refs`, and optional `subjective_judgments` reserved for human review. Use exact `data-spec-ref` values in `prototype_refs` for scenarios exercising the UI contract, and `[]` for scenarios outside it (even in a mixed feature).
+        - Keep `uat.json` strictly expectation-only: record no execution status (`PENDING`, `PASS`, `FAIL`, `BLOCKED`), actual result, evidence, deviation, or human signoff fields inside `uat.json` (those belong exclusively in separate version-bound `EVD-###` and `DEC-###` records).
+        - Ensure every user story with user-visible behavior has at least one UAT.
+        - Write the schema-valid expectation-only baseline to `UAT_FILE` (`uat.json`) via `sdd core update` / `contract_check.py update-artifact` using `UAT_TEMPLATE_CONTENT`, replacing all placeholders and sample entries, then backfill `uat.path` (`uat.json`) and the SHA-256 of `uat.json` in `contract.json.content_digests` (never include `contract.json` itself in `content_digests`).
 
-6. Before reporting success, check that all applicable artifacts are complete and internally consistent. Preserve required headings and remove all template placeholders.
+6. Before reporting success, validate `contract.json`, `uat.json`, and applicable `prototype.html` via `contract_check.py validate-contract --contract <CONTRACT_FILE> --json`. Confirm schema validity, external digest integrity, and zero template placeholders.
 
 7. **Specification Quality Validation**: Validate the written artifacts together. For NOT_APPLICABLE omit prototype-only and UI-only checklist items. Keep the business and acceptance checks.
 
@@ -181,22 +182,22 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
 
       **Purpose**: Validate specification completeness and quality before contract review
       **Created**: [DATE]
-      **Feature**: [Link to spec.md]
+      **Feature**: [Link to contract.json]
 
       ## Content Quality
 
-      - [ ] No production implementation details in spec.md (languages, frameworks, APIs); prototype HTML/CSS/JS is limited to expressing the UX contract
+      - [ ] No production implementation details in contract.json (languages, frameworks, APIs); prototype HTML/CSS/JS is limited to expressing the UX contract
       - [ ] Focused on user value and business needs
       - [ ] Written for non-technical stakeholders
-      - [ ] All mandatory sections completed
-      - [ ] prototype.html is linked from spec.md and opens as standalone HTML
+      - [ ] All mandatory contract.json v2.0 sections completed and schema-valid
+      - [ ] prototype.html is linked from contract.json and opens as standalone HTML
       - [ ] Visible prototype content contains only product UI and copy; requirement, anchor, UAT, checklist, and generation metadata remain nonvisual
       - [ ] The prototype presents one coherent current-task screen with clear context, content or input, a primary action, contextual secondary actions, and feedback
       - [ ] Advanced options and supporting explanations use progressive disclosure instead of crowding the primary flow
       - [ ] The prototype contains no workflow map, progress navigator, header, sidebar, or multi-step shell unless the specification explicitly requires it
       - [ ] No prototype-only demo control, sample-data shortcut, debug panel, state switcher, or provider implementation setting appears as production UI
       - [ ] Privacy and data-use copy is scoped to the current action and exact data handled on this screen
-      - [ ] uat.md is linked from spec.md and contains the expectation-only UAT baseline
+      - [ ] uat.json is linked from contract.json (with external content digest) and contains the expectation-only UAT baseline
 
       ## Requirement Completeness
 
@@ -223,18 +224,18 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
       - [ ] prototype.html is self-contained and has no external runtime dependencies
       - [ ] UAT identifiers are stable and unique
       - [ ] Pass criteria and expected results are observable and expectation-only
-      - [ ] Zero execution status, actual result, evidence, deviation, or signoff fields appear in uat.md
+      - [ ] Zero execution status, actual result, evidence, deviation, or signoff fields appear in uat.json
 
       ## Notes
 
       - Items marked incomplete require contract updates before `__SPECKIT_COMMAND_CLARIFY__` or human contract approval
       ```
 
-   b. **Run Validation Check**: Review `spec.md`, `uat.md` and, when required, `prototype.html` together against every checklist item:
+   b. **Run Validation Check**: Review `contract.json`, `uat.json` and, when required, `prototype.html` together against every checklist item and `contract_check.py validate-contract`:
     - For each item, determine if it passes or fails
-    - Document specific issues found (quote the relevant artifact section or `data-spec-ref`)
-    - For UI scenarios, confirm every prototype reference used in `uat.md` exists exactly once in `prototype.html`
-    - Confirm every `UAT-###` appears once in the acceptance baseline and traceability summary
+    - Document specific issues found (quote the relevant JSON field/ID or `data-spec-ref`)
+    - For UI scenarios, confirm every prototype reference used in `uat.json` exists exactly once in `prototype.html`
+    - Confirm every `UAT-###` appears once in `uat.json` and traces to valid requirements in `contract.json`
 
    c. **Handle Validation Results**:
 
@@ -287,9 +288,9 @@ The text supplied in `$ARGUMENTS` for `__SPECKIT_COMMAND_SPECIFY__` **is** the u
 
 Report completion to the user with:
 - `SPECIFY_FEATURE_DIRECTORY` — the feature directory path
-- `SPEC_FILE` — the spec file path and authoring revision (`v1`, `v(N+1)`) / mode (`CREATE`, `REVISE`, `BASELINE`)
+- `CONTRACT_FILE` (`SPEC_FILE`) — the `contract.json` path and authoring revision (`v1`, `v(N+1)`) / mode (`CREATE`, `REVISE`, `BASELINE`)
 - `PROTOTYPE_FILE` — the binding prototype path when REQUIRED. Otherwise report NOT_APPLICABLE and its reason
-- `UAT_FILE` — the expectation-only UAT baseline path
+- `UAT_FILE` — the expectation-only `uat.json` baseline path
 - Contract review readiness (or remaining `[NEEDS CLARIFICATION]` questions before human review approval); human approval freezes the contract **without** creating tasks or starting implementation (development requires separate human `DELIVERY_AUTHORIZATION`)
 - Upstream-to-Tasks input summary when planning is requested later: stable contract/revision refs, declared delivery obligation types (`FEATURE`, plus any explicit `DEMO` or `RESEARCH` preconditions when applicable — never task IDs or dependency edges), objective and scope boundaries, baseline version, verifiable conditions, verification obligations, reusable evidence, and open items
 
@@ -297,15 +298,15 @@ Keep the completion message concise and user-facing. Report validation failures 
 
 ## Quick Guidelines
 
-- Focus on **WHAT** users need and **WHY** in `spec.md`.
-- Avoid HOW to implement in `spec.md` (no production tech stack, APIs, or code structure).
+- Focus on **WHAT** users need and **WHY** in `contract.json`.
+- Avoid HOW to implement in `contract.json` (no production tech stack, APIs, or code structure).
 - For REQUIRED, use `prototype.html` to define visible UX and interaction behavior exactly enough to implement, but do not turn it into production application code.
 - Keep `prototype.html` visually indistinguishable from a product preview: traceability belongs in nonvisual attributes and the other contract artifacts, not in explanatory UI.
 - Do not convert specification journeys, user stories, UAT action order, or downstream workflow stages into visible app navigation.
 - Treat every visible element as production UI. Remove demo/sample affordances, technical service controls, and unrelated data-flow explanations unless the user-facing requirements explicitly make them part of the product.
 - Design the primary task screen first: give it clear context, the current content or input, one obvious primary action, quiet contextual secondary actions, and immediate feedback.
 - Use concise, realistic end-user copy and progressive disclosure. Do not write a feature tour into the screen.
-- Use `uat.md` to freeze observable acceptance expectations before implementation; this command does not execute UAT.
+- Use `uat.json` to freeze observable acceptance expectations before implementation; this command does not execute UAT.
 - Written for business stakeholders, not developers.
 - Keep the built-in quality checklist separate from the spec. Custom reviews belong to `__SPECKIT_COMMAND_CHECKLIST__`.
 
@@ -333,7 +334,7 @@ Keep the completion message concise and user-facing. Report validation failures 
 - Each UAT describes a user-observable journey, not an implementation or unit test
 - Include requirement IDs for every scenario. Prototype refs must be exact anchors for UI contract scenarios and `N/A` otherwise
 - Record only expected results, pass criteria, and optional subjective cues reserved for human judgment
-- Never write execution status, actual results, evidence, deviations, or human signoffs into `uat.md`
+- Never write execution status, actual results, evidence, deviations, or human signoffs into `uat.json`
 
 ### For AI Generation
 
@@ -387,7 +388,7 @@ Success criteria must be:
 
 Produce identical domain results for identical inputs and repository artifacts
 regardless of caller; never invoke another Role/Command, start or advance a workflow
-run, write `tasks.md` or product code, or emit routing fields (`next_skill`,
+run, write `tasks.json` or product code, or emit routing fields (`next_skill`,
 `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`):
 
 - **Domain corpus boundary**: `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
@@ -402,8 +403,8 @@ run, write `tasks.md` or product code, or emit routing fields (`next_skill`,
     `requires_architect_proposal`, `requires_constitution_amendment`,
     `prototype_applicability` (when determinable), and `summary`.
 - **`AUTHOR` mode**:
-  - `DRAFT_READY`: draft `spec.md`, applicable `prototype.html` (or justified
-    `NOT_APPLICABLE` with `prototype_reason`), expectation-only `uat.md` (or
+  - `DRAFT_READY`: draft `contract.json` (v2.0), applicable `prototype.html` (or justified
+    `NOT_APPLICABLE` with `prototype_reason`), expectation-only `uat.json` (or
     justified `NOT_APPLICABLE` for non-feature work), and author self-check are
     internally consistent with the confirmed requirements and ready for
     independent QA review (`confirmed_gate_id`, `confirmed_prompt_digest`,

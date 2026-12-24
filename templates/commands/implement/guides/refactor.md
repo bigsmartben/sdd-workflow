@@ -67,7 +67,7 @@ This guide never expands permissions beyond the human `REFACTOR_AUTHORIZATION`,
 
 ## 4. Check-Off Conditions & Failure Handling
 
-- Mark `[X]` in `tasks.md` **only** when both `BEHAVIOR_BASELINE` and
+- Mark `status: "COMPLETED"` and append `verified_evidence_refs` in `tasks.json` **only** when both `BEHAVIOR_BASELINE` and
   `REFACTOR_TARGET_CHECK` pass on the target build, `migration-writes.json`
   matches live digests, and no unauthorized residue or drift remains.
 - Report `PHASE_COMPLETED` for a verified intermediate stage with later

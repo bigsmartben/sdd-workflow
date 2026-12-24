@@ -59,13 +59,13 @@ class FakeHarness:
             "converge": "converge",
             "handoff-acceptance": "handoff",
         }
-        tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
+        tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
         static_outcomes = {
             "classify-goal": {"outcome": "DELIVER", "context_kind": "feature", "work_kind": "DELIVER"},
             "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
             "qa-task-review": {"outcome": "PASS"},
         }
-        evidence = f"specs/{safe_id}.md"
+        evidence = f"specs/{safe_id}.txt"
         ev_path = self.project_dir / evidence
         ev_path.parent.mkdir(parents=True, exist_ok=True)
         ev_path.write_text(f"evidence for {safe_id}", encoding="utf-8")
@@ -93,16 +93,32 @@ class FakeHarness:
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
             elif step_base == "tasks":
+                from tests.workflows._exit_fixtures import make_tasks_json
+
                 self._deliver_exit_fx()
                 tpath = self.project_dir / tasks_rel
                 tpath.parent.mkdir(parents=True, exist_ok=True)
-                tpath.write_text("# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                tpath.write_text(
+                    json.dumps(
+                        make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]),
+                        indent=2,
+                    ) + "\n",
+                    encoding="utf-8",
+                )
                 result_args = ["--result", json.dumps({
                     "outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER",
                 })]
             elif step_base == "implement":
+                from tests.workflows._exit_fixtures import make_tasks_json
+
                 tpath = self.project_dir / tasks_rel
-                tpath.write_text("# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n", encoding="utf-8")
+                tpath.write_text(
+                    json.dumps(
+                        make_tasks_json([{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"}]),
+                        indent=2,
+                    ) + "\n",
+                    encoding="utf-8",
+                )
                 evd_rel = "specs/001-wrong-char-retry/v1/EVD-801.json"
                 (self.project_dir / evd_rel).write_text(json.dumps({
                     "schema_version": "1.0", "evidence_id": "EVD-801", "evidence_kind": "REGRESSION_CHECK",

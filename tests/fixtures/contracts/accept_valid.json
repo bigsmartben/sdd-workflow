@@ -20,12 +20,20 @@
       "object_id": "accept-batch-001",
       "version": "1.0.0",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4"
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6"
       }
     },
     "scope": {
-      "included": ["F-001", "F-002"],
-      "excluded": ["F-003", "F-004", "F-005", "F-006"]
+      "included": [
+        "F-001",
+        "F-002"
+      ],
+      "excluded": [
+        "F-003",
+        "F-004",
+        "F-005",
+        "F-006"
+      ]
     },
     "decided_at": "2026-12-17T09:00:00Z",
     "rationale": "Approve fixing F-001 and F-002 only; defer F-003 and keep non-fix dispositions out of code changes."
@@ -52,14 +60,18 @@
       "contract_revision": "v1",
       "version": "1.0.1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7",
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2",
         "src/hanzi_practice/retry.py": "sha256:e392c5d03bf377dd4217e88a627ae5dc1227a6bae58f762d3cf7af631adddd4f"
       }
     },
     "scope": {
-      "included": ["UAT-001"],
-      "excluded": ["UAT-002"],
+      "included": [
+        "UAT-001"
+      ],
+      "excluded": [
+        "UAT-002"
+      ],
       "signoff_granularity": "ITEM"
     },
     "decided_at": "2026-12-17T10:30:00Z",
@@ -87,12 +99,15 @@
       "contract_revision": "v1",
       "version": "1.0.1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
       }
     },
     "scope": {
-      "included": ["UAT-001", "UAT-002"],
+      "included": [
+        "UAT-001",
+        "UAT-002"
+      ],
       "excluded": [],
       "signoff_granularity": "BATCH"
     },
@@ -121,12 +136,19 @@
       "contract_revision": "v1",
       "version": "1.0.1",
       "content_digests": {
-        "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
-        "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+        "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
+        "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
       }
     },
     "scope": {
-      "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+      "included": [
+        "US1",
+        "FR-001",
+        "FR-002",
+        "SC-001",
+        "UAT-001",
+        "UAT-002"
+      ],
       "excluded": [],
       "signoff_granularity": "RELEASE"
     },
@@ -140,16 +162,22 @@
     "subject": {
       "object_kind": "finding",
       "object_id": "F-001",
-      "target_refs": ["F-001", "UAT-001", "FR-002"]
+      "target_refs": [
+        "F-001",
+        "UAT-001",
+        "FR-002"
+      ]
     },
     "version_binding": {
-      "product_version": {"version_id": "1.0.1"},
+      "product_version": {
+        "version_id": "1.0.1"
+      },
       "contract_ref": {
         "contract_id": "wrong-char-retry",
         "revision": "v1",
         "content_digests": {
-          "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
-          "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+          "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
+          "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
         }
       },
       "source_digests": {
@@ -178,7 +206,9 @@
     "actual_result": {
       "summary": "Original reproduction failed on 1.0.0 and passes on 1.0.1 under identical conditions.",
       "metrics": {},
-      "artifacts": ["tests/test_f001_regression.py"],
+      "artifacts": [
+        "tests/test_f001_regression.py"
+      ],
       "before_after": {
         "before_status": "FAILED",
         "after_status": "PASSED",
@@ -200,18 +230,32 @@
       "scope": {
         "object_id": "wrong-char-retry",
         "contract_revision": "v1",
-        "included": ["F-001"],
-        "excluded": ["F-002", "F-003", "F-004", "F-005", "F-006"]
+        "included": [
+          "F-001"
+        ],
+        "excluded": [
+          "F-002",
+          "F-003",
+          "F-004",
+          "F-005",
+          "F-006"
+        ]
       },
       "required_verifications": [
         {
           "condition_ref": "F-001",
           "layer": "UNIT",
-          "finding_refs": ["F-001"],
-          "evidence_refs": ["EVD-020"]
+          "finding_refs": [
+            "F-001"
+          ],
+          "evidence_refs": [
+            "EVD-020"
+          ]
         }
       ],
-      "evidence_refs": ["EVD-020"],
+      "evidence_refs": [
+        "EVD-020"
+      ],
       "human_decision_state": "PENDING"
     },
     "human_decision_state": "PENDING",
@@ -224,16 +268,21 @@
         "subject": {
           "object_kind": "finding",
           "object_id": "F-001",
-          "target_refs": ["F-001", "UAT-001"]
+          "target_refs": [
+            "F-001",
+            "UAT-001"
+          ]
         },
         "version_binding": {
-          "product_version": {"version_id": "1.0.1"},
+          "product_version": {
+            "version_id": "1.0.1"
+          },
           "contract_ref": {
             "contract_id": "wrong-char-retry",
             "revision": "v1",
             "content_digests": {
-              "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
-              "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+              "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
+              "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
             }
           },
           "source_digests": {
@@ -247,8 +296,16 @@
           "data_profile": "sample-10-chars-3-wrong",
           "contains_sensitive_data": false
         },
-        "input": {"summary": "Regression input", "sample_refs": [], "parameters": {}},
-        "method": {"kind": "automated_test", "command_or_steps": "pytest", "reproducible": true},
+        "input": {
+          "summary": "Regression input",
+          "sample_refs": [],
+          "parameters": {}
+        },
+        "method": {
+          "kind": "automated_test",
+          "command_or_steps": "pytest",
+          "reproducible": true
+        },
         "recorded_at": "2026-12-17T09:45:00Z",
         "execution_status": "PASSED",
         "actual_result": {
@@ -263,7 +320,10 @@
             "comparable_conditions": true
           }
         },
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"}
+        "producer": {
+          "producer_kind": "vertical_skill",
+          "producer_id": "sdd-implement"
+        }
       }
     ],
     "findings": [

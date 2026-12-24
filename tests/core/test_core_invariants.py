@@ -67,9 +67,9 @@ ARTIFACT_TEMPLATES = (
     "research-subsystem-template.md",
     "research-system-template.md",
     "research-tech-template.md",
-    "spec-template.md",
-    "tasks-template.md",
-    "uat-template.md",
+    "spec-template.json",
+    "tasks-template.json",
+    "uat-template.json",
 )
 
 _VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -328,6 +328,6 @@ def test_core_script_sources_only_ship_python() -> None:
     assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
         f"python/{name}.py" for name in (
             "common", "check_prerequisites", "cleanup_check", "contract_check", "create_new_feature",
-            "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
         )
     }

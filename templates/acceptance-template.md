@@ -6,7 +6,7 @@
   or re-acceptance round for each run and keep every earlier version and round.
   Never rewrite earlier sessions, recycle F-### IDs, or copy a signoff from an
   older product version to a newer one.
-  This record NEVER modifies spec.md, prototype.html, or uat.md expectations.
+  This record NEVER modifies contract.json, prototype.html, or uat.json expectations.
   The workflow run cursor lives in `.sdd/workflows/runs/`, never in this file.
 -->
 
@@ -29,7 +29,7 @@
 ### UAT Scenario Progress
 
 <!--
-  Append rows per round; never edit earlier rows. `UAT-###` comes from the read-only uat.md.
+  Append rows per round; never edit earlier rows. `UAT-###` comes from the read-only uat.json.
   Status: PENDING | FEEDBACK_PASSED | DEVIATION | DEFERRED | BLOCKED | PENDING_REACCEPTANCE | ACCEPTED
   A scenario that passed gets no F-###, fix authorization or regression record.
   Only a deviation is allocated an F-### linked to its UAT-###.

@@ -77,6 +77,7 @@ def test_wheel_contains_only_core(wheel):
         "contracts/scenario-state.schema.json",
         "contracts/step-outcome.schema.json",
         "contracts/step-request.schema.json",
+        "contracts/tasks.schema.json",
         "contracts/uat-expectation.schema.json",
     }
     assert {p for p in assets if p.startswith("workflows/")} == {
@@ -85,7 +86,7 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature",
-            "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
@@ -103,7 +104,12 @@ def test_wheel_contains_only_core(wheel):
     assert "templates/agents-template.md" in assets
     assert "templates/acceptance-template.md" in assets
     assert "templates/refactor-template.md" in assets
-    assert "templates/uat-template.md" in assets
+    assert "templates/spec-template.json" in assets
+    assert "templates/tasks-template.json" in assets
+    assert "templates/uat-template.json" in assets
+    assert "templates/spec-template.md" not in assets
+    assert "templates/tasks-template.md" not in assets
+    assert "templates/uat-template.md" not in assets
     assert "templates/quickstart-template.md" not in assets
     for research_template in (
         "templates/research-system-template.md",
@@ -258,15 +264,29 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["request_id"] != task_request["request_id"]
     assert resumed["attempt"] == task_request["attempt"] + 1
 
+    from tests.workflows._exit_fixtures import make_tasks_json
+
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
-    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.md"
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_file.write_text(
-        "# Tasks\n\n## Tasks\n\n- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
-        encoding="utf-8",
+    tasks_doc = make_tasks_json(
+        [{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]
     )
+    tasks_file.write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
+    # Exercise by-ID read via built-wheel `sdd core read` and standalone `uv run --no-project contract_check.py read-artifact`
+    core_read = engine("core", "read", "--kind", "tasks", "--path", tasks_rel, "--id", "T001")
+    assert core_read["valid"] is True and [t["task_id"] for t in core_read["tasks"]] == ["T001"]
+    standalone_read = json.loads(
+        run(
+            "uv", "run", "--no-project", "--python", ">=3.11", "python", "-X", "utf8",
+            ".sdd/scripts/python/contract_check.py", "read-artifact",
+            "--kind", "tasks", "--path", tasks_rel, "--id", "T001", "--json",
+            cwd=project, env=env,
+        )
+    )
+    assert standalone_read["valid"] is True and [t["task_id"] for t in standalone_read["tasks"]] == ["T001"]
     complete_req(
         "tasks", "--output-file", str(evidence), "--evidence", evidence.name,
         "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}),
@@ -283,10 +303,27 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         cwd=project, env=env, expected=1)
     assert state.read_bytes() == checkpoint
 
-    tasks_file.write_text(
-        "# Tasks\n\n## Tasks\n\n- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
+    # Exercise controlled field-level update via built-wheel `sdd core update` with active run/request binding!
+    patch_file = project / "impl-patch.json"
+    patch_file.write_text(
+        json.dumps({"mark_task_status": [{"task_id": "T001", "status": "COMPLETED", "append_evidence_refs": ["EVD-999"]}]}),
         encoding="utf-8",
     )
+    upd = engine(
+        "core", "update",
+        "--kind", "tasks",
+        "--path", tasks_rel,
+        "--actor", "speckit.implement",
+        "--role", "sdd-implement",
+        "--mode", "EXECUTE",
+        "--expected-revision", str(core_read["revision"]),
+        "--assigned-task", "T001",
+        "--run-id", run_id,
+        "--request-id", initial_implement["request_id"],
+        "--patch-file", "impl-patch.json",
+    )
+    assert upd["valid"] is True and upd["revision"] == 2
+    patch_file.unlink()
     evd_json_rel = "specs/001-wrong-char-retry/v1/EVD-999.json"
     (project / evd_json_rel).write_text(json.dumps({
         "schema_version": "1.0",

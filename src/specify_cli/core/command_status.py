@@ -32,10 +32,12 @@ def status(
                 "source": result.source,
                 "version": result.version,
                 "script": result.script_type,
+                "data_contract_version": result.data_contract_version,
                 "tracked": result.tracked,
                 "modified": result.modified,
                 "missing": result.missing,
                 "legacy_runs": result.legacy_runs,
+                "compatibility_issues": result.compatibility_issues,
             }
         )
     elif not result.installed:
@@ -56,6 +58,13 @@ def status(
             for run in result.legacy_runs:
                 console.print(
                     f"  {run['run_id']} ({run['workflow_id']}, {run['status']}): {run['reason']}",
+                    markup=False,
+                )
+        if result.compatibility_issues:
+            console.print("[yellow]Data protocol compatibility issues:[/yellow]")
+            for issue in result.compatibility_issues:
+                console.print(
+                    f"  [{issue['code']}] {issue['path']}: {issue['message']}",
                     markup=False,
                 )
     if not result.installed:

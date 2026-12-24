@@ -1,0 +1,80 @@
+{
+  "schema_version": "2.0",
+  "artifact": "requirement-contract",
+  "contract_id": "api-health",
+  "revision": "v1",
+  "title": "Non-UI CLI Status Endpoint",
+  "lifecycle_state": "DRAFT",
+  "mode": "CREATE",
+  "requirement_types": [
+    "FEATURE"
+  ],
+  "summary": {
+    "background": "Operators need machine-readable CLI health status.",
+    "goal": "Provide a JSON CLI health status command.",
+    "current_problem": "Health output is unstructured text.",
+    "scope_included": [
+      "JSON health CLI output"
+    ],
+    "scope_excluded": [
+      "Visual dashboard"
+    ],
+    "constraints": [
+      "Exit code 0 on healthy status"
+    ],
+    "expected_outcome": "Operators parse JSON health status reliably.",
+    "open_items": []
+  },
+  "delivery_obligations": [
+    {
+      "obligation_id": "OBL-001",
+      "kind": "FEATURE",
+      "summary": "Deliver JSON CLI status endpoint.",
+      "preconditions": [],
+      "acceptance_criteria": [
+        "Output validates against health payload schema with exit code 0."
+      ],
+      "verification_layers": [
+        "UNIT"
+      ],
+      "target_refs": [
+        "FR-001",
+        "SC-001",
+        "UAT-001"
+      ],
+      "status": "UNCONDITIONAL"
+    }
+  ],
+  "prototype": {
+    "applicability": "NOT_APPLICABLE",
+    "reason": "Pure JSON CLI diagnostic command with no visual UI or interactive screen changes."
+  },
+  "uat": {
+    "applicability": "REQUIRED",
+    "path": "specs/001-api-health/v1/uat.json"
+  },
+  "stories": [],
+  "requirements": [
+    {
+      "req_id": "FR-001",
+      "statement": "Command MUST emit JSON health payload with exit code 0."
+    }
+  ],
+  "success_criteria": [
+    {
+      "sc_id": "SC-001",
+      "statement": "Output validates against health payload schema.",
+      "requirement_refs": [
+        "FR-001"
+      ]
+    }
+  ],
+  "entities": [],
+  "edge_cases": [],
+  "assumptions": [],
+  "clarifications": [],
+  "retired_ids": [],
+  "content_digests": {
+    "specs/001-api-health/v1/uat.json": "sha256:c48092bd29d116c8fde9e8df77a08f27474cfc7071d0c33c23da56a97d8dda57"
+  }
+}

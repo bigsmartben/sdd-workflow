@@ -10,7 +10,7 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
   boundaries**, safe sample data, and known limitations declared by the
   specification.
 - **For exploratory Demos** (`--explore-dir tests/explore/<EXP-###>-<slug>` or
-  `tasks.md` under `tests/explore/`):
+  `tasks.json` under `tests/explore/`):
   - Write code, launch scripts, sample data, walkthrough docs, and evidence
     **strictly inside `tests/explore/<EXP-###>-<slug>/`**.
   - Use safe, desensitized samples (`environment.contains_sensitive_data: false`).
@@ -18,8 +18,8 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
   - **NEVER** modify product source code, production config, routine CI suites,
     `.sdd/feature.json`, or formal requirement contracts.
 - **For contract-backed product Demos**: respect the authorized scope and
-  read-only contract boundaries; never alter `spec.md`, `prototype.html`, or
-  `uat.md`.
+  read-only contract boundaries; never alter `contract.json`, `prototype.html`, or
+  `uat.json`.
 
 ## 2. Execution Workflow
 
@@ -61,7 +61,7 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
 
 ## 4. Check-Off Conditions & Failure Handling
 
-- Mark `[X]` in `tasks.md` **only** when the Demo genuinely starts, the core
+- Mark `status: "COMPLETED"` and append `verified_evidence_refs` in `tasks.json` **only** when the Demo genuinely starts, the core
   experience path was executed and verified, mock boundaries and known
   limitations are documented, and valid `demo_runnable: true` evidence with
   verified artifacts exists.

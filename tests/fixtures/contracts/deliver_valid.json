@@ -5,7 +5,7 @@
       "actor": "speckit.tasks",
       "role": "sdd-planner",
       "mode": "PLAN",
-      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "path": "specs/001-wrong-char-retry/v1/tasks.json",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",
@@ -15,11 +15,11 @@
       "actor": "speckit.implement",
       "role": "sdd-implement",
       "mode": "EXECUTE",
-      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "path": "specs/001-wrong-char-retry/v1/tasks.json",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",
-      "field": "checkboxes",
+      "field": "status",
       "has_assignment": true
     },
     {
@@ -53,27 +53,38 @@
         {
           "condition_ref": "FR-001",
           "layer": "UNIT",
-          "tests": ["tests.unit.test_retry::test_retry_presents_only_wrong_items", "tests.unit.test_retry::test_original_score_unchanged"]
+          "tests": [
+            "tests.unit.test_retry::test_retry_presents_only_wrong_items",
+            "tests.unit.test_retry::test_original_score_unchanged"
+          ]
         },
         {
           "condition_ref": "FR-001",
           "layer": "INTEGRATION",
-          "tests": ["tests.integration.test_retry_flow::test_retry_flow_end_to_end"]
+          "tests": [
+            "tests.integration.test_retry_flow::test_retry_flow_end_to_end"
+          ]
         },
         {
           "condition_ref": "FR-002",
           "layer": "UNIT",
-          "tests": ["tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"]
+          "tests": [
+            "tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"
+          ]
         },
         {
           "condition_ref": "SC-001",
           "layer": "INTEGRATION",
-          "tests": ["tests.integration.test_retry_flow::test_retry_resubmit_after_lost_response_is_idempotent"]
+          "tests": [
+            "tests.integration.test_retry_flow::test_retry_resubmit_after_lost_response_is_idempotent"
+          ]
         },
         {
           "condition_ref": "UAT-001/PC1",
           "layer": "INTEGRATION",
-          "tests": ["tests.integration.test_retry_flow::test_retry_flow_end_to_end"]
+          "tests": [
+            "tests.integration.test_retry_flow::test_retry_flow_end_to_end"
+          ]
         },
         {
           "condition_ref": "UAT-001/SJ1",
@@ -82,25 +93,40 @@
         {
           "condition_ref": "UAT-001",
           "layer": "DELIVERABLE",
-          "evidence_refs": ["EVD-010"]
+          "evidence_refs": [
+            "EVD-010"
+          ]
         },
         {
           "condition_ref": "UAT-002/PC1",
           "layer": "UNIT",
-          "tests": ["tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"]
+          "tests": [
+            "tests.unit.test_retry::test_retry_entry_hidden_when_all_correct"
+          ]
         }
       ],
       "scope": {
         "object_id": "wrong-char-retry",
         "contract_revision": "v1",
-        "included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"],
+        "included": [
+          "US1",
+          "FR-001",
+          "FR-002",
+          "SC-001",
+          "UAT-001",
+          "UAT-002"
+        ],
         "excluded": []
       },
-      "evidence_refs": ["EVD-010"],
+      "evidence_refs": [
+        "EVD-010"
+      ],
       "remaining_items": [],
       "recovery_refs": {
         "contract_ref": "wrong-char-retry@v1",
-        "checkpoint_artifacts": ["specs/001-wrong-char-retry/v1/tasks.md"],
+        "checkpoint_artifacts": [
+          "specs/001-wrong-char-retry/v1/tasks.json"
+        ],
         "idempotency_key": "deliver-wrong-char-retry-v1-final"
       },
       "progress": {
@@ -108,8 +134,12 @@
         "completed_count": 2,
         "remaining_count": 0,
         "gap_count": 0,
-        "new_evidence_ids": ["EVD-010"],
-        "decision_ids": ["DEC-002"]
+        "new_evidence_ids": [
+          "EVD-010"
+        ],
+        "decision_ids": [
+          "DEC-002"
+        ]
       },
       "budget": {
         "used_attempts": 1,
@@ -135,17 +165,25 @@
         "subject": {
           "object_kind": "uat_scenario",
           "object_id": "UAT-001",
-          "target_refs": ["UAT-001", "UAT-002", "FR-001", "FR-002", "SC-001"]
+          "target_refs": [
+            "UAT-001",
+            "UAT-002",
+            "FR-001",
+            "FR-002",
+            "SC-001"
+          ]
         },
         "version_binding": {
-          "product_version": {"version_id": "1.0.0"},
+          "product_version": {
+            "version_id": "1.0.0"
+          },
           "contract_ref": {
             "contract_id": "wrong-char-retry",
             "revision": "v1",
             "content_digests": {
-              "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
+              "specs/001-wrong-char-retry/v1/contract.json": "sha256:293ec9b8dc523ef77b19e2c4811d288b5527c0b4694a0be24e1760563b3a3de6",
               "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-              "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+              "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
             }
           },
           "source_digests": {
@@ -162,7 +200,14 @@
         "input": {
           "summary": "10 characters with mistakes at indices 3, 5, 8",
           "sample_refs": [],
-          "parameters": {"total": 10, "wrong_indices": [3, 5, 8]}
+          "parameters": {
+            "total": 10,
+            "wrong_indices": [
+              3,
+              5,
+              8
+            ]
+          }
         },
         "method": {
           "kind": "live_product_run",
@@ -173,8 +218,13 @@
         "execution_status": "PASSED",
         "actual_result": {
           "summary": "UAT-001 and UAT-002 passed on build 1.0.0; discoverability left for human acceptance.",
-          "metrics": {"retried_items": 3, "original_score": "7/10"},
-          "artifacts": ["src/hanzi_practice/retry.py"]
+          "metrics": {
+            "retried_items": 3,
+            "original_score": "7/10"
+          },
+          "artifacts": [
+            "src/hanzi_practice/retry.py"
+          ]
         },
         "producer": {
           "producer_kind": "vertical_skill",

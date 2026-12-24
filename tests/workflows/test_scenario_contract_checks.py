@@ -81,8 +81,8 @@ def test_specify_revise_baseline_and_contract_check_tamper_invalidation(tmp_path
     )
     assert auth.returncode == 0, auth.stdout + auth.stderr
 
-    # 1-byte tamper in v1/uat.md invalidates REVIEW_APPROVAL immediately
-    uat_file = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
+    # 1-byte tamper in v1/uat.json invalidates REVIEW_APPROVAL immediately
+    uat_file = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
     before_bytes = uat_file.read_bytes()
     uat_file.write_bytes(before_bytes + b"\n")
     tampered = subprocess.run(
@@ -106,7 +106,7 @@ def test_deliver_contract_check_enforces_uat_readonly_and_evidence_freshness(tmp
     core_install(proj, source="example-pin")
     validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
 
-    uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
+    uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
     uat_before = uat_path.read_bytes()
 
     deliver_valid = json.loads((fixtures_dir / "deliver_valid.json").read_text(encoding="utf-8"))
@@ -360,14 +360,15 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     stale_planning = run(setup_cmd, project, env)
     assert stale_planning.returncode == 1 and not stale_planning.stdout
     assert "STALE_EVIDENCE" in stale_planning.stderr and "app.py" in stale_planning.stderr
-    assert not (ref_dir / "tasks.md").exists()
+    assert not (ref_dir / "tasks.json").exists()
     baseline_source.write_bytes(baseline_bytes)
     setup = run(setup_cmd, project, env)
     assert setup.returncode == 0, setup.stderr
-    tasks = ref_dir / "tasks.md"
+    tasks = ref_dir / "tasks.json"
     assert Path(json_stdout(setup)["TASKS"]) == tasks
     assert not tasks.exists()
-    tasks.write_text("# REF-001 migration tasks", encoding="utf-8")
+    tasks.write_text('{"schema_version":"1.0","artifact":"tasks","revision":1,"context":{"kind":"refactor","contract_id":null,"contract_revision":null,"contract_path":null,"uat_path":null,"prototype_path":null},"phases":[],"tasks":[],"verification_coverage":[],"research_evidence":[]}\n', encoding="utf-8")
+    tasks_before = tasks.read_text(encoding="utf-8")
 
     check = py_cmd(project, "check-prerequisites", "--json", "--require-contract",
                    "--require-tasks", "--include-tasks", "--refactor-package", package_ref)
@@ -384,7 +385,7 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
     assert stale_resume.returncode == 1 and not stale_resume.stdout
     assert "STALE_EVIDENCE" in stale_resume.stderr and "app.py" in stale_resume.stderr
     assert baseline_source.read_bytes() == b"score = 2\n"
-    assert tasks.read_text(encoding="utf-8") == "# REF-001 migration tasks"
+    assert tasks.read_text(encoding="utf-8") == tasks_before
     baseline_source.write_bytes(baseline_bytes)
     assert run(check, project, env).returncode == 0
 
@@ -476,9 +477,9 @@ def test_issue87_contract_check_cli_enforces_separate_review_and_delivery_decisi
     fx = stage_deliver_exit(proj)
     validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
     target_files = [
-        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/contract.json",
         "specs/001-wrong-char-retry/v1/prototype.html",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
     ]
 
     # 1. REQUIREMENT_CONFIRMATION with cryptographic provenance passes CLI verification

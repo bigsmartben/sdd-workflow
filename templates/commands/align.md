@@ -57,8 +57,8 @@ with stable typed symbol IDs:
      2. `.sdd/memory/constitution.md` (if present) — authoritative ratified
         `SYS-*`/`SUB-*`/`CMP-*` component boundaries. Surface naming or
         boundary conflicts instead of silently choosing one.
-     3. Adopted repository contracts (`specs/*/spec.md`, `prototype.html`,
-        `uat.md`) and production code or executable configuration —
+     3. Adopted repository contracts (`specs/*/contract.json`, `prototype.html`,
+        `uat.json`) and production code or executable configuration —
         factual baseline for current behavior (`As-Is`) and established product
         names. Read defining passages even if the user did not cite the term.
      4. Non-authoritative references (`tests/research/*`, drafts,

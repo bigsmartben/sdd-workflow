@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "artifact": "tasks",
+  "revision": 1,
+  "context": {
+    "kind": "feature",
+    "contract_id": "example-feature",
+    "contract_revision": "v1",
+    "contract_path": "specs/001-example-feature/contract.json",
+    "uat_path": "specs/001-example-feature/uat.json",
+    "prototype_path": null
+  },
+  "phases": [
+    {
+      "phase_id": "P1",
+      "title": "User Story 1 - Replace with story title",
+      "story_id": "US1",
+      "priority": "P1",
+      "goal": "Observable value delivered by this story",
+      "independent_outcome": "How this increment is verifiable on its own",
+      "checkpoint": "User Story 1 is complete as an independently observable increment"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "T001",
+      "task_type": "FEATURE",
+      "story_id": "US1",
+      "phase_id": "P1",
+      "description": "Replace with requirement-level deliverable outcome without implementation lock-in",
+      "mode": null,
+      "refs": [
+        "US1",
+        "FR-001",
+        "SC-001",
+        "UAT-001"
+      ],
+      "depends": [],
+      "done_when": "Normal, error, boundary, and state-change checks pass from the project's standard test entry without an Agent",
+      "status": "PENDING",
+      "verified_evidence_refs": [],
+      "research_conclusion": null
+    }
+  ],
+  "verification_coverage": [
+    {
+      "condition_id": "FR-001",
+      "source_id": "FR-001",
+      "kind": "OBJECTIVE",
+      "layer": "UNIT",
+      "responsible_task": "T001",
+      "depends": [],
+      "done_when": "Normal, error, boundary, and state-change cases pass from the standard test entry"
+    },
+    {
+      "condition_id": "UAT-001",
+      "source_id": "UAT-001",
+      "kind": "OBJECTIVE",
+      "layer": "DELIVERABLE",
+      "responsible_task": "T001",
+      "depends": [],
+      "done_when": "The actual build starts and reaches the agreed entry in the acceptance environment"
+    }
+  ],
+  "research_evidence": []
+}

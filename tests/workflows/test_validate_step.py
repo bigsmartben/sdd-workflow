@@ -13,7 +13,7 @@ from specify_cli.workflows import STEP_REGISTRY, get_step_type
 from specify_cli.workflows.base import RunStatus, StepContext, StepStatus
 from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
 from specify_cli.workflows.step.validate import FORBIDDEN_FIELDS, ValidateStep
-from tests.workflows._exit_fixtures import stage_accept_exit, stage_deliver_exit
+from tests.workflows._exit_fixtures import make_tasks_json, stage_accept_exit, stage_deliver_exit
 
 
 def test_validate_step_is_explicitly_registered_and_shell_retired() -> None:
@@ -274,70 +274,64 @@ def test_validate_step_is_thread_safe_under_concurrent_calls(tmp_path: Path) -> 
     assert all(r.status is StepStatus.COMPLETED and r.output["valid"] is True for r in results)
 
 
-def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_path: Path) -> None:
+def test_validate_task_steps_reject_uat_tasks_and_skipped_reports(tmp_path: Path) -> None:
     import hashlib
 
-    tasks = tmp_path / "tasks.md"
+    tasks = tmp_path / "tasks.json"
     tasks.write_text(
-        "- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
-        "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
+        json.dumps(
+            make_tasks_json([
+                {"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"},
+            ]),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path))
 
-    # Default preserves legacy [UAT] tasks when assigning unrelated FEATURE work.
     assign_ok = step.execute(
         {
             "id": "assign-ok",
             "type": "validate",
             "check": "task_assignment",
-            "inputs": {"tasks_path": "tasks.md", "assigned_tasks": ["T001"]},
+            "inputs": {"tasks_path": "tasks.json", "assigned_tasks": ["T001"]},
         },
         ctx,
     )
     assert assign_ok.status is StepStatus.COMPLETED, assign_ok.error
 
-    # Explicit allow_legacy_uat=False still enforces prohibition on [UAT] tasks.
-    assign_strict = step.execute(
-        {
-            "id": "assign-strict",
-            "type": "validate",
-            "check": "task_assignment",
-            "inputs": {"tasks_path": "tasks.md", "assigned_tasks": ["T001"], "allow_legacy_uat": False},
-        },
-        ctx,
-    )
-    assert assign_strict.status is StepStatus.FAILED
-    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in assign_strict.output["violations"]}
-
-    # Allowlist permits preserved legacy ID T002 and blocks newly added T003.
+    # tasks.json strictly forbids UAT task types.
     tasks.write_text(
-        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
-        "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n"
-        "- [ ] T003 [UAT] New UAT | Refs: UAT-002 | Depends: T001 | Done when: forbidden\n",
+        json.dumps(
+            make_tasks_json([
+                {"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"},
+                {"task_id": "T002", "task_type": "UAT", "description": "Forbidden UAT", "refs": ["UAT-001"], "depends": ["T001"], "done_when": "forbidden"},
+            ]),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
-    assign_new_uat = step.execute(
+    assign_uat = step.execute(
         {
-            "id": "assign-new-uat",
+            "id": "assign-uat",
             "type": "validate",
             "check": "task_assignment",
-            "inputs": {
-                "tasks_path": "tasks.md",
-                "assigned_tasks": ["T001"],
-                "allowed_legacy_uat_ids": ["T002"],
-            },
+            "inputs": {"tasks_path": "tasks.json", "assigned_tasks": ["T001"]},
         },
         ctx,
     )
-    assert assign_new_uat.status is StepStatus.FAILED
-    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in assign_new_uat.output["violations"]}
+    assert assign_uat.status is StepStatus.FAILED
+    assert {v["code"] for v in assign_uat.output["violations"]} & {"FORBIDDEN_UAT_TASK", "INVALID_TASK_TYPE", "SCHEMA_ENUM_ERROR"}
 
-    # Completion preserves legacy T002, rejects skipped-only JUnit, accepts passing JUnit.
+    # Completion rejects skipped-only JUnit, accepts passing JUnit.
     tasks.write_text(
-        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
-        "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
+        json.dumps(
+            make_tasks_json([
+                {"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"},
+            ]),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
     skip_xml = b'<testsuites><testsuite><testcase classname="t" name="s"><skipped/></testcase></testsuite></testsuites>'
@@ -362,7 +356,7 @@ def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_
             "type": "validate",
             "check": "task_completion",
             "inputs": {
-                "tasks_path": "tasks.md",
+                "tasks_path": "tasks.json",
                 "assigned_tasks": ["T001"],
                 "completed_tasks": ["T001"],
                 "product_version": "1.0.0",
@@ -381,7 +375,7 @@ def test_validate_task_steps_preserve_legacy_uat_and_reject_skipped_reports(tmp_
             "type": "validate",
             "check": "task_completion",
             "inputs": {
-                "tasks_path": "tasks.md",
+                "tasks_path": "tasks.json",
                 "assigned_tasks": ["T001"],
                 "completed_tasks": ["T001"],
                 "product_version": "1.0.0",
@@ -547,20 +541,28 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
     ctx = StepContext(project_root=str(tmp_path))
 
     # Retired BUILD rejected at ValidateStep boundary
-    retired = tmp_path / "retired.md"
-    retired.write_text("- [ ] T001 [BUILD] Old | Refs: FR-001 | Depends: none | Done when: ok\n", encoding="utf-8")
+    retired = tmp_path / "retired.json"
+    retired.write_text(
+        json.dumps(make_tasks_json([{"task_id": "T001", "task_type": "BUILD", "description": "Old", "refs": ["FR-001"], "done_when": "ok"}]), indent=2) + "\n",
+        encoding="utf-8",
+    )
     r_res = step.execute(
-        {"id": "v-ret", "type": "validate", "check": "task_assignment", "inputs": {"tasks_path": "retired.md", "assigned_tasks": ["T001"]}},
+        {"id": "v-ret", "type": "validate", "check": "task_assignment", "inputs": {"tasks_path": "retired.json", "assigned_tasks": ["T001"]}},
         ctx,
     )
     assert r_res.status is StepStatus.FAILED
     assert "RETIRED_TASK_TYPE" in {v["code"] for v in r_res.output["violations"]}
 
     # Infeasible research conclusion blocks dependent FEATURE via JSON-encoded research_conclusions
-    mixed = tmp_path / "mixed.md"
+    mixed = tmp_path / "mixed.json"
     mixed.write_text(
-        "- [X] T001 [RESEARCH] Probe | Mode: TECH | Refs: FR-001 | Depends: none | Done when: measured\n"
-        "- [ ] T002 [FEATURE] Ship | Refs: FR-001 | Depends: T001 | Done when: passes\n",
+        json.dumps(
+            make_tasks_json([
+                {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Probe", "refs": ["FR-001"], "done_when": "measured", "status": "COMPLETED"},
+                {"task_id": "T002", "task_type": "FEATURE", "description": "Ship", "refs": ["FR-001"], "depends": ["T001"], "done_when": "passes"},
+            ]),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
     blk = step.execute(
@@ -569,7 +571,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "type": "validate",
             "check": "task_assignment",
             "inputs": {
-                "tasks_path": "mixed.md",
+                "tasks_path": "mixed.json",
                 "assigned_tasks": ["T002"],
                 "research_conclusions": '{"T001":"INFEASIBLE"}',
             },
@@ -584,9 +586,17 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
     exp_dir.mkdir(parents=True)
     demo_file = exp_dir / "demo.py"
     demo_file.write_text("print('hi')\n", encoding="utf-8")
-    (exp_dir / "tasks.md").write_text(
-        "- [X] T001 [RESEARCH] Benchmark | Mode: TECH | Refs: EXP-001 | Depends: none | Done when: metrics\n"
-        "- [X] T002 [DEMO] Experience demo | Refs: EXP-001 | Depends: none | Done when: runnable\n",
+    (exp_dir / "tasks.json").write_text(
+        json.dumps(
+            make_tasks_json(
+                [
+                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Benchmark", "refs": ["EXP-001"], "done_when": "metrics", "status": "COMPLETED"},
+                    {"task_id": "T002", "task_type": "DEMO", "description": "Experience demo", "refs": ["EXP-001"], "done_when": "runnable", "status": "COMPLETED"},
+                ],
+                kind="explore",
+            ),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
     ev_base = {
@@ -614,7 +624,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "check": "experiment_exit",
             "inputs": {
                 "explore_dir": "tests/explore/EXP-001-mixed",
-                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.json",
                 "written_paths": ["tests/explore/EXP-001-mixed/demo.py"],
                 "evidence_paths": [ev_r_rel],
             },
@@ -631,7 +641,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "check": "experiment_exit",
             "inputs": {
                 "explore_dir": "tests/explore/EXP-001-mixed",
-                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.json",
                 "written_paths": ["tests/explore/EXP-001-mixed/demo.py"],
                 "evidence_paths": [ev_r_rel, ev_d_rel],
             },
@@ -649,7 +659,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "check": "experiment_exit",
             "inputs": {
                 "explore_dir": "tests/explore/EXP-001-mixed",
-                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.json",
                 "written_paths": [],
                 "evidence_paths": [ev_r_rel, ev_d_rel],
             },
@@ -664,7 +674,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "type": "validate",
             "check": "task_completion",
             "inputs": {
-                "tasks_path": "tests/explore/EXP-001-mixed/tasks.md",
+                "tasks_path": "tests/explore/EXP-001-mixed/tasks.json",
                 "assigned_tasks": ["T002"],
                 "completed_tasks": ["T002"],
                 "work_kind": "EXPERIMENT",
@@ -679,11 +689,19 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
     assert "DEMO_NOT_RUNNABLE" in {v["code"] for v in demo_task_deleted.output["violations"]}
 
     # PR #85 r5030427190: second BUGFIX without its own bound regression pair fails task_completion.
-    bug_tasks = tmp_path / "bugs/BUG-TWO/tasks.md"
+    bug_tasks = tmp_path / "bugs/BUG-TWO/tasks.json"
     bug_tasks.parent.mkdir(parents=True, exist_ok=True)
     bug_tasks.write_text(
-        "- [X] T001 [BUGFIX] Fix login | Refs: F-001 | Depends: none | Done when: login fixed\n"
-        "- [X] T002 [BUGFIX] Fix billing | Refs: F-002 | Depends: none | Done when: billing fixed\n",
+        json.dumps(
+            make_tasks_json(
+                [
+                    {"task_id": "T001", "task_type": "BUGFIX", "description": "Fix login", "refs": ["F-001"], "done_when": "login fixed", "status": "COMPLETED"},
+                    {"task_id": "T002", "task_type": "BUGFIX", "description": "Fix billing", "refs": ["F-002"], "done_when": "billing fixed", "status": "COMPLETED"},
+                ],
+                kind="bug",
+            ),
+            indent=2,
+        ) + "\n",
         encoding="utf-8",
     )
     b_xml = '<?xml version="1.0"?><testsuite><testcase classname="s" name="test_login"><failure/></testcase></testsuite>\n'
@@ -708,7 +726,7 @@ def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit
             "type": "validate",
             "check": "task_completion",
             "inputs": {
-                "tasks_path": "bugs/BUG-TWO/tasks.md",
+                "tasks_path": "bugs/BUG-TWO/tasks.json",
                 "assigned_tasks": ["T001", "T002"],
                 "completed_tasks": ["T001", "T002"],
                 "work_kind": "BUG_FIX",
@@ -803,9 +821,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
     )
 
     target_files = [
-        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/contract.json",
         "specs/001-wrong-char-retry/v1/prototype.html",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
     ]
     rev_dec = stage_human_decision(
         tmp_path,

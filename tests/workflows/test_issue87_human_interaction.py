@@ -341,9 +341,9 @@ def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(p
         contract_id="wrong-char-retry",
         contract_revision="v1",
         target_files=[
-            "specs/001-wrong-char-retry/v1/spec.md",
+            "specs/001-wrong-char-retry/v1/contract.json",
             "specs/001-wrong-char-retry/v1/prototype.html",
-            "specs/001-wrong-char-retry/v1/uat.md",
+            "specs/001-wrong-char-retry/v1/uat.json",
         ],
         included=["FR-001"],
         excluded=["FR-002"],

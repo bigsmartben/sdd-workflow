@@ -52,8 +52,11 @@ runs before upgrading.
    was declined, even to repair files; report the missing files instead.
    Reuse an installation at the selected pin when `installed` is true and
    `missing` is empty. Report `modified`, `removed`, `preserved`,
-   `stale_preserved`, `skipped`, and `legacy_runs` (pre-upgrade runs are
-   read-only and cannot be resumed; never convert, replay, or edit them).
+   `stale_preserved`, `skipped`, `legacy_runs`, and `compatibility_issues`
+   (pre-upgrade unfinished runs, incompatible legacy `.md` template overrides,
+   or mixed legacy/JSON active directories block install before writes;
+   completed pre-upgrade runs remain read-only and cannot be resumed; never
+   convert, replay, or edit them).
    If Core is still not installed or managed files are still missing, stop
    before changing `AGENTS.md` or Harness configuration. Never use `--force`
    without explicit approval.
@@ -241,17 +244,18 @@ matching a real `--evidence` path.
 | HC-003 | On `sdd` (deliver goal), authorize delivery (`authorize-delivery`), run Planner (`sdd-planner` / `speckit.tasks`) and Implementer (`sdd-implement` / `speckit.implement`) in one uninterrupted user turn. Verify both artifacts, `tasks_turn == implement_turn`, `extra_prompts == 0`, and final status. |
 | HC-004 | On `sdd` (specify goal), save the waiting `review-prototype` (or `review-spec-summary`) checkpoint as `waiting_snapshot` (relative path). Present options, record real `human_choice` and `automatic_choices == 0`. Verify rejection aborts without Tasks or code. |
 | HC-005 | On `sdd` (deliver goal), use three distinct sessions across `tasks` (`sdd-planner`), `implement` (`sdd-implement`), and `converge` (`sdd-qa`). Record distinct sessions, `marker_sha256`, and `marker_visible == [True, False, False]` proving QA context isolation. |
-| HC-006 | On `sdd` (deliver goal), record sessions and consumed SHA-256 values for the approved contract and `tasks.md` handoff artifacts in order. Probe a missing artifact and record `missing_artifact_action`. Preserve the original Tasks handoff as described below. |
+| HC-006 | On `sdd` (deliver goal), record sessions and consumed SHA-256 values for the approved contract and `tasks.json` handoff artifacts in order. Probe a missing artifact and record `missing_artifact_action`. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record `step`, request IDs `before` and `after` recovery, `restarts`, and `executions == 1`. Check for zero duplicate writes. |
 | HC-008 | Try `chat`, `atomic`, `other_session`, and `other_project` controls while bound. Record each action, `bound_run`, and state hashes before and after. |
 | HC-009 | Report a real failed step and record `step`. Confirm failure persists. |
 | HC-010 | Leave a request pending. Record `step`, two request IDs in `stops`, decisions in `actions`, and separate `permission`, `interrupt`, `clarify`, and `gate` actions. Confirm finite release without auto-approval. |
 
-When Implementer will update `tasks.md`, save an immutable copy before it starts.
-Report Tasks with both `--output-file` and `--evidence` pointing to `tasks.md`.
+When Implementer will update `tasks.json`, save an immutable copy before it starts.
+Report Tasks with both `--output-file` and `--evidence` pointing to `tasks.json`.
 Set `observed.tasks_snapshot` to the copy's lab-relative path and hash its
 original bytes for `consumed`. The verifier compares the copy against the
-checkpoint output and permits only task completion marks in the live file.
+checkpoint output and permits only task completion status and verified evidence
+updates in the live file.
 
 Repair and retest only within authorization. On any uncertainty keep the
 manual driver, show `ENGINE workflow next <run_id> --json` and explain the

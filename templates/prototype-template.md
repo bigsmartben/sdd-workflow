@@ -4,7 +4,7 @@
   keep the resolved file as standalone HTML. Do not wrap this document in a
   Markdown code fence.
   The sample styles and layout are fallbacks. Follow the design basis in
-  spec.md, including the target app's conventions and scoped design inputs.
+  contract.json, including the target app's conventions and scoped design inputs.
   The approved result is the UI delivery contract. Do not create this file
   for NOT_APPLICABLE.
 -->

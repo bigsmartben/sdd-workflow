@@ -38,7 +38,7 @@ downstream commands are not modified here. `.sdd/memory/domain.md` belongs exclu
 - If the input includes feature implementation, code generation, refactoring, building, or
   deployment requests, you **MUST NOT** execute them. Extract them as deferred intents instead.
 - You **MUST NOT** create, modify, or delete application source files, feature routes,
-  components, tests, `spec.md`, `tasks.md`, deployment files, or other downstream
+  components, tests, `contract.json`, `tasks.json`, deployment files, or other downstream
   artifacts.
 - Keep the architecture section limited to structural boundaries. Defer public contracts,
   component interfaces, data schemas, interaction sequences, invariants, state transitions,

@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "artifact": "uat-expectation",
+  "contract_id": "api-health",
+  "contract_revision": "v1",
+  "scenarios": [
+    {
+      "uat_id": "UAT-001",
+      "title": "Health command emits valid JSON",
+      "role": "Operator",
+      "preconditions": [
+        "CLI binary is installed."
+      ],
+      "actions": [
+        "Run health command."
+      ],
+      "expected_results": [
+        "Valid JSON payload emitted with exit code 0."
+      ],
+      "pass_criteria": [
+        "Output validates against health payload schema."
+      ],
+      "requirement_refs": [
+        "FR-001",
+        "SC-001"
+      ],
+      "prototype_refs": []
+    }
+  ]
+}

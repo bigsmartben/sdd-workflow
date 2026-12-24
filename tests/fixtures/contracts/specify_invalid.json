@@ -9,44 +9,179 @@
         "uat_id": "UAT-001",
         "title": "Retry wrong characters",
         "role": "Learner",
-        "preconditions": ["Finished quiz"],
-        "actions": ["Click retry"],
-        "expected_results": ["Shows 3 wrong characters"],
-        "pass_criteria": ["Original score stays 7/10"],
-        "requirement_refs": ["FR-001"],
-        "prototype_refs": ["retry-entry"],
+        "preconditions": [
+          "Finished quiz"
+        ],
+        "actions": [
+          "Click retry"
+        ],
+        "expected_results": [
+          "Shows 3 wrong characters"
+        ],
+        "pass_criteria": [
+          "Original score stays 7/10"
+        ],
+        "requirement_refs": [
+          "FR-001"
+        ],
+        "prototype_refs": [
+          "retry-entry"
+        ],
         "status": "PASS"
       }
     ]
   },
   "recycled_retired_id_contract": {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
+    "artifact": "requirement-contract",
     "contract_id": "wrong-char-retry",
     "revision": "v2",
+    "title": "Wrong-Character Retry (v2 Draft)",
     "lifecycle_state": "DRAFT",
-    "spec_path": "specs/001-wrong-char-retry/v2/spec.md",
-    "uat_path": "specs/001-wrong-char-retry/v2/uat.md",
+    "mode": "REVISE",
+    "supersedes": "v1",
+    "requirement_types": [
+      "FEATURE"
+    ],
+    "summary": {
+      "background": "Extend wrong-character review with a backend 7-day filter.",
+      "goal": "Support filtering wrong characters recorded within the last 7 days while preserving v1 behavior.",
+      "current_problem": "Only current-round wrong characters can be queried.",
+      "scope_included": [
+        "Preserved v1 current-round retry",
+        "Backend 7-day wrong-character query filter"
+      ],
+      "scope_excluded": [
+        "Visual UI changes"
+      ],
+      "constraints": [
+        "Preserve all v1 retry semantics"
+      ],
+      "expected_outcome": "7-day filter excludes records older than 7 days.",
+      "open_items": []
+    },
+    "delivery_obligations": [
+      {
+        "obligation_id": "OBL-001",
+        "kind": "FEATURE",
+        "summary": "Deliver backend 7-day wrong-character filter while preserving v1 retry.",
+        "preconditions": [],
+        "acceptance_criteria": [
+          "7-day filter excludes records older than 7 days while preserving current-round retry."
+        ],
+        "verification_layers": [
+          "UNIT",
+          "INTEGRATION"
+        ],
+        "target_refs": [
+          "US1",
+          "US2",
+          "FR-001",
+          "FR-002",
+          "FR-003",
+          "SC-001",
+          "SC-002",
+          "UAT-001",
+          "UAT-002",
+          "UAT-003"
+        ],
+        "status": "UNCONDITIONAL"
+      }
+    ],
     "prototype": {
       "applicability": "NOT_APPLICABLE",
-      "reason": "Backend filter update only."
+      "reason": "Filter logic runs via backend query parameter on existing list; UI prototype unchanged in this draft."
     },
-    "ids": {
-      "stories": ["US1", "US2"],
-      "requirements": ["FR-001", "FR-002", "FR-003"],
-      "success_criteria": ["SC-001", "SC-002"],
-      "uats": ["UAT-001", "UAT-002", "UAT-003"]
+    "uat": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v2/uat.json"
     },
-    "retired_ids": ["FR-002"],
+    "stories": [
+      {
+        "story_id": "US1",
+        "title": "Retry only wrong characters from the current round",
+        "priority": "P1",
+        "narrative": "Preserved from v1.",
+        "acceptance_scenarios": [
+          {
+            "given": "3 mistakes",
+            "when": "retry runs",
+            "then": "current-round retry unchanged"
+          }
+        ]
+      },
+      {
+        "story_id": "US2",
+        "title": "View 7-day wrong-character review filter",
+        "priority": "P2",
+        "narrative": "Allows filtering recent 7-day wrong characters separately from current-round retry.",
+        "acceptance_scenarios": [
+          {
+            "given": "historical records",
+            "when": "7-day filter applied",
+            "then": "records older than 7 days are excluded"
+          }
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "req_id": "FR-001",
+        "statement": "Preserved retry entry behavior.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      },
+      {
+        "req_id": "FR-002",
+        "statement": "Preserved current-round retry isolation and score preservation.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      },
+      {
+        "req_id": "FR-003",
+        "statement": "System MUST support filtering wrong characters recorded within the last 7 days.",
+        "story_refs": [
+          "US2"
+        ]
+      }
+    ],
+    "success_criteria": [
+      {
+        "sc_id": "SC-001",
+        "statement": "Current-round retry behavior remains exact.",
+        "requirement_refs": [
+          "FR-001",
+          "FR-002"
+        ]
+      },
+      {
+        "sc_id": "SC-002",
+        "statement": "Seven-day filter excludes records older than 7 days.",
+        "requirement_refs": [
+          "FR-003"
+        ]
+      }
+    ],
+    "entities": [],
+    "edge_cases": [],
+    "assumptions": [],
+    "clarifications": [],
+    "retired_ids": [
+      "FR-002"
+    ],
     "content_digests": {
-      "specs/001-wrong-char-retry/v2/spec.md": "sha256:fa37ab283d5dbe8e1b3bdb9d9616cca3a4db17491c320e790a1ee949d64ee5b0",
-      "specs/001-wrong-char-retry/v2/uat.md": "sha256:c65b396abce5bf35f017f97c48dd4053b2a01b0b10012609025cf2c71fff16bc"
+      "specs/001-wrong-char-retry/v2/uat.json": "sha256:0fd60da26b2d622098bb3f22087eba2fcf8d7213cd0bc5823de6a188c153ac79"
     }
   },
   "mutate_approved_v1_ownership": {
     "actor": "speckit.specify",
     "role": "sdd-analyst",
     "mode": "AUTHOR",
-    "path": "specs/001-wrong-char-retry/v1/spec.md",
+    "path": "specs/001-wrong-char-retry/v1/contract.json",
     "operation": "write",
     "asset_category": "requirement_contract",
     "artifact_kind": "spec",

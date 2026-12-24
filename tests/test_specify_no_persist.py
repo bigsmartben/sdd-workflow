@@ -22,10 +22,11 @@ from tests.script_helpers import (
     make_repo,
     py_cmd,
     run,
+    write_sample_json_contract,
 )
 
 SCRIPT = "setup-tasks"
-TASKS_TEMPLATE = PROJECT_ROOT / "templates" / "tasks-template.md"
+TASKS_TEMPLATE = PROJECT_ROOT / "templates" / "tasks-template.json"
 
 
 def _setup_repo(tmp_path: Path, name: str = "proj") -> Path:
@@ -33,16 +34,13 @@ def _setup_repo(tmp_path: Path, name: str = "proj") -> Path:
     install_scripts(repo, SCRIPT)
     templates = repo / ".sdd" / "templates"
     templates.mkdir(parents=True, exist_ok=True)
-    shutil.copy(TASKS_TEMPLATE, templates / "tasks-template.md")
+    shutil.copy(TASKS_TEMPLATE, templates / "tasks-template.json")
     return repo
 
 
 def _feature_dir(repo: Path, name: str) -> Path:
     feature = repo / name
-    feature.mkdir(parents=True)
-    (feature / "spec.md").write_text("# Specification\n", encoding="utf-8")
-    (feature / "prototype.html").write_text("<!doctype html>\n", encoding="utf-8")
-    (feature / "uat.md").write_text("# User Acceptance Expectations\n", encoding="utf-8")
+    write_sample_json_contract(feature, applicability="REQUIRED")
     return feature
 
 
@@ -100,7 +98,7 @@ def test_specify_no_persist_does_not_clobber_existing_pin(repo: Path) -> None:
 # get_feature_paths()), so it must honor SPECIFY_FEATURE_NO_PERSIST separately.
 
 CREATE_SCRIPT = "create-new-feature"
-SPEC_TEMPLATE_BODY = "# Spec Template\n\nBody.\n"
+SPEC_TEMPLATE = PROJECT_ROOT / "templates" / "spec-template.json"
 
 
 def _create_feature_repo(tmp_path: Path, name: str = "proj") -> Path:
@@ -108,7 +106,7 @@ def _create_feature_repo(tmp_path: Path, name: str = "proj") -> Path:
     install_scripts(repo, CREATE_SCRIPT)
     templates = repo / ".sdd" / "templates"
     templates.mkdir(parents=True, exist_ok=True)
-    (templates / "spec-template.md").write_text(SPEC_TEMPLATE_BODY, encoding="utf-8")
+    shutil.copy(SPEC_TEMPLATE, templates / "spec-template.json")
     return repo
 
 

@@ -28,8 +28,8 @@ def test_specify_grounds_prototype_in_current_repository():
     before_html, generation = text.split("Generate the executable delivery prototype")
     assert before_html.index("Success Criteria") < before_html.index("Decide prototype applicability")
     assert "prototype-template" not in before_html
-    assert "- **Applicability**: REQUIRED" in before_html
-    assert "- **Applicability**: NOT_APPLICABLE" in before_html
+    assert 'prototype.applicability: "REQUIRED"' in before_html
+    assert 'prototype.applicability: "NOT_APPLICABLE"' in before_html
     assert "Skip to step 10" in before_html
     _, prerequisite = before_html.split("**Required before drafting any prototype HTML**")
     assert "If no relevant UI exists" in prerequisite
@@ -37,7 +37,7 @@ def test_specify_grounds_prototype_in_current_repository():
     for context in ("Greenfield", "Brownfield"):
         for reference in ("with", "without"):
             assert f"{context} {reference} a reference" in prerequisite
-    assert generation.index("Backfill the link") < generation.index("Generate the UAT baseline")
+    assert generation.index("Backfill `prototype.path`") < generation.index("Generate the UAT baseline")
     assert "Copy the pre-generation design decisions" not in generation
     assert "Record repository-relative paths and observations in working context only" in prerequisite
     assert "The sample styles and layout are fallbacks" in template

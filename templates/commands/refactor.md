@@ -1,5 +1,5 @@
 ---
-description: "Audit refactoring scope, establish behavior-invariance and target dual baselines, prepare a versioned refactor work package, and verify both baselines after migration without editing code or tasks.md."
+description: "Audit refactoring scope, establish behavior-invariance and target dual baselines, prepare a versioned refactor work package, and verify both baselines after migration without editing code or tasks.json."
 script: scripts/python/resolve_template.py refactor-template --json
 ---
 
@@ -28,8 +28,8 @@ and independent post-change dual-baseline verification belongs to
   `evidence/qa/` or `evidence/implement/`).
 - **Strictly read-only elsewhere**: You **MUST NOT** create, modify, or delete
   product source code, formal tests, dependencies, `.sdd/memory/constitution.md`,
-  any Feature contract (`spec.md`, `prototype.html`, `uat.md`),
-  `.sdd/feature.json`, `tasks.md`, or human authorization records.
+  any Feature contract (`contract.json`, `prototype.html`, `uat.json`),
+  `.sdd/feature.json`, `tasks.json`, or human authorization records.
   `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
 - **No cross-Skill dispatch**: Never invoke another Skill, start or advance a
   workflow run, auto-start `__SPECKIT_COMMAND_SPECIFY__` when baselines are
@@ -109,10 +109,10 @@ Instantiate `refactors/<REF-###>/<vN>/spec.md` from `TEMPLATE_CONTENT` and write
 - `contracts` (0, 1, or N approved contract JSON paths),
 - `included` and `excluded` (project-relative path/directory lists),
 - `obligation_types` (explicit `REFACTOR` delivery obligations plus any
-  `RESEARCH` prerequisites — never task IDs, `tasks.md`, or dependency edges),
+  `RESEARCH` prerequisites — never task IDs, `tasks.json`, or dependency edges),
 - `migration_stages`, `targets`, `stop_conditions`, and `recovery_plan`.
 
-Do NOT write `authorization.json`, `tasks.md`, Feature artifacts, or product
+Do NOT write `authorization.json`, `tasks.json`, Feature artifacts, or product
 code. Return `WORK_PACKAGE_READY` with `work_package`, live SHA-256 digest, and
 review summary so human `REFACTOR_AUTHORIZATION` can be recorded separately.
 
@@ -160,5 +160,5 @@ regardless of caller; never emit routing directives:
 - [ ] Explicit included/excluded scope, `refactor_type`, and verifiable targets recorded
 - [ ] Both `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` validated against the same `REF-###` and version
 - [ ] Versioned spec and `work-package.json` written only under `refactors/<REF-###>/<vN>/`
-- [ ] Product code, approved contracts, `.sdd/feature.json`, and `tasks.md` untouched
+- [ ] Product code, approved contracts, `.sdd/feature.json`, and `tasks.json` untouched
 - [ ] Domain result emitted without routing directives

@@ -19,7 +19,8 @@ def repo(tmp_path: Path) -> Path:
     install_scripts(project, SCRIPT)
     templates = project / ".sdd" / "templates"
     templates.mkdir()
-    (templates / "spec-template.md").write_bytes(b"# Default spec\r\n")
+    src_tpl = Path(__file__).resolve().parents[1] / "templates" / "spec-template.json"
+    (templates / "spec-template.json").write_bytes(src_tpl.read_bytes())
     return project
 
 
@@ -123,8 +124,10 @@ def test_timestamp_takes_precedence_over_explicit_number(repo):
 def test_creates_from_override_and_persists_relative_feature_pin(repo):
     overrides = repo / ".sdd" / "templates" / "overrides"
     overrides.mkdir()
-    content = "# 功能\r\n"
-    (overrides / "spec-template.md").write_bytes(content.encode("utf-8"))
+    base = json.loads((repo / ".sdd" / "templates" / "spec-template.json").read_text(encoding="utf-8"))
+    base["title"] = "功能覆盖模板"
+    content = json.dumps(base, ensure_ascii=False, indent=2) + "\n"
+    (overrides / "spec-template.json").write_bytes(content.encode("utf-8"))
     env = {**clean_env(), "PYTHONIOENCODING": "cp1252"}
 
     result = invoke(repo, "添加用户", env=env)
@@ -132,6 +135,8 @@ def test_creates_from_override_and_persists_relative_feature_pin(repo):
     assert result.returncode == 0, result.stderr
     payload = json_stdout(result)
     assert payload["BRANCH_NAME"] == "001-添加用户"
+    assert Path(payload["SPEC_FILE"]).name == "contract.json"
+    assert Path(payload["CONTRACT_FILE"]) == Path(payload["SPEC_FILE"])
     assert Path(payload["SPEC_FILE"]).read_bytes() == content.encode("utf-8")
     assert (repo / ".sdd" / "feature.json").read_bytes() == (
         '{"feature_directory":"specs/001-添加用户"}\n'.encode("utf-8")
@@ -139,7 +144,7 @@ def test_creates_from_override_and_persists_relative_feature_pin(repo):
 
 
 def test_missing_template_warns_and_creates_empty_spec(repo):
-    (repo / ".sdd" / "templates" / "spec-template.md").unlink()
+    (repo / ".sdd" / "templates" / "spec-template.json").unlink()
     result = invoke(repo, "x")
 
     assert result.returncode == 0, result.stderr
@@ -151,8 +156,8 @@ def test_corrects_conflict_and_reuses_exact_feature_without_overwriting(repo):
     feature = repo / "specs" / "001-login"
     feature.mkdir(parents=True)
     (repo / "specs" / "001-login-redesign").mkdir()
-    spec = feature / "spec.md"
-    spec.write_bytes(b"existing\r\n")
+    spec = feature / "contract.json"
+    spec.write_bytes(b'{"existing": true}\r\n')
 
     corrected = invoke(repo, "--number", "1", "--short-name", "login", "x")
     reused = invoke(repo, "--number", "1", "--short-name", "login", "--allow-existing-branch", "x")
@@ -160,7 +165,7 @@ def test_corrects_conflict_and_reuses_exact_feature_without_overwriting(repo):
     assert corrected.returncode == reused.returncode == 0, corrected.stderr + reused.stderr
     assert json_stdout(corrected)["BRANCH_NAME"] == "002-login"
     assert Path(json_stdout(reused)["SPEC_FILE"]) == spec
-    assert spec.read_bytes() == b"existing\r\n"
+    assert spec.read_bytes() == b'{"existing": true}\r\n'
 
 
 def test_lexical_pin_survives_symlinked_specs(repo, tmp_path):
@@ -173,7 +178,7 @@ def test_lexical_pin_survives_symlinked_specs(repo, tmp_path):
     result = invoke(repo, "x")
 
     assert result.returncode == 0, result.stderr
-    assert (target / "001-x" / "spec.md").exists()
+    assert (target / "001-x" / "contract.json").exists()
     assert json.loads((repo / ".sdd" / "feature.json").read_bytes()) == {
         "feature_directory": "specs/001-x",
     }

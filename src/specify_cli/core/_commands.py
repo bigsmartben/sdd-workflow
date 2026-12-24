@@ -49,6 +49,7 @@ def fail(message: str, *, json_output: bool, code: int = 1) -> NoReturn:
 def register(app: typer.Typer) -> None:
     """Attach the core command group to the root Typer app."""
     # isort: off
+    from . import command_data  # noqa: F401 - registers handler via decorator
     from . import command_install  # noqa: F401 - registers handler via decorator
     from . import command_status  # noqa: F401 - registers handler via decorator
     from . import command_uninstall  # noqa: F401 - registers handler via decorator

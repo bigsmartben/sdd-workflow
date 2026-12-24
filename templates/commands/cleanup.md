@@ -57,7 +57,7 @@ Cleanup never invokes another Role/Command and never starts, advances, or resume
    - Candidates are tracked items that no current requirement, supported
      behavior, or approved constitution obligation needs:
      - feature specification directories whose behavior was wholly replaced or
-       withdrawn, with their prototypes, UAT baselines (`uat.md`), and tasks;
+       withdrawn, with their prototypes, UAT baselines (`uat.json`), and tasks (`tasks.json`);
      - implementation with no remaining caller or entrypoint, and the tests,
        fixtures, and documentation used only by it;
      - duplicated or superseded explanatory documents;

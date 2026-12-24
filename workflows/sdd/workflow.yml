@@ -203,7 +203,7 @@ steps:
           args: >-
             Explicit domain alignment request: {{ inputs.goal }}.
             Maintain only confirmed reusable DSL in .sdd/memory/domain.md; report confirmed
-            and open terms; never touch specs, tasks.md, or product code.
+            and open terms; never touch specs, tasks.json, or product code.
 
       - id: check-align
         type: switch
@@ -345,7 +345,7 @@ steps:
           args: >-
             Strictly read-only independent QA convergence audit for {{ inputs.goal }}.
             Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
-            Do NOT run mutating actions, write tasks.md, edit code, or request authorization.
+            Do NOT run mutating actions, write tasks.json, edit code, or request authorization.
             Report CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT,
             SCOPE_EXPANSION_REQUIRED, or BLOCKED with scope & evidence.
 
@@ -619,6 +619,13 @@ steps:
               type: if
               condition: "{{ steps.qa-reverify-spec.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
               then:
+                - id: validate-reverify-contract
+                  type: validate
+                  check: validate_contract
+                  inputs:
+                    strict: false
+                    contract_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_path') | default('') }}"
+
                 - id: reapprove-after-reverify
                   type: gate
                   record_decisions: true
@@ -627,7 +634,9 @@ steps:
                   binding:
                     stage: review_reapproval
                     contract_path: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_path') | default('') }}"
-                    contract_revision: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_revision') | default('') }}"
+                    contract_revision: "{{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | get('contract_revision') | default(steps.validate-reverify-contract.output.data | get('contract_revision')) | default('') }}"
+                    contract_digest: "{{ steps.validate-reverify-contract.output.data | get('contract_digest') | default('') }}"
+                    content_digests: "{{ steps.validate-reverify-contract.output.data | get('content_digests') | default('') }}"
                   message: |-
                     [Mandatory Choice 2/3 — Specification Re-Approval (Freeze Only)]
                     Independent QA re-verification finished ({{ steps.qa-reverify-spec.output.result.outcome }}):
@@ -646,7 +655,9 @@ steps:
                       require_evidence: true
                       outcomes: [APPROVED, BLOCKED]
                       prompt: >-
-                        Main Agent verbatim transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
+                        Main Agent verbatim freeze (via pinned Core `sdd core update --kind contract ...
+                        --run-id ... --request-id ... --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`
+                        if still draft) and transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
                         (never DELIVERY_AUTHORIZATION) bound to gate decision
                         {{ steps.reapprove-after-reverify.output.last_decision | to_json }} and live
                         contract digests. Return `contract_path` and `review_approval_path` ONLY.
@@ -1071,10 +1082,10 @@ steps:
                         Constitution proposal context: {{ (steps.propose-constitution.output.result | default('')) | to_json }}.
                         Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
                         Author strictly from the confirmed requirements (never regenerate from raw goal
-                        alone or include excluded items). Produce internal spec.md, contract.json,
-                        expectation-only uat.md, and applicable interactive prototype.html (for UI/interactive
+                        alone or include excluded items). Produce internal versioned contract.json (v2.0),
+                        expectation-only uat.json, and applicable interactive prototype.html (for UI/interactive
                         changes) or record prototype_applicability=NOT_APPLICABLE with prototype_reason.
-                        Preserve any prior APPROVED vN immutable; never edit tasks.md or product code.
+                        Preserve any prior APPROVED vN immutable; never edit tasks.json or product code.
                         Report `confirmed_gate_id`, `confirmed_prompt_digest`, `prototype_applicability`,
                         `prototype_path`, `prototype_reason`, `requires_architect_proposal`,
                         `requires_engineering`, `contract_path`, `contract_revision`, `uat_path`,
@@ -1242,7 +1253,7 @@ steps:
                             input:
                               args: >-
                                 Strictly read-only pre-freeze independent QA specification, prototype
-                                consistency, and verification review for {{ inputs.goal }} (zero tasks.md required).
+                                consistency, and verification review for {{ inputs.goal }} (zero tasks.json required).
                                 Confirmed requirements gate: {{ steps.confirm-requirements.output.last_decision | to_json }}.
                                 Deterministic validation: {{ steps.validate-draft-contract.output.data | to_json }}.
                                 QA checklist: {{ steps.qa-checklist-design.output.evidence | join(', ') }}.
@@ -1364,6 +1375,8 @@ steps:
                                           prototype_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('prototype_path') | default('prototype.html') }}"
                                           contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
                                           contract_revision: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
+                                          contract_digest: "{{ steps.validate-draft-contract.output.data | get('contract_digest') | default('') }}"
+                                          content_digests: "{{ steps.validate-draft-contract.output.data | get('content_digests') | default('') }}"
                                           qa_outcome: "{{ steps.qa-spec-review.output.result.outcome }}"
                                           scope_included: "{{ steps.confirm-requirements.output.binding.scope_included | default([]) }}"
                                           scope_excluded: "{{ steps.confirm-requirements.output.binding.scope_excluded | default([]) }}"
@@ -1374,7 +1387,7 @@ steps:
                                           Confirmed scope: {{ (steps.confirm-requirements.output.binding.scope_included | default(['As confirmed'])) | join(', ') }}
                                           Exclusions: {{ (steps.confirm-requirements.output.binding.scope_excluded | default(['None'])) | join(', ') }}
                                           Independent QA review: {{ steps.qa-spec-review.output.result.outcome }} — {{ steps.qa-spec-review.output.result | get('summary') | default('Internal specification, prototype traceability, and verification coverage checked by QA.') }}
-                                          Note: spec.md, contract.json, uat.md, and checklists remain internal contracts (optional to inspect on demand).
+                                          Note: contract.json, uat.json, and checklists remain internal contracts (optional to inspect on demand).
                                           Choose one exact option (`confirm-prototype` freezes the reviewed specification ONLY and does NOT authorize development):
                                           - `confirm-prototype`: confirm the displayed prototype and freeze this version (delivery authorization will be asked separately if engineering is needed).
                                           - `revise-prototype`: provide plain-language feedback to update the prototype and re-verify before confirming.
@@ -1398,6 +1411,8 @@ steps:
                                           confirmed_requirements_digest: "{{ steps.confirm-requirements.output.prompt_digest | default('') }}"
                                           contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
                                           contract_revision: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_revision') | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('contract_revision')) | default('v1') }}"
+                                          contract_digest: "{{ steps.validate-draft-contract.output.data | get('contract_digest') | default('') }}"
+                                          content_digests: "{{ steps.validate-draft-contract.output.data | get('content_digests') | default('') }}"
                                           qa_outcome: "{{ steps.qa-spec-review.output.result.outcome }}"
                                           scope_included: "{{ steps.confirm-requirements.output.binding.scope_included | default([]) }}"
                                           scope_excluded: "{{ steps.confirm-requirements.output.binding.scope_excluded | default([]) }}"
@@ -1457,7 +1472,7 @@ steps:
                                                     based on human review feedback:
                                                     {{ steps.collect-review-feedback.output.choice | to_json }}
                                                     (history: {{ steps.collect-review-feedback.output.decisions | default([]) | to_json }}).
-                                                    Do not mutate any prior APPROVED vN or touch tasks.md.
+                                                    Do not mutate any prior APPROVED vN or touch tasks.json.
 
                                               - id: check-revised
                                                 type: switch
@@ -1522,7 +1537,7 @@ steps:
                             outcomes: [CONTRACT_APPROVED, DRAFT_SAVED, ABANDONED, NEEDS_CLARIFICATION, BLOCKED]
                             prompt: >-
                               Main Agent verbatim freeze & review-approval transcription for {{ inputs.goal }}
-                              WITHOUT creating DELIVERY_AUTHORIZATION, tasks.md, or editing product code.
+                              WITHOUT creating DELIVERY_AUTHORIZATION, tasks.json, or editing product code.
                               Clarify choice={{ steps.clarify-gate.output.choice | default('') | to_json }};
                               QA SPEC_REVIEW={{ steps.qa-spec-review.output.result | default('') | to_json }};
                               Prototype review active={{ steps.review-spec-dispatch.output.condition_result | default(false) | to_json }};
@@ -1532,8 +1547,9 @@ steps:
                               - On defer -> return DRAFT_SAVED.
                               - On abandon -> mark only active draft ABANDONED and return ABANDONED.
                               - On confirm-prototype or confirm-spec with PASS or non-blocking ISSUES_FOUND:
-                                freeze the active contract revision and persist DEC-### JSON files strictly
-                                transcribing the active Gate 2 human choice:
+                                freeze the active contract revision strictly via pinned Core
+                                (`sdd core update --kind contract --path <contract.json> --actor speckit.specify --mode AUTHOR --expected-digest <sha256> --run-id <run_id> --request-id <request_id> --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`)
+                                and persist DEC-### JSON files strictly transcribing the active Gate 2 human choice:
                                 `review_approval_path` (REVIEW_APPROVAL with source.gate_id, source.choice,
                                 source.prompt_digest, source.binding_digest, source.selection_channel,
                                 source.verification_method, source.signer, source.attestation_sha256, and
@@ -1887,7 +1903,7 @@ steps:
                         {{ inputs.goal }}
                         Read-only technical feasibility investigation and experiment/demo specification.
                         Write experiment notes ONLY inside tests/explore/<EXP-###>-<slug>/.
-                        Never touch .sdd/feature.json, product code, or tasks.md.
+                        Never touch .sdd/feature.json, product code, or tasks.json.
 
                   - id: check-research
                     type: switch
@@ -1929,7 +1945,7 @@ steps:
                                   Re-frame exploration for {{ inputs.goal }} with human decision
                                   choice={{ steps.confirm-explore-scope.output.choice | to_json }} and
                                   decisions={{ steps.confirm-explore-scope.output.decisions | default([]) | to_json }}.
-                                  Never touch .sdd/feature.json, product code, or tasks.md.
+                                  Never touch .sdd/feature.json, product code, or tasks.json.
 
                             - id: check-research-after-scope
                               type: switch
@@ -2151,7 +2167,7 @@ steps:
                       args: >-
                         {{ inputs.goal }}
                         Author or resolve refactors/<REF-###>/<vN>/work-package.json and dual baselines
-                        using templates/refactor-template.md. Never touch .sdd/feature.json, tasks.md,
+                        using templates/refactor-template.md. Never touch .sdd/feature.json, tasks.json,
                         or product code.
 
                   - id: check-refactor-upstream
@@ -2187,7 +2203,7 @@ steps:
                               Re-diagnose refactor for {{ inputs.goal }} with human decision
                               choice={{ steps.clarify-refactor-scope.output.choice | to_json }} and
                               decisions={{ steps.clarify-refactor-scope.output.decisions | default([]) | to_json }}.
-                              Never touch .sdd/feature.json, tasks.md, or product code.
+                              Never touch .sdd/feature.json, tasks.json, or product code.
 
                         - id: check-refactor-rediagnose
                           type: switch
@@ -2293,7 +2309,7 @@ steps:
                                     Revise refactor work package and dual baselines for {{ inputs.goal }}
                                     addressing QA SPEC_REVIEW critical findings:
                                     {{ steps.qa-refactor-review.output.result | to_json }}.
-                                    Never touch .sdd/feature.json, tasks.md, or product code.
+                                    Never touch .sdd/feature.json, tasks.json, or product code.
 
                               - id: check-refactor-revise
                                 type: switch
@@ -2383,7 +2399,7 @@ steps:
                       Mechanically report factual `product_version`, `contract_id`,
                       `contract_revision`, `engineering_exit_state`, and `engineering_exit_path`
                       from on-disk artifacts (never guess or choose acceptance mode arbitrarily).
-                      Resume append-only from acceptance.md when present. Keep uat.md unchanged.
+                      Resume append-only from acceptance.md when present. Keep uat.json unchanged.
 
                   - id: check-prepare-acceptance
                     type: switch
@@ -2414,7 +2430,7 @@ steps:
                         require_evidence: true
                         outcomes: [SCENARIOS_READY, ALL_COMPLETED, BLOCKED]
                         prompt: >-
-                          Main Agent UAT presentation from read-only uat.md by journey with stable
+                          Main Agent UAT presentation from read-only uat.json (read by uat_id) by journey with stable
                           UAT-### IDs, steps, expected results, human judgment prompts, and QA
                           verification status. On re-acceptance after repair, show ONLY affected
                           scenarios, fresh product_version, and regression refs without copying prior
@@ -2460,7 +2476,7 @@ steps:
                               registers F-### findings). For single-pass confirm-and-signoff, persist
                               DEC-### ACCEPTANCE_SIGNOFF bound to exact choice, granularity, and scope,
                               verify with contract_check.py verify-authorization and check-state, and
-                              return SIGNED_OFF. Keep uat.md byte-for-byte unchanged.
+                              return SIGNED_OFF. Keep uat.json byte-for-byte unchanged.
 
                           - id: check-record-uat-feedback
                             type: switch
@@ -2509,7 +2525,7 @@ steps:
                             Reproduce deviations safely (writing repro baselines under evidence/analyst/),
                             assign stable F-### IDs, author bugs/<BUG-or-batch-id>/bug-package.json
                             (never touching .sdd/feature.json or inventing a Feature), and never edit
-                            tasks.md or product code.
+                            tasks.json or product code.
 
                       - id: check-bug
                         type: switch
@@ -2766,7 +2782,7 @@ steps:
                                 Strictly read-only pre-task gap inventory for {{ inputs.goal }}
                                 against the approved specification contract / bug / refactor package,
                                 existing code, automated tests, and valid current-build evidence
-                                (supports zero tasks.md).
+                                (supports zero tasks.json).
 
                           - id: check-inventory
                             type: switch
@@ -3366,7 +3382,7 @@ steps:
                                   args: >-
                                     Strictly read-only QA convergence audit of experiment evidence
                                     {{ steps.verify-experiment.output.evidence | join(', ') }} for
-                                    {{ inputs.goal }}. Never edit tasks.md, code, or tests.
+                                    {{ inputs.goal }}. Never edit tasks.json, code, or tests.
 
                               - id: check-converge-experiment
                                 type: switch
@@ -3397,7 +3413,7 @@ steps:
                                     (QA verification: {{ steps.verify-experiment.output.evidence | join(', ') }})
                                     for {{ inputs.goal }}. Return `research_conclusions` mapping task IDs
                                     to FEASIBLE/CONDITIONALLY_FEASIBLE/INFEASIBLE/INCONCLUSIVE and
-                                    `remaining_obligations`. Never edit product code, tasks.md, or .sdd/feature.json.
+                                    `remaining_obligations`. Never edit product code, tasks.json, or .sdd/feature.json.
 
                               - id: check-evaluate-experiment
                                 type: switch
@@ -3488,7 +3504,7 @@ steps:
                                   args: >-
                                     Strictly read-only QA convergence audit for refactor {{ inputs.goal }}
                                     against {{ steps.verify-refactor-baselines.output.evidence | join(', ') }}.
-                                    Never edit tasks.md, code, or tests.
+                                    Never edit tasks.json, code, or tests.
 
                               - id: check-converge-refactor
                                 type: switch
@@ -3547,7 +3563,7 @@ steps:
                                 Independent QA deliverable verification for {{ inputs.goal }} in the
                                 declared acceptance environment without running human UAT. Run standard
                                 tests or re-verify valid same-version/same-env/same-scope results per
-                                Constitution `## Verification Obligations`. Keep uat.md unchanged, write
+                                Constitution `## Verification Obligations`. Keep uat.json unchanged, write
                                 isolated QA evidence strictly under evidence/qa/, never edit code or
                                 tests, and return verified `product_version` in DELIVERABLE_READY.
 
@@ -3581,7 +3597,7 @@ steps:
                                     against applicable contracts, refactor/bug/experiment packages, and
                                     Constitution `## Verification Obligations`. Reuse just-verified test
                                     results and digests on the same live build without re-crawling `.sdd/`
-                                    internals or editing tasks.md/code. Return CONVERGED (with
+                                    internals or editing tasks.json/code. Return CONVERGED (with
                                     `required_conditions` and `remaining_obligations`) or
                                     REMEDIATION_SPEC_READY (with structured `findings`).
 
@@ -3617,7 +3633,7 @@ steps:
                                       {{ inputs.goal }} verified with contract_check.py check-state.
                                       For DELIVER/SPECIFY/fresh-version Accept repairs emit
                                       READY_FOR_ACCEPTANCE; for BUG-only remediation emit VERIFIED.
-                                      Keep uat.md unchanged and human_decision_state=PENDING.
+                                      Keep uat.json unchanged and human_decision_state=PENDING.
                                       Pass the state JSON in --evidence and return `state_path` and
                                       `product_version`.
 
@@ -4026,6 +4042,13 @@ steps:
                     type: if
                     condition: "{{ steps.upstream-qa-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
                     then:
+                      - id: validate-upstream-draft-contract
+                        type: validate
+                        check: validate_contract
+                        inputs:
+                          strict: false
+                          contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
+
                       # Step A: Re-Approval (Freeze Only — NEVER authorizes delivery!)
                       - id: upstream-reapprove-dispatch
                         type: if
@@ -4042,7 +4065,9 @@ steps:
                               prototype_applicability: REQUIRED
                               prototype_path: "{{ steps.upstream-revise-spec.output.result | get('prototype_path') | default('prototype.html') }}"
                               contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
-                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default('') }}"
+                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default(steps.validate-upstream-draft-contract.output.data | get('contract_revision')) | default('') }}"
+                              contract_digest: "{{ steps.validate-upstream-draft-contract.output.data | get('contract_digest') | default('') }}"
+                              content_digests: "{{ steps.validate-upstream-draft-contract.output.data | get('content_digests') | default('') }}"
                             message: |-
                               [Mandatory Choice 2/3 — Upstream Revised Prototype Re-Approval (Freeze Only)]
                               Updated prototype: {{ steps.upstream-revise-spec.output.result | get('prototype_path') | default('prototype.html') }}
@@ -4063,7 +4088,9 @@ steps:
                               prototype_applicability: NOT_APPLICABLE
                               prototype_reason: "{{ steps.upstream-revise-spec.output.result | get('prototype_reason') | default('No UI/interaction changes.') }}"
                               contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
-                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default('') }}"
+                              contract_revision: "{{ steps.upstream-revise-spec.output.result | get('contract_revision') | default(steps.validate-upstream-draft-contract.output.data | get('contract_revision')) | default('') }}"
+                              contract_digest: "{{ steps.validate-upstream-draft-contract.output.data | get('contract_digest') | default('') }}"
+                              content_digests: "{{ steps.validate-upstream-draft-contract.output.data | get('content_digests') | default('') }}"
                             message: |-
                               [Mandatory Choice 2/3 — Upstream Revised Specification Re-Approval (Freeze Only)]
                               Changes: {{ steps.upstream-revise-spec.output.result | get('summary') | default('Revised specification addressing upstream exit.') }}
@@ -4084,7 +4111,9 @@ steps:
                             require_evidence: true
                             outcomes: [APPROVED, BLOCKED]
                             prompt: >-
-                              Main Agent verbatim transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
+                              Main Agent verbatim freeze (strictly via pinned Core `sdd core update --kind contract ...
+                              --run-id ... --request-id ... --gate-id <gate2_id> --patch '{"lifecycle_state":"APPROVED"}'`)
+                              and transcription of refreshed REVIEW_APPROVAL DEC-### ONLY
                               (never DELIVERY_AUTHORIZATION) for the revised upstream specification bound to
                               prototype_reapproval={{ steps.upstream-reapprove-prototype.output.last_decision | default('') | to_json }} /
                               spec_reapproval={{ steps.upstream-reapprove-spec.output.last_decision | default('') | to_json }}
@@ -4344,7 +4373,7 @@ steps:
               as DEC-### ACCEPTANCE_SIGNOFF bound to exact product, contract, revision,
               product_version, included/excluded scope, and granularity (ITEM/BATCH/RELEASE).
               Verify with contract_check.py verify-authorization and check-state.
-              Keep uat.md unchanged.
+              Keep uat.json unchanged.
 
           - id: check-record-signoff
             type: switch

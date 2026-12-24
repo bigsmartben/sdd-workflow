@@ -1,5 +1,5 @@
 ---
-description: "Triage human acceptance observations and standalone bug reports against the applicable approved contract (or collect factual reproduction evidence without fabricating a contract). Record append-only F-### findings, 3D classifications, root/escape causes, fix boundaries, and re-verification conditions without changing business code, tests, tasks.md, or contracts."
+description: "Triage human acceptance observations and standalone bug reports against the applicable approved contract (or collect factual reproduction evidence without fabricating a contract). Record append-only F-### findings, 3D classifications, root/escape causes, fix boundaries, and re-verification conditions without changing business code, tests, tasks.json, or contracts."
 script: scripts/python/resolve_template.py acceptance-template --json
 ---
 
@@ -36,12 +36,12 @@ re-verification conditions, and authorization reference.
 
 ## Operating Constraints
 
-**READ-ONLY FOR BUSINESS CODE, CONTRACTS, AND `tasks.md`**: This command MUST
+**READ-ONLY FOR BUSINESS CODE, CONTRACTS, AND `tasks.json`**: This command MUST
 NOT:
 
 - modify application code, tests, dependencies, or configuration;
-- modify `spec.md`, `prototype.html`, `uat.md`, or any approved expectation;
-- modify, append to, or renumber `tasks.md` — all authorized fixes route
+- modify `contract.json`, `prototype.html`, `uat.json`, or any approved expectation;
+- modify, append to, or renumber `tasks.json` — all authorized fixes route
   downstream through `__SPECKIT_COMMAND_TASKS__` and
   `__SPECKIT_COMMAND_IMPLEMENT__` (no `DIRECT_FIX` bypass exists);
 - modify `.sdd/feature.json` or fabricate a Feature contract for standalone
@@ -66,9 +66,9 @@ workflow run cursor inside `acceptance.md` or `bug.md`. Allocate an `F-###`
 only for a real deviation and link it to its `UAT-###` (when applicable). A
 passing scenario gets no `F-###`, fix authorization, or regression record.
 
-**No prerequisite lock-in on Deliver runs or `tasks.md`**:
+**No prerequisite lock-in on Deliver runs or `tasks.json`**:
 
-- Bug triage works even when `tasks.md` or historical Deliver runs are absent.
+- Bug triage works even when `tasks.json` or historical Deliver runs are absent.
 - When no reliable approved contract or known expectation exists, STILL
   register every observation, run safe reproductions, and collect factual
   evidence, but **NEVER** infer a defect or authorize product changes; classify
@@ -85,16 +85,16 @@ Run `{SCRIPT}` once from repo root and parse `TEMPLATE_NAME` and
 `TEMPLATE_CONTENT`. Resolve the tested `product_version`, target runtime
 environment, applicable approved contract directory (if any), and target
 record path (`<FEATURE_DIR>/acceptance.md` or `bugs/<BUG-or-batch-id>/bug.md`).
-Do not fail when `tasks.md` or a Feature contract is absent.
+Do not fail when `tasks.json` or a Feature contract is absent.
 
 ### 2. Load Applicable Context
 
-Inspect only artifacts matching the tested product version:
+Inspect only artifacts matching the tested product version (use `contract_check.py read-artifact` or `sdd core read` when scoped to specific IDs):
 
-- Approved `spec.md`, applicable `prototype.html` (`REQUIRED`), and read-only
-  `uat.md` matching that exact contract revision (if present);
+- Approved `contract.json`, applicable `prototype.html` (`REQUIRED`), and read-only
+  `uat.json` matching that exact contract revision (if present);
 - Prior `acceptance.md` / `bug.md` (when resuming `F-###` or reanalyzing);
-- `tasks.md` / `EVD-###` / `test_reports` if present (traceability only).
+- `tasks.json` / `EVD-###` / `test_reports` if present (traceability only).
 
 ### 3. Register & Preserve History
 
@@ -147,7 +147,7 @@ For every reproducible `MISSING` or `DEFECT` fix candidate:
 - **Fix Boundary**: bounded target modules/files, excluded paths, risks, and
   shared-cause expansion triggers;
 - **Declared Obligation Type**: `BUGFIX` (without creating tasks, assigning task
-  IDs, or writing `tasks.md`);
+  IDs, or writing `tasks.json`);
 - **Re-Verification Conditions**: per Constitution `## Verification Obligations`
   (template defaults if absent), specify the lowest-layer agent-independent
   automated regression test that fails on the earlier build and passes on the
@@ -190,7 +190,7 @@ run, or emit routing fields (`next_skill`, `next_command`, `next_step`,
 ## Guardrails
 
 - Tested `product_version` and applicable approved contract revision must match.
-- Missing `tasks.md` or Deliver history never blocks bug triage.
+- Missing `tasks.json` or Deliver history never blocks bug triage.
 - Standalone bugs live under `bugs/<BUG-or-batch-id>/` without touching
   `.sdd/feature.json` or inventing a fake Feature.
 - Never infer a defect when expected behavior is unknown.

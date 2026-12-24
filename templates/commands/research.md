@@ -16,7 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`; defaults to `INVESTIGATE`):
 
 - **`INVESTIGATE`**: read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/`.
-- **`EVALUATE`**: evaluates QA-verified experiment/demo evidence from `tests/explore/<EXP-###>-<slug>/` and concludes `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`, `NEEDS_EVIDENCE`, or `NEEDS_DECISION`. Never writes product code, formal tests, or `tasks.md`.
+- **`EVALUATE`**: evaluates QA-verified experiment/demo evidence from `tests/explore/<EXP-###>-<slug>/` and concludes `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`, `NEEDS_EVIDENCE`, or `NEEDS_DECISION`. Never writes product code, formal tests, or `tasks.json`.
 - **`ARCHIVE`**: archives QA-verified research conclusions into `tests/explore/<EXP-###>-<slug>/README.md`, recording `demo_runnable`, `user_experienced`, and `user_endorsed` separately (the latter two ONLY from explicit human feedback).
 
 This command produces a **non-authoritative research snapshot** for either an
@@ -51,8 +51,8 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   subject in metadata and the slug; never duplicate a snapshot solely for a consumer.
 - **STRICTLY READ-ONLY elsewhere**: You **MUST NOT** create, modify, or delete
   application source code, formal tests, dependencies/lockfiles,
-  `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, `spec.md`,
-  `prototype.html`, `uat.md`, `tasks.md`, or any Core-managed file under
+  `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, `contract.json`,
+  `prototype.html`, `uat.json`, `tasks.json`, or any Core-managed file under
   `.sdd/skills/`, `.sdd/scripts/`, `.sdd/templates/`, or `.sdd/workflows/`.
 - **No workflow or gate side effects**: You **MUST NOT** start or advance a
   workflow run, approve a review gate, or begin implementation.
@@ -76,8 +76,8 @@ untouched.
 When `$ARGUMENTS` specifies one or more feature `[RESEARCH]` tasks or targeted
 task-evidence descriptors (task ID, `Mode`, question, `Refs`, `Done when`, and
 optional prior snapshot or gap — regardless of caller identity), match the
-feature and task ID in `tasks.md` when a task ID is supplied. Verify question,
-`Mode`, `Refs` and `Done when` against `tasks.md`. Mode takes precedence over
+feature and task ID in `tasks.json` (read by `task_id` via `read-artifact`) when a task ID is supplied. Verify question,
+`mode`, `refs`, and `done_when` against `tasks.json`. Mode takes precedence over
 the task ID and other inference below. Report mismatches as domain outcome
 `UNRESOLVED` without writing. For Feature tasks use `tests/research/` with Feature identity in scope metadata.
 Use a stable subject slug in either profile. Reuse matching repository evidence
@@ -94,7 +94,7 @@ Emit the factual domain outcome listed below, with `snapshot`, `anchors` and
 `CONDITIONALLY_FEASIBLE`, and report outstanding gaps for `INCONCLUSIVE`,
 `NEEDS_EVIDENCE`, `UNRESOLVED` or `BLOCKED`. State what was ruled out and omit
 routing directives such as `next_skill`.
-Task completion checkboxes in `tasks.md` belong exclusively to
+Task completion status and `verified_evidence_refs` in `tasks.json` belong exclusively to
 `__SPECKIT_COMMAND_IMPLEMENT__`. Never identify a caller, invoke another Skill,
 or dispatch follow-up work.
 
@@ -212,8 +212,8 @@ Skill.
      Treat an unfilled template gracefully as absent ratified authority.
    - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
      `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
-     directory exists, read only the relevant parts of `spec.md`,
-     `uat.md`, the applicable `prototype.html`, and (if present) `tasks.md`. If no
+     directory exists, read only the relevant IDs/sections of `contract.json`,
+     `uat.json`, the applicable `prototype.html`, and (if present) `tasks.json` via `read-artifact`. If no
      feature context exists, continue normally in repository-level scope.
 
 2. **Select Mode / Granularity, Scenario, and Output Path**:
@@ -454,7 +454,7 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
     `tests/explore/<EXP-###>-<slug>/` is required before deciding. One research
     specification may declare **multiple** engineering obligations (for example,
     an empirical `RESEARCH` experiment AND a runnable `DEMO`) without creating
-    tasks, assigning task IDs, or writing `tasks.md`. Supply:
+    tasks, assigning task IDs, or writing `tasks.json`. Supply:
     - for `RESEARCH`: hypothesis, variables, controls, safe samples, measurement
       method, evidence criteria, budget, stop conditions, and `explore_dir`;
     - for `DEMO`: experience goal, core user path, explicit mock/simulation

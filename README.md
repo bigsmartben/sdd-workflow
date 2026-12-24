@@ -20,7 +20,7 @@ Human interaction is kept to two modes: (1) reading concise summaries or experie
 2. **Prototype / Non-UI Spec Review** — experience `prototype.html` (for UI changes) or review the concise specification summary (when UI is `NOT_APPLICABLE`) to **freeze the specification only** (`REVIEW_APPROVAL`).
 3. **Independent Delivery Authorization** — explicitly authorize full delivery, select and separately confirm a partial scope, or defer development (`DELIVERY_AUTHORIZATION`).
 
-Internal engineering artifacts (`spec.md`, `contract.json`, expectation-only `uat.md`, `tasks.md`, checklists, `EVD-###`, and `DEC-###`) remain machine-verifiable contracts for Agents and the Engine (inspectable on demand, never required reading for routine reviews). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
+Internal engineering artifacts (`contract.json`, expectation-only `uat.json`, `tasks.json`, checklists, `EVD-###`, and `DEC-###`) remain versioned, schema-validated machine contracts for Agents and the Engine — read on demand by ID and updated atomically via controlled field-level writes (inspectable on demand, never required reading for routine reviews). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
 
 ## Example goals with `sdd-workflow`
 
@@ -64,7 +64,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Only audit whether the current implementation matches the approved spec — do not modify anything.
   ```
 
-  `sdd-qa` runs strictly read-only `speckit.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.md`, code, or requesting fix authorization.
+  `sdd-qa` runs strictly read-only `speckit.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.json`, code, or requesting fix authorization.
 
 - **Explicit domain alignment or retired asset cleanup**
   - Ask explicitly to align domain terms in `.sdd/memory/domain.md` (`speckit.align` via `sdd-analyst`, strictly isolated from normal runs).

@@ -109,14 +109,19 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "research-tech-template.md",
     ):
         assert (specify / "templates" / research_template).is_file()
-    assert (specify / "templates" / "spec-template.md").is_file()
-    assert (specify / "templates" / "uat-template.md").is_file()
+    assert (specify / "templates" / "spec-template.json").is_file()
+    assert (specify / "templates" / "tasks-template.json").is_file()
+    assert (specify / "templates" / "uat-template.json").is_file()
+    assert not (specify / "templates" / "spec-template.md").exists()
+    assert not (specify / "templates" / "tasks-template.md").exists()
+    assert not (specify / "templates" / "uat-template.md").exists()
     assert not (specify / "templates" / "quickstart-template.md").exists()
     assert not (tmp_path / "AGENTS.md").exists()
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
     assert (specify / "scripts" / "python" / "common.py").is_file()
     assert (specify / "scripts" / "python" / "contract_check.py").is_file()
+    assert (specify / "scripts" / "python" / "data_contracts.py").is_file()
     for contract_name in (
         "asset-ownership.json",
         "evidence-record.schema.json",
@@ -126,6 +131,7 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "scenario-state.schema.json",
         "step-outcome.schema.json",
         "step-request.schema.json",
+        "tasks.schema.json",
         "uat-expectation.schema.json",
     ):
         assert (specify / "contracts" / contract_name).is_file(), contract_name
@@ -395,7 +401,7 @@ def test_installed_python_command_reports_unicode_feature_errors(tmp_path: Path)
     )
     assert result.returncode == 1
     assert not result.stdout
-    assert "spec.md not found" in result.stderr
+    assert "contract.json not found" in result.stderr
     assert "001-功能" in result.stderr
 
 
@@ -528,10 +534,11 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body, encoding="utf-8")
 
-    # Simulate a pre-v3 run (checkpoint_schema=2) — must be reported as legacy & untouched.
+    # Simulate an UNFINISHED pre-v3 run (checkpoint_schema=2, status=paused):
+    # Issue #88 preflight must block BEFORE writing/removing any managed file.
     legacy_run_dir = tmp_path / ".sdd/workflows/runs/legacy-spec"
     legacy_run_dir.mkdir(parents=True, exist_ok=True)
-    legacy_state_bytes = json.dumps(
+    paused_state_bytes = json.dumps(
         {
             "run_id": "legacy-spec",
             "workflow_id": "sdd",
@@ -539,6 +546,29 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
             "installed_workflow_id": "sdd",
             "installed_registry_root": str(tmp_path.resolve()),
             "status": "paused",
+            "step_results": {},
+        }
+    ).encode("utf-8")
+    (legacy_run_dir / "state.json").write_bytes(paused_state_bytes)
+
+    with pytest.raises(CoreInstallError, match="compatibility preflight failed"):
+        _install(tmp_path)
+    assert (tmp_path / legacy_paths[0]).is_file()
+    assert (legacy_run_dir / "state.json").read_bytes() == paused_state_bytes
+    assert any(
+        issue["code"] == "UNFINISHED_LEGACY_RUN"
+        for issue in core_status(tmp_path).compatibility_issues
+    )
+
+    # Once finished on the old pin (status=completed), historical run & legacy specs stay untouched and upgrade succeeds.
+    legacy_state_bytes = json.dumps(
+        {
+            "run_id": "legacy-spec",
+            "workflow_id": "sdd",
+            "checkpoint_schema": 2,
+            "installed_workflow_id": "sdd",
+            "installed_registry_root": str(tmp_path.resolve()),
+            "status": "completed",
             "step_results": {},
         }
     ).encode("utf-8")
