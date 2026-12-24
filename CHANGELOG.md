@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
+- Unify the SDD workflow into a single `sdd-workflow` Skill and six native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, `sdd-cleanup`) with typed engineering tasks (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), on-demand `implement` guides, and retirement of `ShellStep` (#78, #81, #82, #84).
+- Add layered verification and acceptance-ready delivery exit guards (#75), plus structured human UAT with pause/resume, deviation repair, and fresh-version re-acceptance (#76).
+- Minimize human interaction with three independent mandatory strict-choice gates backed by cryptographic gate attestations and zero human decision gates inside Stages 05–07 (#87, #89).
+- Adopt structured versioned JSON data contracts (`contract.json` v2.0, `uat.json` v1.0, `tasks.json` v1.0) with locked atomic field-level updates, by-ID projection reads, and single-read invariants (#88, #90).
+- Add 12 vertical domain rule catalogs, cross-domain rule checks, and independent QA coverage admission before freeze (#91, #94).
+- Complete Clean Cutover naming unification (`sdd-workflow`, `src/sdd_workflow/`, `sdd.<name>`, `SDD_*`, `CoreManifest`, and `sdd-implementer` replacing retired `sdd-implement`) with anti-regression guard tests (#92, #95).
+- Harden Stage 05 planning and admission with domain/cross-domain reverse coverage, authorization boundary enforcement, persisted-truth research gating, QA `TASK_REVIEW` version/digest/source freshness binding, severity consistency, zero-task evidence verification, and structured upstream clarification recovery (#93, #95).
+
 ## [0.2.2]
 
 - Bind Deliver to constitution-approved engineering decisions and reject unapproved changes to the recorded baseline during delivery (#70).
