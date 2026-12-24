@@ -170,7 +170,7 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SDD_CO
    - Every task maps to at least one explicit user story, requirement,
      prototype anchor, or UAT source reference.
    - Reconcile every inventory item before writing; any gap is a generation failure.
-   - Do not maintain a duplicate manual Contract Coverage table in `tasks.json`; Engine derives coverage from task `refs` and `verification_coverage`.
+   - Do **not** maintain a duplicate manual Contract Coverage table in `tasks.json`; Engine derives coverage from task `refs` and `verification_coverage`.
 - **Stage 05 domain-aware planning & admission (Issue #93)**:
   - Honor the exact approved contract/package version (`context.contract_revision`), verified authorization (`planning_scope.included` / `excluded`), and live domain catalog (`domain_rules_version`). Explicit exclusions ALWAYS override inclusions.
   - Populate `refs` strictly with authorized implementation targets (every ID in `refs` must be authorized — never combine authorized and unauthorized requirements into one task). Place read-only sibling references in `context_refs` (never counted as delivery coverage).
