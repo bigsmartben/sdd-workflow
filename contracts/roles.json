@@ -33,12 +33,12 @@
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
-        "speckit.specify",
-        "speckit.align",
-        "speckit.clarify",
-        "speckit.research",
-        "speckit.bug",
-        "speckit.refactor"
+        "sdd.specify",
+        "sdd.align",
+        "sdd.clarify",
+        "sdd.research",
+        "sdd.bug",
+        "sdd.refactor"
       ],
       "permission_ceiling": {
         "reads": [
@@ -76,7 +76,7 @@
         "Never authors upper-tier repository governance or authoritative architecture blueprints.",
         "Never creates or edits tasks.json, product source code, formal test code, or runtime checkpoints.",
         "Never substitutes author self-checks for independent QA review or delivery verdicts.",
-        "Reads or writes .sdd/memory/domain.md ONLY during explicit speckit.align execution; never leaks Align corpus into other operations.",
+        "Reads or writes .sdd/memory/domain.md ONLY during explicit sdd.align execution; never leaks Align corpus into other operations.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     },
@@ -87,8 +87,8 @@
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
-        "speckit.constitution",
-        "speckit.architect"
+        "sdd.constitution",
+        "sdd.architect"
       ],
       "permission_ceiling": {
         "reads": [
@@ -125,7 +125,7 @@
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
-        "speckit.tasks"
+        "sdd.tasks"
       ],
       "permission_ceiling": {
         "reads": [
@@ -155,14 +155,14 @@
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     },
-    "sdd-implement": {
+    "sdd-implementer": {
       "display_name": "Implementer",
       "title": "Software Engineer",
       "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion status/verified evidence refs strictly within an explicit non-empty Engine task assignment and verified authorization, loading only the task-type Guides matching assigned tasks.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
-        "speckit.implement"
+        "sdd.implement"
       ],
       "permission_ceiling": {
         "reads": [
@@ -205,9 +205,9 @@
       "isolation": "isolated_from_analyst_and_implementer",
       "explicit_only": false,
       "commands": [
-        "speckit.checklist",
-        "speckit.analyze",
-        "speckit.converge"
+        "sdd.checklist",
+        "sdd.analyze",
+        "sdd.converge"
       ],
       "permission_ceiling": {
         "reads": [
@@ -233,8 +233,8 @@
       "boundaries": [
         "Must stay context-isolated from Analyst and Implementer private conversations; collaborates solely via authoritative artifacts and verifiable evidence.",
         "Never modifies specs, prototypes, UAT expectations, product source code, formal tests, task graphs, checkboxes, acceptance history, or human decisions.",
-        "speckit.analyze (SPEC_REVIEW / TASK_REVIEW) and speckit.converge(AUDIT) are strictly read-only with zero file writes.",
-        "speckit.converge(VERIFY) writes ONLY isolated QA verification evidence records and never edits code or tests to achieve a pass.",
+        "sdd.analyze (SPEC_REVIEW / TASK_REVIEW) and sdd.converge(AUDIT) are strictly read-only with zero file writes.",
+        "sdd.converge(VERIFY) writes ONLY isolated QA verification evidence records and never edits code or tests to achieve a pass.",
         "Generating a checklist never equals passing review; environmental blocks are never reported as PASS or INFEASIBLE.",
         "Never dispatches other Roles, signs off on behalf of humans, or decides workflow exit."
       ]
@@ -246,7 +246,7 @@
       "isolation": "explicit_only",
       "explicit_only": true,
       "commands": [
-        "speckit.cleanup"
+        "sdd.cleanup"
       ],
       "permission_ceiling": {
         "reads": [
@@ -267,15 +267,15 @@
       },
       "boundaries": [
         "Runs ONLY on explicit user cleanup requests; never triggered automatically.",
-        "speckit.cleanup(PLAN) is strictly read-only.",
-        "speckit.cleanup(APPLY) requires clean committed Git HEAD, matching base_commit, explicit human plan confirmation, and adherence to protected paths; any plan drift invalidates confirmation and returns to PLAN.",
+        "sdd.cleanup(PLAN) is strictly read-only.",
+        "sdd.cleanup(APPLY) requires clean committed Git HEAD, matching base_commit, explicit human plan confirmation, and adherence to protected paths; any plan drift invalidates confirmation and returns to PLAN.",
         "Never reads or touches .sdd/memory/domain.md, never alters active behavior/contracts/governance, and never commits.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     }
   },
   "commands": {
-    "speckit.specify": {
+    "sdd.specify": {
       "name": "specify",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/specify.md",
@@ -342,7 +342,7 @@
         }
       }
     },
-    "speckit.align": {
+    "sdd.align": {
       "name": "align",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/align.md",
@@ -368,7 +368,7 @@
         }
       }
     },
-    "speckit.clarify": {
+    "sdd.clarify": {
       "name": "clarify",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/clarify.md",
@@ -376,7 +376,7 @@
       "default_mode": "CLARIFY",
       "modes": {
         "CLARIFY": {
-          "description": "Resolve cross-domain ambiguities read-only pre-draft or record confirmed clarifications into editable draft spec fields without mutating frozen revisions, prototype.html, uat.json, or content_digests (Engine schedules speckit.specify AUTHOR sync when downstream contract artifacts change).",
+          "description": "Resolve cross-domain ambiguities read-only pre-draft or record confirmed clarifications into editable draft spec fields without mutating frozen revisions, prototype.html, uat.json, or content_digests (Engine schedules sdd.specify AUTHOR sync when downstream contract artifacts change).",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -397,7 +397,7 @@
         }
       }
     },
-    "speckit.research": {
+    "sdd.research": {
       "name": "research",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/research.md",
@@ -474,7 +474,7 @@
         }
       }
     },
-    "speckit.bug": {
+    "sdd.bug": {
       "name": "bug",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/bug.md",
@@ -507,7 +507,7 @@
         }
       }
     },
-    "speckit.refactor": {
+    "sdd.refactor": {
       "name": "refactor",
       "role": "sdd-analyst",
       "command_path": ".sdd/commands/refactor.md",
@@ -539,7 +539,7 @@
         }
       }
     },
-    "speckit.constitution": {
+    "sdd.constitution": {
       "name": "constitution",
       "role": "sdd-architect",
       "command_path": ".sdd/commands/constitution.md",
@@ -587,7 +587,7 @@
         }
       }
     },
-    "speckit.architect": {
+    "sdd.architect": {
       "name": "architect",
       "role": "sdd-architect",
       "command_path": ".sdd/commands/architect.md",
@@ -638,7 +638,7 @@
         }
       }
     },
-    "speckit.tasks": {
+    "sdd.tasks": {
       "name": "tasks",
       "role": "sdd-planner",
       "command_path": ".sdd/commands/tasks.md",
@@ -715,9 +715,9 @@
         }
       }
     },
-    "speckit.implement": {
+    "sdd.implement": {
       "name": "implement",
-      "role": "sdd-implement",
+      "role": "sdd-implementer",
       "command_path": ".sdd/commands/implement.md",
       "explicit_only": false,
       "default_mode": "EXECUTE",
@@ -766,7 +766,7 @@
         }
       }
     },
-    "speckit.checklist": {
+    "sdd.checklist": {
       "name": "checklist",
       "role": "sdd-qa",
       "command_path": ".sdd/commands/checklist.md",
@@ -813,7 +813,7 @@
         }
       }
     },
-    "speckit.analyze": {
+    "sdd.analyze": {
       "name": "analyze",
       "role": "sdd-qa",
       "command_path": ".sdd/commands/analyze.md",
@@ -863,7 +863,7 @@
         }
       }
     },
-    "speckit.converge": {
+    "sdd.converge": {
       "name": "converge",
       "role": "sdd-qa",
       "command_path": ".sdd/commands/converge.md",
@@ -926,7 +926,7 @@
         }
       }
     },
-    "speckit.cleanup": {
+    "sdd.cleanup": {
       "name": "cleanup",
       "role": "sdd-cleanup",
       "command_path": ".sdd/commands/cleanup.md",

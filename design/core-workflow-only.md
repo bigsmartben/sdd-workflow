@@ -18,7 +18,7 @@ SDD Workflow provides a Core workflow:
 - preserve the current core workflow's SDD semantics, commands, artifacts,
   scripts, dependencies, behavior, and user experience, within the
   [Freeze Boundary](#freeze-boundary);
-- retain the Spec Kit workflow engine, including its state model and lifecycle;
+- retain the SDD Workflow workflow engine, including its state model and lifecycle;
 - remove community distribution and Harness-specific implementation from Core;
 - ship no user-facing system command: there is no `specify` command on `PATH`,
   and the Core engine runs on demand through `uvx`, as described in
@@ -28,7 +28,7 @@ SDD Workflow provides a Core workflow:
 
 In short:
 
-> Core defines and executes the existing Spec Kit workflow. A Harness executes
+> Core defines and executes the existing SDD Workflow workflow. A Harness executes
 > the Skills and supplies the tools. `sdd-init` connects them.
 
 ## Non-goals
@@ -43,7 +43,7 @@ The refactor must not:
   [research task contract](#research-task-contract) and
   [centralized orchestration contract](#vertical-skill-independence-and-centralized-orchestration)
   approved below;
-- replace the Spec Kit workflow engine with Harness-owned orchestration;
+- replace the SDD Workflow workflow engine with Harness-owned orchestration;
 - move Harness-specific adapter code into Core;
 - reinterpret an extension, preset, bundle, integration, or community package
   as a core dependency.
@@ -81,7 +81,7 @@ instructions, including:
 Core distributes **one built-in workflow definition** (`workflows/sdd/workflow.yml`,
 `workflow.id: sdd`, `entry_input: goal`, `max_steps: 200`) rendered as the
 **sole runtime project Skill** `.sdd/skills/sdd-workflow/SKILL.md`. All thirteen
-legacy vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implement`, etc.),
+legacy vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implementer`, etc.),
 `sdd-triage`, and the five former `sdd-wf-*` entries are retired with no
 fallback aliases or dual-track dispatch.
 
@@ -91,19 +91,19 @@ declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 `.sdd/commands/*.md`, plus five on-demand guides under
 `.sdd/commands/implement/guides/`):
 
-| Native Role | Responsibility | Owned Command modules (`speckit.*`) |
+| Native Role | Responsibility | Owned Command modules (`sdd.*`) |
 | --- | --- | --- |
 | `sdd-analyst` | Unified cross-domain requirement alignment, classification, clarification, specification/prototype/UAT authoring, research/bug/refactor packages, explicit Align | `specify`, `align`, `clarify`, `research`, `bug`, `refactor` |
 | `sdd-architect` | Pre-freeze candidate architecture & governance proposals (`PROPOSE`); post-approval upper-tier governance (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) (`APPLY`) | `constitution`, `architect` |
 | `sdd-planner` | Sole owner of the typed `tasks.md` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation (replaces retired `sdd-tasks` vertical Skill) | `tasks` |
-| `sdd-implement` | Sole writer of product code, automated tests, isolated experiments/demos, and task checkboxes strictly on non-empty Engine task assignments, loading only matching task-type guides | `implement` |
+| `sdd-implementer` | Sole writer of product code, automated tests, isolated experiments/demos, and task checkboxes strictly on non-empty Engine task assignments, loading only matching task-type guides | `implement` |
 | `sdd-qa` | Context-isolated independent QA: verification checklists, pre-freeze `SPEC_REVIEW` (zero `tasks.md` required), post-planning `TASK_REVIEW`, independent `VERIFY`, and strictly read-only `AUDIT` | `checklist`, `analyze`, `converge` |
 | `sdd-cleanup` | Explicit-only retired asset deletion (`PLAN` → human confirmation → `base_commit` recheck → `APPLY`); never auto-triggered | `cleanup` |
 
 Effective per-request permissions are the intersection of the Role permission
 ceiling, Command and controlled mode read/write scope, verified human
 authorization, request scope (plus non-empty Engine assignment for
-`speckit.implement`), and Harness permissions (`contracts/asset-ownership.json`
+`sdd.implement`), and Harness permissions (`contracts/asset-ownership.json`
 v2.0).
 
 The unified workflow executes eight logical stages (`01` Intent & Context →
@@ -140,8 +140,8 @@ three independent mandatory human gates:
 - **Clarification & write-boundary integrity**: latest clarified requirement
   snapshots propagate across all applicable branches (`SPECIFY`, `ARCHITECTURE`,
   `RESEARCH`, `REFACTOR`, `BUG`, `ACCEPT`, `AUDIT`, `ALIGN`, `CLEANUP`, and
-  upstream re-entry). `speckit.clarify` stays strictly within its field ownership
-  boundary while the Engine schedules `speckit.specify(AUTHOR)` synchronization
+  upstream re-entry). `sdd.clarify` stays strictly within its field ownership
+  boundary while the Engine schedules `sdd.specify(AUTHOR)` synchronization
   (`sync-after-clarify`) whenever clarifications impact dependent artifacts.
 - **Independent QA admission (`validate_qa_coverage`)**: before Gate 2 freeze or
   specialist work-package authorization, deterministic Engine checks verify
@@ -174,7 +174,7 @@ with zero dual JSON+Markdown writes:
   with OS file locks (`.sdd/locks/`), optimistic concurrency (`expected_digest` /
   `expected_revision`), active workflow `run_id`+`request_id` binding checks,
   and strict role/field ownership enforcement (`sdd-planner` planning fields vs
-  `sdd-implement` execution status/evidence on `assigned_tasks` vs `sdd-qa` read-only).
+  `sdd-implementer` execution status/evidence on `assigned_tasks` vs `sdd-qa` read-only).
 - **Upgrade preflight & read-only legacy run rejection**: `data_contract_version: 2`
   blocks `core install` preflight before writes on legacy `.md` template overrides,
   unfinished legacy/pre-JSON runs, or mixed `.md`+`.json` directories, while
@@ -213,7 +213,7 @@ For example, with T007 as the highest ID, a selected T003 `FEATURE` may require
 T008 CMP and then T009 TECH. Task adds edges so T003 depends on T009 and
 T009 on T008. IDs remain stable. In a workflow run, the workflow definition
 and engine route incremental planning (`sdd-tasks`), prerequisite
-investigations (`sdd-research`), and resumed execution (`sdd-implement`) over
+investigations (`sdd-research`), and resumed execution (`sdd-implementer`) over
 structured domain results while keeping the original selection in engine
 state. No other delivery or acceptance task enters scope. Task owns the task
 graph, Research owns its snapshot, Implement owns checkbox completion and
@@ -231,7 +231,7 @@ No research result changes a requirement, a review decision or a UAT baseline.
 The broad `[BUILD]` task type is retired with no compatibility execution branch
 and no new `Delivery Mode` field. Core keeps the same five upstream spec
 producers (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, read-only
-`sdd-converge`), one `sdd-tasks`, one `sdd-implement`, and one built-in
+`sdd-converge`), one `sdd-tasks`, one `sdd-implementer`, and one built-in
 workflow (`workflows/sdd/workflow.yml`). Every active task declares exactly one
 of five types:
 
@@ -254,8 +254,8 @@ Rules:
   explicitly reclassified by `sdd-tasks` — never defaulted to `FEATURE`. Missing
   or ambiguous type returns `NEEDS_CLARIFICATION` (or `MISSING_TASK_TYPE` /
   `RETIRED_TASK_TYPE` / `INVALID_TASK_TYPE` in deterministic checks).
-- `sdd-implement` stays a single Skill with internal on-demand guides installed
-  under `.sdd/skills/sdd-implement/guides/{feature,bugfix,research,demo,refactor}.md`.
+- `sdd-implementer` stays a single Skill with internal on-demand guides installed
+  under `.sdd/skills/sdd-implementer/guides/{feature,bugfix,research,demo,refactor}.md`.
   It loads only guides matching `assigned_tasks` and never escalates
   permissions based on task type.
 - Wrong-type evidence never substitutes for a task type's required evidence.
@@ -424,7 +424,7 @@ It reads business code but never changes it.
 One human gate reviews classifications, root causes, escape causes, and
 proposed fixes together. After explicit human `FIX_AUTHORIZATION`, the unified
 workflow routes ALL authorized fixes through `sdd-tasks` → explicit task
-assignment → `sdd-implement` → `sdd-converge` → fresh `READY_FOR_ACCEPTANCE`
+assignment → `sdd-implementer` → `sdd-converge` → fresh `READY_FOR_ACCEPTANCE`
 engineering exit. The `DIRECT_FIX` task-bypass path is removed. Verification
 exercises each original reproduction as an agent-independent automated
 regression test that failed before the fix and passes after it, plus affected
@@ -438,7 +438,7 @@ by the allowlisted built-in `validate` step (`accept_entry_readiness` and
 `accept_exit`). Stale or old-version engineering exits (e.g., `1.0.0` exit after
 a fix to `1.0.1`) are rejected. `DIRECT_FEEDBACK` remains allowed to record
 observations, clarify, and perform authorized repairs via `sdd-bug` → `sdd-tasks`
-→ `sdd-implement`, but cannot produce a formal `ACCEPTED` signoff without a
+→ `sdd-implementer`, but cannot produce a formal `ACCEPTED` signoff without a
 matching `READY_FOR_ACCEPTANCE`.
 
 - Scenarios are presented by user journey with the stable `UAT-###`, steps,
@@ -454,7 +454,7 @@ matching `READY_FOR_ACCEPTANCE`.
   scenarios need no finding, fix authorization or regression record, and an
   unknown escape cause is recorded as `unknown`. Only items named in a human
   `FIX_AUTHORIZATION` are repaired. A wider scope needs a new authorization.
-- All authorized repairs go through the single `sdd-tasks` → `sdd-implement`
+- All authorized repairs go through the single `sdd-tasks` → `sdd-implementer`
   chain (no `DIRECT_FIX` bypass). Each deterministic defect gets a regression
   test at the lowest applicable layer that fails before the fix and passes after
   it from the standard test entry without an Agent. Manual reproduction is
@@ -529,8 +529,8 @@ Collaboration across vertical Skills uses three contracts:
   producer-agnostic validity checks, and field-level write ownership. In
   `tasks.md`, the task graph (`sdd-tasks` exclusively — `sdd-converge` is
   read-only and emits remediation specifications instead of editing `tasks.md`),
-  task completion checkboxes (`sdd-implement` only), and durable research
-  citations (`sdd-tasks` and `sdd-implement`) are separated from Engine run
+  task completion checkboxes (`sdd-implementer` only), and durable research
+  citations (`sdd-tasks` and `sdd-implementer`) are separated from Engine run
   checkpoints (`.sdd/workflows/runs/`). `.sdd/memory/domain.md` remains
   isolated to explicit `sdd-align` invocations.
 - **Input contract**: scope/selection, target task IDs, constraints, and
@@ -610,7 +610,7 @@ Core distributes thirteen atomic Skills plus one unified workflow Skill entry
   `sdd-refactor`, `sdd-bug` (replacing `sdd-triage`), and `sdd-converge`
   (read-only review and remediation specification).
 - **One midstream planner**: `sdd-tasks`.
-- **One downstream executor**: `sdd-implement`.
+- **One downstream executor**: `sdd-implementer`.
 - **Six auxiliary Skills**: `sdd-constitution`, `sdd-align`, `sdd-clarify`,
   `sdd-checklist`, `sdd-analyze`, and `sdd-cleanup`.
 
@@ -650,7 +650,7 @@ scripts.
 
 Frozen:
 
-- the eight command names and their `speckit.<name>` operation names;
+- the eight command names and their `sdd.<name>` operation names;
 - the `speckit` workflow's initial four top-level steps (`specify`,
   `review-spec`, `tasks`, `implement`), command references, gate message,
   gate options, `verdict_input`, and `on_reject` behavior, with post-`implement`
@@ -693,7 +693,7 @@ obsolete scripts only when managed and unmodified, unless explicitly forced.
 
 ## Workflow Engine Boundary
 
-The Spec Kit workflow engine remains a first-class Core component. It continues
+The SDD Workflow workflow engine remains a first-class Core component. It continues
 to own deterministic orchestration:
 
 - workflow parsing and validation;
@@ -714,7 +714,7 @@ to own deterministic orchestration:
 Within a single `implement` invocation, the Implement Skill executes ready,
 unblocked tasks in its selected scope. When material evidence gaps require
 incremental task planning or research snapshots, the workflow's bounded loop
-dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implement` passes
+dispatches `sdd-tasks`, `sdd-research`, and resumed `sdd-implementer` passes
 until the selected scope reaches `COMPLETE` or halts on `BLOCKED`, `PARTIAL`,
 no progress, or a human gate.
 
@@ -732,14 +732,14 @@ workflow packages.
 The engine executes logical commands such as:
 
 ```text
-speckit.constitution
-speckit.specify
-speckit.clarify
-speckit.checklist
-speckit.tasks
-speckit.analyze
-speckit.implement
-speckit.converge
+sdd.constitution
+sdd.specify
+sdd.clarify
+sdd.checklist
+sdd.tasks
+sdd.analyze
+sdd.implement
+sdd.converge
 ```
 
 These are stable Core operation names. They are not Agent or Harness names.
@@ -797,7 +797,7 @@ pinned engine invocation `uvx --from <source> sdd` defined in
      "run_id": "<run id>",
      "step_id": "tasks",
      "kind": "command",
-     "operation": "speckit.tasks",
+     "operation": "sdd.tasks",
      "role": "sdd-planner",
      "mode": "PLAN",
      "args": "<resolved args>",
@@ -821,7 +821,7 @@ pinned engine invocation `uvx --from <source> sdd` defined in
 
    The engine validates that the request is the run's current pending request,
    verifies `invoked_role == request.role`, `invoked_mode == request.mode`, and
-   non-empty Harness `role_evidence` for built-in `speckit.*` command steps,
+   non-empty Harness `role_evidence` for built-in `sdd.*` command steps,
    preserves raw `--output-file` text in `output`, stores any validated
    structured domain result (`{"outcome": "<CODE>", ...}`) in `result`
    (including auto-projecting JSON `--output-file` objects that declare
@@ -844,6 +844,7 @@ Protocol rules:
   `result.outcome` drives declared workflow branches and loops.
 - The engine stores evidence paths as given and delegates deterministic checks
   to allowlisted read-only `validate` steps (`verify_authorization`,
+  `stage05_review_snapshot`, `validate_stage05_review`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, governance and exit guards).
 - Core holds no Harness names, native Role config formats, invocation prefixes,
@@ -855,7 +856,7 @@ Core renders three deterministic, Harness-neutral artifact sets directly from
 `contracts/roles.json`, `templates/commands/`, and `workflows/sdd/workflow.yml`:
 
 - **Core Role definitions** (`.sdd/roles/<role>.md`): six native Roles
-  (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implement`, `sdd-qa`,
+  (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`,
   `sdd-cleanup`) with responsibility, permission ceilings, isolation rules, and
   owned Command index.
 - **On-demand Command modules & Guides** (`.sdd/commands/<name>.md` and
@@ -863,8 +864,8 @@ Core renders three deterministic, Harness-neutral artifact sets directly from
   five `implement` guides. `{SCRIPT}` resolves to
   `uv run --no-project --python ">=3.11" python -X utf8 <script>`; `scripts/`,
   `memory/`, and `templates/` rewrite to `.sdd/`; `$ARGUMENTS` stays generic;
-  `__SPECKIT_COMMAND_<NAME>__` resolves to stable operation IDs
-  (`speckit.<name>`). Commands are never registered as independent Skills.
+  `__SDD_COMMAND_<NAME>__` resolves to stable operation IDs
+  (`sdd.<name>`). Commands are never registered as independent Skills.
 - **Sole runtime project Skill** (`.sdd/skills/sdd-workflow/SKILL.md`): rendered
   from `workflows/entry.md` + `workflows/sdd/workflow.yml`, embedding the
   deterministic Command→Role table from `contracts/roles.json`. Legacy vertical
@@ -997,7 +998,7 @@ outside Core.
 The retained package contains only the following logical components:
 
 ```text
-spec-kit-core/
+sdd-workflow-core/
   workflow-engine/
   workflows/
     entry.md
@@ -1036,8 +1037,8 @@ They map to repository paths as follows:
 
 | Logical component | Repository path |
 | --- | --- |
-| `workflow-engine/` | `src/specify_cli/workflows/` (engine, expressions, retained steps including `validate`, run commands) |
-| `sdd` entry point, Core operations | `src/specify_cli/` (`command_install.py`, `command_check.py`, `command_version.py`, `core/`) |
+| `workflow-engine/` | `src/sdd_workflow/workflows/` (engine, expressions, retained steps including `validate`, run commands) |
+| `sdd` entry point, Core operations | `src/sdd_workflow/` (`command_install.py`, `command_check.py`, `command_version.py`, `core/`) |
 | `workflows/sdd/` | `workflows/sdd/` (single built-in workflow, rendered as `sdd-workflow`) |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
 | `skills/sdd-init/` | `skills/sdd-init/SKILL.md`, `guard.py`, `verify.py` |
@@ -1085,7 +1086,7 @@ Core reliability comes from four separate mechanisms:
 
 | Concern | Source of reliability |
 | --- | --- |
-| Workflow sequence, state, pause, resume, retry, and failure | Spec Kit workflow engine |
+| Workflow sequence, state, pause, resume, retry, and failure | SDD Workflow workflow engine |
 | File paths, prerequisites, and template resolution | Deterministic Core scripts |
 | SDD phase semantics and agent guidance | Core Skills |
 | Specification acceptance and unresolved ambiguity | Human review gate and explicit user decisions |
@@ -1103,7 +1104,7 @@ Every restructuring change must preserve these invariants:
 3. The workflow engine remains responsible for state transitions and resume;
    the Harness never advances a run except through the handoff protocol.
 4. `sdd-init` is the only generic Harness onboarding mechanism, and no
-   Spec Kit command is installed on `PATH`.
+   SDD Workflow command is installed on `PATH`.
 5. Core contains no Harness-specific adapter implementation.
 6. Core contains no community extension, preset, bundle, or integration
    dependency.
@@ -1121,11 +1122,11 @@ The restructuring is complete only when:
 - the current core instruction set is fully available after `sdd-init`;
 - on a host with `uv` and `git`,
   `uvx --from <source> sdd install` followed by `sdd-init` onboards a
-  project, and no Spec Kit command is added to `PATH`;
+  project, and no SDD Workflow command is added to `PATH`;
 - `workflow.yml` retains its workflow content and usage within the
   [Freeze Boundary](#freeze-boundary);
 - workflow gate, checkpoint, resume, retry, and failure behavior remain intact;
-- a full `speckit` run completes through the Harness Execution Protocol, with
+- a full `sdd` run completes through the Harness Execution Protocol, with
   gate approval, gate rejection, interruption and resume, and a failed step
   covered by automated tests;
 - Core rendering produces the complete installed Skill set deterministically
@@ -1134,7 +1135,7 @@ The restructuring is complete only when:
 - Core import and packaging succeed without extension, preset, bundle,
   integration, catalog, authentication, MCP, or self-upgrade modules;
 - a target Harness can install the package through `sdd-init` without
-  requiring Spec Kit to contain Harness-specific Python code;
+  requiring SDD Workflow to contain Harness-specific Python code;
 - onboarding never requires modifying or overwriting unrelated user
   configuration silently;
 - no community or Harness-specific implementation is required to execute the
@@ -1153,7 +1154,7 @@ The restructuring is complete only when:
 | D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |
 | D9 | The unified architecture shares normative `.sdd/contracts/` schemas, six-category field-level asset ownership (`sdd-tasks` solely writes `tasks.md` task graph; `sdd-converge` is strictly read-only; `sdd-bug` replaces `sdd-triage`; `sdd-refactor` owns refactor specs), expectation-only `uat.md`, digest-bound verified human authorization records, 3D state separation, producer-agnostic evidence checks, and deterministic validation via `.sdd/scripts/python/contract_check.py` (invoked directly by Skills or via the allowlisted `validate` step). | *confirmed* |
-| D10 | Cut over in-place to the unified SDD architecture (#81): five upstream spec-producer Skills (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, `sdd-converge`), one midstream planner (`sdd-tasks`), one downstream executor (`sdd-implement`, empty selection forbidden, `DIRECT_FIX` removed), six independent auxiliary Skills, and one built-in workflow (`workflows/sdd/workflow.yml`, entry `sdd-workflow`, `entry_input: goal`). Remove the five old bundled definitions (`explore`, `specify`, `deliver`, `accept`, `refactor`), their `sdd-wf-*` entries, and `sdd-triage`. Require current-version, scope-matched `READY_FOR_ACCEPTANCE` before formal UAT and post-repair formal re-acceptance, bind raw human gate choice / `DEC-###` / closeout state identically for single-pass and standalone signoff, support non-Feature task directories (`tests/explore/<EXP-###>-<slug>/tasks.md`, `bugs/<BUG-or-batch-id>/tasks.md`, `refactors/<REF-###>/<vN>/tasks.md`) without touching `.sdd/feature.json`, and reject pre-upgrade run checkpoints read-only without conversion or continuation. | *confirmed* |
+| D10 | Cut over in-place to the unified SDD architecture (#81): five upstream spec-producer Skills (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, `sdd-converge`), one midstream planner (`sdd-tasks`), one downstream executor (`sdd-implementer`, empty selection forbidden, `DIRECT_FIX` removed), six independent auxiliary Skills, and one built-in workflow (`workflows/sdd/workflow.yml`, entry `sdd-workflow`, `entry_input: goal`). Remove the five old bundled definitions (`explore`, `specify`, `deliver`, `accept`, `refactor`), their `sdd-wf-*` entries, and `sdd-triage`. Require current-version, scope-matched `READY_FOR_ACCEPTANCE` before formal UAT and post-repair formal re-acceptance, bind raw human gate choice / `DEC-###` / closeout state identically for single-pass and standalone signoff, support non-Feature task directories (`tests/explore/<EXP-###>-<slug>/tasks.md`, `bugs/<BUG-or-batch-id>/tasks.md`, `refactors/<REF-###>/<vN>/tasks.md`) without touching `.sdd/feature.json`, and reject pre-upgrade run checkpoints read-only without conversion or continuation. | *confirmed* |
 
 ## Relationship to Other Design Documents
 

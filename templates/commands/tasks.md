@@ -44,9 +44,9 @@ code, Feature artifacts, `.sdd/feature.json`, and approvals alone.
 
 ### Role, Mode & Remediation Contract
 
-Owned exclusively by Role `sdd-planner` (operation `speckit.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph (`phases`, `tasks` planning fields, `verification_coverage`, and planning-stage `research_evidence[].planning_citation`) in `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0), and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `status` (`PENDING`/`COMPLETED`), overwrites Implementer-verified evidence (`verified_evidence_refs`, `research_conclusion`, `research_evidence[].verified_citation`), or edits contracts/code. Use `sdd core update` or `contract_check.py update-artifact` with role `sdd-planner` and `expected_digest`/`expected_revision` so Planner's write preserves existing execution status/evidence and rejects unauthorized status mutations atomically.
+Owned exclusively by Role `sdd-planner` (operation `sdd.tasks`; modes `PLAN`, `REMEDIATE`, `PREREQUISITES`). Planner owns the typed task graph (`phases`, `tasks` planning fields, `verification_coverage`, and planning-stage `research_evidence[].planning_citation`) in `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0), and **never** selects the current execution batch (Engine computes deterministic task assignment), toggles `status` (`PENDING`/`COMPLETED`), overwrites Implementer-verified evidence (`verified_evidence_refs`, `research_conclusion`, `research_evidence[].verified_citation`), or edits contracts/code. Use `sdd core update` or `contract_check.py update-artifact` with role `sdd-planner` and `expected_digest`/`expected_revision` so Planner's write preserves existing execution status/evidence and rejects unauthorized status mutations atomically.
 
-When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKIT_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.json` first**:
+When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SDD_COMMAND_CONVERGE__`, containing `finding_id`, `source_refs`, `gap_type`, `severity`, `recommended_task_type`, `correction_target`, `reverification_conditions`, and `gap_fingerprint`), **match against every existing task in `tasks.json` first**:
 - Reuse an existing `PENDING` task whose `task_type`, `refs`, and observable `done_when`
   already cover the gap (return `EXISTING_TASKS_PENDING` without duplicating).
 - Only add a new typed task (next ID = max existing ID + 1) classified by
@@ -107,7 +107,7 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKI
      translated into an independently verifiable obligation, **STOP**. Do not
      invent or repair requirements, do not reinterpret the prototype/UAT, and
      do not write a new or partial `tasks.json`. Explain what must return to
-     `__SPECKIT_COMMAND_SPECIFY__` or `__SPECKIT_COMMAND_CLARIFY__`.
+     `__SDD_COMMAND_SPECIFY__` or `__SDD_COMMAND_CLARIFY__`.
 
 4. **Derive work packages**:
    - Apply Research planning below after source validation. Read existing
@@ -169,7 +169,15 @@ When `$ARGUMENTS` supplies a `REMEDIATION_SPEC_READY` payload from QA (`__SPECKI
      condition to a `HUMAN` row.
    - Every task maps to at least one explicit user story, requirement,
      prototype anchor, or UAT source reference.
-   - Do **not** maintain a duplicate manual Contract Coverage table in `tasks.json` — code derives coverage summaries directly from `tasks[]` and `verification_coverage[]` (`contract_check.py check-tasks`). Reconcile every inventory item before writing; any gap is a generation failure.
+   - Reconcile every inventory item before writing; any gap is a generation failure.
+   - Do **not** maintain a duplicate manual Contract Coverage table in `tasks.json`; Engine derives coverage from task `refs` and `verification_coverage`.
+- **Stage 05 domain-aware planning & admission (Issue #93)**:
+  - Honor the exact approved contract/package version (`context.contract_revision`), verified authorization (`planning_scope.included` / `excluded`), and live domain catalog (`domain_rules_version`). Explicit exclusions ALWAYS override inclusions.
+  - Populate `refs` strictly with authorized implementation targets (every ID in `refs` must be authorized — never combine authorized and unauthorized requirements into one task). Place read-only sibling references in `context_refs` (never counted as delivery coverage).
+  - Tag tasks and `verification_coverage` rows with applicable `domain_ids`, `rule_ids` (all `REQUIRED` domain rules and `XDOM-*` cross-domain rules across the 12 vertical domains), `obligation_refs`, and `participating_tasks` on `INTEGRATION` rows. Mark legitimate negative authorization/security checks with `verification_kind: "NEGATIVE_GUARD"` bound to the authorized requirement/rule.
+  - For pure governance, pure documentation, non-engineering research, or fully verified existing evidence, record `zero_tasks_reason` (`PURE_GOVERNANCE`, `PURE_DOCUMENTATION`, `NON_ENGINEERING_RESEARCH`, or `ALREADY_SATISFIED_BY_EVIDENCE`) and/or `satisfied_by_evidence[]` bound to live non-empty version-matched evidence rather than fabricating tasks.
+  - Never emit `research_conclusions` or unlock tasks depending on `PENDING`/`INFEASIBLE`/`CONDITIONALLY_FEASIBLE` `RESEARCH` prerequisites; record `required_conditions[]` on conditional `RESEARCH` tasks so Engine checks every verified condition independently.
+  - When a blocking ambiguity prevents faithful planning (e.g., who is authorized to execute a refund), return `NEEDS_CLARIFICATION` with structured `question`, `affected_scope`, `decision_impact`, `known_facts`, and `defect_source`.
 
 7. **Write `tasks.json` atomically**: Use `TASKS_TEMPLATE_CONTENT` (`tasks-template.json`, schema v1.0) as the structure, and apply updates via `sdd core update` or `contract_check.py update-artifact` with `--kind tasks --role sdd-planner` (passing `expected_digest`/`expected_revision` when updating an existing file). The generated `tasks.json` must contain:
    - `schema_version: "1.0"`, `artifact: "tasks"`, `revision`, and `context` (`kind`, `contract_id`, `contract_revision`, `contract_path`, `uat_path`, `prototype_path`)

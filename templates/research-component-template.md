@@ -1,6 +1,6 @@
 # Component Research: [TARGET_COMPONENT]
 <!--
-  Authoring contract for __SPECKIT_COMMAND_RESEARCH__ (remove authoring comments
+  Authoring contract for __SDD_COMMAND_RESEARCH__ (remove authoring comments
   when writing the snapshot):
   - Granularity: L3 Component (CMP-*). Bridge authoritative requirements and
     repository reality by mapping fourth-level MOD-* modules (sunk below
@@ -9,7 +9,7 @@
     assets, and component test/coverage baselines & blind spots.
   - Constitution positioning: cite ratified Constitution principles, evidence
     clauses, and SYS/SUB/CMP IDs by reference — never copy Constitution prose.
-  - Keep internal new-code design open for __SPECKIT_COMMAND_IMPLEMENT__:
+  - Keep internal new-code design open for __SDD_COMMAND_IMPLEMENT__:
     anchor existing facts and cross-boundary contracts without locking in
     private class designs, internal helper names, or new file-by-file code plans.
 -->

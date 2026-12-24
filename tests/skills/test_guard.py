@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("guard", ROOT / "skills/sdd-init/guard.py")

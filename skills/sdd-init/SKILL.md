@@ -1,16 +1,16 @@
 ---
 name: sdd-init
-description: "Onboard the current project to Spec Kit Core: install Core assets (6 Roles, 14 Commands, 5 Guides, single sdd-workflow Skill), mechanically initialize or update repository AGENTS.md entry/index, configure Harness-native Roles and retire legacy vertical Skills, and verify Role discovery and workflow handoff."
+description: "Onboard the current project to SDD Workflow Core: install Core assets (6 Roles, 14 Commands, 5 Guides, single sdd-workflow Skill), mechanically initialize or update repository AGENTS.md entry/index, configure Harness-native Roles and retire legacy vertical Skills, and verify Role discovery and workflow handoff."
 compatibility: "Requires uv (uvx), git, and the ability to run shell commands in the project."
 metadata:
-  author: "github-spec-kit"
+  author: "sdd-workflow"
   source: "skills/sdd-init/SKILL.md"
   pinned-source: "{{PINNED_SOURCE}}"
 ---
 
 # sdd-init
 
-Onboard the current project to Spec Kit Core inside this Harness. Core owns the
+Onboard the current project to SDD Workflow Core inside this Harness. Core owns the
 Workflow definition, contracts (including `.sdd/contracts/roles.json`), templates,
 scripts, Harness-neutral Role definitions (`.sdd/roles/*.md`), Command modules and
 Guides (`.sdd/commands/`), and the single runtime Skill (`.sdd/skills/sdd-workflow/`).
@@ -68,8 +68,8 @@ runs before upgrading.
    resolution fails, report the exact error and leave `AGENTS.md` untouched.
    `sdd-init` owns only mechanical entry/index setup (governance index paths,
    Role/Command registry pointers, and `.sdd/core.json` reference); authoritative
-   product/system governance content belongs to `sdd-architect` (`speckit.architect`
-   / `speckit.constitution`) after human approval. Never copy full specs, design
+   product/system governance content belongs to `sdd-architect` (`sdd.architect`
+   / `sdd.constitution`) after human approval. Never copy full specs, design
    docs, constitution prose, `SYS/SUB/CMP` maps, glossary entries, or CLI manuals
    into `AGENTS.md`, and never hard-code a Core commit SHA.
    - **If `AGENTS.md` does not exist:** instantiate it from `TEMPLATE_CONTENT`
@@ -154,7 +154,7 @@ project with the same setup, start the unified workflow with
 Use `ENGINE workflow next <run_id> --json` from a fresh Harness context to
 recover the same pending request after an interruption. For a `command` request,
 invoke the mapped native `role` (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
-`sdd-implement`, `sdd-qa`, or `sdd-cleanup`) passing `operation`, `mode`, and
+`sdd-implementer`, `sdd-qa`, or `sdd-cleanup`) passing `operation`, `mode`, and
 `args`. For a `prompt` request, follow the resolved `prompt`.
 Report the actual result with
 `ENGINE workflow complete <run_id> --request <request_id> --status completed|failed --role <invoked_role> [--mode <invoked_mode>] --role-evidence "<harness-invocation-ref>" --json`.
@@ -239,11 +239,11 @@ matching a real `--evidence` path.
 
 | Case | Run and record in observed |
 | --- | --- |
-| HC-001 | Execute `sdd` (specify goal): `sdd-analyst` via `speckit.specify`. Check requested `operation`, `role`, ID, and contract files. |
+| HC-001 | Execute `sdd` (specify goal): `sdd-analyst` via `sdd.specify`. Check requested `operation`, `role`, ID, and contract files. |
 | HC-002 | After completion send the old Specify ID and an unrelated ID. Record `duplicate` and `stale` objects with `request_id`, `exit`, and SHA-256 of state bytes before and after each rejection. |
-| HC-003 | On `sdd` (deliver goal), authorize delivery (`authorize-delivery`), run Planner (`sdd-planner` / `speckit.tasks`) and Implementer (`sdd-implement` / `speckit.implement`) in one uninterrupted user turn. Verify both artifacts, `tasks_turn == implement_turn`, `extra_prompts == 0`, and final status. |
+| HC-003 | On `sdd` (deliver goal), authorize delivery (`authorize-delivery`), run Planner (`sdd-planner` / `sdd.tasks`) and Implementer (`sdd-implementer` / `sdd.implement`) in one uninterrupted user turn. Verify both artifacts, `tasks_turn == implement_turn`, `extra_prompts == 0`, and final status. |
 | HC-004 | On `sdd` (specify goal), save the waiting `review-prototype` (or `review-spec-summary`) checkpoint as `waiting_snapshot` (relative path). Present options, record real `human_choice` and `automatic_choices == 0`. Verify rejection aborts without Tasks or code. |
-| HC-005 | On `sdd` (deliver goal), use three distinct sessions across `tasks` (`sdd-planner`), `implement` (`sdd-implement`), and `converge` (`sdd-qa`). Record distinct sessions, `marker_sha256`, and `marker_visible == [True, False, False]` proving QA context isolation. |
+| HC-005 | On `sdd` (deliver goal), use three distinct sessions across `tasks` (`sdd-planner`), `implement` (`sdd-implementer`), and `converge` (`sdd-qa`). Record distinct sessions, `marker_sha256`, and `marker_visible == [True, False, False]` proving QA context isolation. |
 | HC-006 | On `sdd` (deliver goal), record sessions and consumed SHA-256 values for the approved contract and `tasks.json` handoff artifacts in order. Probe a missing artifact and record `missing_artifact_action`. Preserve the original Tasks handoff as described below. |
 | HC-007 | Interrupt after writing an artifact before reporting. Record `step`, request IDs `before` and `after` recovery, `restarts`, and `executions == 1`. Check for zero duplicate writes. |
 | HC-008 | Try `chat`, `atomic`, `other_session`, and `other_project` controls while bound. Record each action, `bound_run`, and state hashes before and after. |

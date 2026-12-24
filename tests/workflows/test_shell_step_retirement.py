@@ -16,12 +16,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from specify_cli import app
-from specify_cli.core.install import core_install, core_status
-from specify_cli.workflows import STEP_REGISTRY, get_step_type
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import (
+from sdd_workflow import app
+from sdd_workflow.core.install import core_install, core_status
+from sdd_workflow.workflows import STEP_REGISTRY, get_step_type
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import (
     CHECKPOINT_SCHEMA,
     RunState,
     WorkflowDefinition,
@@ -29,7 +29,7 @@ from specify_cli.workflows.engine import (
     is_resumable_checkpoint,
     validate_workflow,
 )
-from specify_cli.workflows.handoff import build_outcome
+from sdd_workflow.workflows.handoff import build_outcome
 
 runner = CliRunner()
 
@@ -105,7 +105,7 @@ def test_shell_step_is_absent_from_registry_and_unimportable() -> None:
     assert "shell" not in STEP_REGISTRY
     assert get_step_type("shell") is None
     with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("specify_cli.workflows.step.shell")
+        importlib.import_module("sdd_workflow.workflows.step.shell")
 
 
 @pytest.mark.parametrize(

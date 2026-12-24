@@ -105,7 +105,7 @@ def test_invalid_declaration_or_stale_html_blocks_even_with_file(contract, bad_p
     result = invoke(doc, "--json")
     assert result.returncode == 1
     assert not result.stdout
-    assert "speckit.specify" in result.stderr
+    assert "sdd.specify" in result.stderr
     assert (feature / "prototype.html").read_text(encoding="utf-8") == "old"
 
 

@@ -3,7 +3,7 @@
 Stdlib-only module so installed project scripts execute cleanly under
 ``uv run --no-project --python ">=3.11" python -X utf8`` without third-party
 dependencies. Core wraps these pure validation, projection, and patch functions
-with :class:`specify_cli.file_helper.FileHelper` for scoped locking and atomic
+with :class:`sdd_workflow.file_helper.FileHelper` for scoped locking and atomic
 replacement.
 """
 
@@ -49,9 +49,29 @@ TEMPLATE_EXPECTED_ARTIFACTS: dict[str, tuple[str, str]] = {
 }
 
 _TASK_PLANNING_FIELDS = frozenset(
-    {"task_id", "task_type", "story_id", "phase_id", "description", "mode", "refs", "depends", "done_when"}
+    {
+        "task_id",
+        "task_type",
+        "story_id",
+        "phase_id",
+        "description",
+        "mode",
+        "refs",
+        "context_refs",
+        "domain_ids",
+        "rule_ids",
+        "obligation_refs",
+        "required_conditions",
+        "depends",
+        "done_when",
+    }
 )
-_TASK_IMPLEMENT_FIELDS = frozenset({"status", "verified_evidence_refs", "research_conclusion"})
+_TASK_IMPLEMENT_FIELDS = frozenset(
+    {"status", "verified_evidence_refs", "research_conclusion", "verified_conditions"}
+)
+_TASK_PLANNING_METADATA_FIELDS = frozenset(
+    {"domain_rules_version", "zero_tasks_reason", "satisfied_by_evidence", "planning_scope"}
+)
 _TASK_FORBIDDEN_RUNTIME_FIELDS = frozenset(
     {"assigned_tasks", "current_batch", "runtime_continuation_pointers", "run_id", "cursor", "resume_from"}
 )
@@ -799,6 +819,7 @@ def project_tasks_document(
                     "refs": list(dep.get("refs") or []),
                     "depends": list(dep.get("depends") or []),
                     "research_conclusion": dep.get("research_conclusion"),
+                    "verified_conditions": copy.deepcopy(dep.get("verified_conditions")),
                 }
             )
             stack.extend(dep.get("depends") or ())
@@ -832,7 +853,12 @@ def project_tasks_document(
         "path": loaded.rel_path,
         "revision": loaded.doc["revision"],
         "digest": loaded.digest,
+        "tasks_planning_digest": compute_tasks_planning_digest(loaded.doc),
         "context": copy.deepcopy(loaded.doc["context"]),
+        "domain_rules_version": loaded.doc.get("domain_rules_version"),
+        "zero_tasks_reason": copy.deepcopy(loaded.doc.get("zero_tasks_reason")),
+        "satisfied_by_evidence": copy.deepcopy(loaded.doc.get("satisfied_by_evidence") or []),
+        "planning_scope": copy.deepcopy(loaded.doc.get("planning_scope")),
         "tasks": selected_tasks,
         "dependencies": dep_summaries,
         "verification_coverage": ver_rows,
@@ -849,6 +875,84 @@ def project_tasks_document(
         "projected_bytes": projected_bytes,
     }
     return payload
+
+
+def _task_planning_projection(task: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract only planning-owned fields of a task for QA review digest binding."""
+    return {
+        "task_id": task.get("task_id"),
+        "task_type": task.get("task_type"),
+        "story_id": task.get("story_id"),
+        "phase_id": task.get("phase_id"),
+        "description": task.get("description"),
+        "mode": task.get("mode"),
+        "refs": sorted(task.get("refs") or ()),
+        "context_refs": sorted(task.get("context_refs") or ()),
+        "domain_ids": sorted(task.get("domain_ids") or ()),
+        "rule_ids": sorted(task.get("rule_ids") or ()),
+        "obligation_refs": sorted(task.get("obligation_refs") or ()),
+        "required_conditions": sorted(task.get("required_conditions") or ()),
+        "depends": sorted(task.get("depends") or ()),
+        "done_when": task.get("done_when"),
+    }
+
+
+def compute_task_planning_digests(doc: Mapping[str, Any]) -> dict[str, str]:
+    """Compute per-task SHA-256 digests strictly over Planner-owned planning fields."""
+    digests: dict[str, str] = {}
+    for task in doc.get("tasks") or ():
+        if not isinstance(task, Mapping):
+            continue
+        tid = task.get("task_id")
+        if not isinstance(tid, str) or not tid:
+            continue
+        raw = json.dumps(_task_planning_projection(task), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        digests[tid] = sha256_bytes(raw)
+    return digests
+
+
+def compute_tasks_planning_digest(doc: Mapping[str, Any]) -> str:
+    """Compute a deterministic SHA-256 over tasks.json planning surface only.
+
+    Explicitly excludes root ``revision``, ``tasks[].status``,
+    ``tasks[].verified_evidence_refs``, ``tasks[].research_conclusion``,
+    ``tasks[].verified_conditions``, and ``research_evidence[].verified_citation``
+    so execution-only status/evidence updates never invalidate a QA TASK_REVIEW.
+    """
+    tasks_proj = sorted(
+        (_task_planning_projection(t) for t in (doc.get("tasks") or ()) if isinstance(t, Mapping)),
+        key=lambda item: str(item.get("task_id") or ""),
+    )
+    re_proj = sorted(
+        (
+            {
+                "entry_id": e.get("entry_id"),
+                "consumers": sorted(e.get("consumers") or ()),
+                "research_ref": e.get("research_ref"),
+                "subject": e.get("subject"),
+                "source_refs": sorted(e.get("source_refs") or ()),
+                "planning_citation": e.get("planning_citation"),
+            }
+            for e in (doc.get("research_evidence") or ())
+            if isinstance(e, Mapping)
+        ),
+        key=lambda item: str(item.get("entry_id") or ""),
+    )
+    material = {
+        "schema_version": doc.get("schema_version"),
+        "artifact": doc.get("artifact"),
+        "context": doc.get("context") or {},
+        "domain_rules_version": doc.get("domain_rules_version"),
+        "zero_tasks_reason": doc.get("zero_tasks_reason"),
+        "satisfied_by_evidence": doc.get("satisfied_by_evidence") or [],
+        "planning_scope": doc.get("planning_scope"),
+        "phases": doc.get("phases") or [],
+        "tasks": tasks_proj,
+        "verification_coverage": doc.get("verification_coverage") or [],
+        "research_evidence": re_proj,
+    }
+    raw = json.dumps(material, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return sha256_bytes(raw)
 
 
 def project_uat_document(
@@ -1658,13 +1762,13 @@ def verify_active_request_binding(
                 except DataContractError:
                     continue
 
-    if actor == "speckit.implement" and not is_freeze_transition:
+    if actor == "sdd.implement" and not is_freeze_transition:
         if not bound_inputs:
             violations.append(
                 _violation(
                     "MISSING_TARGET_BINDING",
                     target_path or "input_versions",
-                    f"Active speckit.implement request {request_id!r} lacks Engine input_versions target binding.",
+                    f"Active sdd.implement request {request_id!r} lacks Engine input_versions target binding.",
                 )
             )
         elif target_path and target_path not in bound_inputs:
@@ -2178,17 +2282,45 @@ def _apply_tasks_patch(
     if violations:
         return candidate, applied_fields, violations
 
-    if actor == "speckit.tasks":
+    if actor == "sdd.tasks":
         if mode not in {"PLAN", "REMEDIATE", "PREREQUISITES"}:
             return candidate, applied_fields, [
-                _violation("INVALID_MODE", "mode", f"speckit.tasks mode {mode!r} cannot update tasks.json.")
+                _violation("INVALID_MODE", "mode", f"sdd.tasks mode {mode!r} cannot update tasks.json.")
             ]
-        allowed_ops = {"upsert_tasks", "set_phases", "set_verification_coverage", "upsert_research_evidence_planning", "update_context"}
+        allowed_ops = {
+            "upsert_tasks",
+            "set_phases",
+            "set_verification_coverage",
+            "upsert_research_evidence_planning",
+            "update_context",
+            "set_planning_metadata",
+        }
         unknown = sorted(set(patch.keys()) - allowed_ops)
         if unknown:
             return candidate, applied_fields, [
-                _violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"speckit.tasks cannot perform operation(s) {unknown!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"sdd.tasks cannot perform operation(s) {unknown!r}.")
             ]
+
+        if "set_planning_metadata" in patch:
+            meta = patch["set_planning_metadata"]
+            if not isinstance(meta, dict) or not meta:
+                violations.append(
+                    _violation("INVALID_PATCH", "patch.set_planning_metadata", "set_planning_metadata must be a non-empty object.")
+                )
+            else:
+                bad_meta = sorted(set(meta.keys()) - _TASK_PLANNING_METADATA_FIELDS)
+                if bad_meta:
+                    violations.append(
+                        _violation(
+                            "FIELD_OWNERSHIP_VIOLATION",
+                            "patch.set_planning_metadata",
+                            f"sdd.tasks cannot set unknown/unauthorized metadata field(s) {bad_meta!r}.",
+                        )
+                    )
+                else:
+                    for mkey, mval in meta.items():
+                        candidate[mkey] = copy.deepcopy(mval)
+                        applied_fields.append(mkey)
 
         if "update_context" in patch:
             ctx_update = patch["update_context"]
@@ -2228,7 +2360,7 @@ def _apply_tasks_patch(
                             _violation(
                                 "FIELD_OWNERSHIP_VIOLATION",
                                 ep,
-                                f"Planner (speckit.tasks) cannot set Implementer-owned field(s) {impl_overlap!r}.",
+                                f"Planner (sdd.tasks) cannot set Implementer-owned field(s) {impl_overlap!r}.",
                             )
                         )
                         continue
@@ -2267,6 +2399,8 @@ def _apply_tasks_patch(
                         updated["verified_evidence_refs"] = list(existing.get("verified_evidence_refs") or [])
                         if "research_conclusion" in existing:
                             updated["research_conclusion"] = existing["research_conclusion"]
+                        if "verified_conditions" in existing:
+                            updated["verified_conditions"] = copy.deepcopy(existing["verified_conditions"])
                         tasks_list[idx_by_id[tid]] = updated
                     else:
                         if ttype == "UAT":
@@ -2283,6 +2417,8 @@ def _apply_tasks_patch(
                         new_task["status"] = "PENDING"
                         new_task["verified_evidence_refs"] = []
                         new_task["research_conclusion"] = None
+                        if ttype == "RESEARCH":
+                            new_task.setdefault("verified_conditions", {})
                         idx_by_id[tid] = len(tasks_list)
                         tasks_list.append(new_task)
                     applied_fields.append(f"tasks.{tid}")
@@ -2339,10 +2475,10 @@ def _apply_tasks_patch(
 
         return candidate, applied_fields, violations
 
-    if actor == "speckit.implement":
+    if actor == "sdd.implement":
         if mode != "EXECUTE":
             return candidate, applied_fields, [
-                _violation("INVALID_MODE", "mode", f"speckit.implement mode {mode!r} cannot update tasks.json.")
+                _violation("INVALID_MODE", "mode", f"sdd.implement mode {mode!r} cannot update tasks.json.")
             ]
         assigned_set = {t.strip() for t in (assigned_tasks or ()) if isinstance(t, str) and t.strip()}
         if not assigned_set:
@@ -2350,7 +2486,7 @@ def _apply_tasks_patch(
                 _violation(
                     "EMPTY_TASK_ASSIGNMENT",
                     "assigned_tasks",
-                    "Implementer (speckit.implement) requires explicit non-empty assigned_tasks to update tasks.json.",
+                    "Implementer (sdd.implement) requires explicit non-empty assigned_tasks to update tasks.json.",
                 )
             ]
         allowed_ops = {"mark_task_status", "update_research_evidence_verified"}
@@ -2360,7 +2496,7 @@ def _apply_tasks_patch(
                 _violation(
                     "FIELD_OWNERSHIP_VIOLATION",
                     "patch",
-                    f"Implementer (speckit.implement) cannot perform planning operation(s) {unknown!r}.",
+                    f"Implementer (sdd.implement) cannot perform planning operation(s) {unknown!r}.",
                 )
             ]
 
@@ -2374,7 +2510,13 @@ def _apply_tasks_patch(
             if not isinstance(updates, list) or not updates:
                 violations.append(_violation("INVALID_PATCH", "patch.mark_task_status", "mark_task_status must be a non-empty list or object."))
             else:
-                allowed_item_keys = {"task_id", "status", "append_evidence_refs", "research_conclusion"}
+                allowed_item_keys = {
+                    "task_id",
+                    "status",
+                    "append_evidence_refs",
+                    "research_conclusion",
+                    "verified_conditions",
+                }
                 for idx, upd in enumerate(updates):
                     up = f"patch.mark_task_status[{idx}]"
                     if not isinstance(upd, dict):
@@ -2441,6 +2583,29 @@ def _apply_tasks_patch(
                         else:
                             target["research_conclusion"] = upd["research_conclusion"]
                             applied_fields.append(f"tasks.{tid}.research_conclusion")
+                    if "verified_conditions" in upd:
+                        if target.get("task_type") != "RESEARCH":
+                            violations.append(
+                                _violation(
+                                    "FIELD_OWNERSHIP_VIOLATION",
+                                    f"{up}.verified_conditions",
+                                    f"verified_conditions may only be set on RESEARCH tasks (not {target.get('task_type')!r}).",
+                                )
+                            )
+                        elif upd["verified_conditions"] is not None and (
+                            not isinstance(upd["verified_conditions"], dict)
+                            or not all(isinstance(k, str) and isinstance(v, bool) for k, v in upd["verified_conditions"].items())
+                        ):
+                            violations.append(
+                                _violation(
+                                    "INVALID_PATCH",
+                                    f"{up}.verified_conditions",
+                                    "verified_conditions must map string condition IDs to booleans.",
+                                )
+                            )
+                        else:
+                            target["verified_conditions"] = copy.deepcopy(upd["verified_conditions"])
+                            applied_fields.append(f"tasks.{tid}.verified_conditions")
 
         if "update_research_evidence_verified" in patch:
             re_updates = patch["update_research_evidence_verified"]
@@ -2503,12 +2668,12 @@ def _apply_uat_patch(
     applied_fields: list[str] = []
     candidate = copy.deepcopy(current_doc)
 
-    if actor != "speckit.specify" or mode != "AUTHOR":
+    if actor != "sdd.specify" or mode != "AUTHOR":
         return candidate, applied_fields, [
             _violation(
                 "UAT_EXPECTATION_WRITE_VIOLATION",
                 "actor",
-                f"Only speckit.specify (AUTHOR) may write uat.json, not {actor!r} ({mode!r}).",
+                f"Only sdd.specify (AUTHOR) may write uat.json, not {actor!r} ({mode!r}).",
             )
         ]
     if not isinstance(patch, Mapping) or not patch:
@@ -2589,16 +2754,16 @@ def _apply_contract_patch(
             )
         ]
 
-    if actor == "speckit.specify":
+    if actor == "sdd.specify":
         if mode != "AUTHOR":
             return candidate, applied_fields, [
-                _violation("MODE_WRITE_VIOLATION", "mode", f"speckit.specify mode {mode!r} cannot write contract.json.")
+                _violation("MODE_WRITE_VIOLATION", "mode", f"sdd.specify mode {mode!r} cannot write contract.json.")
             ]
         allowed_fields = _CONTRACT_AUTHOR_ALLOWED_FIELDS
-    elif actor == "speckit.clarify":
+    elif actor == "sdd.clarify":
         if mode != "CLARIFY":
             return candidate, applied_fields, [
-                _violation("MODE_WRITE_VIOLATION", "mode", f"speckit.clarify mode {mode!r} cannot write contract.json.")
+                _violation("MODE_WRITE_VIOLATION", "mode", f"sdd.clarify mode {mode!r} cannot write contract.json.")
             ]
         allowed_fields = _CONTRACT_CLARIFY_ALLOWED_FIELDS
     else:
@@ -2777,7 +2942,7 @@ def prepare_controlled_update(
 
     if req_ctx is not None:
         pending_req = req_ctx["request"]
-        if actor == "speckit.implement" and not is_freeze_transition:
+        if actor == "sdd.implement" and not is_freeze_transition:
             raw_assign = pending_req.get("assignment")
             engine_assigned = (
                 [t.strip() for t in raw_assign if isinstance(t, str) and t.strip()]
@@ -2792,7 +2957,7 @@ def prepare_controlled_update(
                         _violation(
                             "MISSING_ENGINE_ASSIGNMENT",
                             "assignment",
-                            f"Active speckit.implement request {request_id!r} has no Engine task assignment.",
+                            f"Active sdd.implement request {request_id!r} has no Engine task assignment.",
                         )
                     ],
                 }
@@ -2883,7 +3048,7 @@ def prepare_controlled_update(
     # Verify role & ownership matrix (including immutable contract_state!) before touching content
     matrix = cc.load_ownership_matrix(project_root)
     artifact_map = {"tasks": "tasks", "uat": "uat_expectation", "contract": "spec"}
-    has_assignment = bool(effective_assigned_tasks) if actor == "speckit.implement" else None
+    has_assignment = bool(effective_assigned_tasks) if actor == "sdd.implement" else None
     own = cc.check_ownership(
         matrix,
         actor=actor,
@@ -2941,9 +3106,9 @@ def prepare_controlled_update(
             }
         create_violations: list[dict[str, str]] = []
         if artifact_kind == "tasks":
-            if actor != "speckit.tasks":
+            if actor != "sdd.tasks":
                 create_violations.append(
-                    _violation("OWNERSHIP_VIOLATION", norm, f"Only speckit.tasks (sdd-planner) may create tasks.json, not {actor!r}.")
+                    _violation("OWNERSHIP_VIOLATION", norm, f"Only sdd.tasks (sdd-planner) may create tasks.json, not {actor!r}.")
                 )
             elif isinstance(patch.get("tasks"), list):
                 for idx, entry in enumerate(patch["tasks"]):
@@ -2973,14 +3138,14 @@ def prepare_controlled_update(
                                 "Planner cannot populate Implementer-owned verified_evidence_refs on creation.",
                             )
                         )
-        elif artifact_kind == "uat" and (actor != "speckit.specify" or effective_mode != "AUTHOR"):
+        elif artifact_kind == "uat" and (actor != "sdd.specify" or effective_mode != "AUTHOR"):
             create_violations.append(
-                _violation("UAT_EXPECTATION_WRITE_VIOLATION", norm, f"Only speckit.specify (AUTHOR) may create uat.json, not {actor!r}.")
+                _violation("UAT_EXPECTATION_WRITE_VIOLATION", norm, f"Only sdd.specify (AUTHOR) may create uat.json, not {actor!r}.")
             )
         elif artifact_kind == "contract":
-            if actor != "speckit.specify" or effective_mode != "AUTHOR":
+            if actor != "sdd.specify" or effective_mode != "AUTHOR":
                 create_violations.append(
-                    _violation("OWNERSHIP_VIOLATION", norm, f"Only speckit.specify (AUTHOR) may create contract.json, not {actor!r}.")
+                    _violation("OWNERSHIP_VIOLATION", norm, f"Only sdd.specify (AUTHOR) may create contract.json, not {actor!r}.")
                 )
             elif patch.get("lifecycle_state") == "APPROVED":
                 create_violations.append(

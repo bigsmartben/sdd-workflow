@@ -1,5 +1,5 @@
 <!--
-  Filled by __SPECKIT_COMMAND_SPECIFY__. This template is a construction
+  Filled by __SDD_COMMAND_SPECIFY__. This template is a construction
   contract: replace every bracketed placeholder, remove unused guidance, and
   keep the resolved file as standalone HTML. Do not wrap this document in a
   Markdown code fence.

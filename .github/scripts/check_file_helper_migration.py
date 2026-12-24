@@ -11,9 +11,9 @@ from typing import Iterable
 
 
 LOW_LEVEL_BOUNDARY_ALLOWLIST = {
-    "src/specify_cli/file_helper.py",
-    "src/specify_cli/_file_handles.py",
-    "src/specify_cli/_file_policy.py",
+    "src/sdd_workflow/file_helper.py",
+    "src/sdd_workflow/_file_handles.py",
+    "src/sdd_workflow/_file_policy.py",
 }
 
 DIRECT_PATH_AND_FILE_METHODS = {
@@ -433,7 +433,7 @@ def check(repo: Path, base: str = "", head: str = "HEAD") -> list[tuple[str, int
         base,
         head,
         "--",
-        "src/specify_cli",
+        "src",
     ).split("\0")
     entries = iter(changes[:-1])
     violations = set()
@@ -441,7 +441,7 @@ def check(repo: Path, base: str = "", head: str = "HEAD") -> list[tuple[str, int
         old_path = path = next(entries)
         if status.startswith("R"):
             path = next(entries)
-        if not path.endswith(".py") or path in LOW_LEVEL_BOUNDARY_ALLOWLIST:
+        if not path.startswith("src/sdd_workflow/") or not path.endswith(".py") or path in LOW_LEVEL_BOUNDARY_ALLOWLIST:
             continue
         after = _git(repo, "show", f"{head}:{path}")
         before = (

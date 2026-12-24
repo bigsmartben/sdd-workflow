@@ -11,13 +11,14 @@ Verifies the three separate, independent mandatory strict-choice gates:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
-from specify_cli.core.install import core_install
-from specify_cli.workflows.handoff import HandoffError
-from specify_cli.workflows.step.gate import GateResponse
+from sdd_workflow.core.install import core_install
+from sdd_workflow.workflows.handoff import HandoffError
+from sdd_workflow.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import sign_gate_attestation, stage_deliver_exit, stage_human_decision
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _write_task_evidence, _write_tasks_file
 
@@ -60,12 +61,13 @@ def _assert_rejected_without_state_change(
 
 def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path) -> None:
     """UI feature passes through 3 distinct strict-choice gates: confirm-requirements -> review-prototype (freeze only) -> authorize-post-freeze-delivery."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        ["- [ ] T001 [FEATURE] Build retry flow | Refs: FR-001 | Depends: none | Done when: test passes"],
-    )
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Build wrong-char retry UI feature")
 
     # Gate 1: confirm-requirements before AUTHOR
@@ -149,7 +151,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     )
     # Planner/Implementer MUST NOT run before Gate 3
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
     # Gate 3: independent delivery authorization
     assert g3["type"] == "gate" and g3["gate"]["step_id"] == "authorize-post-freeze-delivery"
@@ -170,7 +172,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     combined_attempt = driver.reply("record-post-freeze-authorization", result=fx["auth"])
     # verify-post-freeze-delivery-auth rejects combined gate_id -> never enters Planner/Implementer
     assert combined_attempt["status"] == "failed" or "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
     # Now verify a clean run with properly distinct Gate 3 binding reaches Planner -> Implementer -> Done
     driver2 = UnifiedDriver(project, "Build wrong-char retry UI feature clean")
@@ -201,12 +203,12 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     driver2.answer("authorize-delivery")
     driver2.bind_decision(fx["authorization_path"], "authorize-delivery")
     inv_req = driver2.reply("record-post-freeze-authorization", result=fx["auth"])["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "speckit.converge"
+    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge"
     driver2.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver2.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver2.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement"
-    _write_tasks_file(project, tasks_rel, ["- [X] T001 [FEATURE] Build retry flow | Refs: FR-001 | Depends: none | Done when: test passes"])
+    assert impl_req["role"] == "sdd-implementer"
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(project, "specs/001-wrong-char-retry/v1/EVD-871.json", evidence_id="EVD-871", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0")
     driver2.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
     driver2.reply("verify-deliverable", result=fx["deliverable"])
@@ -312,7 +314,7 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
 
 def test_issue87_convergent_entry_paths_all_require_confirm_requirements(project: Path) -> None:
@@ -343,14 +345,31 @@ def test_issue87_convergent_entry_paths_all_require_confirm_requirements(project
 
 def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(project: Path) -> None:
     """select-partial-scope collects plain-language scope without authorizing, then requires separate strict confirmation."""
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
     fx = stage_deliver_exit(project)
-    tasks_rel = _write_tasks_file(
-        project,
-        "specs/001-wrong-char-retry/v1/tasks.md",
-        [
-            "- [ ] T001 [FEATURE] Implement FR-001 | Refs: FR-001 | Depends: none | Done when: test passes",
-            "- [ ] T002 [FEATURE] Implement FR-002 | Refs: FR-002 | Depends: none | Done when: test passes",
-        ],
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    tpath = project / tasks_rel
+    tpath.parent.mkdir(parents=True, exist_ok=True)
+    tpath.write_text(
+        json.dumps(
+            make_deliver_exit_tasks_json(
+                partial_fr001_only=True,
+                description="Implement FR-001",
+                extra_tasks=[
+                    {
+                        "task_id": "T002",
+                        "task_type": "FEATURE",
+                        "description": "Implement FR-002",
+                        "refs": ["FR-002"],
+                        "depends": [],
+                        "done_when": "test passes",
+                    }
+                ],
+            ),
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
     )
     partial_dec = stage_human_decision(
         project,
@@ -423,7 +442,7 @@ def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(p
     driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
-    assert impl_req["role"] == "sdd-implement"
+    assert impl_req["role"] == "sdd-implementer"
     assert impl_req["assignment"] == ["T001"]
     assert '"excluded_tasks": ["T002"]' in impl_req["args"]
 
@@ -466,7 +485,7 @@ def test_issue87_needs_spec_review_and_upstream_reentry_separate_reapproval_from
     d_rev.answer("authorize-delivery")
     d_rev.bind_decision(fx["authorization_path"], "authorize-delivery")
     inv = d_rev.reply("record-auth-after-reverify", result=fx["auth"])["request"]
-    assert inv["role"] == "sdd-qa" and inv["operation"] == "speckit.converge"
+    assert inv["role"] == "sdd-qa" and inv["operation"] == "sdd.converge"
 
     # 2. Upstream spec defect -> return-to-upstream -> upstream-revise-spec -> QA -> upstream-reapprove-prototype -> authorize-upstream-delivery
     d_up = UnifiedDriver(project, "Deliver hitting upstream spec revision")
@@ -566,7 +585,7 @@ def test_issue87_governance_decision_cannot_unlock_feature_engineering_without_d
     done = driver.reply("apply-architecture", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implement" not in driver.dispatched_roles()
+    assert "sdd-implementer" not in driver.dispatched_roles()
 
 
 def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_outputs(project: Path) -> None:

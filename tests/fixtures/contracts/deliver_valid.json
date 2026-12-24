@@ -2,7 +2,7 @@
   "scenario": "deliver",
   "ownership_checks": [
     {
-      "actor": "speckit.tasks",
+      "actor": "sdd.tasks",
       "role": "sdd-planner",
       "mode": "PLAN",
       "path": "specs/001-wrong-char-retry/v1/tasks.json",
@@ -12,8 +12,8 @@
       "field": "task_graph"
     },
     {
-      "actor": "speckit.implement",
-      "role": "sdd-implement",
+      "actor": "sdd.implement",
+      "role": "sdd-implementer",
       "mode": "EXECUTE",
       "path": "specs/001-wrong-char-retry/v1/tasks.json",
       "operation": "write",
@@ -23,8 +23,8 @@
       "has_assignment": true
     },
     {
-      "actor": "speckit.implement",
-      "role": "sdd-implement",
+      "actor": "sdd.implement",
+      "role": "sdd-implementer",
       "mode": "EXECUTE",
       "path": "src/hanzi_practice/retry.py",
       "operation": "write",
@@ -228,7 +228,7 @@
         },
         "producer": {
           "producer_kind": "vertical_skill",
-          "producer_id": "sdd-implement"
+          "producer_id": "sdd-implementer"
         }
       }
     ]

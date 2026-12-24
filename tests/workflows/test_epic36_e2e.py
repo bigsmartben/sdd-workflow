@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.core.install import core_install, core_status
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import RunState, WorkflowEngine
-from specify_cli.workflows.handoff import HandoffError, build_outcome
-from specify_cli.workflows.step.gate import GateResponse
+from sdd_workflow.core.install import core_install, core_status
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import RunState, WorkflowEngine
+from sdd_workflow.workflows.handoff import HandoffError, build_outcome
+from sdd_workflow.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import (
     bind_decision_to_gate,
     get_test_gate_authority,
@@ -38,7 +38,7 @@ def _write_tasks(
     task_type: str = "FEATURE",
     refs: str = "FR-001, F-001, REF-001, EXP-001",
 ) -> str:
-    from tests.workflows._exit_fixtures import make_tasks_json
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, make_tasks_json
 
     if rel_path.endswith(".md"):
         rel_path = rel_path[:-3] + ".json"
@@ -51,19 +51,22 @@ def _write_tasks(
         kind = "refactor"
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc = make_tasks_json(
-        [
-            {
-                "task_id": "T001",
-                "task_type": task_type,
-                "description": "Work item",
-                "refs": [r.strip() for r in refs.split(",") if r.strip()],
-                "done_when": "verified",
-                "status": "COMPLETED" if checked else "PENDING",
-            }
-        ],
-        kind=kind,
-    )
+    if rel_path == "specs/001-wrong-char-retry/v1/tasks.json":
+        doc = make_deliver_exit_tasks_json(status="COMPLETED" if checked else "PENDING", description="Work item", done_when="verified")
+    else:
+        doc = make_tasks_json(
+            [
+                {
+                    "task_id": "T001",
+                    "task_type": task_type,
+                    "description": "Work item",
+                    "refs": [r.strip() for r in refs.split(",") if r.strip()],
+                    "done_when": "verified",
+                    "status": "COMPLETED" if checked else "PENDING",
+                }
+            ],
+            kind=kind,
+        )
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return rel_path
 
@@ -112,7 +115,7 @@ def _write_evd(
         "recorded_at": "2026-12-23T00:00:00Z",
         "execution_status": "PASSED",
         "actual_result": actual,
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
     }
     if test_asset is not None:
         doc["test_asset"] = test_asset
@@ -297,7 +300,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     specify.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     specify.gate("confirm-prototype")
     assert specify.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})["type"] == "done"
-    assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implement" not in specify.dispatched_roles()
+    assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implementer" not in specify.dispatched_roles()
 
     # 3. DELIVER
     deliver_exit = stage_deliver_exit(proj)
@@ -317,7 +320,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     deliver.reply("verify-deliverable", result=deliver_exit["deliverable"])
     deliver.reply("converge", result=deliver_exit["converge"])
     assert deliver.reply("handoff-acceptance", result=deliver_exit["handoff"], evidence=[deliver_exit["state_path"]])["type"] == "done"
-    assert not any(req.get("operation") == "speckit.specify" and req.get("mode") == "AUTHOR" for req in deliver.dispatched_requests())
+    assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in deliver.dispatched_requests())
 
     # 4. ACCEPT (with live engineering exit prerequisite, bug repair, and fresh-version re-acceptance)
     acc_fx = stage_accept_exit(proj, findings=("F-001",), product_version="1.0.1", signoff_key="item_signoff", prefix="e2e01")
@@ -346,7 +349,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     accept.reply("present-uat-scenarios", result={"outcome": "SCENARIOS_READY"})
     accept.gate("report-deviations")
     accept.reply("record-uat-feedback", result={"outcome": "DEVIATIONS_FOUND"})
-    assert accept.next()["request"]["operation"] == "speckit.bug"
+    assert accept.next()["request"]["operation"] == "sdd.bug"
     accept.reply("bug", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})
     accept.reply("qa-bug-spec-review", result={"outcome": "PASS"})
     accept.gate("approve-all")
@@ -415,7 +418,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     refactor.reply("verify-refactor-baselines", result={"outcome": "REFACTOR_VERIFIED"})
     refactor.reply("converge-refactor", result={"outcome": "CONVERGED"})
     assert refactor.reply("closeout-refactor", result={"outcome": "REFACTOR_VERIFIED", "state_path": ref_state_rel}, evidence=[ref_state_rel])["type"] == "done"
-    assert not any(req.get("operation") == "speckit.specify" and req.get("mode") == "AUTHOR" for req in refactor.dispatched_requests())
+    assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in refactor.dispatched_requests())
 
     assert len({explore.run_id, specify.run_id, deliver.run_id, accept.run_id, refactor.run_id}) == 5
     assert uat_path.read_bytes() == uat_before
@@ -433,7 +436,7 @@ def test_e2e_02_fresh_install_yields_single_skill_six_roles_and_fourteen_command
         "sdd-analyst",
         "sdd-architect",
         "sdd-cleanup",
-        "sdd-implement",
+        "sdd-implementer",
         "sdd-planner",
         "sdd-qa",
     ]
@@ -592,7 +595,7 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     assert conflict["type"] == "gate" and conflict["gate"]["step_id"] == "upstream-reentry-gate"
 
     with pytest.raises(HandoffError, match="routing"):
-        build_outcome("req-1", "completed", result={"outcome": "FEASIBLE", "next_role": "sdd-implement"})
+        build_outcome("req-1", "completed", result={"outcome": "FEASIBLE", "next_role": "sdd-implementer"})
 
 
 def test_deliver_governance_drift(tmp_path: Path) -> None:
@@ -628,6 +631,6 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     baseline.write_text("Engine B", encoding="utf-8")
     gate = e2e.reply("qa-task-review", result={"outcome": "PASS"})
-    assert "sdd-implement" not in e2e.dispatched_roles()
+    assert "sdd-implementer" not in e2e.dispatched_roles()
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
     assert "GOVERNANCE_DRIFT" in gate["gate"]["message"]

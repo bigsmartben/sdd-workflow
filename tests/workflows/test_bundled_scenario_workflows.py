@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from specify_cli.core.install import core_install
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
-from specify_cli.workflows.handoff import build_outcome
-from specify_cli.workflows.step import gate as gate_module
-from specify_cli.workflows.step.gate import GateResponse
+from sdd_workflow.core.install import core_install
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
+from sdd_workflow.workflows.handoff import build_outcome
+from sdd_workflow.workflows.step import gate as gate_module
+from sdd_workflow.workflows.step.gate import GateResponse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
@@ -46,7 +46,7 @@ def test_bundled_workflows_are_strictly_unified_sdd() -> None:
     assert raw["workflow"]["entry_skill"] == "sdd-workflow"
     assert set(raw.get("inputs", {})) == {"goal"}
     assert "DIRECT_FIX" not in text
-    assert "speckit.triage" not in text
+    assert "sdd.triage" not in text
     assert all(step.get("type") != "shell" for step in _all_steps(raw["steps"]))
 
 
@@ -73,7 +73,7 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
 
     # check-governance-start runs automatically; classify-goal is first request (sdd-analyst).
     req = next_action(state)["request"]
-    assert req["operation"] == "speckit.specify"
+    assert req["operation"] == "sdd.specify"
     assert req["role"] == "sdd-analyst"
     assert req["mode"] == "CLASSIFY"
     # Deterministic verify_authorization runs immediately and pauses at authorize-delivery gate!

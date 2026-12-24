@@ -13,19 +13,19 @@ from zipfile import ZipFile
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-PREFIX = "specify_cli/"
+PREFIX = "sdd_workflow/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 COMMANDS = {
     "align", "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
     "constitution", "converge", "implement", "refactor", "research", "specify", "tasks",
 }
 ROLES = {
-    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implement", "sdd-planner", "sdd-qa",
+    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implementer", "sdd-planner", "sdd-qa",
 }
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("SPECKIT_TEST_WHEEL") != "1",
-    reason="Set SPECKIT_TEST_WHEEL=1 to build and run the wheel through uvx",
+    os.environ.get("SDD_TEST_WHEEL") != "1",
+    reason="Set SDD_TEST_WHEEL=1 to build and run the wheel through uvx",
 )
 
 
@@ -40,7 +40,7 @@ def run(*args, cwd, env=None, expected=0):
 
 @pytest.fixture(scope="module")
 def wheel(tmp_path_factory):
-    built = os.environ.get("SPECKIT_TEST_WHEEL_PATH")
+    built = os.environ.get("SDD_TEST_WHEEL_PATH")
     if built:
         path = Path(built).resolve(strict=True)
         assert path.is_file() and path.suffix == ".whl"
@@ -57,7 +57,7 @@ def test_wheel_contains_only_core(wheel):
         (metadata,) = [p for p in paths if p.endswith(".dist-info/entry_points.txt")]
         config = configparser.ConfigParser()
         config.read_string(archive.read(metadata).decode("utf-8"))
-    assert dict(config["console_scripts"]) == {"sdd": "specify_cli:main"}
+    assert dict(config["console_scripts"]) == {"sdd": "sdd_workflow:main"}
     modules = {p.removeprefix(PREFIX).split("/", 1)[0] for p in paths if p.startswith(PREFIX)}
     assert modules == {
         "__init__.py", "_assets.py", "_cli.py", "_console.py", "_file_handles.py", "_file_policy.py",
@@ -164,7 +164,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert agents_result["TEMPLATE_CONTENT"] == (
         project / ".sdd" / "templates" / "agents-template.md"
     ).read_text(encoding="utf-8")
-    assert "__SPECKIT_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
+    assert "__SDD_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-architect" in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-tasks" not in agents_result["TEMPLATE_CONTENT"]
     align = (project / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
@@ -247,9 +247,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert inv_step["request"]["step_id"].split(":")[-1] == "inventory-gaps"
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
 
-    # Next step is Planner (speckit.tasks -> sdd-planner)
+    # Next step is Planner (sdd.tasks -> sdd-planner)
     task_request = next_action()["request"]
-    assert task_request["role"] == "sdd-planner" and task_request["operation"] == "speckit.tasks"
+    assert task_request["role"] == "sdd-planner" and task_request["operation"] == "sdd.tasks"
     state = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
     checkpoint = state.read_bytes()
     # Stale request_id rejected without mutating checkpoint
@@ -266,16 +266,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["request_id"] != task_request["request_id"]
     assert resumed["attempt"] == task_request["attempt"] + 1
 
-    from tests.workflows._exit_fixtures import make_tasks_json
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_doc = make_tasks_json(
-        [{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"}]
-    )
+    tasks_doc = make_deliver_exit_tasks_json()
     tasks_file.write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
     # Exercise by-ID read via built-wheel `sdd core read` and standalone `uv run --no-project contract_check.py read-artifact`
     core_read = engine("core", "read", "--kind", "tasks", "--path", tasks_rel, "--id", "T001")
@@ -293,11 +291,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "tasks", "--output-file", str(evidence), "--evidence", evidence.name,
         "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}),
     )
-    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implement!
+    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implementer!
     complete_req("qa-task-review", "--evidence", evidence.name, "--result", '{"outcome":"PASS"}')
 
     initial_implement = next_action()["request"]
-    assert initial_implement["role"] == "sdd-implement" and initial_implement["operation"] == "speckit.implement"
+    assert initial_implement["role"] == "sdd-implementer" and initial_implement["operation"] == "sdd.implement"
     checkpoint = state.read_bytes()
     # Missing --role/--mode/--role-evidence/--evidence rejected without mutating checkpoint
     run("uvx", "--from", str(wheel), "sdd", "workflow", "complete", run_id,
@@ -315,8 +313,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "core", "update",
         "--kind", "tasks",
         "--path", tasks_rel,
-        "--actor", "speckit.implement",
-        "--role", "sdd-implement",
+        "--actor", "sdd.implement",
+        "--role", "sdd-implementer",
         "--mode", "EXECUTE",
         "--expected-revision", str(core_read["revision"]),
         "--assigned-task", "T001",
@@ -339,7 +337,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "recorded_at": "2026-12-23T00:00:00Z",
         "execution_status": "PASSED",
         "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
-        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implement"},
+        "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
     }), encoding="utf-8")
     complete_req("implement", "--evidence", evd_json_rel, "--result", json.dumps({
         "outcome": "COMPLETE",
@@ -413,9 +411,9 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         """Invoke the built wheel's WorkflowEngine in a separate process with the external test trust anchor."""
         script = (
             "import json, sys; from pathlib import Path; "
-            "from specify_cli.workflows.engine import WorkflowEngine; "
-            "from specify_cli.workflows._commands import _workflow_run_payload; "
-            "from specify_cli.workflows.step.gate import GateResponse; "
+            "from sdd_workflow.workflows.engine import WorkflowEngine; "
+            "from sdd_workflow.workflows._commands import _workflow_run_payload; "
+            "from sdd_workflow.workflows.step.gate import GateResponse; "
             "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
             "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
             "print(json.dumps(_workflow_run_payload(st)))"
@@ -617,13 +615,203 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert after_g1["request"]["role"] == "sdd-analyst" and after_g1["request"]["mode"] == "AUTHOR"
 
     # Author + QA -> Gate 2: review-prototype (freeze only)
-    complete_req("specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
+    import hashlib as _hashlib
+
+    from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
+    from tests.workflows._exit_fixtures import stage_human_decision
+
+    cat = _catalog()
+    web_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-WEB-UI")
+    c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    (project / p_rel).write_text(
+        '<!doctype html><html><body><button data-spec-ref="retry-entry">Retry</button></body></html>\n',
+        encoding="utf-8",
+    )
+    uat_doc = {
+        "schema_version": "1.0",
+        "artifact": "uat-expectation",
+        "contract_id": "wrong-char-retry",
+        "contract_revision": "v1",
+        "scenarios": [
+            {
+                "uat_id": "UAT-001",
+                "title": "Retry wrong chars",
+                "role": "User",
+                "preconditions": ["Practice round done"],
+                "actions": ["Click retry entry"],
+                "expected_results": ["Wrong chars retried"],
+                "pass_criteria": ["Only wrong chars appear"],
+                "requirement_refs": ["FR-001"],
+                "prototype_refs": ["retry-entry"],
+            }
+        ],
+    }
+    (project / u_rel).write_text(json.dumps(uat_doc, indent=2) + "\n", encoding="utf-8")
+    p_dig = "sha256:" + _hashlib.sha256((project / p_rel).read_bytes()).hexdigest()
+    u_dig = "sha256:" + _hashlib.sha256((project / u_rel).read_bytes()).hexdigest()
+    draft_contract = {
+        "schema_version": "2.0",
+        "artifact": "requirement-contract",
+        "contract_id": "wrong-char-retry",
+        "revision": "v1",
+        "title": "Retry wrong characters",
+        "lifecycle_state": "DRAFT",
+        "mode": "CREATE",
+        "domain_rules_version": cat["rules_version"],
+        "requirement_types": ["FEATURE", "PROTOTYPE"],
+        "summary": {
+            "background": "Users want to retry wrong characters.",
+            "goal": "Retry wrong characters",
+            "current_problem": "No isolated retry queue.",
+            "scope_included": ["Retry queue"],
+            "scope_excluded": ["Cloud sync"],
+            "constraints": ["Offline only"],
+            "expected_outcome": "Wrong characters can be retried",
+            "open_items": [],
+            "version_basis": "v1",
+        },
+        "scope_items": [
+            {
+                "scope_id": "SCOPE-001",
+                "summary": "Retry queue",
+                "source": "user_goal",
+                "status": "INCLUDED",
+                "requirement_types": ["FEATURE", "PROTOTYPE"],
+                "domain_ids": ["DOM-WEB-UI"],
+            }
+        ],
+        "delivery_obligations": [
+            {
+                "obligation_id": "OBL-001",
+                "kind": "FEATURE",
+                "summary": "Deliver wrong-character retry UI",
+                "preconditions": [],
+                "acceptance_criteria": ["Only wrong chars appear"],
+                "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"],
+                "target_refs": ["US1", "FR-001", "SC-001", "UAT-001", "retry-entry"],
+                "scope_refs": ["SCOPE-001"],
+                "domain_ids": ["DOM-WEB-UI"],
+                "status": "UNCONDITIONAL",
+            }
+        ],
+        "domain_assessments": [
+            {
+                "domain_id": "DOM-WEB-UI",
+                "rules_version": cat["rules_version"],
+                "scope_refs": ["SCOPE-001"],
+                "applicability": "APPLICABLE",
+                "rationale": "Interactive retry button UI.",
+                "rule_bindings": [
+                    {
+                        "rule_id": r["rule_id"],
+                        "severity": r["severity"],
+                        "applicability": "APPLICABLE",
+                        "basis": f"Bound to FR-001 and UAT-001 ({r['title']}).",
+                        "target_refs": ["FR-001", "UAT-001"],
+                    }
+                    for r in web_dom["rules"]
+                    if r["severity"] == "REQUIRED"
+                ],
+            }
+        ],
+        "cross_domain_conditions": [],
+        "open_decisions": [],
+        "prototype": {
+            "applicability": "REQUIRED",
+            "path": p_rel,
+            "scope": "Retry entry UI",
+            "design_basis": "Interactive button and states.",
+            "anchors": [{"anchor": "retry-entry", "requirement_refs": ["FR-001"], "behavior": "Starts retry"}],
+        },
+        "uat": {"applicability": "REQUIRED", "path": u_rel},
+        "stories": [
+            {"story_id": "US1", "title": "Retry", "priority": "P1", "narrative": "As a user I retry mistakes.", "user_visible": True}
+        ],
+        "requirements": [
+            {"req_id": "FR-001", "statement": "Retry wrong characters.", "story_refs": ["US1"], "domain_ids": ["DOM-WEB-UI"], "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"], "verifiable_condition": "Tests pass."}
+        ],
+        "success_criteria": [{"sc_id": "SC-001", "statement": "Only wrong chars appear.", "requirement_refs": ["FR-001"]}],
+        "entities": [],
+        "edge_cases": ["Zero wrong characters hides entry."],
+        "assumptions": [],
+        "clarifications": [],
+        "retired_ids": [],
+        "content_digests": {u_rel: u_dig, p_rel: p_dig},
+    }
+    (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
+    c_dig = "sha256:" + _hashlib.sha256((project / c_rel).read_bytes()).hexdigest()
+
+    complete_req(
+        "specify",
+        {
+            "outcome": "DRAFT_READY",
+            "contract_path": c_rel,
+            "uat_path": u_rel,
+            "prototype_applicability": "REQUIRED",
+            "prototype_path": p_rel,
+        },
+    )
     complete_req("qa-checklist-design", {"outcome": "CHECKLIST_READY"})
-    complete_req("qa-spec-review", {"outcome": "PASS"})
+    complete_req(
+        "qa-spec-review",
+        {
+            "outcome": "PASS",
+            "qa_coverage_report": {
+                "rules_version": cat["rules_version"],
+                "target_digest": c_dig,
+                "target_revision": "v1",
+                "confirmed_gate_id": g1_id,
+                "independent_domains": ["DOM-WEB-UI"],
+                "coverage_items": _make_domain_coverage_items(
+                    ["DOM-WEB-UI"], scope_ids=["SCOPE-001"], obligation_ids=["OBL-001"]
+                ),
+                "critical_open_count": 0,
+                "unresolved_conflicts": [],
+            },
+        },
+    )
     g2 = complete_req("qa-checklist-record", {"outcome": "REVIEW_RECORDED"})
     assert g2["status"] == "paused" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
+
+    # Freeze contract and refresh DEC records to live digests of the Stage 03 contract.
+    draft_contract["lifecycle_state"] = "APPROVED"
+    (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
+    scope = fx["auth"]["scope"]
+    rev_rel = stage_human_decision(
+        project,
+        decision_id="DEC-001",
+        decision_kind="REVIEW_APPROVAL",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version="v1",
+        contract_id=scope["object_id"],
+        contract_revision="v1",
+        target_files=[c_rel, p_rel, u_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        rel_path=fx["review_approval_path"],
+    )
+    auth_rel = stage_human_decision(
+        project,
+        decision_id="DEC-002",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id=scope["object_id"],
+        version="v1",
+        contract_id=scope["object_id"],
+        contract_revision="v1",
+        target_files=[c_rel, p_rel, u_rel],
+        included=scope["included"],
+        excluded=scope["excluded"],
+        prerequisites=["DEC-001"],
+        rel_path=fx["authorization_path"],
+    )
+    fx["review_approval_path"] = rev_rel
+    fx["authorization_path"] = auth_rel
 
     att2_rel = ".sdd/attestations/g2.json"
     engine(
@@ -668,4 +856,4 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     wheel_resume_with_authority(run_id, g3_id, "authorize-delivery", att3_rel)
     bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
     after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
-    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "speckit.converge"
+    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "sdd.converge"

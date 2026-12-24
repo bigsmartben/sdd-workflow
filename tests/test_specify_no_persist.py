@@ -1,10 +1,10 @@
-"""Tests for SPECIFY_FEATURE_NO_PERSIST, the env-level equivalent of --no-persist (#4128).
+"""Tests for SDD_FEATURE_NO_PERSIST, the env-level equivalent of --no-persist (#4128).
 
 Scripts like setup-tasks call get_feature_paths() without
---no-persist, so every invocation with SPECIFY_FEATURE_DIRECTORY set
+--no-persist, so every invocation with SDD_FEATURE_DIRECTORY set
 overwrites .sdd/feature.json. In multi-agent setups where several
-processes each set their own SPECIFY_FEATURE_DIRECTORY, this creates a
-write-write race on the shared file. SPECIFY_FEATURE_NO_PERSIST lets an orchestrator
+processes each set their own SDD_FEATURE_DIRECTORY, this creates a
+write-write race on the shared file. SDD_FEATURE_NO_PERSIST lets an orchestrator
 suppress that write across every script invocation without having to patch
 each call site.
 """
@@ -59,7 +59,7 @@ def repo(tmp_path: Path) -> Path:
 def test_persists_by_default(repo: Path) -> None:
     _feature_dir(repo, "specs/001-a")
     env = clean_env()
-    env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-a"
+    env["SDD_FEATURE_DIRECTORY"] = "specs/001-a"
     result = run(py_cmd(repo, SCRIPT, "--json"), repo, env)
     assert result.returncode == 0, result.stderr
     assert _feature_json(repo) == {"feature_directory": "specs/001-a"}
@@ -69,33 +69,33 @@ def test_persists_by_default(repo: Path) -> None:
 def test_specify_no_persist_suppresses_write(repo: Path, value: str) -> None:
     _feature_dir(repo, "specs/001-a")
     env = clean_env()
-    env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-a"
-    env["SPECIFY_FEATURE_NO_PERSIST"] = value
+    env["SDD_FEATURE_DIRECTORY"] = "specs/001-a"
+    env["SDD_FEATURE_NO_PERSIST"] = value
     result = run(py_cmd(repo, SCRIPT, "--json"), repo, env)
     assert result.returncode == 0, result.stderr
     assert _feature_json(repo) is None
 
 
 def test_specify_no_persist_does_not_clobber_existing_pin(repo: Path) -> None:
-    """A second agent's SPECIFY_FEATURE_DIRECTORY must not overwrite the
-    first agent's persisted feature.json when SPECIFY_FEATURE_NO_PERSIST is set."""
+    """A second agent's SDD_FEATURE_DIRECTORY must not overwrite the
+    first agent's persisted feature.json when SDD_FEATURE_NO_PERSIST is set."""
     _feature_dir(repo, "specs/001-a")
     _feature_dir(repo, "specs/002-b")
     env = clean_env()
-    env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-a"
+    env["SDD_FEATURE_DIRECTORY"] = "specs/001-a"
     result = run(py_cmd(repo, SCRIPT, "--json"), repo, env)
     assert result.returncode == 0, result.stderr
     assert _feature_json(repo) == {"feature_directory": "specs/001-a"}
 
-    env["SPECIFY_FEATURE_DIRECTORY"] = "specs/002-b"
-    env["SPECIFY_FEATURE_NO_PERSIST"] = "1"
+    env["SDD_FEATURE_DIRECTORY"] = "specs/002-b"
+    env["SDD_FEATURE_NO_PERSIST"] = "1"
     result = run(py_cmd(repo, SCRIPT, "--json"), repo, env)
     assert result.returncode == 0, result.stderr
     assert _feature_json(repo) == {"feature_directory": "specs/001-a"}
 
 
 # create-new-feature writes .sdd/feature.json directly (not via
-# get_feature_paths()), so it must honor SPECIFY_FEATURE_NO_PERSIST separately.
+# get_feature_paths()), so it must honor SDD_FEATURE_NO_PERSIST separately.
 
 CREATE_SCRIPT = "create-new-feature"
 SPEC_TEMPLATE = PROJECT_ROOT / "templates" / "spec-template.json"
@@ -114,7 +114,7 @@ def _create_feature_repo(tmp_path: Path, name: str = "proj") -> Path:
 def test_create_new_feature_no_persist_suppresses_write(tmp_path: Path, value: str) -> None:
     repo = _create_feature_repo(tmp_path)
     env = clean_env()
-    env["SPECIFY_FEATURE_NO_PERSIST"] = value
+    env["SDD_FEATURE_NO_PERSIST"] = value
     result = run(py_cmd(repo, CREATE_SCRIPT, "--json", "x"), repo, env)
     assert result.returncode == 0, result.stderr
     assert _feature_json(repo) is None

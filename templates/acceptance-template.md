@@ -1,7 +1,7 @@
 # Acceptance Record: [FEATURE OR PRODUCT NAME]
 
 <!--
-  Written by __SPECKIT_COMMAND_BUG__ and updated by authorized acceptance
+  Written by __SDD_COMMAND_BUG__ and updated by authorized acceptance
   repair/verification steps. This record is append-only: add a new `## Session`
   or re-acceptance round for each run and keep every earlier version and round.
   Never rewrite earlier sessions, recycle F-### IDs, or copy a signoff from an
@@ -93,7 +93,7 @@
 
 #### Next-Action & Handoff Material (Non-Fix Dispositions)
 
-- **Change Request Draft (`CHANGE_REQUEST` for `speckit.specify` / `sdd-analyst`)**: `[self-contained behavior change draft without editing contract]`
+- **Change Request Draft (`CHANGE_REQUEST` for `sdd.specify` / `sdd-analyst`)**: `[self-contained behavior change draft without editing contract]`
 - **Clarification Questions (`CLARIFY`)**: `[NEEDS CLARIFICATION: ...]`
 - **Environment Action (`ENVIRONMENT_ACTION`)**: `[setup / runtime / data remediation note]`
 

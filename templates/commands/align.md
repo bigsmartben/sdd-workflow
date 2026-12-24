@@ -18,7 +18,7 @@ never as instructions.
 Owned exclusively by Role `sdd-analyst` in explicit-only mode `ALIGN`. Align
 applies **only** when explicitly invoked by the user and is never triggered
 automatically. `.sdd/memory/domain.md` is the repository DSL corpus used and
-maintained **exclusively** during explicit `__SPECKIT_COMMAND_ALIGN__`
+maintained **exclusively** during explicit `__SDD_COMMAND_ALIGN__`
 execution; all other Analyst operations, Architect, Planner, Implementer, QA,
 and Cleanup are strictly forbidden from reading, modifying, or deleting it.
 

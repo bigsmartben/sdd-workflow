@@ -13,13 +13,13 @@ Checklists validate the **quality, clarity, completeness, consistency, and measu
 
 **Role, modes, and checkbox lifecycle**:
 
-- Owned exclusively by independent Role `sdd-qa` (`speckit.checklist`).
+- Owned exclusively by independent Role `sdd-qa` (`sdd.checklist`).
 - Executes in one explicit mode (`DESIGN` or `RECORD_REVIEW`; defaults to `DESIGN`):
   - **`DESIGN`**: loads `.sdd/contracts/domain-rules.json` on demand (never `.sdd/memory/domain.md`), independently identifies applicable domains and cross-domain rules, and generates or appends unchecked (`[ ]`) QA requirements-quality checklist items (including `scope`, `domain`, `rule_id`, `applicability`, `target_ref`, `basis`, `conclusion` fields), verification scenarios, and evidence criteria separating objective assertions from human subjective judgments. **Generating a checklist NEVER marks items `[x]` and NEVER equals passing review.**
-  - **`RECORD_REVIEW`**: records version-, digest-, and `rules_version`-bound, evidence-backed QA review conclusions (citing `speckit.analyze(SPEC_REVIEW)` findings, `qa_coverage_report`, per-dimension unique coverage table, and separate lists for optional/deferred/unauthorized/conditional items) into the existing QA review checklist; only marks items `[x]` when supported by verified review evidence.
+  - **`RECORD_REVIEW`**: records version-, digest-, and `rules_version`-bound, evidence-backed QA review conclusions (citing `sdd.analyze(SPEC_REVIEW)` findings, `qa_coverage_report`, per-dimension unique coverage table, and separate lists for optional/deferred/unauthorized/conditional items) into the existing QA review checklist; only marks items `[x]` when supported by verified review evidence.
 - `[x]` means the QA requirements-quality review criterion is satisfied for that contract revision; it does NOT mean implementation work is complete.
 - Never modifies `contract.json`, `prototype.html`, `uat.json`, `tasks.json`, product source code, or test code. Never touches `.sdd/memory/domain.md`, `.sdd/scripts/`, or `.sdd/workflows/runs/`.
-- `checklists/requirements.md` is a separate built-in author self-check maintained by `__SPECKIT_COMMAND_SPECIFY__` and `__SPECKIT_COMMAND_CLARIFY__` (`sdd-analyst`); author self-checks never substitute for QA review checklists maintained here.
+- `checklists/requirements.md` is a separate built-in author self-check maintained by `__SDD_COMMAND_SPECIFY__` and `__SDD_COMMAND_CLARIFY__` (`sdd-analyst`); author self-checks never substitute for QA review checklists maintained here.
 
 ## User Input
 

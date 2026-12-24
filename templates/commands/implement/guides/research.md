@@ -37,7 +37,7 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
    in `tasks.json` (via controlled field-level update) with snapshot path, anchors, version/date, and finding. Do
    **not** invent requirements or finalize architectural feasibility beyond the
    measured evidence — authoritative feasibility evaluation belongs to
-   `__SPECKIT_COMMAND_RESEARCH__` (Role `sdd-analyst`).
+   `__SDD_COMMAND_RESEARCH__` (Role `sdd-analyst`).
 
 ## 3. Required Evidence & Completion Contract
 

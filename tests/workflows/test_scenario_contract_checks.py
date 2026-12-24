@@ -2,7 +2,7 @@
 
 import pytest
 
-from specify_cli.core.install import core_install
+from sdd_workflow.core.install import core_install
 
 
 @pytest.fixture
@@ -352,7 +352,7 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
         for name in ("spec.md", "prototype.html", "uat.md", "tasks.md"):
             (unrelated / name).write_text(name, encoding="utf-8")
         pointer.write_text(json.dumps({"feature_directory": "specs/100-unrelated"}), encoding="utf-8")
-        env["SPECIFY_FEATURE_DIRECTORY"] = "specs/100-unrelated"
+        env["SDD_FEATURE_DIRECTORY"] = "specs/100-unrelated"
     before = {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
 
     setup_cmd = py_cmd(project, "setup-tasks", "--json", "--refactor-package", package_ref)

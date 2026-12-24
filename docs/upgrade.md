@@ -18,6 +18,55 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Stage 05 domain-aware planning, authorization, research truth, and QA review binding (Issue #93)
+
+Issue #93 strengthens the Stage 05 → Stage 06 admission boundary without adding
+human gates inside Stages 05–07 or changing `tasks.json` `schema_version` (`"1.0"`):
+
+- **Additive optional `tasks.json` fields**: `domain_rules_version`,
+  `zero_tasks_reason`, `satisfied_by_evidence`, `planning_scope`, task-level
+  `context_refs`, `domain_ids`, `rule_ids`, `obligation_refs`,
+  `required_conditions`, Implementer-owned `verified_conditions` (on `RESEARCH`
+  tasks only), and `verification_coverage` fields `verification_kind`,
+  `domain_ids`, `rule_ids`, `participating_tasks`, and `not_applicable_reason`.
+- **Deterministic Stage 05 review & assignment guards**:
+  `stage05_review_snapshot` and `validate_stage05_review` bind QA `TASK_REVIEW`
+  to the live `tasks_planning_digest` (ignoring execution-only `status` /
+  `verified_evidence_refs` updates), enforce authorized closure on every
+  implementation ref and verification row, reject dangling `source_id`s or
+  objective conditions marked `HUMAN`, enforce severity/outcome consistency
+  (blocking any unresolved `HIGH`/`CRITICAL` finding under `ISSUES_FOUND`),
+  verify reverse coverage across FR/SC/anchors/UAT/domains/cross-domain rules/layers,
+  and keep `PENDING`/`INFEASIBLE`/partially-verified `CONDITIONALLY_FEASIBLE`
+  `RESEARCH` dependencies blocked regardless of Planner output.
+- **Legacy compatibility**: frozen pre-#91 `APPROVED` contracts remain
+  read-only (`domain_coverage_status: "UNVERIFIED_LEGACY"`) while still
+  enforcing FR/SC/anchor/UAT, version, authorization, verification-row, and
+  QA-review-binding checks.
+
+## Clean cutover to `sdd-workflow` naming and `sdd-implementer` (Issue #92)
+
+Issue #92 performs an in-place Clean Cutover with no dual-track compatibility
+aliases:
+
+- Python package & distribution: `specify-cli` / `src/specify_cli/` →
+  `sdd-workflow` / `src/sdd_workflow/` (`sdd = sdd_workflow:main`).
+- Operation IDs & placeholders: `speckit.<name>` → `sdd.<name>`,
+  `__SPECKIT_COMMAND_<NAME>__` → `__SDD_COMMAND_<NAME>__`.
+- Environment variables: `SPECIFY_INIT_DIR`, `SPECIFY_FEATURE`,
+  `SPECIFY_FEATURE_DIRECTORY`, `SPECIFY_FEATURE_NO_PERSIST`,
+  `SPECKIT_WORKFLOW_RUN_ID`, and `SPECKIT_TEST_*` → `SDD_*`.
+- Workflow constraint key: `requires.speckit_version` → `requires.sdd_version`.
+- Manifest: `.sdd/core.manifest.json` now records `"package": "core"` instead
+  of legacy `"integration": "core"`. Pre-cutover manifests are accepted during
+  in-place upgrade so stale managed files are retired cleanly and rewritten.
+- Native Role ID: `sdd-implement` is retired and replaced by
+  `sdd-implementer`. Re-running `sdd core install` removes unmodified
+  `.sdd/roles/sdd-implement.md` and records its hash in `retired_hashes`;
+  re-running `adapt_roles.py apply` removes unmodified managed Harness-side
+  `sdd-implement` role files and reports any modified or untracked leftover as
+  a conflict (requiring `--force` or manual removal).
+
 ## Multi-domain matching, targeted clarification, and independent QA coverage (Issue #91)
 
 Issue #91 adds the declarative, read-only `.sdd/contracts/domain-rules.json`
@@ -41,7 +90,7 @@ specialist packages (`research`, `refactor`, `bug`, `upstream` re-entry):
 - **No dynamic executable rules**: `.sdd/contracts/domain-rules.json` is pure
   read-only data installed with Core contracts (rejecting writes with
   `OWNERSHIP_VIOLATION` and rejecting executable schema keys). `.sdd/memory/domain.md`
-  remains strictly isolated to explicit `speckit.align`.
+  remains strictly isolated to explicit `sdd.align`.
 
 ## Structured internal data contracts (`data_contract_version: 2`, Issue #88)
 
@@ -161,7 +210,7 @@ On an approved upgrade:
    `workflow resume`, and `workflow complete` without mutating a single byte on
    disk. Start new work with `sdd workflow run sdd --input "goal=..."`.
 5. Existing `tasks.md` files containing retired `[BUILD]` tasks remain rejected
-   (`RETIRED_TASK_TYPE`) until explicitly reclassified via `speckit.tasks`
+   (`RETIRED_TASK_TYPE`) until explicitly reclassified via `sdd.tasks`
    (`sdd-planner`) to `FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, or `REFACTOR`.
 
 ## Retired workflow `type: shell` step (#78)

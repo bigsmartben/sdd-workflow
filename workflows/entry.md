@@ -35,7 +35,7 @@ arguments, never evaluate a string as a shell command.
        `operation`, `mode` (when present), and `args` using stable references,
        versions, scope, relevant tasks, change summaries, and evidence paths
        rather than full transcript dumps. The Role loads only the requested
-       Command module under `.sdd/commands/` and, for `speckit.implement`, only
+       Command module under `.sdd/commands/` and, for `sdd.implement`, only
        the on-demand Guides under `.sdd/commands/implement/guides/` matching
        explicitly assigned task types. Never invoke another Role inside this
        request, never fall back to a retired vertical Skill, and never let a
@@ -50,8 +50,8 @@ arguments, never evaluate a string as a shell command.
        invocation. Start a fresh Role session whenever permissions change,
        input versions invalidate, context becomes stale, or an isolation
        boundary is crossed: `sdd-qa` MUST stay context-isolated from
-       `sdd-analyst` and `sdd-implement` private conversations, and
-       `speckit.align` corpus (`.sdd/memory/domain.md`) MUST never leak into
+       `sdd-analyst` and `sdd-implementer` private conversations, and
+       `sdd.align` corpus (`.sdd/memory/domain.md`) MUST never leak into
        other operations.
      - **Prompt request (`kind: "prompt"`)**: Execute Main Agent presentation,
        human-decision transcription, or fixed-format state assembly verbatim

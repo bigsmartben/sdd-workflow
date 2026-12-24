@@ -1,10 +1,10 @@
 # Core workflows
 
 The bundled `sdd` workflow orchestrates six native Harness Roles and fourteen
-on-demand `speckit.*` Command modules (authoritatively defined in
+on-demand `sdd.*` Command modules (authoritatively defined in
 `contracts/roles.json`): `sdd-analyst` (`specify`, `align`, `clarify`,
 `research`, `bug`, `refactor`), `sdd-architect` (`constitution`, `architect`),
-`sdd-planner` (`tasks`), `sdd-implement` (`implement`), `sdd-qa` (`checklist`,
+`sdd-planner` (`tasks`), `sdd-implementer` (`implement`), `sdd-qa` (`checklist`,
 `analyze`, `converge`), and explicit-only `sdd-cleanup` (`cleanup`). The engine
 owns step order, expressions, gates, deterministic `validate` checks,
 authorization verification, task assignment, and checkpoints. The Harness

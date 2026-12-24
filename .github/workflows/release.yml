@@ -50,10 +50,10 @@ jobs:
             echo "Error: Expected exactly one Core wheel in dist/"
             exit 1
           fi
-          export SPECKIT_TEST_WHEEL_PATH="${wheels[0]}"
+          export SDD_TEST_WHEEL_PATH="${wheels[0]}"
           uv run --extra test pytest tests/contract/test_core_wheel.py -q
         env:
-          SPECKIT_TEST_WHEEL: "1"
+          SDD_TEST_WHEEL: "1"
 
       - name: Check if release already exists
         id: check_release

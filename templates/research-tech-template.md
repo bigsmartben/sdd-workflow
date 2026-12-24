@@ -1,6 +1,6 @@
 # Technical Research: [RESEARCH_TOPIC_OR_DECISION]
 <!--
-  Authoring contract for __SPECKIT_COMMAND_RESEARCH__ (remove authoring comments
+  Authoring contract for __SDD_COMMAND_RESEARCH__ (remove authoring comments
   when writing the snapshot):
   - Scope: orthogonal technical evaluation & feasibility research (libraries,
     SDKs, protocols, storage engines, external APIs, architecture patterns, or
@@ -15,7 +15,7 @@
     undated training memory.
   - Anti-lock-in guard: evaluate irreversible or cross-boundary options and
     present a non-authoritative recommendation; leave reversible internal code
-    implementation choices to __SPECKIT_COMMAND_IMPLEMENT__.
+    implementation choices to __SDD_COMMAND_IMPLEMENT__.
 -->
 
 - **Mode**: `TECH` (Technical Evaluation & Feasibility)
@@ -79,7 +79,7 @@ sequenceDiagram
 - **Recommended Direction**: `[Preferred option and concise rationale grounded in verified facts]`
 - **Disqualified / Deferred Options**: `[Options ruled out and exact blocking constraint]`
 - **Required approvals**: `[Cite an explicit governing rule or permission, or none. Risk alone creates no approval gate.]`
-- **Left Open for `__SPECKIT_COMMAND_IMPLEMENT__`**: `[Final selection and implementation details within the frozen contract and Constitution]`
+- **Left Open for `__SDD_COMMAND_IMPLEMENT__`**: `[Final selection and implementation details within the frozen contract and Constitution]`
 
 ## Downstream Evidence Obligations
 

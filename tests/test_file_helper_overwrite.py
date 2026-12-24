@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from specify_cli import _file_handles, file_helper
-from specify_cli.file_helper import FileHelper, UnsupportedPathError
+from sdd_workflow import _file_handles, file_helper
+from sdd_workflow.file_helper import FileHelper, UnsupportedPathError
 
 
 @pytest.mark.parametrize("allow", [False, True])
@@ -109,7 +109,7 @@ import os
 import stat
 import sys
 from pathlib import Path
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root = Path(sys.argv[1])
 leaf = root / "file"
@@ -776,7 +776,7 @@ def test_overwrite_descriptor_usage_is_independent_of_path_depth(tmp_path, depth
 import resource
 import sys
 from pathlib import Path
-from specify_cli.file_helper import FileHelper
+from sdd_workflow.file_helper import FileHelper
 
 root = Path(sys.argv[1])
 parent = root.joinpath(*(["d"] * int(sys.argv[2])))

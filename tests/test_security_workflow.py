@@ -19,7 +19,7 @@ SECURITY_REQUIREMENTS_SYNC_SCRIPT = (
     REPO_ROOT / ".github" / "scripts" / "check_security_requirements.py"
 )
 
-WORKFLOW_LIVE_AUDIT_REQUIREMENTS = '"${{ runner.temp }}/spec-kit-audit-requirements.txt"'
+WORKFLOW_LIVE_AUDIT_REQUIREMENTS = '"${{ runner.temp }}/sdd-audit-requirements.txt"'
 COMMITTED_AUDIT_REQUIREMENTS = ".github/security-audit-requirements.txt"
 WORKFLOW_COMPILE_SCHEDULED_TEST_EXTRA_DEPS = (
     "uv pip compile pyproject.toml --extra test "

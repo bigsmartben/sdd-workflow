@@ -30,7 +30,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import contract_check as cc  # noqa: E402
 import data_contracts as dc  # noqa: E402
-from specify_cli.core.install import core_install  # noqa: E402
+from sdd_workflow.core.install import core_install  # noqa: E402
 from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items  # noqa: E402
 from tests.workflows._exit_fixtures import make_tasks_json  # noqa: E402
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver  # noqa: E402

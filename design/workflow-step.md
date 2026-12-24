@@ -1,7 +1,7 @@
 # Workflow step design
 
 The engine exposes a fixed registry of built-ins. Step modules under
-`src/specify_cli/workflows/step/` implement `StepBase`, and
+`src/sdd_workflow/workflows/step/` implement `StepBase`, and
 `workflows/__init__.py` registers them explicitly. No project files or packages
 can register step types or expression functions.
 
@@ -12,7 +12,7 @@ can register step types or expression functions.
   shared across concurrent workers; keep them stateless and keep run data
   in `StepContext` or the engine's persisted occurrence records.
 - `command` and `prompt` return a paused Harness request, never a subprocess.
-  No `RoleStep` or extra orchestration layer exists: built-in `speckit.*`
+  No `RoleStep` or extra orchestration layer exists: built-in `sdd.*`
   `command` steps statically validate `command` and `mode` against
   `contracts/roles.json`, emit canonical `operation`, `role`, `mode`, and
   `args` (never legacy `skill` dispatch), and enforce per-step `max_attempts`.
@@ -38,6 +38,7 @@ can register step types or expression functions.
   in `state.json`), and at most one `--gate-response` per `resume`. `validate`
   executes a fixed allowlist of read-only deterministic checks reusing the
   packaged `contract_check.py` (including `verify_authorization`,
+  `stage05_review_snapshot`, `validate_stage05_review`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, `engineering_governance`, `task_assignment`,
   `task_completion`, and exit guards — never arbitrary commands, script paths,

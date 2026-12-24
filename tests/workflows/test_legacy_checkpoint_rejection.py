@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from specify_cli import app
-from specify_cli.core.install import core_install
-from specify_cli.workflows.base import RunStatus
-from specify_cli.workflows.command_next import next_action
-from specify_cli.workflows.engine import (
+from sdd_workflow import app
+from sdd_workflow.core.install import core_install
+from sdd_workflow.workflows.base import RunStatus
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import (
     CHECKPOINT_SCHEMA,
     RunState,
     WorkflowDefinition,
@@ -137,7 +137,7 @@ steps:
     assert persisted["checkpoint_schema"] == 3
     assert is_resumable_checkpoint(RunState.load(state.run_id, tmp_path))
 
-    from specify_cli.workflows.handoff import build_outcome
+    from sdd_workflow.workflows.handoff import build_outcome
 
     req = next_action(state)["request"]
     done = engine.resume(

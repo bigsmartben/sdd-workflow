@@ -21,7 +21,7 @@ def temp_dir():
 
 @pytest.fixture
 def project_dir(temp_dir):
-    """Create a mock spec-kit project with ``.sdd/workflows/`` directory."""
+    """Create a mock sdd-workflow project with ``.sdd/workflows/`` directory."""
     workflows_dir = temp_dir / ".sdd" / "workflows"
     workflows_dir.mkdir(parents=True, exist_ok=True)
     return temp_dir
@@ -30,10 +30,10 @@ def project_dir(temp_dir):
 @pytest.fixture
 def bundled_review(monkeypatch, project_dir):
     """Run a canonical workflow up to a review, without invoking an agent."""
-    from specify_cli.workflows.base import RunStatus, StepResult, StepStatus
-    from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
-    from specify_cli.workflows.step import gate as gate_module
-    from specify_cli.workflows.step.command import CommandStep
+    from sdd_workflow.workflows.base import RunStatus, StepResult, StepStatus
+    from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine
+    from sdd_workflow.workflows.step import gate as gate_module
+    from sdd_workflow.workflows.step.command import CommandStep
 
     def start(workflow_id: str, gate_id: str):
         commands: list[str] = []
@@ -42,7 +42,7 @@ def bundled_review(monkeypatch, project_dir):
         def execute_command(self, config, context):
             command = config["command"]
             commands.append(command)
-            if command == "speckit.implement":
+            if command == "sdd.implement":
                 return StepResult(StepStatus.COMPLETED, output={"result": {"outcome": "COMPLETE"}})
             return StepResult(status=StepStatus.COMPLETED)
 
@@ -82,10 +82,10 @@ def bundled_review(monkeypatch, project_dir):
 def resume_bundled_review(monkeypatch, project_dir):
     from typer.testing import CliRunner
 
-    from specify_cli import app
-    from specify_cli.workflows.engine import RunState
+    from sdd_workflow import app
+    from sdd_workflow.workflows.engine import RunState
 
-    monkeypatch.setenv("SPECIFY_INIT_DIR", str(project_dir))
+    monkeypatch.setenv("SDD_INIT_DIR", str(project_dir))
 
     def resume(state, input_name: str, value: str):
         result = CliRunner().invoke(

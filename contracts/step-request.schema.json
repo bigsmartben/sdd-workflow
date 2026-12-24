@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/step-request.schema.json",
-  "title": "Spec Kit step request",
+  "title": "SDD Workflow step request",
   "description": "Work a paused workflow run hands to the Harness. Reported as `request` by `workflow run|resume|complete|next --json`. Uses fixed Command -> native Role dispatch with controlled modes (no legacy vertical Skill dispatch).",
   "type": "object",
   "required": ["request_id", "run_id", "step_id", "kind", "attempt"],
@@ -21,7 +21,7 @@
     "operation": {
       "type": "string",
       "minLength": 1,
-      "description": "Spec Kit command operation ID, such as `speckit.tasks`."
+      "description": "SDD Workflow command operation ID, such as `sdd.tasks`."
     },
     "role": {
       "type": "string",

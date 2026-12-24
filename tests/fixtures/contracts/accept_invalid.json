@@ -1,14 +1,14 @@
 {
   "triage_writing_product_code": {
-    "actor": "speckit.bug",
+    "actor": "sdd.bug",
     "role": "sdd-analyst",
     "path": "src/hanzi_practice/retry.py",
     "operation": "write",
     "asset_category": "product_implementation"
   },
   "agent_signing_acceptance": {
-    "actor": "speckit.implement",
-    "role": "sdd-implement",
+    "actor": "sdd.implement",
+    "role": "sdd-implementer",
     "path": "specs/001-wrong-char-retry/v1/acceptance.md",
     "operation": "write",
     "asset_category": "delivery_acceptance_records",

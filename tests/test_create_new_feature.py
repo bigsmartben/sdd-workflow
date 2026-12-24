@@ -207,6 +207,6 @@ def test_persist_feature_json_keeps_lf(tmp_path, monkeypatch):
 
 def test_windows_persistence_hint_still_escapes_apostrophes():
     assert create_new_feature._persistence_assignments("007-x", r"C:\repo\O'Brien", powershell=True) == (
-        "$env:SPECIFY_FEATURE = '007-x'",
-        "$env:SPECIFY_FEATURE_DIRECTORY = 'C:\\repo\\O''Brien'",
+        "$env:SDD_FEATURE = '007-x'",
+        "$env:SDD_FEATURE_DIRECTORY = 'C:\\repo\\O''Brien'",
     )

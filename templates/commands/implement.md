@@ -42,7 +42,7 @@ types (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`).
   (`RETIRED_TASK_TYPE`), or **unknown type** (`INVALID_TASK_TYPE`): **STOP
   immediately** and return `BLOCKED` without executing or modifying any file.
   **Never** default a missing, unknown, or `BUILD` task to `FEATURE`.
-  Reclassification belongs strictly to `__SPECKIT_COMMAND_TASKS__`.
+  Reclassification belongs strictly to `__SDD_COMMAND_TASKS__`.
 - **Load ONLY the internal guide(s) matching task types present in
   `assigned_tasks`** under `.sdd/commands/implement/guides/`. Do **not** load
   unused guides. If a required guide file is missing or unreadable, **STOP**
@@ -87,8 +87,8 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
    shell quoting.
 
 2. **Treat checklists as read-only upstream context** (if `FEATURE_DIR/checklists/` exists):
-   - Requirement quality checklists (`checklists/requirements.md` author self-check and QA review checklists from `__SPECKIT_COMMAND_CHECKLIST__`) are resolved and confirmed before engineering authorization in Stages 03–04.
-   - Implementer (`sdd-implement`) reads checklists strictly read-only and **never** modifies checklist markers or interrupts the authorized engineering loop to ask humans for business decisions.
+   - Requirement quality checklists (`checklists/requirements.md` author self-check and QA review checklists from `__SDD_COMMAND_CHECKLIST__`) are resolved and confirmed before engineering authorization in Stages 03–04.
+   - Implementer (`sdd-implementer`) reads checklists strictly read-only and **never** modifies checklist markers or interrupts the authorized engineering loop to ask humans for business decisions.
    - If execution uncovers a genuine frozen contract contradiction, governance drift, or scope expansion beyond active authorization, save real progress, stop affected work, and report `CONTRACT_CONFLICT`, `SCOPE_EXCEEDED`, or `NEEDS_DECISION` with conflicts/evidence and affected tasks.
 
 3. **Load scoped context by ID & on-demand guides**:
@@ -98,7 +98,7 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
      `NOT_APPLICABLE`, skip HTML and verify preserved behavior; check
      `AVAILABLE_DOCS` against `contract.json` and preserve `N/A` for non-UI scenarios.
      If an exemption contradicts a UI change or a UI scenario lacks anchors,
-     stop and report the contract conflict for `__SPECKIT_COMMAND_SPECIFY__`.
+     stop and report the contract conflict for `__SDD_COMMAND_SPECIFY__`.
    - **IF EXISTS**: Read `.sdd/memory/constitution.md` for governance
      constraints, `## Verification Obligations`, and `## Delivery Phase`.
    - Resolve Constitution-approved engineering decisions using
@@ -163,8 +163,8 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
      and reporting the upstream blocker), and continue executing remaining
      selected tasks whose dependencies are satisfied.
    - **Controlled field-level completion updates**: Update `tasks.json` ONLY via
-     `sdd core update --kind tasks --actor speckit.implement --role sdd-implement --mode EXECUTE ...` or
-     `contract_check.py update-artifact --kind tasks --actor speckit.implement --role sdd-implement --mode EXECUTE ...`
+     `sdd core update --kind tasks --actor sdd.implement --role sdd-implementer --mode EXECUTE ...` or
+     `contract_check.py update-artifact --kind tasks --actor sdd.implement --role sdd-implementer --mode EXECUTE ...`
      with `expected_digest` / `expected_revision` and the active workflow `--run-id`
      and `--request-id` (the Engine's persisted target `input_versions`, `assignment`,
      and `authorization` binding are authoritative; never self-select tasks or bypass
@@ -188,13 +188,13 @@ Pass the matching context flag to `{SCRIPT}` as a separate quoted argument:
      `SCOPE_EXCEEDED` rather than `COMPLETE`.
 
 Note: This command assumes a valid typed task breakdown exists in `tasks.json`
-(owned by `__SPECKIT_COMMAND_TASKS__`). If `tasks.json` is missing or
+(owned by `__SDD_COMMAND_TASKS__`). If `tasks.json` is missing or
 structurally invalid, report `BLOCKED` without invoking other Skills.
 
 ## Evidence Verification and Prerequisite Reporting
 
-Only Task may add tasks or change edges (`__SPECKIT_COMMAND_TASKS__` owns the
-task graph and `depends` edges; `__SPECKIT_COMMAND_RESEARCH__` or any
+Only Task may add tasks or change edges (`__SDD_COMMAND_TASKS__` owns the
+task graph and `depends` edges; `__SDD_COMMAND_RESEARCH__` or any
 compliant producer owns research snapshots under `tests/research/` and Explore
 assets under `tests/explore/`). Implement **MUST NOT** directly invoke or
 delegate to other Skills, keep a cross-Skill request open, or store

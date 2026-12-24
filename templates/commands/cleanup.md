@@ -27,13 +27,13 @@ Cleanup never invokes another Role/Command and never starts, advances, or resume
 - Do not modify the still-valid part of any specification, prototype,
   UAT baseline or task list. For a partially retired contract, or a scenario
   that mixes retired and valid behavior, report the item and recommend a new
-  `__SPECKIT_COMMAND_SPECIFY__` revision instead of rewriting it.
+  `__SDD_COMMAND_SPECIFY__` revision instead of rewriting it.
 - Never delete or alter untracked or ignored content, real credentials,
   secrets, test fixtures or isolation still used by surviving tests, account or
   permission configuration, data of unknown origin, or Core-managed files under
   `.sdd/` other than project memory.
   Rebuildable data never authorizes deleting project files.
-- `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify or
+- `.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify or
   delete it. Exclude it from inventory, reference repairs and residue checks.
   Continue scanning other project memory.
 - Never write new features, refactor surviving behavior, amend the

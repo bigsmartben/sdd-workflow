@@ -12,7 +12,7 @@ try:
     from common import (
         FeaturePaths,
         TemplateResolutionError,
-        format_speckit_command,
+        format_sdd_command,
         get_feature_paths,
         get_repo_root,
         resolve_template_content,
@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover - direct execution from unusual cwd
     from common import (
         FeaturePaths,
         TemplateResolutionError,
-        format_speckit_command,
+        format_sdd_command,
         get_feature_paths,
         get_repo_root,
         resolve_template_content,
@@ -299,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     if not paths.feature_dir.is_dir():
         print(f"ERROR: Feature directory not found: {paths.feature_dir}", file=sys.stderr)
         print(
-            f"Run {format_speckit_command('specify', paths.repo_root)} first to create the feature structure.",
+            f"Run {format_sdd_command('specify', paths.repo_root)} first to create the feature structure.",
             file=sys.stderr,
         )
         return 1
@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"ERROR: contract.json not found in {paths.feature_dir}", file=sys.stderr)
         print(
-            f"Run {format_speckit_command('specify', paths.repo_root)} first to create the feature specification.",
+            f"Run {format_sdd_command('specify', paths.repo_root)} first to create the feature specification.",
             file=sys.stderr,
         )
         return 1
@@ -324,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
             validate_contract(paths)
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
-            print(f"Run {format_speckit_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
+            print(f"Run {format_sdd_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
             return 1
 
     legacy_tasks_md = paths.feature_dir / "tasks.md"
@@ -345,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"ERROR: tasks.json not found in {paths.feature_dir}", file=sys.stderr)
         print(
-            f"Run {format_speckit_command('tasks', paths.repo_root)} first to create the task list.",
+            f"Run {format_sdd_command('tasks', paths.repo_root)} first to create the task list.",
             file=sys.stderr,
         )
         return 1

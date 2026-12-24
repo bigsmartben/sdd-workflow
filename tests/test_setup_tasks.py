@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from specify_cli.core.install import core_install
+from sdd_workflow.core.install import core_install
 from tests.script_helpers import (
     PROJECT_ROOT,
     clean_env,
@@ -58,7 +58,7 @@ def test_resolves_and_returns_template_without_changing_frozen_files(repo, use_o
     env = {**clean_env(), "PYTHONIOENCODING": "cp1252"}
     if feature_env:
         (repo / ".sdd" / "feature.json").unlink()
-        env["SPECIFY_FEATURE_DIRECTORY"] = "specs/001-my-feature"
+        env["SDD_FEATURE_DIRECTORY"] = "specs/001-my-feature"
 
     result = invoke(repo, "--json", env=env)
 

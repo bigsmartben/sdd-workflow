@@ -31,7 +31,7 @@ def check(root, manifest, *, error=False):
     path.write_text(json.dumps(manifest), encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "sys-demo", "--json"], cwd=root,
-        env={**os.environ, "SPECIFY_INIT_DIR": str(root)}, capture_output=True, text=True,
+        env={**os.environ, "SDD_INIT_DIR": str(root)}, capture_output=True, text=True,
     )
     if error:
         assert result.returncode == 1 and not result.stdout
@@ -198,7 +198,7 @@ def test_migrated_record_preserves_bytes_without_legacy_fallback(tmp_path, proje
     canonical.unlink()
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "sys-demo", "--json"], cwd=tmp_path,
-        env={**os.environ, "SPECIFY_INIT_DIR": str(tmp_path)}, capture_output=True, text=True,
+        env={**os.environ, "SDD_INIT_DIR": str(tmp_path)}, capture_output=True, text=True,
     )
     assert result.returncode == 1  # never read an old path silently
     canonical.write_bytes(old.read_bytes())

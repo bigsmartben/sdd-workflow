@@ -181,7 +181,7 @@ jobs:
       # committed snapshot used by push, pull request, and manual runs.
       - name: Compile scheduled audit requirements
         run: |
-          uv pip compile pyproject.toml --extra test --python-version "${{ matrix.python-version }}" --upgrade --generate-hashes --quiet --output-file "${{ runner.temp }}/spec-kit-audit-requirements.txt"
+          uv pip compile pyproject.toml --extra test --python-version "${{ matrix.python-version }}" --upgrade --generate-hashes --quiet --output-file "${{ runner.temp }}/sdd-audit-requirements.txt"
 
       - name: Run pip-audit (scheduled live resolution)
-        run: uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r "${{ runner.temp }}/spec-kit-audit-requirements.txt" --progress-spinner off
+        run: uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r "${{ runner.temp }}/sdd-audit-requirements.txt" --progress-spinner off

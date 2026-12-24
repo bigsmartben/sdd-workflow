@@ -16,7 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 Owned exclusively by Role `sdd-analyst`. Executes in one explicit mode (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`; defaults to `INVESTIGATE`):
 
 - **`INVESTIGATE`**: consume the latest clarified requirement context and human clarification decisions supplied in `$ARGUMENTS` (never regenerating solely from raw unclarified input or ignoring confirmed exclusions/version basis). Load `.sdd/contracts/domain-rules.json` on demand via `read-artifact --kind domain-rules` when domain constraints apply.
-  - Never access `.sdd/memory/domain.md` outside explicit `__SPECKIT_COMMAND_ALIGN__`. Produce read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/` declaring explicit question/hypothesis, falsification/verification criteria, environment/data isolation, and (for Demo) mock boundaries and runnable entry.
+  - Never access `.sdd/memory/domain.md` outside explicit `__SDD_COMMAND_ALIGN__`. Produce read-only investigation, non-authoritative source snapshots under `tests/research/`, and isolated experiment/demo specifications inside `tests/explore/<EXP-###>-<slug>/` declaring explicit question/hypothesis, falsification/verification criteria, environment/data isolation, and (for Demo) mock boundaries and runnable entry.
 - **`EVALUATE`**: evaluates QA-verified experiment/demo evidence from `tests/explore/<EXP-###>-<slug>/` and concludes `FEASIBLE`, `CONDITIONALLY_FEASIBLE`, `INFEASIBLE`, `INCONCLUSIVE`, `NEEDS_EVIDENCE`, or `NEEDS_DECISION`. Never writes product code, formal tests, or `tasks.json`.
 - **`ARCHIVE`**: archives QA-verified research conclusions into `tests/explore/<EXP-###>-<slug>/README.md`, recording `demo_runnable`, `user_experienced`, and `user_endorsed` separately (the latter two ONLY from explicit human feedback).
 
@@ -45,7 +45,7 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   research specifications, notes, and post-experiment evaluations inside the
   declared isolated path `tests/explore/<EXP-###>-<slug>/` (NEVER write
   experiment source code or benchmarks — engineering experiments execute
-  through `__SPECKIT_COMMAND_TASKS__` → `__SPECKIT_COMMAND_IMPLEMENT__` — and
+  through `__SDD_COMMAND_TASKS__` → `__SDD_COMMAND_IMPLEMENT__` — and
   NEVER write Explore findings into `tests/research/`, `.sdd/`, or `specs/`).
   Otherwise create or refresh only the target snapshot under `tests/research/`,
   for repository, feature or refactor scope alike. Identify scope and stable
@@ -61,7 +61,7 @@ architectural granularity (`L1 SYS-*`, `L2 SUB-*`, `L3 CMP-*`, or fourth-level
   `As-Is Verified`, express new cross-boundary interfaces or entities as
   `Proposed Boundary`, and mark technology selections as non-authoritative
   recommendations. Leave reversible internal code design (private classes,
-  internal helpers, file-by-file patches) to `__SPECKIT_COMMAND_IMPLEMENT__`.
+  internal helpers, file-by-file patches) to `__SDD_COMMAND_IMPLEMENT__`.
 
 ## Task Evidence Profile
 
@@ -96,7 +96,7 @@ Emit the factual domain outcome listed below, with `snapshot`, `anchors` and
 `NEEDS_EVIDENCE`, `UNRESOLVED` or `BLOCKED`. State what was ruled out and omit
 routing directives such as `next_skill`.
 Task completion status and `verified_evidence_refs` in `tasks.json` belong exclusively to
-`__SPECKIT_COMMAND_IMPLEMENT__`. Never identify a caller, invoke another Skill,
+`__SDD_COMMAND_IMPLEMENT__`. Never identify a caller, invoke another Skill,
 or dispatch follow-up work.
 
 ## Constitution sync
@@ -110,12 +110,12 @@ Use SYS for the governed repository, SUB or CMP for a scoped amendment.
 For other scenarios omit the Source Inspection section of the L1–L3 templates.
 Keep both outputs under `tests/research/` even with an active feature.
 
-`__SPECKIT_COMMAND_CONSTITUTION__` owns governance policy, scope acceptance,
+`__SDD_COMMAND_CONSTITUTION__` owns governance policy, scope acceptance,
 and ratification; Research owns factual inspection and may propose boundaries
 or report drift without ratifying them. Apply any explicit scope, mode, roots,
 and gate thresholds in `$ARGUMENTS` alongside existing ratified IDs when
 present. Report factual results or gaps (`EVIDENCE_READY`, `INCOMPLETE`, or
-`BLOCKED`) without invoking `__SPECKIT_COMMAND_CONSTITUTION__` or any other
+`BLOCKED`) without invoking `__SDD_COMMAND_CONSTITUTION__` or any other
 Skill.
 
 1. **Prepare the inventory.** Use one pair per scope, e.g. `sys-repository.md`
@@ -212,7 +212,7 @@ Skill.
      - approved `SYS-*`, `SUB-*`, and `CMP-*` responsibility boundaries.
      Treat an unfilled template gracefully as absent ratified authority.
    - **Outside constitution-sync, IF AVAILABLE**: Detect active feature context from `$ARGUMENTS`,
-     `SPECIFY_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
+     `SDD_FEATURE_DIRECTORY`, or `.sdd/feature.json`. When a feature
      directory exists, read only the relevant IDs/sections of `contract.json`,
      `uat.json`, the applicable `prototype.html`, and (if present) `tasks.json` via `read-artifact`. If no
      feature context exists, continue normally in repository-level scope.
@@ -223,25 +223,25 @@ Skill.
        observed `SYS-*` -> `SUB-*` mapping, domain data ownership, external API
        surfaces, cross-system sequence diagrams, global verification/coverage
        gate inventory, and Constitution drift. Best before
-       `__SPECKIT_COMMAND_CONSTITUTION__` or for cross-system onboarding.
+       `__SDD_COMMAND_CONSTITUTION__` or for cross-system onboarding.
      - **L2 (`SUB-*` / `sub`) — Subsystem level**: `SUB-*` -> `CMP-*` topology,
        cross-subsystem shared data models, sub-to-sub API contracts,
        collaboration sequence diagrams, coupling hotspots, and subsystem
        verification/coverage gate configuration. Best for subsystem
        constitution updates or cross-component feature grounding before
-       `__SPECKIT_COMMAND_TASKS__`.
+       `__SDD_COMMAND_TASKS__`.
      - **L3 (`CMP-*` / `cmp`) — Component level**: `CMP-*` -> fourth-level
        `MOD-*` breakdown, component Data Model and state transitions, component
        API contracts, feature/component sequence diagrams, Requirement-to-Code
        Delta, reusable modules, and component test/coverage baseline & blind
        spots. Default for feature-scoped grounding before
-       `__SPECKIT_COMMAND_TASKS__`.
+       `__SDD_COMMAND_TASKS__`.
      - **L4 (`MOD-*` / `mod`) — Module level**: pre-implementation source
        grounding — exact `path:symbol` data structures, module signatures and
        side effects, source-level call-chain sequence diagrams, reusable
        helpers, guardrails, and observed pre-change test & scoped coverage
        baselines with untested branch blind spots. Best before
-       `__SPECKIT_COMMAND_IMPLEMENT__` or for high-risk modules.
+       `__SDD_COMMAND_IMPLEMENT__` or for high-risk modules.
      - **`TECH` (`tech`) — Technical Evaluation & Feasibility (orthogonal)**:
        evaluating irreversible or cross-boundary technical choices (libraries,
        SDKs, protocols, storage engines, external APIs, architecture patterns,
@@ -386,7 +386,7 @@ Skill.
         boundary impact when options differ across boundaries.
      5. Emit a **non-authoritative recommendation**. Cite only explicit
         governance requirements for approval. Implementation choices belong
-        to `__SPECKIT_COMMAND_IMPLEMENT__` regardless of risk.
+        to `__SDD_COMMAND_IMPLEMENT__` regardless of risk.
 
 6. **Validate and Write the Research Snapshot**:
    - Use `TEMPLATE_CONTENT` for a new snapshot. For a refresh, merge verified
@@ -425,12 +425,12 @@ Skill.
        recommendation & open decisions).
      - Artifact-ownership context (explanatory only; never branch on caller
        identity, invoke another Skill, or emit routing directives): repository
-       and boundary snapshots inform `__SPECKIT_COMMAND_CONSTITUTION__`;
-       feature component/subsystem snapshots inform `__SPECKIT_COMMAND_TASKS__`;
+       and boundary snapshots inform `__SDD_COMMAND_CONSTITUTION__`;
+       feature component/subsystem snapshots inform `__SDD_COMMAND_TASKS__`;
        verified module and `TECH` snapshots satisfy `[RESEARCH]` prerequisites
-       checked by `__SPECKIT_COMMAND_IMPLEMENT__`; Explore evaluations write
+       checked by `__SDD_COMMAND_IMPLEMENT__`; Explore evaluations write
        only inside `tests/explore/<EXP-###>-<slug>/`; deeper repository or
-       `TECH` questions remain within `__SPECKIT_COMMAND_RESEARCH__`.
+       `TECH` questions remain within `__SDD_COMMAND_RESEARCH__`.
 
 ## Domain Result Contract
 

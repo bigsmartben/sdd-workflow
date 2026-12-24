@@ -10,7 +10,7 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 | --- | --- |
 | **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, maintains managed `AGENTS.md` entrypoints, registers native Harness Roles, and verifies handoff. |
 | **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles, and surfaces strict-choice human confirmation gates with provenance (`--gate-source`). |
-| **Six native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implement` (Implementer), `sdd-qa` (context-isolated QA), and `sdd-cleanup` (explicit-only Cleanup). |
+| **Six native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), `sdd-qa` (context-isolated QA), and `sdd-cleanup` (explicit-only Cleanup). |
 | **Fourteen on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
 | **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 3`), enforces strict-choice human gates, multi-domain matching & Clarify-to-Specify synchronization, read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), finite budgets, and idempotent resume with zero `shell` steps and zero human decision gates inside Stages 05–07. |
 
@@ -64,11 +64,11 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Only audit whether the current implementation matches the approved spec — do not modify anything.
   ```
 
-  `sdd-qa` runs strictly read-only `speckit.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.json`, code, or requesting fix authorization.
+  `sdd-qa` runs strictly read-only `sdd.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.json`, code, or requesting fix authorization.
 
 - **Explicit domain alignment or retired asset cleanup**
-  - Ask explicitly to align domain terms in `.sdd/memory/domain.md` (`speckit.align` via `sdd-analyst`, strictly isolated from normal runs).
-  - Ask explicitly to clean up retired assets (`speckit.cleanup` `PLAN` → human confirmation → `base_commit` recheck → `APPLY` via `sdd-cleanup`, never triggered automatically).
+  - Ask explicitly to align domain terms in `.sdd/memory/domain.md` (`sdd.align` via `sdd-analyst`, strictly isolated from normal runs).
+  - Ask explicitly to clean up retired assets (`sdd.cleanup` `PLAN` → human confirmation → `base_commit` recheck → `APPLY` via `sdd-cleanup`, never triggered automatically).
 
 See [stages, review gates, and recovery](docs/workflows/scenarios.md) for full details.
 
@@ -89,7 +89,7 @@ Open your repository in your Harness (Codex, AGY, CodeBuddy, or GitHub Copilot C
 Use `--dest <directory>` at bootstrap if your Harness does not read global Skills from `~/.agents/skills/`.
 
 ```text
-Initialize SDD Workflow in this repository. Register the sole `sdd-workflow` Skill and the six native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implement`, `sdd-qa`, `sdd-cleanup`), retire legacy vertical Skill copies, and verify discovery and handoff.
+Initialize SDD Workflow in this repository. Register the sole `sdd-workflow` Skill and the six native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, `sdd-cleanup`), retire legacy vertical Skill copies, and verify discovery and handoff.
 ```
 
 ## About the project

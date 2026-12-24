@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from specify_cli.core.install import core_install
-from specify_cli.core.roles import REQUIRED_ROLES, load_role_registry
+from sdd_workflow.core.install import core_install
+from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ADAPT_SCRIPT = REPO_ROOT / "skills" / "sdd-init" / "adapt_roles.py"
@@ -115,7 +115,7 @@ def test_apply_retires_unmodified_legacy_skills_preserves_custom_and_user_edited
     legacy_unmodified = tmp_path / ".codex" / "skills" / "sdd-tasks" / "SKILL.md"
     legacy_unmodified.parent.mkdir(parents=True, exist_ok=True)
     legacy_bytes = (
-        '---\nname: sdd-tasks\nmetadata:\n  author: "github-spec-kit"\n  source: "templates/commands/tasks.md"\n---\n'
+        '---\nname: sdd-tasks\nmetadata:\n  author: "sdd-workflow"\n  source: "templates/commands/tasks.md"\n---\n'
     ).encode("utf-8")
     legacy_unmodified.write_bytes(legacy_bytes)
     _record_retired_hash(tmp_path, ".sdd/skills/sdd-tasks/SKILL.md", legacy_bytes)
@@ -173,7 +173,7 @@ def test_untracked_author_marker_without_retired_hash_is_not_deleted(tmp_path: P
     legacy = tmp_path / ".codex" / "skills" / "sdd-tasks" / "SKILL.md"
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text(
-        '---\nname: sdd-tasks\nmetadata:\n  author: "github-spec-kit"\n---\n# My edits\n',
+        '---\nname: sdd-tasks\nmetadata:\n  author: "sdd-workflow"\n---\n# My edits\n',
         encoding="utf-8",
     )
     res = adapt.apply_harness_roles(tmp_path, "codex")

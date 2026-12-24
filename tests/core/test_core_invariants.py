@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from specify_cli.core.render import render_commands, render_roles
-from specify_cli.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
+from sdd_workflow.core.render import render_commands, render_roles
+from sdd_workflow.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMANDS_DIR = REPO_ROOT / "templates" / "commands"
@@ -86,7 +86,7 @@ _VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "harness_delegated_skill_call",
         re.compile(
             r"\b(?:(?:ask|instruct|tell|request)\s+the\s+Harness\s+to\s+(?:invoke|run|call|dispatch)|"
-            r"request\s+(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)[^.\n]{0,80}\bthrough\s+the\s+Harness|"
+            r"request\s+(?:__SDD_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)[^.\n]{0,80}\bthrough\s+the\s+Harness|"
             r"The\s+Harness\s+owns\s+dispatch|"
             r"Keep\s+the\s+current\s+[A-Za-z0-9_-]+\s+request\s+open|"
             r"Resume\s+at\s+this\s+step\s+after\s+[A-Za-z0-9_-]+\s+returns)\b",
@@ -97,14 +97,14 @@ _VERTICAL_COUPLING_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "direct_cross_skill_call",
         re.compile(
             r"(?<!not\s)(?<!never\s)\b(?:auto-invoke|directly\s+invoke)\s+"
-            r"(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)\b",
+            r"(?:__SDD_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "caller_identity_branching",
         re.compile(
-            r"\b(?:On\s+a\s+request\s+from\s+(?:__SPECKIT_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+|"
+            r"\b(?:On\s+a\s+request\s+from\s+(?:__SDD_COMMAND_[A-Z0-9_-]+__|sdd-[a-z0-9-]+|"
             r"Implement|Tasks|Constitution|Research)|"
             r"For\s+an\s+(?:Implement|Tasks|Constitution|Research)\s+handoff|"
             r"When\s+a\s+workflow\s+request\s+asks|"
@@ -148,7 +148,7 @@ def test_core_command_set_is_complete() -> None:
     registry = load_role_registry()
     assert set(registry.roles) == set(REQUIRED_ROLES)
     assert not (set(registry.roles) & set(FORBIDDEN_ROLE_NAMES))
-    assert registry.role_for_operation("speckit.tasks") == "sdd-planner"
+    assert registry.role_for_operation("sdd.tasks") == "sdd-planner"
     roles = render_roles(version="1.0.0")
     assert [r.name for r in roles] == sorted(REQUIRED_ROLES)
 
@@ -195,11 +195,11 @@ def test_vertical_skills_remain_independent_across_templates_and_rendered_skills
             "harness_delegated_skill_call",
         ),
         (
-            "Request __SPECKIT_COMMAND_RESEARCH__ constitution-sync through the Harness.",
+            "Request __SDD_COMMAND_RESEARCH__ constitution-sync through the Harness.",
             "harness_delegated_skill_call",
         ),
         (
-            "On a request from sdd-implement, update only incremental edges.",
+            "On a request from sdd-implementer, update only incremental edges.",
             "caller_identity_branching",
         ),
         (
@@ -229,7 +229,7 @@ def test_vertical_skill_coupling_detector_blocks_regressions(
         ".sdd/scripts/python/research_evidence.py sys-repository --json` from repo root.",
         "`checklists/requirements.md` is maintained by `sdd-specify` and `sdd-clarify`; "
         "`.sdd/memory/domain.md` belongs exclusively to `sdd-align`; `sdd-tasks` owns `tasks.md`.",
-        "Never auto-invoke sdd-research, never directly invoke __SPECKIT_COMMAND_TASKS__, "
+        "Never auto-invoke sdd-research, never directly invoke __SDD_COMMAND_TASKS__, "
         "and never start or advance a workflow run (`workflow run` / `complete` belong to Harness).",
     ],
 )
@@ -240,7 +240,7 @@ def test_vertical_skill_coupling_detector_allows_scripts_and_ownership_prose(
 
 
 def test_bundled_workflow_is_strictly_unified_sdd_and_valid() -> None:
-    from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
+    from sdd_workflow.workflows.engine import WorkflowDefinition, validate_workflow
 
     discovered = sorted(p.name for p in WORKFLOWS_DIR.iterdir() if p.is_dir())
     assert discovered == list(BUNDLED_WORKFLOWS)
@@ -320,7 +320,7 @@ def test_core_artifact_templates_are_packaged_in_wheel() -> None:
         config = tomllib.load(stream)
     force_include = config["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
     for name in ARTIFACT_TEMPLATES:
-        assert force_include.get(f"templates/{name}") == f"specify_cli/core_pack/templates/{name}"
+        assert force_include.get(f"templates/{name}") == f"sdd_workflow/core_pack/templates/{name}"
 
 
 def test_core_script_sources_only_ship_python() -> None:

@@ -25,7 +25,7 @@ Owned exclusively by Role `sdd-architect`. Every invocation executes in one expl
 ## Operating Constraints
 
 - Never replace Analyst in authoring per-feature requirement specifications (`contract.json`), prototypes (`prototype.html`), UAT expectations (`uat.json`), bug packages, or refactor work packages.
-- `.sdd/memory/domain.md` belongs exclusively to `__SPECKIT_COMMAND_ALIGN__`. Never read, modify, or delete it.
+- `.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify, or delete it.
 - Never modify `tasks.json`, product source code, formal tests, `decisions/`, or `.sdd/workflows/runs/`.
 - Never invoke another Role/Command, emit routing directives (`next_skill`, `next_command`, `next_step`, `dispatch`, `invoke`, `target_skill`), or start/advance a workflow run.
 
@@ -63,7 +63,7 @@ Owned exclusively by Role `sdd-architect`. Every invocation executes in one expl
 
 1. Verify that `$ARGUMENTS` binds an explicit human approval / `GOVERNANCE_DECISION` matching the approved candidate design, target scope, and live digests. If missing, mismatched, or stale, **STOP** without writing and return `NEEDS_DECISION` or `BLOCKED`.
 2. Apply only the approved changes across the affected authoritative assets (`AGENTS.md` `governance_content` only — never `agents_managed_index` — plus `user-case.md`, `blueprint.md`, and linked models), keeping all four upper-tier assets (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) mutually consistent without contradicting ratified Constitution boundaries.
-   - Leave `.sdd/memory/constitution.md` writes to `__SPECKIT_COMMAND_CONSTITUTION__` (`APPLY`).
+   - Leave `.sdd/memory/constitution.md` writes to `__SDD_COMMAND_CONSTITUTION__` (`APPLY`).
    - Preserve unrelated human edits and `sdd-init` managed entry/index pointers in `AGENTS.md`.
 3. Verify consistency across the four upper-tier assets and re-run `{SCRIPT}` to report the updated governance baseline and modified asset digests.
 4. If no file changes are needed because authoritative assets already match the approved scope, return `UNCHANGED` after verifying consistency.

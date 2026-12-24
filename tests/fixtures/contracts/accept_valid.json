@@ -219,7 +219,7 @@
     },
     "producer": {
       "producer_kind": "vertical_skill",
-      "producer_id": "sdd-implement"
+      "producer_id": "sdd-implementer"
     }
   },
   "state_verified_pending_human": {
@@ -322,7 +322,7 @@
         },
         "producer": {
           "producer_kind": "vertical_skill",
-          "producer_id": "sdd-implement"
+          "producer_id": "sdd-implementer"
         }
       }
     ],

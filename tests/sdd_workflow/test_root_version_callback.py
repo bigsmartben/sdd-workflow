@@ -1,0 +1,35 @@
+"""Tests for the root ``--version`` callback option."""
+
+from unittest.mock import patch
+
+from typer.testing import CliRunner
+
+from sdd_workflow import app
+
+
+runner = CliRunner()
+
+
+class TestVersionFlag:
+    """Test --version / -V flag on the root command."""
+
+    def test_version_long_flag(self):
+        """sdd --version prints version and exits 0."""
+        with patch("sdd_workflow._cli.get_sdd_version", return_value="1.2.3"):
+            result = runner.invoke(app, ["--version"])
+        assert result.exit_code == 0
+        assert result.output.strip() == "sdd 1.2.3"
+
+    def test_version_short_flag(self):
+        """sdd -V prints version and exits 0."""
+        with patch("sdd_workflow._cli.get_sdd_version", return_value="1.2.3"):
+            result = runner.invoke(app, ["-V"])
+        assert result.exit_code == 0
+        assert result.output.strip() == "sdd 1.2.3"
+
+    def test_version_flag_takes_precedence_over_subcommand(self):
+        """--version should work even when a subcommand follows."""
+        with patch("sdd_workflow._cli.get_sdd_version", return_value="0.7.2"):
+            result = runner.invoke(app, ["--version", "workflow"])
+        assert result.exit_code == 0
+        assert result.output.strip() == "sdd 0.7.2"

@@ -7,45 +7,45 @@
   "roles": {
     "sdd-analyst": {
       "commands": [
-        "speckit.specify",
-        "speckit.align",
-        "speckit.clarify",
-        "speckit.research",
-        "speckit.bug",
-        "speckit.refactor"
+        "sdd.specify",
+        "sdd.align",
+        "sdd.clarify",
+        "sdd.research",
+        "sdd.bug",
+        "sdd.refactor"
       ]
     },
     "sdd-architect": {
       "commands": [
-        "speckit.constitution",
-        "speckit.architect"
+        "sdd.constitution",
+        "sdd.architect"
       ]
     },
     "sdd-planner": {
       "commands": [
-        "speckit.tasks"
+        "sdd.tasks"
       ]
     },
-    "sdd-implement": {
+    "sdd-implementer": {
       "commands": [
-        "speckit.implement"
+        "sdd.implement"
       ]
     },
     "sdd-qa": {
       "commands": [
-        "speckit.checklist",
-        "speckit.analyze",
-        "speckit.converge"
+        "sdd.checklist",
+        "sdd.analyze",
+        "sdd.converge"
       ]
     },
     "sdd-cleanup": {
       "commands": [
-        "speckit.cleanup"
+        "sdd.cleanup"
       ]
     }
   },
   "capabilities": {
-    "speckit.specify": {
+    "sdd.specify": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "AUTHOR",
@@ -134,7 +134,7 @@
         "Never generates tasks.json, modifies product_implementation, or reads .sdd/memory/domain.md."
       ]
     },
-    "speckit.align": {
+    "sdd.align": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "ALIGN",
@@ -170,7 +170,7 @@
         "Only operation allowed to read or write .sdd/memory/domain.md."
       ]
     },
-    "speckit.clarify": {
+    "sdd.clarify": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "CLARIFY",
@@ -209,11 +209,11 @@
       },
       "restrictions": [
         "May clarify only DRAFT or IN_REVIEW revisions (and runs strictly read-only when no draft exists yet); never mutates APPROVED revisions.",
-        "Synchronizing delivery_obligations, prototype.html, uat.json, applicability, or content_digests belongs exclusively to speckit.specify (AUTHOR) scheduled by Workflow Engine.",
+        "Synchronizing delivery_obligations, prototype.html, uat.json, applicability, or content_digests belongs exclusively to sdd.specify (AUTHOR) scheduled by Workflow Engine.",
         "Never alters accepted phase boundaries, creates tasks, or reads .sdd/memory/domain.md."
       ]
     },
-    "speckit.research": {
+    "sdd.research": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "INVESTIGATE",
@@ -306,7 +306,7 @@
         "Never reads or writes .sdd/memory/domain.md."
       ]
     },
-    "speckit.bug": {
+    "sdd.bug": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "TRIAGE",
@@ -356,7 +356,7 @@
         "Never records workflow run cursors, product_implementation, requirement_contract, tasks.json, human authorization, or acceptance signoff."
       ]
     },
-    "speckit.refactor": {
+    "sdd.refactor": {
       "kind": "command_module",
       "role": "sdd-analyst",
       "default_mode": "SPECIFY",
@@ -403,7 +403,7 @@
         "Never reads or writes .sdd/memory/domain.md."
       ]
     },
-    "speckit.constitution": {
+    "sdd.constitution": {
       "kind": "command_module",
       "role": "sdd-architect",
       "default_mode": "PROPOSE",
@@ -464,7 +464,7 @@
         "APPLY mode requires human GOVERNANCE_DECISION for any ratified constitution write; default mode is read-only PROPOSE."
       ]
     },
-    "speckit.architect": {
+    "sdd.architect": {
       "kind": "command_module",
       "role": "sdd-architect",
       "default_mode": "PROPOSE",
@@ -531,7 +531,7 @@
         "Never replaces Analyst in authoring requirement specs or per-feature business expectations."
       ]
     },
-    "speckit.tasks": {
+    "sdd.tasks": {
       "kind": "command_module",
       "role": "sdd-planner",
       "default_mode": "PLAN",
@@ -623,9 +623,9 @@
         "Never toggles task status or verified_evidence_refs in tasks.json, selects the execution batch, or writes runtime continuation pointers."
       ]
     },
-    "speckit.implement": {
+    "sdd.implement": {
       "kind": "command_module",
-      "role": "sdd-implement",
+      "role": "sdd-implementer",
       "default_mode": "EXECUTE",
       "reads": [
         "governance.constitution",
@@ -690,7 +690,7 @@
         "Exploratory RESEARCH and DEMO tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
       ]
     },
-    "speckit.checklist": {
+    "sdd.checklist": {
       "kind": "command_module",
       "role": "sdd-qa",
       "default_mode": "DESIGN",
@@ -750,7 +750,7 @@
         "DESIGN mode generates unchecked items only; generating a checklist never equals passing review."
       ]
     },
-    "speckit.analyze": {
+    "sdd.analyze": {
       "kind": "command_module",
       "role": "sdd-qa",
       "default_mode": "TASK_REVIEW",
@@ -812,7 +812,7 @@
         "SPEC_REVIEW runs pre-freeze without requiring tasks.json; TASK_REVIEW audits traceability and coverage after planning."
       ]
     },
-    "speckit.converge": {
+    "sdd.converge": {
       "kind": "command_module",
       "role": "sdd-qa",
       "default_mode": "AUDIT",
@@ -890,7 +890,7 @@
         "AUDIT mode is strictly read-only with zero file writes; supports pre-task gap inventory without tasks.json and emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED."
       ]
     },
-    "speckit.cleanup": {
+    "sdd.cleanup": {
       "kind": "command_module",
       "role": "sdd-cleanup",
       "default_mode": "PLAN",
@@ -1034,7 +1034,7 @@
   "asset_categories": {
     "governance": {
       "description": "Repository-wide principles, boundaries, delivery phase, upper-tier architecture assets (AGENTS.md, constitution.md, user-case.md, blueprint.md), and opt-in Align DSL corpus.",
-      "authority": "constitution.md, AGENTS.md, user-case.md, and blueprint.md are normative upper-tier governance/architecture assets owned by Architect after human approval; domain.md is strictly isolated to speckit.align.",
+      "authority": "constitution.md, AGENTS.md, user-case.md, and blueprint.md are normative upper-tier governance/architecture assets owned by Architect after human approval; domain.md is strictly isolated to sdd.align.",
       "layout_policy": "Core governance lives under .sdd/memory/, repository root AGENTS.md, and project-declared user-case.md / blueprint.md paths; .sdd/contracts/ holds read-only Core schemas.",
       "versioning": "Semantic version in constitution.md; explicit human GOVERNANCE_DECISION records bind owning governance and architecture artifacts.",
       "validity_and_invalidation": "Approved governance decisions invalidate when bound content digests drift; Align corpus is never auto-loaded by other operations.",
@@ -1044,23 +1044,23 @@
             ".sdd/memory/constitution.md"
           ],
           "writers": [
-            "speckit.constitution"
+            "sdd.constitution"
           ],
           "readers": [
-            "speckit.constitution",
-            "speckit.architect",
-            "speckit.align",
-            "speckit.research",
-            "speckit.specify",
-            "speckit.clarify",
-            "speckit.checklist",
-            "speckit.tasks",
-            "speckit.analyze",
-            "speckit.implement",
-            "speckit.converge",
-            "speckit.bug",
-            "speckit.refactor",
-            "speckit.cleanup",
+            "sdd.constitution",
+            "sdd.architect",
+            "sdd.align",
+            "sdd.research",
+            "sdd.specify",
+            "sdd.clarify",
+            "sdd.checklist",
+            "sdd.tasks",
+            "sdd.analyze",
+            "sdd.implement",
+            "sdd.converge",
+            "sdd.bug",
+            "sdd.refactor",
+            "sdd.cleanup",
             "explore-experiment"
           ]
         },
@@ -1070,7 +1070,7 @@
           ],
           "writers": [
             "human",
-            "speckit.architect"
+            "sdd.architect"
           ],
           "readers": [
             "all"
@@ -1086,7 +1086,7 @@
           ],
           "writers": [
             "human",
-            "speckit.architect"
+            "sdd.architect"
           ],
           "readers": [
             "all"
@@ -1097,10 +1097,10 @@
             ".sdd/memory/domain.md"
           ],
           "writers": [
-            "speckit.align"
+            "sdd.align"
           ],
           "readers": [
-            "speckit.align"
+            "sdd.align"
           ],
           "isolated": true
         },
@@ -1127,8 +1127,8 @@
             "specs/<feature>/contract.json"
           ],
           "writers": [
-            "speckit.specify",
-            "speckit.clarify"
+            "sdd.specify",
+            "sdd.clarify"
           ],
           "readers": [
             "all"
@@ -1139,7 +1139,7 @@
             "specs/<feature>/prototype.html"
           ],
           "writers": [
-            "speckit.specify"
+            "sdd.specify"
           ],
           "readers": [
             "all"
@@ -1150,7 +1150,7 @@
             "specs/<feature>/uat.json"
           ],
           "writers": [
-            "speckit.specify"
+            "sdd.specify"
           ],
           "readers": [
             "all"
@@ -1161,9 +1161,9 @@
             "specs/<feature>/checklists/"
           ],
           "writers": [
-            "speckit.specify",
-            "speckit.clarify",
-            "speckit.checklist"
+            "sdd.specify",
+            "sdd.clarify",
+            "sdd.checklist"
           ],
           "readers": [
             "all"
@@ -1183,8 +1183,8 @@
             "project-layout"
           ],
           "writers": [
-            "speckit.implement",
-            "speckit.cleanup"
+            "sdd.implement",
+            "sdd.cleanup"
           ],
           "readers": [
             "all"
@@ -1204,17 +1204,17 @@
             "tests/research/"
           ],
           "writers": [
-            "speckit.research"
+            "sdd.research"
           ],
           "readers": [
-            "speckit.constitution",
-            "speckit.architect",
-            "speckit.align",
-            "speckit.research",
-            "speckit.tasks",
-            "speckit.analyze",
-            "speckit.implement",
-            "speckit.converge"
+            "sdd.constitution",
+            "sdd.architect",
+            "sdd.align",
+            "sdd.research",
+            "sdd.tasks",
+            "sdd.analyze",
+            "sdd.implement",
+            "sdd.converge"
           ]
         },
         "formal_tests": {
@@ -1222,7 +1222,7 @@
             "project-test-layout"
           ],
           "writers": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "readers": [
             "all"
@@ -1233,7 +1233,7 @@
             "tests/explore/"
           ],
           "writers": [
-            "speckit.implement",
+            "sdd.implement",
             "explore-experiment"
           ],
           "readers": [
@@ -1246,7 +1246,7 @@
             "tests/explore/"
           ],
           "writers": [
-            "speckit.research"
+            "sdd.research"
           ],
           "readers": [
             "all"
@@ -1270,8 +1270,8 @@
             "tests/explore/<experiment>/tasks.json"
           ],
           "writers": [
-            "speckit.tasks",
-            "speckit.implement"
+            "sdd.tasks",
+            "sdd.implement"
           ],
           "readers": [
             "all"
@@ -1282,7 +1282,7 @@
             "refactors/"
           ],
           "writers": [
-            "speckit.refactor"
+            "sdd.refactor"
           ],
           "readers": [
             "all"
@@ -1293,7 +1293,7 @@
             "bugs/"
           ],
           "writers": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "readers": [
             "all"
@@ -1315,10 +1315,10 @@
             "evidence/"
           ],
           "writers": [
-            "speckit.implement",
-            "speckit.bug",
-            "speckit.refactor",
-            "speckit.converge",
+            "sdd.implement",
+            "sdd.bug",
+            "sdd.refactor",
+            "sdd.converge",
             "explore-experiment",
             "external-producer"
           ],
@@ -1332,8 +1332,8 @@
             "bugs/<bug>/bug.md"
           ],
           "writers": [
-            "speckit.bug",
-            "speckit.implement",
+            "sdd.bug",
+            "sdd.implement",
             "human"
           ],
           "readers": [
@@ -1346,7 +1346,7 @@
             "evidence/qa/"
           ],
           "writers": [
-            "speckit.converge"
+            "sdd.converge"
           ],
           "readers": [
             "all"
@@ -1358,7 +1358,7 @@
             "evidence/implement/"
           ],
           "writers": [
-            "speckit.implement",
+            "sdd.implement",
             "explore-experiment"
           ],
           "readers": [
@@ -1370,8 +1370,8 @@
             "evidence/analyst/"
           ],
           "writers": [
-            "speckit.bug",
-            "speckit.refactor"
+            "sdd.bug",
+            "sdd.refactor"
           ],
           "readers": [
             "all"
@@ -1405,10 +1405,10 @@
     "align_corpus": {
       "path": ".sdd/memory/domain.md",
       "allowed_readers": [
-        "speckit.align"
+        "sdd.align"
       ],
       "allowed_writers": [
-        "speckit.align"
+        "sdd.align"
       ],
       "allowed_roles": [
         "sdd-analyst"
@@ -1423,24 +1423,24 @@
         "workflow-engine"
       ],
       "forbidden_actors": [
-        "speckit.constitution",
-        "speckit.architect",
-        "speckit.align",
-        "speckit.research",
-        "speckit.specify",
-        "speckit.clarify",
-        "speckit.checklist",
-        "speckit.tasks",
-        "speckit.analyze",
-        "speckit.implement",
-        "speckit.converge",
-        "speckit.bug",
-        "speckit.refactor",
-        "speckit.cleanup",
+        "sdd.constitution",
+        "sdd.architect",
+        "sdd.align",
+        "sdd.research",
+        "sdd.specify",
+        "sdd.clarify",
+        "sdd.checklist",
+        "sdd.tasks",
+        "sdd.analyze",
+        "sdd.implement",
+        "sdd.converge",
+        "sdd.bug",
+        "sdd.refactor",
+        "sdd.cleanup",
         "sdd-analyst",
         "sdd-architect",
         "sdd-planner",
-        "sdd-implement",
+        "sdd-implementer",
         "sdd-qa",
         "sdd-cleanup",
         "explore-experiment"
@@ -1474,8 +1474,8 @@
       "fields": {
         "spec_content": {
           "write": [
-            "speckit.specify",
-            "speckit.clarify"
+            "sdd.specify",
+            "sdd.clarify"
           ],
           "read": [
             "all"
@@ -1483,7 +1483,7 @@
         },
         "prototype_html": {
           "write": [
-            "speckit.specify"
+            "sdd.specify"
           ],
           "read": [
             "all"
@@ -1491,7 +1491,7 @@
         },
         "uat_expectations": {
           "write": [
-            "speckit.specify"
+            "sdd.specify"
           ],
           "read": [
             "all"
@@ -1499,8 +1499,8 @@
         },
         "author_self_check": {
           "write": [
-            "speckit.specify",
-            "speckit.clarify"
+            "sdd.specify",
+            "sdd.clarify"
           ],
           "read": [
             "all"
@@ -1508,7 +1508,7 @@
         },
         "qa_review_checklist": {
           "write": [
-            "speckit.checklist"
+            "sdd.checklist"
           ],
           "read": [
             "all"
@@ -1534,7 +1534,7 @@
       "fields": {
         "task_graph": {
           "write": [
-            "speckit.tasks"
+            "sdd.tasks"
           ],
           "read": [
             "all"
@@ -1542,7 +1542,7 @@
         },
         "phases": {
           "write": [
-            "speckit.tasks"
+            "sdd.tasks"
           ],
           "read": [
             "all"
@@ -1550,7 +1550,7 @@
         },
         "context": {
           "write": [
-            "speckit.tasks"
+            "sdd.tasks"
           ],
           "read": [
             "all"
@@ -1558,7 +1558,7 @@
         },
         "verification_coverage": {
           "write": [
-            "speckit.tasks"
+            "sdd.tasks"
           ],
           "read": [
             "all"
@@ -1566,7 +1566,7 @@
         },
         "status": {
           "write": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1574,7 +1574,7 @@
         },
         "verified_evidence_refs": {
           "write": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1582,7 +1582,7 @@
         },
         "research_conclusion": {
           "write": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1590,7 +1590,7 @@
         },
         "checkboxes": {
           "write": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1598,8 +1598,8 @@
         },
         "research_evidence_table": {
           "write": [
-            "speckit.tasks",
-            "speckit.implement"
+            "sdd.tasks",
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1610,7 +1610,7 @@
         },
         "research_evidence_planning": {
           "write": [
-            "speckit.tasks"
+            "sdd.tasks"
           ],
           "read": [
             "all"
@@ -1618,7 +1618,7 @@
         },
         "research_evidence_verified": {
           "write": [
-            "speckit.implement"
+            "sdd.implement"
           ],
           "read": [
             "all"
@@ -1630,7 +1630,7 @@
       "fields": {
         "principles_and_boundaries": {
           "write": [
-            "speckit.constitution"
+            "sdd.constitution"
           ],
           "read": [
             "all"
@@ -1638,7 +1638,7 @@
         },
         "delivery_phase": {
           "write": [
-            "speckit.constitution"
+            "sdd.constitution"
           ],
           "requires_human_decision": "GOVERNANCE_DECISION",
           "read": [
@@ -1651,7 +1651,7 @@
       "fields": {
         "blueprint_and_user_case": {
           "write": [
-            "speckit.architect",
+            "sdd.architect",
             "human"
           ],
           "requires_human_decision": "GOVERNANCE_DECISION",
@@ -1661,7 +1661,7 @@
         },
         "agents_governance_content": {
           "write": [
-            "speckit.architect",
+            "sdd.architect",
             "human"
           ],
           "requires_human_decision": "GOVERNANCE_DECISION",
@@ -1685,7 +1685,7 @@
       "fields": {
         "scenario_progress": {
           "append": [
-            "speckit.bug",
+            "sdd.bug",
             "human"
           ],
           "read": [
@@ -1694,8 +1694,8 @@
         },
         "repair_verification_links": {
           "append": [
-            "speckit.implement",
-            "speckit.bug"
+            "sdd.implement",
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1706,7 +1706,7 @@
         },
         "finding_registration": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1714,7 +1714,7 @@
         },
         "reproduction": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1722,7 +1722,7 @@
         },
         "contract_comparison": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1730,7 +1730,7 @@
         },
         "root_cause": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1738,7 +1738,7 @@
         },
         "proposed_fix": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1746,7 +1746,7 @@
         },
         "handoff_drafts": {
           "append": [
-            "speckit.bug"
+            "sdd.bug"
           ],
           "read": [
             "all"
@@ -1786,7 +1786,7 @@
       "fields": {
         "qa_verification": {
           "write": [
-            "speckit.converge"
+            "sdd.converge"
           ],
           "paths": [
             "evidence/qa/"
@@ -1798,7 +1798,7 @@
         },
         "implement_self_check": {
           "write": [
-            "speckit.implement",
+            "sdd.implement",
             "explore-experiment"
           ],
           "paths": [
@@ -1810,8 +1810,8 @@
         },
         "analyst_repro_baseline": {
           "write": [
-            "speckit.bug",
-            "speckit.refactor"
+            "sdd.bug",
+            "sdd.refactor"
           ],
           "paths": [
             "evidence/analyst/"

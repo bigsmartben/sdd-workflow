@@ -1,6 +1,6 @@
 # System Research: [TARGET_SYSTEM_OR_REPOSITORY]
 <!--
-  Authoring contract for __SPECKIT_COMMAND_RESEARCH__ (remove authoring comments
+  Authoring contract for __SDD_COMMAND_RESEARCH__ (remove authoring comments
   when writing the snapshot):
   - Granularity: L1 System (SYS-*). Keep findings at repository/system boundary
     altitude; do not descend into file-level call chains or internal class plans.
@@ -119,4 +119,4 @@ sequenceDiagram
 
 ## Open Questions, Risks & Tech Research Candidates
 
-- **[RISK-001 / TECH-001]**: `[Ambiguous system boundary, external constraint, or unresolved technology selection needing __SPECKIT_COMMAND_CONSTITUTION__ decision or TECH research]`
+- **[RISK-001 / TECH-001]**: `[Ambiguous system boundary, external constraint, or unresolved technology selection needing __SDD_COMMAND_CONSTITUTION__ decision or TECH research]`

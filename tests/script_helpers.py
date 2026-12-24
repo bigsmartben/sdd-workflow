@@ -176,7 +176,7 @@ def write_sample_json_contract(
 def clean_env() -> dict[str, str]:
     return {
         key: value for key, value in os.environ.items()
-        if not key.startswith("SPECIFY_") and key not in {"PYTHONPATH", "PYTHONIOENCODING"}
+        if key not in {"SDD_INIT_DIR", "SDD_FEATURE", "SDD_FEATURE_DIRECTORY", "SDD_FEATURE_NO_PERSIST", "SDD_WORKFLOW_RUN_ID", "PYTHONPATH", "PYTHONIOENCODING"}
     }
 
 

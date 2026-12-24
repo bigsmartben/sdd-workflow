@@ -55,7 +55,7 @@ What counts as evidence:
 - **A reproduction or a linked real-world report** — a failing case, a stack trace, or a link to an issue where the problem actually occurred. "This could theoretically fail" reasoning on its own does not clear the gate.
 - **A regression test that fails on `main` and passes with your change** — this proves both that the problem is real and that your change fixes it.
 - **Scope discipline** — one concern per pull request. Split unrelated changes into separate PRs (see the [focused-change guidance](#submitting-a-pull-request) above); sprawling batch diffs are hard to review and slow to land.
-- **Disclosed AI assistance** — if any AI tooling was involved, disclose it and its extent per [AI contributions in Spec Kit](#ai-contributions-in-spec-kit).
+- **Disclosed AI assistance** — if any AI tooling was involved, disclose it and its extent per [AI contributions in SDD Workflow](#ai-contributions-in-sdd-workflow).
 
 Speculative hardening is welcome, but it sits behind proven, evidence-backed work. If you can attach a reproduction and a failing test, your change moves to the front; if you can't yet, say so, and it will be queued rather than closed.
 
@@ -71,7 +71,7 @@ Triaged items are weighed across seven dimensions, each scored `0`–`2` (`0` ab
 | D4 — Test evidence | A regression test that fails on `main` and passes with the change |
 | D5 — Disclosure / understanding | AI use disclosed, and the author understands the change |
 | D6 — Cost vs. benefit | Value delivered against added complexity and maintenance cost |
-| D7 — Roadmap alignment | Fit with Spec Kit's goals and direction |
+| D7 — Roadmap alignment | Fit with SDD Workflow's goals and direction |
 
 ### Triage and author labels
 
@@ -81,7 +81,7 @@ Verdict (one per item):
 
 | Label | Meaning |
 |---|---|
-| `triage-must-have` | Verdict: high-value, important work for Spec Kit — do first |
+| `triage-must-have` | Verdict: high-value, important work for SDD Workflow — do first |
 | `triage-nice-to-have` | Verdict: evidence-backed fix or greenlit feature — land after review |
 | `triage-can-wait` | Verdict: valid and in-scope but deprioritized; held behind the evidence gate |
 | `triage-out-of-scope` | Verdict: won't land in Core — invalid, duplicate, or outside the Core scope |
@@ -124,7 +124,7 @@ short, descriptive, and kebab-case.
 
 ## Development workflow
 
-### Does Spec Kit use Spec Kit?
+### Does SDD Workflow use SDD Workflow?
 
 Test substantial workflow changes through the Core Skills in a separate
 scratch project. Small fixes can use the normal issue, pull request, review,
@@ -174,10 +174,10 @@ For the smoothest review experience, validate changes in this order:
 #### Wheel contents and Harness handoff
 
 ```bash
-SPECKIT_TEST_WHEEL=1 .venv/bin/python -m pytest tests/contract/test_core_wheel.py -q
+SDD_TEST_WHEEL=1 .venv/bin/python -m pytest tests/contract/test_core_wheel.py -q
 ```
 
-On Windows PowerShell, set `$env:SPECKIT_TEST_WHEEL = '1'` and use
+On Windows PowerShell, set `$env:SDD_TEST_WHEEL = '1'` and use
 `.\.venv\Scripts\python.exe`. Run this when changing packaging, Core
 installation, or the workflow handoff. It does not replace real Harness UAT.
 
@@ -287,18 +287,18 @@ Paste this into your PR:
 | Command or artifact templates | Render and run each Skill that owns or consumes them, including prerequisites |
 | Python project scripts | Test affected script contracts and every direct or transitive Skill caller |
 | Installer, renderer, packaging | Check the built wheel and run `sdd-init` in a clean project |
-| Workflow engine or handoff | Test affected commands, pauses and resumes, and the full `speckit` workflow |
+| Workflow engine or handoff | Test affected commands, pauses and resumes, and the full `sdd` workflow |
 
-## AI contributions in Spec Kit
+## AI contributions in SDD Workflow
 
 > [!IMPORTANT]
 >
-> If you are using **any kind of AI assistance** to contribute to Spec Kit,
+> If you are using **any kind of AI assistance** to contribute to SDD Workflow,
 > it must be disclosed in the pull request or issue.
 
-We welcome and encourage the use of AI tools to help improve Spec Kit! Many valuable contributions have been enhanced with AI assistance for code generation, issue detection, and feature definition.
+We welcome and encourage the use of AI tools to help improve SDD Workflow! Many valuable contributions have been enhanced with AI assistance for code generation, issue detection, and feature definition.
 
-That being said, if you are using any kind of AI assistance (e.g., agents, ChatGPT) while contributing to Spec Kit,
+That being said, if you are using any kind of AI assistance (e.g., agents, ChatGPT) while contributing to SDD Workflow,
 **this must be disclosed in the pull request or issue**. When AI assistance was used, the disclosure must name:
 
 - **The agent/tool** — e.g., GitHub Copilot, Claude Code, ChatGPT.
@@ -369,7 +369,7 @@ When submitting AI-assisted contributions, please ensure they include:
 
 - **Clear disclosure of AI use** - You are transparent about AI use, naming the agent/tool, model(s), settings/mode, and the degree to which you're using it for the contribution
 - **Human understanding and testing** - You've personally tested the changes and understand what they do
-- **Clear rationale** - You can explain why the change is needed and how it fits within Spec Kit's goals
+- **Clear rationale** - You can explain why the change is needed and how it fits within SDD Workflow's goals
 - **Concrete evidence** - Include test cases, scenarios, or examples that demonstrate the improvement
 - **Your own analysis** - Share your thoughts on the end-to-end developer experience
 
@@ -378,7 +378,7 @@ When submitting AI-assisted contributions, please ensure they include:
 We reserve the right to close contributions that appear to be:
 
 - Untested changes submitted without verification
-- Generic suggestions that don't address specific Spec Kit needs
+- Generic suggestions that don't address specific SDD Workflow needs
 - Bulk submissions that show no human review or understanding
 
 ### Guidelines for success

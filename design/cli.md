@@ -26,7 +26,7 @@ a nonzero exit code. JSON run/resume/complete never prompt at a gate.
 
 ## Tests
 
-Mirror command paths in `tests/specify_cli/`. Test parsing, project routing,
+Mirror command paths in `tests/sdd_workflow/`. Test parsing, project routing,
 machine-readable results, and exit codes at the CLI boundary. Test engine
 transitions directly; use one cross-process test against the built wheel
 to verify entry points, assets, and the Harness protocol.

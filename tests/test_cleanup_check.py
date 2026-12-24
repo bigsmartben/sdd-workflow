@@ -51,7 +51,7 @@ def repo(tmp_path):
 def check(root, *extra, error=False, script=SCRIPT):
     result = subprocess.run(
         [sys.executable, str(script), "--json", *extra], check=False, cwd=root,
-        env={**os.environ, "SPECIFY_INIT_DIR": str(root)}, capture_output=True, text=True,
+        env={**os.environ, "SDD_INIT_DIR": str(root)}, capture_output=True, text=True,
     )
     if error:
         assert result.returncode == 1 and not result.stdout
