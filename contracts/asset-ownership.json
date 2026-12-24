@@ -129,9 +129,9 @@
       "restrictions": [
         "CLASSIFY mode is strictly read-only and never creates a Feature or edits .sdd/feature.json.",
         "May write only DRAFT or IN_REVIEW revisions; never mutates APPROVED or SUPERSEDED revisions.",
-        "Never writes execution results, evidence, deviations, or signoffs into uat.md.",
+        "Never writes execution results, evidence, deviations, or signoffs into uat.json.",
         "Author self-check checklists never substitute for independent QA review checklists.",
-        "Never generates tasks.md, modifies product_implementation, or reads .sdd/memory/domain.md."
+        "Never generates tasks.json, modifies product_implementation, or reads .sdd/memory/domain.md."
       ]
     },
     "speckit.align": {
@@ -209,7 +209,7 @@
       },
       "restrictions": [
         "May clarify only DRAFT or IN_REVIEW revisions; never mutates APPROVED revisions.",
-        "Synchronizing prototype.html or uat.md belongs to speckit.specify.",
+        "Synchronizing prototype.html or uat.json belongs to speckit.specify.",
         "Never alters accepted phase boundaries, creates tasks, or reads .sdd/memory/domain.md."
       ]
     },
@@ -301,7 +301,7 @@
         }
       },
       "restrictions": [
-        "Non-authoritative snapshots and experiment specs/evaluations/archives only; never modifies product_implementation, requirement_contract, tasks.md, or experiment source code.",
+        "Non-authoritative snapshots and experiment specs/evaluations/archives only; never modifies product_implementation, requirement_contract, tasks.json, or experiment source code.",
         "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/.",
         "Never reads or writes .sdd/memory/domain.md."
       ]
@@ -353,7 +353,7 @@
       "restrictions": [
         "Append-only F-### finding registration, reproduction, contract comparison, root/escape cause, fix boundary, and re-verification drafts.",
         "Appends UAT scenario progress and deviation records to acceptance.md (or bugs/<id>/bug.md for standalone bugs without touching .sdd/feature.json) without rewriting earlier rounds, builds, or contract revisions.",
-        "Never records workflow run cursors, product_implementation, requirement_contract, tasks.md, human authorization, or acceptance signoff."
+        "Never records workflow run cursors, product_implementation, requirement_contract, tasks.json, human authorization, or acceptance signoff."
       ]
     },
     "speckit.refactor": {
@@ -398,7 +398,7 @@
         }
       },
       "restrictions": [
-        "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.md, or human_decision.",
+        "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.json, or human_decision.",
         "Supports 0/1/N approved contracts without fabricating a Feature contract.",
         "Never reads or writes .sdd/memory/domain.md."
       ]
@@ -618,9 +618,9 @@
         }
       },
       "restrictions": [
-        "Owned exclusively by sdd-planner; sole writer of the typed task DAG using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR (BUILD is retired; zero new UAT tasks).",
+        "Owned exclusively by sdd-planner; sole writer of the typed task DAG in tasks.json using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR (BUILD is retired; zero new UAT tasks).",
         "Never writes requirement_contract, product_implementation, or formal tests.",
-        "Never toggles checkboxes in tasks.md, selects the execution batch, or writes runtime continuation pointers."
+        "Never toggles task status or verified_evidence_refs in tasks.json, selects the execution batch, or writes runtime continuation pointers."
       ]
     },
     "speckit.implement": {
@@ -684,7 +684,7 @@
         }
       },
       "restrictions": [
-        "Never writes requirement_contract (spec.md, prototype.html, uat.md), task_graph, governance, or human_decision.",
+        "Never writes requirement_contract (contract.json, prototype.html, uat.json), task_graph, governance, or human_decision.",
         "Loads internal type-specific guides (.sdd/commands/implement/guides/feature.md, bugfix.md, research.md, demo.md, refactor.md) strictly on demand for assigned types; task types never expand permissions.",
         "Requires explicit non-empty task assignment from Engine and valid human authorization matching target revision and scope.",
         "Exploratory RESEARCH and DEMO tasks write exclusively inside declared tests/explore/<EXP-###>-<slug>/ and never alter product_implementation or routine CI."
@@ -732,7 +732,7 @@
         }
       },
       "restrictions": [
-        "Independent QA requirements-quality review checks and version-bound review records only; never modifies spec.md, prototype.html, uat.md, tasks.md, product code, or test code.",
+        "Independent QA requirements-quality review checks and version-bound review records only; never modifies contract.json, prototype.html, uat.json, tasks.json, product code, or test code.",
         "DESIGN mode generates unchecked items only; generating a checklist never equals passing review."
       ]
     },
@@ -795,7 +795,7 @@
       },
       "restrictions": [
         "Strictly read-only QA review and cross-artifact consistency analyzer (zero file writes).",
-        "SPEC_REVIEW runs pre-freeze without requiring tasks.md; TASK_REVIEW audits traceability and coverage after planning."
+        "SPEC_REVIEW runs pre-freeze without requiring tasks.json; TASK_REVIEW audits traceability and coverage after planning."
       ]
     },
     "speckit.converge": {
@@ -872,8 +872,8 @@
         }
       },
       "restrictions": [
-        "VERIFY mode runs standard test suites or re-verifies valid same-version results and writes ONLY isolated QA verification evidence records; never edits product_implementation, formal_tests, tasks.md, or requirement_contract.",
-        "AUDIT mode is strictly read-only with zero file writes; supports pre-task gap inventory without tasks.md and emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED."
+        "VERIFY mode runs standard test suites or re-verifies valid same-version results and writes ONLY isolated QA verification evidence records; never edits product_implementation, formal_tests, tasks.json, or requirement_contract.",
+        "AUDIT mode is strictly read-only with zero file writes; supports pre-task gap inventory without tasks.json and emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED."
       ]
     },
     "speckit.cleanup": {
@@ -1106,11 +1106,11 @@
       "authority": "Authoritative product promise once human REVIEW_APPROVAL binds a specific revision and content digests.",
       "layout_policy": "Feature-scoped under specs/<feature>/ with optional immutable revision snapshots under specs/<feature>/revisions/<vN>/.",
       "versioning": "Monotonic v1, v2, ... revisions with lifecycle states DRAFT, IN_REVIEW, APPROVED, SUPERSEDED, ABANDONED.",
-      "validity_and_invalidation": "Any byte change to bound spec.md, prototype.html, or uat.md invalidates existing REVIEW_APPROVAL and downstream DELIVERY_AUTHORIZATION.",
+      "validity_and_invalidation": "Any byte change to bound contract.json, prototype.html, or uat.json invalidates existing REVIEW_APPROVAL and downstream DELIVERY_AUTHORIZATION.",
       "artifacts": {
         "spec": {
           "paths": [
-            "specs/<feature>/spec.md"
+            "specs/<feature>/contract.json"
           ],
           "writers": [
             "speckit.specify",
@@ -1133,7 +1133,7 @@
         },
         "uat_expectation": {
           "paths": [
-            "specs/<feature>/uat.md"
+            "specs/<feature>/uat.json"
           ],
           "writers": [
             "speckit.specify"
@@ -1244,16 +1244,16 @@
     "delivery_acceptance_records": {
       "description": "Tasks, human decisions, execution/QA/UAT evidence records, acceptance findings, and refactor double baselines.",
       "authority": "Facts, execution outputs, and human decisions recorded separately from requirement expectations.",
-      "layout_policy": "Stored alongside feature artifacts or repository records per project layout without altering approved spec/prototype/uat files.",
+      "layout_policy": "Stored alongside feature artifacts or repository records per project layout without altering approved contract.json/prototype.html/uat.json files.",
       "versioning": "Stable append-only IDs (T###, DEC-###, EVD-###, F-###, REF-###) bound to specific product_version and contract revision.",
       "validity_and_invalidation": "Evidence invalidates on code, contract digest, environment, or scope mismatch; human decisions bind exact content digests and scope.",
       "artifacts": {
         "tasks": {
           "paths": [
-            "specs/<feature>/tasks.md",
-            "refactors/<refactor>/<revision>/tasks.md",
-            "bugs/<bug>/tasks.md",
-            "tests/explore/<experiment>/tasks.md"
+            "specs/<feature>/tasks.json",
+            "refactors/<refactor>/<revision>/tasks.json",
+            "bugs/<bug>/tasks.json",
+            "tests/explore/<experiment>/tasks.json"
           ],
           "writers": [
             "speckit.tasks",
@@ -1516,11 +1516,59 @@
         }
       }
     },
-    "tasks.md": {
+    "tasks.json": {
       "fields": {
         "task_graph": {
           "write": [
             "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "phases": {
+          "write": [
+            "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "context": {
+          "write": [
+            "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "verification_coverage": {
+          "write": [
+            "speckit.tasks"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "status": {
+          "write": [
+            "speckit.implement"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "verified_evidence_refs": {
+          "write": [
+            "speckit.implement"
+          ],
+          "read": [
+            "all"
+          ]
+        },
+        "research_conclusion": {
+          "write": [
+            "speckit.implement"
           ],
           "read": [
             "all"

@@ -44,6 +44,7 @@ from .source import engine_command, validate_source
 
 CORE_STATE_FILE = ".sdd/core.json"
 CORE_STATE_SCHEMA = 1
+DATA_CONTRACT_VERSION = 2
 CORE_SCRIPT = "py"
 LOCK_FILE = ".sdd/core.lock"
 SPECIFY_GITIGNORE = """\
@@ -53,14 +54,21 @@ SPECIFY_GITIGNORE = """\
 # Local pointer to the current feature directory.
 feature.json
 
-# Core install lock.
+# Core install lock and artifact update locks.
 core.lock
+locks/
 
 # Local Harness identity and continuation state.
 connection/
 workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
+_JSON_DATA_TEMPLATES = {
+    "spec-template": ("requirement-contract", "2.0"),
+    "uat-template": ("uat-expectation", "1.0"),
+    "tasks-template": ("tasks", "1.0"),
+}
+_LEGACY_DATA_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md"})
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
@@ -111,10 +119,12 @@ class CoreStatus:
     source: str | None = None
     version: str | None = None
     script_type: str | None = None
+    data_contract_version: int | None = None
     tracked: int = 0
     modified: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     legacy_runs: list[dict[str, str]] = field(default_factory=list)
+    compatibility_issues: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -391,17 +401,40 @@ def core_install(
     try:
         with _project_files(project_root) as files:
             root = files.canonical_root
+            # Run strictly read-only compatibility preflight BEFORE creating .sdd/ or writing any file.
+            preflight_issues = _collect_compatibility_issues(files)
+            if preflight_issues:
+                summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in preflight_issues)
+                raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
             result = CoreInstallResult(root, pinned, version)
             files.mkdir(".sdd", exist_ok=True)
             with files.exclusive_lock(LOCK_FILE):
+                # Re-verify inside lock before mutating managed files.
+                locked_issues = _collect_compatibility_issues(files)
+                if locked_issues:
+                    summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in locked_issues)
+                    raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
                 _install_files(files, planned, result, force=force)
+    except CoreInstallError:
+        raise
     except (OSError, ValueError) as exc:
         raise CoreInstallError(str(exc)) from exc
     return result
 
 
+def _strict_json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in seen:
+            raise ValueError(f"Duplicate JSON key: {key!r}")
+        seen[key] = val
+    return seen
+
+
 def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
-    """Inspect .sdd/workflows/runs/*/state.json read-only for pre-upgrade runs."""
+    """Inspect .sdd/workflows/runs/*/state.json read-only for pre-upgrade or legacy-protocol runs."""
+    from ..workflows.engine import _find_legacy_data_refs_in_payload
+
     runs_rel = Path(".sdd/workflows/runs")
     try:
         if not stat.S_ISDIR(files.stat(runs_rel).st_mode):
@@ -422,12 +455,31 @@ def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
             continue
         raw_schema = data.get("checkpoint_schema")
         schema = raw_schema if isinstance(raw_schema, int) and not isinstance(raw_schema, bool) else 1
+        raw_dcv = data.get("data_contract_version")
+        dcv = raw_dcv if isinstance(raw_dcv, int) and not isinstance(raw_dcv, bool) else None
+        wf_id = data.get("workflow_id")
         installed_wf = data.get("installed_workflow_id")
         reasons: list[str] = []
         if schema != _CURRENT_CHECKPOINT_SCHEMA:
             reasons.append(f"checkpoint_schema={schema} (requires {_CURRENT_CHECKPOINT_SCHEMA})")
         if isinstance(installed_wf, str) and installed_wf in RETIRED_BUNDLED_WORKFLOW_IDS:
             reasons.append(f"retired bundled workflow {installed_wf!r}")
+        if (wf_id == REQUIRED_WORKFLOW_ID or installed_wf == REQUIRED_WORKFLOW_ID) and dcv != DATA_CONTRACT_VERSION:
+            reasons.append(f"data_contract_version={dcv!r} (requires {DATA_CONTRACT_VERSION})")
+        elif dcv is not None and dcv != DATA_CONTRACT_VERSION:
+            reasons.append(f"data_contract_version={dcv!r} (requires {DATA_CONTRACT_VERSION})")
+        legacy_md, contract_paths = _find_legacy_data_refs_in_payload(
+            {"inputs": data.get("inputs"), "step_results": data.get("step_results")}
+        )
+        if legacy_md:
+            reasons.append(f"references legacy Markdown data contract(s) {legacy_md!r}")
+        for cpath in contract_paths:
+            try:
+                cdoc = json.loads(files.read_bytes(cpath).decode("utf-8"))
+            except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+                continue
+            if isinstance(cdoc, dict) and cdoc.get("schema_version") != "2.0":
+                reasons.append(f"references legacy contract {cpath!r} (schema_version={cdoc.get('schema_version')!r})")
         if data.get("status") != "completed":
             wf_rel = entry / "workflow.yml"
             try:
@@ -444,12 +496,143 @@ def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
             legacy.append(
                 {
                     "run_id": str(data.get("run_id") or entry.name),
-                    "workflow_id": str(data.get("workflow_id") or installed_wf or ""),
+                    "workflow_id": str(wf_id or installed_wf or ""),
                     "status": str(data.get("status") or "unknown"),
                     "reason": "; ".join(reasons),
                 }
             )
     return legacy
+
+
+def _scan_mixed_contract_dirs(files: FileHelper) -> list[dict[str, str]]:
+    """Detect directories that mix legacy Markdown and structured JSON for the same artifact."""
+    issues: list[dict[str, str]] = []
+    roots_to_scan = ("specs", "bugs", "refactors", "tests/explore")
+    for top in roots_to_scan:
+        try:
+            if not stat.S_ISDIR(files.stat(top).st_mode):
+                continue
+        except (FileNotFoundError, FileHelperError, NotADirectoryError):
+            continue
+        pending: list[Path] = [Path(top)]
+        while pending:
+            cur = pending.pop(0)
+            try:
+                entries = sorted(files.iterdir(cur, select=lambda name: not name.startswith(".")))
+            except (FileNotFoundError, FileHelperError, NotADirectoryError):
+                continue
+            names: set[str] = set()
+            for entry in entries:
+                try:
+                    mode = files.stat(entry).st_mode
+                except (FileNotFoundError, FileHelperError):
+                    continue
+                if stat.S_ISDIR(mode):
+                    pending.append(entry)
+                elif stat.S_ISREG(mode):
+                    names.add(entry.name)
+            cur_posix = cur.as_posix()
+            if "tasks.md" in names and "tasks.json" in names:
+                issues.append(
+                    {
+                        "code": "MIXED_LEGACY_ARTIFACTS",
+                        "path": cur_posix,
+                        "message": "Directory mixes legacy tasks.md and structured tasks.json.",
+                    }
+                )
+            if "uat.md" in names and "uat.json" in names:
+                issues.append(
+                    {
+                        "code": "MIXED_LEGACY_ARTIFACTS",
+                        "path": cur_posix,
+                        "message": "Directory mixes legacy uat.md and structured uat.json.",
+                    }
+                )
+            if "spec.md" in names and "contract.json" in names:
+                try:
+                    cdoc = json.loads(files.read_bytes(cur / "contract.json").decode("utf-8"))
+                except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+                    cdoc = None
+                if isinstance(cdoc, dict) and cdoc.get("schema_version") == "2.0":
+                    issues.append(
+                        {
+                            "code": "MIXED_LEGACY_ARTIFACTS",
+                            "path": cur_posix,
+                            "message": "Directory mixes legacy spec.md and structured contract.json v2.0.",
+                        }
+                    )
+    return issues
+
+
+def _check_template_overrides(files: FileHelper) -> list[dict[str, str]]:
+    """Verify .sdd/templates/overrides/ contains no incompatible Markdown or invalid JSON overrides."""
+    issues: list[dict[str, str]] = []
+    overrides = Path(".sdd/templates/overrides")
+    try:
+        if not stat.S_ISDIR(files.stat(overrides).st_mode):
+            return []
+        entries = sorted(files.iterdir(overrides, select=lambda name: not name.startswith(".")))
+    except (FileNotFoundError, FileHelperError, NotADirectoryError):
+        return []
+    for entry in entries:
+        rel_str = entry.as_posix()
+        stem = entry.stem
+        suffix = entry.suffix.lower()
+        if stem in _JSON_DATA_TEMPLATES:
+            if suffix == ".md":
+                issues.append(
+                    {
+                        "code": "INCOMPATIBLE_TEMPLATE_OVERRIDE",
+                        "path": rel_str,
+                        "message": f"Legacy Markdown override '{entry.name}' is incompatible with JSON template '{stem}.json'.",
+                    }
+                )
+            elif suffix == ".json":
+                expected_art, expected_ver = _JSON_DATA_TEMPLATES[stem]
+                try:
+                    raw = files.read_bytes(entry)
+                    doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_strict_json_pairs)
+                except (FileHelperError, OSError, UnicodeDecodeError, ValueError) as exc:
+                    issues.append(
+                        {
+                            "code": "INVALID_TEMPLATE_OVERRIDE",
+                            "path": rel_str,
+                            "message": f"Invalid JSON template override: {exc}",
+                        }
+                    )
+                    continue
+                if not isinstance(doc, dict) or doc.get("artifact") != expected_art or doc.get("schema_version") != expected_ver:
+                    issues.append(
+                        {
+                            "code": "INVALID_TEMPLATE_OVERRIDE",
+                            "path": rel_str,
+                            "message": (
+                                f"Template override '{entry.name}' must declare artifact={expected_art!r} "
+                                f"and schema_version={expected_ver!r}."
+                            ),
+                        }
+                    )
+    return issues
+
+
+def _collect_compatibility_issues(files: FileHelper) -> list[dict[str, str]]:
+    """Collect blocking data-protocol compatibility issues strictly read-only before write/replay."""
+    issues: list[dict[str, str]] = []
+    issues.extend(_check_template_overrides(files))
+    for run in _find_legacy_runs(files):
+        if run.get("status") != "completed":
+            issues.append(
+                {
+                    "code": "UNFINISHED_LEGACY_RUN",
+                    "path": f".sdd/workflows/runs/{run['run_id']}/state.json",
+                    "message": (
+                        f"Unfinished legacy run {run['run_id']!r} ({run['status']}): {run['reason']}. "
+                        "Finish or archive existing runs on their original verified pin before upgrading."
+                    ),
+                }
+            )
+    issues.extend(_scan_mixed_contract_dirs(files))
+    return issues
 
 
 def _install_files(
@@ -535,6 +718,7 @@ def _install_files(
         files,
         {
             "schema_version": CORE_STATE_SCHEMA,
+            "data_contract_version": DATA_CONTRACT_VERSION,
             "source": result.source,
             "engine": engine_command(result.source),
             "version": result.version,
@@ -555,6 +739,9 @@ def core_status(project_root: Path) -> CoreStatus:
             status.source = _str_or_none(state.get("source"))
             status.version = _str_or_none(state.get("version"))
             status.script_type = _str_or_none(state.get("script"))
+            raw_dcv = state.get("data_contract_version")
+            if isinstance(raw_dcv, int) and not isinstance(raw_dcv, bool):
+                status.data_contract_version = raw_dcv
         if manifest is not None:
             tracked = manifest.files
             status.tracked = len(tracked)
@@ -570,6 +757,7 @@ def core_status(project_root: Path) -> CoreStatus:
                 except (OSError, FileHelperError):
                     status.modified.append(rel)
         status.legacy_runs = _find_legacy_runs(files)
+        status.compatibility_issues = _collect_compatibility_issues(files)
     return status
 
 

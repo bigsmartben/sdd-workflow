@@ -14,14 +14,14 @@ def test_converge_scaffold_is_strictly_read_only_upstream():
     text = _normalized_template()
     for required in (
         "**STRICTLY READ-ONLY**",
-        "create, modify, append to, renumber, or delete `tasks.md`",
+        "create, modify, append to, renumber, or delete `tasks.json`",
         "`REMEDIATION_SPEC_READY`",
         "`recommended_task_type`",
         "`CONVERGED`",
         "`gap_fingerprint`",
         "`remediation_items`",
         "completion claims are not evidence",
-        "regardless of checkbox state or prior Convergence phase",
+        "regardless of `status`",
     ):
         assert required in text, f"converge.md is missing read-only guidance: {required!r}"
 

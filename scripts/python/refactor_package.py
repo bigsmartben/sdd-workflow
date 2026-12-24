@@ -175,17 +175,26 @@ def refactor_context(
 
     for contract in contracts:
         doc = _checked_document(root, contract)
-        _require_valid(validate_contract(root, doc))
+        _require_valid(validate_contract(root, doc, contract_path=contract))
         if doc.get("lifecycle_state") != "APPROVED":
             raise ValueError(f"{contract} must describe an approved requirement contract")
 
-    tasks_ref = (directory / "tasks.md").as_posix()
+    tasks_ref = (directory / "tasks.json").as_posix()
+    legacy_tasks_md = root / (directory / "tasks.md").as_posix()
     tasks = root / tasks_ref
     try:
         tasks = checked_regular_file(root, tasks_ref)
-        available_docs = ["tasks.md"]
+        if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+            raise ValueError(
+                f"MIXED_LEGACY_ARTIFACTS: both {tasks_ref} and {(directory / 'tasks.md').as_posix()} exist"
+            )
+        available_docs = ["tasks.json"]
     except FileNotFoundError:
         if require_tasks or in_progress:
+            if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+                raise ValueError(
+                    f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {directory.as_posix()}; tasks.json is required"
+                ) from None
             raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 
@@ -236,13 +245,22 @@ def explore_context(
         raise ValueError("Expected tests/explore/<EXP-###>-<slug>")
     experiment_id = match.group(1)
     directory = _check_safe_directory(root, normalized)
-    tasks_ref = f"{normalized}/tasks.md"
+    tasks_ref = f"{normalized}/tasks.json"
+    legacy_tasks_md = root / f"{normalized}/tasks.md"
     tasks_path = root / tasks_ref
     try:
         tasks_path = checked_regular_file(root, tasks_ref)
-        available_docs = ["tasks.md"]
+        if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+            raise ValueError(
+                f"MIXED_LEGACY_ARTIFACTS: both {tasks_ref} and {normalized}/tasks.md exist"
+            )
+        available_docs = ["tasks.json"]
     except FileNotFoundError:
         if require_tasks:
+            if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+                raise ValueError(
+                    f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {normalized}; tasks.json is required"
+                ) from None
             raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
     return {
@@ -309,19 +327,28 @@ def bug_context(
         if not isinstance(raw_contract, str) or not raw_contract.strip():
             raise ValueError("bug-package.json 'contract' must be a project-relative JSON path or null")
         doc = _checked_document(root, raw_contract)
-        _require_valid(validate_contract(root, doc))
+        _require_valid(validate_contract(root, doc, contract_path=raw_contract))
         if doc.get("lifecycle_state") != "APPROVED":
             raise ValueError(f"{raw_contract} must describe an approved requirement contract")
         contracts_out.append(str(root / raw_contract))
 
     directory = PurePosixPath(reference).parent
-    tasks_ref = (directory / "tasks.md").as_posix()
+    tasks_ref = (directory / "tasks.json").as_posix()
+    legacy_tasks_md = root / (directory / "tasks.md").as_posix()
     tasks_path = root / tasks_ref
     try:
         tasks_path = checked_regular_file(root, tasks_ref)
-        available_docs = ["tasks.md"]
+        if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+            raise ValueError(
+                f"MIXED_LEGACY_ARTIFACTS: both {tasks_ref} and {(directory / 'tasks.md').as_posix()} exist"
+            )
+        available_docs = ["tasks.json"]
     except FileNotFoundError:
         if require_tasks:
+            if legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+                raise ValueError(
+                    f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {directory.as_posix()}; tasks.json is required"
+                ) from None
             raise ValueError(f"Run speckit.tasks (sdd-planner) to create {tasks_ref} before proceeding") from None
         available_docs = []
 

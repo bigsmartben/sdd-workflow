@@ -21,9 +21,48 @@ def _digest(path: Path) -> str:
 
 def _init_project(tmp_path: Path) -> Path:
     (tmp_path / ".sdd" / "templates").mkdir(parents=True)
-    (tmp_path / ".sdd" / "templates" / "tasks-template.md").write_text("# Tasks\n", encoding="utf-8")
+    (tmp_path / ".sdd" / "templates" / "tasks-template.json").write_bytes(
+        (REPO_ROOT / "templates" / "tasks-template.json").read_bytes()
+    )
     (tmp_path / ".sdd" / "feature.json").write_text('{"feature_directory":"specs/001-orig"}\n', encoding="utf-8")
     return tmp_path
+
+
+def _write_tasks_json(
+    project: Path,
+    rel: str,
+    tasks: list[dict],
+    *,
+    kind: str = "feature",
+    contract_id: str | None = "orig",
+    contract_revision: str | None = "v1",
+) -> Path:
+    from tests.workflows._exit_fixtures import make_tasks_json
+
+    if kind == "explore":
+        kind = "experiment"
+    kwargs: dict = {"kind": kind}
+    if kind == "feature":
+        kwargs.update(
+            contract_id=contract_id or "orig",
+            contract_revision=contract_revision or "v1",
+            contract_path="specs/001-orig/contract.json",
+            uat_path=None,
+            prototype_path=None,
+        )
+    elif kind == "experiment":
+        parent = Path(rel).parent.as_posix()
+        kwargs["explore_dir"] = parent if parent.startswith("tests/explore/EXP-") else "tests/explore/EXP-001-demo"
+    elif kind == "bug":
+        kwargs["bug_id"] = Path(rel).parent.name or "BUG-001"
+    elif kind == "refactor":
+        kwargs["refactor_id"] = "REF-001"
+        kwargs["refactor_revision"] = "v1"
+    doc = make_tasks_json(tasks, **kwargs)
+    target = project / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return target
 
 
 def _run(script: Path, *args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -212,10 +251,10 @@ def test_explore_dir_resolves_without_touching_feature_pointer(tmp_path: Path) -
     payload = json.loads(setup.stdout)
     assert payload["CONTEXT_KIND"] == "explore"
     assert payload["EXPERIMENT_ID"] == "EXP-001"
-    assert Path(payload["TASKS"]) == exp_dir / "tasks.md"
+    assert Path(payload["TASKS"]) == exp_dir / "tasks.json"
     assert (proj / ".sdd" / "feature.json").read_bytes() == feat_before
 
-    # Without tasks.md, --require-tasks fails cleanly.
+    # Without tasks.json, --require-tasks fails cleanly.
     req = _run(CHECK_PREREQ, "--json", "--require-tasks", "--explore-dir", "tests/explore/EXP-001-audio-demo", cwd=proj)
     assert req.returncode == 1
 
@@ -262,7 +301,7 @@ def test_bug_package_binds_findings_without_feature_contract(tmp_path: Path) -> 
     assert data["BUG_ID"] == "BUG-001"
     assert data["FINDINGS"] == ["F-001"]
     assert data["CONTRACTS"] == []
-    assert Path(data["TASKS"]) == bug_dir / "tasks.md"
+    assert Path(data["TASKS"]) == bug_dir / "tasks.json"
     assert (proj / ".sdd" / "feature.json").read_bytes() == feat_before
 
     # Excluded finding F-002 is rejected.
@@ -275,43 +314,54 @@ def test_bug_package_binds_findings_without_feature_contract(tmp_path: Path) -> 
 
 def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) -> None:
     proj = _init_project(tmp_path)
-    tasks_rel = "bugs/BUG-001/tasks.md"
-    tasks_file = proj / tasks_rel
-    tasks_file.parent.mkdir(parents=True)
-    tasks_file.write_text(
-        "# Tasks\n\n"
-        "- [ ] T001 [BUGFIX] Fix retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n"
-        "- [ ] T002 [BUGFIX] Duplicate retry filter | Refs: F-001 | Depends: none | Done when: only wrong chars returned\n",
-        encoding="utf-8",
+    tasks_rel = "bugs/BUG-001/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "BUGFIX", "description": "Fix retry filter", "refs": ["F-001"], "done_when": "only wrong chars returned"},
+            {"task_id": "T002", "task_type": "BUGFIX", "description": "Duplicate retry filter", "refs": ["F-001"], "done_when": "only wrong chars returned"},
+        ],
+        kind="bug",
     )
     dup = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
     assert dup.returncode == 1
     assert "DUPLICATE_TASK_GAP" in dup.stdout
 
-    # UAT/F IDs in Depends rejected.
-    tasks_file.write_text(
-        "- [ ] T001 [BUGFIX] Fix retry filter | Refs: F-001 | Depends: UAT-001 | Done when: fixed\n",
-        encoding="utf-8",
+    # UAT/F IDs in depends rejected.
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [{"task_id": "T001", "task_type": "BUGFIX", "description": "Fix retry filter", "refs": ["F-001"], "depends": ["UAT-001"], "done_when": "fixed"}],
+        kind="bug",
     )
     bad_dep = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
     assert bad_dep.returncode == 1
     assert "INVALID_TASK_DEPENDENCY" in bad_dep.stdout
 
     # Cycle rejected.
-    tasks_file.write_text(
-        "- [ ] T001 [BUGFIX] Step A | Refs: F-001 | Depends: T002 | Done when: a\n"
-        "- [ ] T002 [BUGFIX] Step B | Refs: F-001 | Depends: T001 | Done when: b\n",
-        encoding="utf-8",
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "BUGFIX", "description": "Step A", "refs": ["F-001"], "depends": ["T002"], "done_when": "a"},
+            {"task_id": "T002", "task_type": "BUGFIX", "description": "Step B", "refs": ["F-001"], "depends": ["T001"], "done_when": "b"},
+        ],
+        kind="bug",
     )
     cyc = _run(CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel, "--json", cwd=proj)
     assert cyc.returncode == 1
     assert "TASK_DEPENDENCY_CYCLE" in cyc.stdout
 
     # Empty selection rejected.
-    tasks_file.write_text(
-        "- [ ] T001 [BUGFIX] Base | Refs: F-001 | Depends: none | Done when: base done\n"
-        "- [ ] T002 [BUGFIX] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
-        encoding="utf-8",
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "BUGFIX", "description": "Base", "refs": ["F-001"], "depends": [], "done_when": "base done"},
+            {"task_id": "T002", "task_type": "BUGFIX", "description": "Child", "refs": ["F-001"], "depends": ["T001"], "done_when": "child done"},
+        ],
+        kind="bug",
     )
     empty = _run(
         CONTRACT_CHECK, "check-tasks", "--project-root", str(proj), "--tasks", tasks_rel,
@@ -335,11 +385,15 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
     )
     assert ok_assign.returncode == 0, ok_assign.stdout
 
-    # Completion rejects unassigned task, unchecked task, wrong version, and conflicting evidence.
-    tasks_file.write_text(
-        "- [X] T001 [BUGFIX] Base | Refs: F-001 | Depends: none | Done when: base done\n"
-        "- [X] T002 [BUGFIX] Child | Refs: F-001 | Depends: T001 | Done when: child done\n",
-        encoding="utf-8",
+    # Completion rejects unassigned task, pending task, wrong version, and conflicting evidence.
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "BUGFIX", "description": "Base", "refs": ["F-001"], "depends": [], "done_when": "base done", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "BUGFIX", "description": "Child", "refs": ["F-001"], "depends": ["T001"], "done_when": "child done", "status": "COMPLETED"},
+        ],
+        kind="bug",
     )
     ba = {
         "before_status": "FAILED",
@@ -388,12 +442,12 @@ def test_check_tasks_enforces_dag_dedup_assignment_and_evidence(tmp_path: Path) 
 def test_experiment_completion_blocks_product_write_and_ci_inclusion(tmp_path: Path) -> None:
     proj = _init_project(tmp_path)
     exp_dir = "tests/explore/EXP-001-demo"
-    tasks_rel = f"{exp_dir}/tasks.md"
-    tasks_file = proj / tasks_rel
-    tasks_file.parent.mkdir(parents=True)
-    tasks_file.write_text(
-        "- [X] T001 [RESEARCH] Measure latency | Mode: TECH | Refs: EXP-001 | Depends: none | Done when: isolated run recorded\n",
-        encoding="utf-8",
+    tasks_rel = f"{exp_dir}/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [{"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Measure latency", "refs": ["EXP-001"], "done_when": "isolated run recorded", "status": "COMPLETED"}],
+        kind="explore",
     )
     _write_evidence(proj, f"{exp_dir}/EVD-201.json", eid="EVD-201", target_refs=["T001", "EXP-001"], version="exp-1", ci_discovery="excluded")
     _write_evidence(proj, f"{exp_dir}/EVD-202.json", eid="EVD-202", target_refs=["T001", "EXP-001"], version="exp-1", ci_discovery="routine_ci")
@@ -444,12 +498,11 @@ def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) ->
     import contract_check
 
     proj = _init_project(tmp_path)
-    tasks_rel = "specs/001-orig/tasks.md"
-    tasks_file = proj / tasks_rel
-    tasks_file.parent.mkdir(parents=True)
-    tasks_file.write_text(
-        "- [X] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n",
-        encoding="utf-8",
+    tasks_rel = "specs/001-orig/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [{"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes", "status": "COMPLETED"}],
     )
 
     skipped = _write_junit_report(proj, "reports/skip.xml", "SKIPPED")
@@ -478,44 +531,27 @@ def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) ->
     assert res_pass["valid"] is True, res_pass
 
 
-def test_check_tasks_preserves_legacy_uat_and_blocks_new_ones(tmp_path: Path) -> None:
+def test_check_tasks_rejects_forbidden_uat_tasks_in_tasks_json(tmp_path: Path) -> None:
     sys.path.insert(0, str(SCRIPTS))
     import contract_check
 
     proj = _init_project(tmp_path)
-    tasks_rel = "specs/001-orig/tasks.md"
-    tasks_file = proj / tasks_rel
-    tasks_file.parent.mkdir(parents=True)
-    tasks_file.write_text(
-        "- [ ] T001 [FEATURE] Implement retry | Refs: FR-001 | Depends: none | Done when: test passes\n"
-        "- [ ] T002 [UAT] Legacy UAT | Refs: UAT-001 | Depends: T001 | Done when: legacy pass\n",
-        encoding="utf-8",
+    tasks_rel = "specs/001-orig/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "FEATURE", "description": "Implement retry", "refs": ["FR-001"], "done_when": "test passes"},
+            {"task_id": "T002", "task_type": "UAT", "description": "Forbidden UAT task", "refs": ["UAT-001"], "depends": ["T001"], "done_when": "forbidden"},
+        ],
     )
-
-    assert contract_check.check_tasks(
-        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"],
-    )["valid"] is True
 
     disallowed = contract_check.check_tasks(
-        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allow_legacy_uat=False,
+        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"],
     )
     assert disallowed["valid"] is False
-    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in disallowed["violations"]}
-
-    assert contract_check.check_tasks(
-        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allowed_legacy_uat_ids=["T002"],
-    )["valid"] is True
-
-    tasks_file.write_text(
-        tasks_file.read_text(encoding="utf-8")
-        + "- [ ] T003 [UAT] Newly added UAT | Refs: UAT-002 | Depends: T001 | Done when: forbidden\n",
-        encoding="utf-8",
-    )
-    new_uat = contract_check.check_tasks(
-        proj, tasks_rel, mode="assignment", assigned_tasks=["T001"], allowed_legacy_uat_ids=["T002"],
-    )
-    assert new_uat["valid"] is False
-    assert "FORBIDDEN_UAT_TASK" in {v["code"] for v in new_uat["violations"]}
+    codes = {v["code"] for v in disallowed["violations"]}
+    assert codes & {"FORBIDDEN_UAT_TASK", "INVALID_TASK_TYPE", "SCHEMA_ENUM_ERROR"}
 
 
 def test_missing_retired_and_unknown_task_types_fail_closed(tmp_path: Path) -> None:
@@ -523,21 +559,20 @@ def test_missing_retired_and_unknown_task_types_fail_closed(tmp_path: Path) -> N
     import contract_check
 
     proj = _init_project(tmp_path)
-    tasks_rel = "specs/001-orig/tasks.md"
-    tasks_file = proj / tasks_rel
-    tasks_file.parent.mkdir(parents=True)
-    tasks_file.write_text(
-        "- [ ] T001 Missing type | Refs: FR-001 | Depends: none | Done when: done\n"
-        "- [ ] T002 [BUILD] Retired build | Refs: FR-002 | Depends: none | Done when: done\n"
-        "- [ ] T003 [MAGIC] Unknown type | Refs: FR-003 | Depends: none | Done when: done\n",
-        encoding="utf-8",
+    tasks_rel = "specs/001-orig/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "", "description": "Missing type", "refs": ["FR-001"], "done_when": "done"},
+            {"task_id": "T002", "task_type": "BUILD", "description": "Retired build", "refs": ["FR-002"], "done_when": "done"},
+            {"task_id": "T003", "task_type": "MAGIC", "description": "Unknown type", "refs": ["FR-003"], "done_when": "done"},
+        ],
     )
     res = contract_check.check_tasks(proj, tasks_rel, mode="graph")
     assert res["valid"] is False
-    by_path = {v["path"].split(":")[-1]: v["code"] for v in res["violations"]}
-    assert by_path["1"] == "MISSING_TASK_TYPE"
-    assert by_path["2"] == "RETIRED_TASK_TYPE"
-    assert by_path["3"] == "INVALID_TASK_TYPE"
+    codes = {v["code"] for v in res["violations"]}
+    assert {"MISSING_TASK_TYPE", "RETIRED_TASK_TYPE", "INVALID_TASK_TYPE"} <= codes
 
     # Traceability bundle also rejects retired BUILD task_type.
     trace = contract_check.check_traceability(
@@ -584,9 +619,12 @@ def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_
     ev_feat_ok = _write_typed_ev(proj, "ev/feat.json", eid="EVD-309", evidence_kind="UAT_EXECUTION", target_refs=["T001", "FR-001"])
 
     # 1. FEATURE: rejects research/demo evidence, accepts UAT_EXECUTION / passing JUnit.
-    t_feat = "specs/001-orig/feat.md"
-    (proj / t_feat).parent.mkdir(parents=True, exist_ok=True)
-    (proj / t_feat).write_text("- [X] T001 [FEATURE] Feature work | Refs: FR-001 | Depends: none | Done when: works\n", encoding="utf-8")
+    t_feat = "specs/001-orig/feat-tasks.json"
+    _write_tasks_json(
+        proj,
+        t_feat,
+        [{"task_id": "T001", "task_type": "FEATURE", "description": "Feature work", "refs": ["FR-001"], "done_when": "works", "status": "COMPLETED"}],
+    )
     assert "WRONG_EVIDENCE_TYPE" in {v["code"] for v in contract_check.check_tasks(
         proj, t_feat, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
         product_version="1.0.1", evidence_records=[ev_src],
@@ -597,11 +635,20 @@ def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_
     )["valid"] is True
 
     # 2. BUGFIX: requires F-### ref; rejects REPRODUCTION-only; accepts BEFORE_FIX+AFTER_FIX JUnit pair.
-    t_bug = "bugs/BUG-9/tasks.md"
-    (proj / t_bug).parent.mkdir(parents=True, exist_ok=True)
-    (proj / t_bug).write_text("- [X] T002 [BUGFIX] Fix missing ref | Refs: FR-001 | Depends: none | Done when: fixed\n", encoding="utf-8")
+    t_bug = "bugs/BUG-9/tasks.json"
+    _write_tasks_json(
+        proj,
+        t_bug,
+        [{"task_id": "T002", "task_type": "BUGFIX", "description": "Fix missing ref", "refs": ["FR-001"], "done_when": "fixed", "status": "COMPLETED"}],
+        kind="bug",
+    )
     assert "MISSING_FINDING_REF" in {v["code"] for v in contract_check.check_tasks(proj, t_bug, mode="graph")["violations"]}
-    (proj / t_bug).write_text("- [X] T002 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: fixed\n", encoding="utf-8")
+    _write_tasks_json(
+        proj,
+        t_bug,
+        [{"task_id": "T002", "task_type": "BUGFIX", "description": "Fix F-001", "refs": ["F-001"], "done_when": "fixed", "status": "COMPLETED"}],
+        kind="bug",
+    )
     repro_res = contract_check.check_tasks(
         proj, t_bug, mode="completion", assigned_tasks=["T002"], completed_tasks=["T002"],
         product_version="1.0.1", evidence_records=[ev_repro],
@@ -626,11 +673,15 @@ def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_
     )["valid"] is True
 
     # 3. RESEARCH + DEMO in SAME research spec: research report alone fails DEMO; runnable demo passes!
-    t_exp = "tests/explore/EXP-001-speech/tasks.md"
-    (proj / t_exp).write_text(
-        "- [X] T003 [RESEARCH] Benchmark offline speech | Mode: TECH | Refs: EXP-001 | Depends: none | Done when: metrics saved\n"
-        "- [X] T004 [DEMO] Runnable speech demo | Refs: EXP-001 | Depends: none | Done when: demo starts and runs\n",
-        encoding="utf-8",
+    t_exp = "tests/explore/EXP-001-speech/tasks.json"
+    _write_tasks_json(
+        proj,
+        t_exp,
+        [
+            {"task_id": "T003", "task_type": "RESEARCH", "mode": "TECH", "description": "Benchmark offline speech", "refs": ["EXP-001"], "done_when": "metrics saved", "status": "COMPLETED"},
+            {"task_id": "T004", "task_type": "DEMO", "description": "Runnable speech demo", "refs": ["EXP-001"], "done_when": "demo starts and runs", "status": "COMPLETED"},
+        ],
+        kind="explore",
     )
     # RESEARCH accepts reproducible EXPERIMENT_RUN, rejects NOT_RUN
     assert contract_check.check_tasks(
@@ -670,9 +721,13 @@ def test_all_five_task_types_enforce_evidence_and_reject_wrong_substitution(tmp_
     )["valid"] is True
 
     # 4. REFACTOR: single baseline fails, dual baselines pass.
-    t_ref = "refactors/REF-001/v1/tasks.md"
-    (proj / t_ref).parent.mkdir(parents=True, exist_ok=True)
-    (proj / t_ref).write_text("- [X] T005 [REFACTOR] Align store | Refs: REF-001 | Depends: none | Done when: both baselines hold\n", encoding="utf-8")
+    t_ref = "refactors/REF-001/v1/tasks.json"
+    _write_tasks_json(
+        proj,
+        t_ref,
+        [{"task_id": "T005", "task_type": "REFACTOR", "description": "Align store", "refs": ["REF-001"], "done_when": "both baselines hold", "status": "COMPLETED"}],
+        kind="refactor",
+    )
     ref_single = contract_check.check_tasks(
         proj, t_ref, mode="completion", assigned_tasks=["T005"], completed_tasks=["T005"],
         work_kind="REFACTOR", product_version="1.0.1", evidence_records=[ev_beh],
@@ -689,14 +744,16 @@ def test_mixed_dag_infeasible_research_blocks_dependent_only_and_permissions_enf
     import contract_check
 
     proj = _init_project(tmp_path)
-    tasks_rel = "specs/001-orig/mixed.md"
-    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
-    (proj / tasks_rel).write_text(
-        "- [X] T001 [RESEARCH] Test option A | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
-        "- [ ] T002 [FEATURE] Build option A | Refs: FR-001 | Depends: T001 | Done when: passes\n"
-        "- [ ] T003 [BUGFIX] Fix independent F-001 | Refs: F-001 | Depends: none | Done when: fixed\n"
-        "- [ ] T004 [RESEARCH] Evaluate option B | Mode: TECH | Refs: FR-001 | Depends: T001 | Done when: compared\n",
-        encoding="utf-8",
+    tasks_rel = "specs/001-orig/mixed-tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "RESEARCH", "mode": "CMP", "description": "Test option A", "refs": ["FR-001"], "done_when": "measured", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "FEATURE", "description": "Build option A", "refs": ["FR-001"], "depends": ["T001"], "done_when": "passes"},
+            {"task_id": "T003", "task_type": "BUGFIX", "description": "Fix independent F-001", "refs": ["F-001"], "done_when": "fixed"},
+            {"task_id": "T004", "task_type": "RESEARCH", "mode": "TECH", "description": "Evaluate option B", "refs": ["FR-001"], "depends": ["T001"], "done_when": "compared"},
+        ],
     )
     ev_falsified = _write_typed_ev(proj, "ev/falsified.json", eid="EVD-401", evidence_kind="EXPERIMENT_RUN", target_refs=["T001", "FR-001"], status="FALSIFIED", method_kind="benchmark")
     ev_alt_pass = _write_typed_ev(proj, "ev/alt.json", eid="EVD-402", evidence_kind="SOURCE_INSPECTION", target_refs=["T004", "FR-001"], status="PASSED", method_kind="static_analysis")
@@ -723,12 +780,15 @@ def test_mixed_dag_infeasible_research_blocks_dependent_only_and_permissions_enf
     assert ok_ind["valid"] is True, ok_ind
 
     # Once T004 (TECH alternative) completes FEASIBLE, a downstream FEATURE depending on T004 is NOT blocked by T001.
-    (proj / tasks_rel).write_text(
-        "- [X] T001 [RESEARCH] Test option A | Mode: CMP | Refs: FR-001 | Depends: none | Done when: measured\n"
-        "- [ ] T002 [FEATURE] Build option A | Refs: FR-001 | Depends: T001 | Done when: passes\n"
-        "- [X] T004 [RESEARCH] Evaluate option B | Mode: TECH | Refs: FR-001 | Depends: T001 | Done when: compared\n"
-        "- [ ] T005 [FEATURE] Build option B | Refs: FR-001 | Depends: T004 | Done when: option B passes\n",
-        encoding="utf-8",
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "RESEARCH", "mode": "CMP", "description": "Test option A", "refs": ["FR-001"], "done_when": "measured", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "FEATURE", "description": "Build option A", "refs": ["FR-001"], "depends": ["T001"], "done_when": "passes"},
+            {"task_id": "T004", "task_type": "RESEARCH", "mode": "TECH", "description": "Evaluate option B", "refs": ["FR-001"], "depends": ["T001"], "done_when": "compared", "status": "COMPLETED"},
+            {"task_id": "T005", "task_type": "FEATURE", "description": "Build option B", "refs": ["FR-001"], "depends": ["T004"], "done_when": "option B passes"},
+        ],
     )
     ok_alt = contract_check.check_tasks(
         proj, tasks_rel, mode="assignment", assigned_tasks=["T005"],
@@ -747,13 +807,19 @@ def test_mixed_dag_infeasible_research_blocks_dependent_only_and_permissions_enf
     )
     assert excl["valid"] is False and "OUT_OF_AUTHORIZED_SCOPE" in {v["code"] for v in excl["violations"]}
     ev_feat = _write_typed_ev(proj, "ev/feat5.json", eid="EVD-403", evidence_kind="UAT_EXECUTION", target_refs=["T005", "FR-001"])
-    (proj / tasks_rel).write_text(
-        (proj / tasks_rel).read_text(encoding="utf-8").replace("- [ ] T005", "- [X] T005"),
-        encoding="utf-8",
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "RESEARCH", "mode": "CMP", "description": "Test option A", "refs": ["FR-001"], "done_when": "measured", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "FEATURE", "description": "Build option A", "refs": ["FR-001"], "depends": ["T001"], "done_when": "passes"},
+            {"task_id": "T004", "task_type": "RESEARCH", "mode": "TECH", "description": "Evaluate option B", "refs": ["FR-001"], "depends": ["T001"], "done_when": "compared", "status": "COMPLETED"},
+            {"task_id": "T005", "task_type": "FEATURE", "description": "Build option B", "refs": ["FR-001"], "depends": ["T004"], "done_when": "option B passes", "status": "COMPLETED"},
+        ],
     )
     prot = contract_check.check_tasks(
         proj, tasks_rel, mode="completion", assigned_tasks=["T005"], completed_tasks=["T005"],
-        product_version="1.0.1", evidence_records=[ev_feat], written_paths=["specs/001-orig/uat.md"],
+        product_version="1.0.1", evidence_records=[ev_feat], written_paths=["specs/001-orig/uat.json"],
     )
     assert prot["valid"] is False and "OWNERSHIP_VIOLATION" in {v["code"] for v in prot["violations"]}
 
@@ -804,12 +870,15 @@ def test_bugfix_regression_proof_is_bound_per_task_and_finding(tmp_path: Path) -
     import contract_check
 
     proj = _init_project(tmp_path)
-    tasks_rel = "bugs/BUG-MULTI/tasks.md"
-    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
-    (proj / tasks_rel).write_text(
-        "- [X] T001 [BUGFIX] Fix login crash | Refs: F-001, FR-001 | Depends: none | Done when: login fixed\n"
-        "- [X] T002 [BUGFIX] Fix billing rounding | Refs: F-002, FR-001 | Depends: none | Done when: billing fixed\n",
-        encoding="utf-8",
+    tasks_rel = "bugs/BUG-MULTI/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {"task_id": "T001", "task_type": "BUGFIX", "description": "Fix login crash", "refs": ["F-001", "FR-001"], "done_when": "login fixed", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "BUGFIX", "description": "Fix billing rounding", "refs": ["F-002", "FR-001"], "done_when": "billing fixed", "status": "COMPLETED"},
+        ],
+        kind="bug",
     )
 
     # Negative 1: Unbound before/after JUnit pair fails BOTH tasks.
@@ -934,11 +1003,12 @@ def test_demo_evidence_requires_existing_regular_artifact_files(tmp_path: Path) 
 
     proj = _init_project(tmp_path)
     exp_dir = "tests/explore/EXP-001-speech"
-    tasks_rel = f"{exp_dir}/tasks.md"
-    (proj / tasks_rel).parent.mkdir(parents=True, exist_ok=True)
-    (proj / tasks_rel).write_text(
-        "- [X] T001 [DEMO] Runnable speech demo | Refs: EXP-001 | Depends: none | Done when: demo runs\n",
-        encoding="utf-8",
+    tasks_rel = f"{exp_dir}/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [{"task_id": "T001", "task_type": "DEMO", "description": "Runnable speech demo", "refs": ["EXP-001"], "done_when": "demo runs", "status": "COMPLETED"}],
+        kind="explore",
     )
     (proj / "specs/001-orig/feat.md").parent.mkdir(parents=True, exist_ok=True)
     (proj / "specs/001-orig/feat.md").write_text("outside\n", encoding="utf-8")

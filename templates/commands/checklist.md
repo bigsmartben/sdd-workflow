@@ -18,7 +18,7 @@ Checklists validate the **quality, clarity, completeness, consistency, and measu
   - **`DESIGN`**: generates or appends unchecked (`[ ]`) QA requirements-quality checklist items, verification scenarios, and evidence criteria separating objective assertions from human subjective judgments. **Generating a checklist NEVER marks items `[x]` and NEVER equals passing review.**
   - **`RECORD_REVIEW`**: records version-bound, evidence-backed QA review conclusions (citing `speckit.analyze(SPEC_REVIEW)` findings and target contract revision/digest) into the existing QA review checklist; only marks items `[x]` when supported by verified review evidence.
 - `[x]` means the QA requirements-quality review criterion is satisfied for that contract revision; it does NOT mean implementation work is complete.
-- Never modifies `spec.md`, `prototype.html`, `uat.md`, `tasks.md`, product source code, or test code. Never touches `.sdd/memory/domain.md`, `.sdd/scripts/`, or `.sdd/workflows/runs/`.
+- Never modifies `contract.json`, `prototype.html`, `uat.json`, `tasks.json`, product source code, or test code. Never touches `.sdd/memory/domain.md`, `.sdd/scripts/`, or `.sdd/workflows/runs/`.
 - `checklists/requirements.md` is a separate built-in author self-check maintained by `__SPECKIT_COMMAND_SPECIFY__` and `__SPECKIT_COMMAND_CLARIFY__` (`sdd-analyst`); author self-checks never substitute for QA review checklists maintained here.
 
 ## User Input
@@ -47,7 +47,7 @@ When invoked in **`RECORD_REVIEW`** mode:
 3. **Clarify intent (only if material ambiguity remains)**:
    - Skip clarification when `$ARGUMENTS` and the target artifacts already specify scope and focus.
    - Otherwise ask at most 3 targeted questions (scope, risk priority, depth/boundary exclusions), using sensible defaults (`Standard` depth, top 2 risk clusters) when interaction is unavailable.
-4. **Load minimal target context**: Read only relevant sections of `spec.md`, `prototype.html` (if `REQUIRED`), and `uat.md` (or the non-Feature package referenced in `$ARGUMENTS`). Avoid full-repo scans or loading unrelated files.
+4. **Load minimal target context**: Read only relevant sections/IDs of `contract.json` (via `contract_check.py read-artifact`), `prototype.html` (if `REQUIRED`), and `uat.json` (or the non-Feature package referenced in `$ARGUMENTS`). Avoid full-repo scans or loading unrelated files.
 5. **Generate checklist from `TEMPLATE_CONTENT`**:
    - Write to `FEATURE_DIR/checklists/<domain>.md` (create starting at `CHK001`, or append continuing from the last `CHK###`; never delete existing items).
    - Leave **every** newly generated item unchecked (`[ ]`).

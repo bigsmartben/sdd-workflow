@@ -3,7 +3,7 @@
     {
       "actor": "speckit.implement",
       "role": "sdd-implement",
-      "path": "specs/001-wrong-char-retry/v1/spec.md",
+      "path": "specs/001-wrong-char-retry/v1/contract.json",
       "operation": "write",
       "asset_category": "requirement_contract",
       "artifact_kind": "spec"
@@ -11,7 +11,7 @@
     {
       "actor": "speckit.implement",
       "role": "sdd-implement",
-      "path": "specs/001-wrong-char-retry/v1/uat.md",
+      "path": "specs/001-wrong-char-retry/v1/uat.json",
       "operation": "write",
       "asset_category": "requirement_contract",
       "artifact_kind": "uat_expectation"
@@ -19,16 +19,16 @@
     {
       "actor": "speckit.tasks",
       "role": "sdd-planner",
-      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "path": "specs/001-wrong-char-retry/v1/tasks.json",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",
-      "field": "checkboxes"
+      "field": "status"
     },
     {
       "actor": "speckit.implement",
       "role": "sdd-implement",
-      "path": "specs/001-wrong-char-retry/v1/tasks.md",
+      "path": "specs/001-wrong-char-retry/v1/tasks.json",
       "operation": "write",
       "asset_category": "delivery_acceptance_records",
       "artifact_kind": "tasks",

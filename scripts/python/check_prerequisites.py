@@ -42,10 +42,10 @@ Consolidated prerequisite checking for Spec-Driven Development workflow.
 
 OPTIONS:
   --json              Output in JSON format
-  --require-spec      Require spec.md to exist (for analysis phase)
-  --require-contract  Require spec.md, uat.md and applicable prototype.html
-  --require-tasks     Require tasks.md to exist (for implementation phase)
-  --include-tasks     Include tasks.md in AVAILABLE_DOCS list
+  --require-spec      Require contract.json to exist (for analysis phase)
+  --require-contract  Require contract.json, uat.json and applicable prototype.html
+  --require-tasks     Require tasks.json to exist (for implementation phase)
+  --include-tasks     Include tasks.json in AVAILABLE_DOCS list
   --paths-only        Only output path variables (no prerequisite validation)
   --template NAME     Include resolved template content in JSON output
   --refactor-package PATH
@@ -170,13 +170,13 @@ def _parse_args(argv: list[str]) -> Args:
 def _available_docs(paths: FeaturePaths, include_tasks: bool) -> list[str]:
     docs: list[str] = []
     if paths.feature_spec.is_file():
-        docs.append("spec.md")
+        docs.append("contract.json")
     if paths.prototype.is_file():
         docs.append("prototype.html")
     if paths.uat.is_file():
-        docs.append("uat.md")
+        docs.append("uat.json")
     if include_tasks and paths.tasks.is_file():
-        docs.append("tasks.md")
+        docs.append("tasks.json")
     return docs
 
 
@@ -230,12 +230,12 @@ def _check_file(path: Path, description: str) -> None:
 def _print_text_results(paths: FeaturePaths, include_tasks: bool, include_prototype: bool) -> None:
     print(f"FEATURE_DIR:{paths.feature_dir}")
     print("AVAILABLE_DOCS:")
-    _check_file(paths.feature_spec, "spec.md")
+    _check_file(paths.feature_spec, "contract.json")
     if include_prototype:
         _check_file(paths.prototype, "prototype.html")
-    _check_file(paths.uat, "uat.md")
+    _check_file(paths.uat, "uat.json")
     if include_tasks:
-        _check_file(paths.tasks, "tasks.md")
+        _check_file(paths.tasks, "tasks.json")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -304,8 +304,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    legacy_spec_md = paths.feature_dir / "spec.md"
     if args.require_spec and not paths.feature_spec.is_file():
-        print(f"ERROR: spec.md not found in {paths.feature_dir}", file=sys.stderr)
+        if legacy_spec_md.exists():
+            print(
+                f"ERROR: Legacy spec.md found in {paths.feature_dir}, but contract.json is required.",
+                file=sys.stderr,
+            )
+        else:
+            print(f"ERROR: contract.json not found in {paths.feature_dir}", file=sys.stderr)
         print(
             f"Run {format_speckit_command('specify', paths.repo_root)} first to create the feature specification.",
             file=sys.stderr,
@@ -320,8 +327,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Run {format_speckit_command('specify', paths.repo_root)} to repair the contract.", file=sys.stderr)
             return 1
 
+    legacy_tasks_md = paths.feature_dir / "tasks.md"
+    if paths.tasks.is_file() and legacy_tasks_md.exists():
+        print(
+            f"ERROR: Mixed legacy tasks.md and tasks.json found in {paths.feature_dir}; "
+            "remove or archive legacy tasks.md before running JSON tasks workflow.",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.require_tasks and not paths.tasks.is_file():
-        print(f"ERROR: tasks.md not found in {paths.feature_dir}", file=sys.stderr)
+        if legacy_tasks_md.exists():
+            print(
+                f"ERROR: Legacy tasks.md found in {paths.feature_dir}, but tasks.json is required.",
+                file=sys.stderr,
+            )
+        else:
+            print(f"ERROR: tasks.json not found in {paths.feature_dir}", file=sys.stderr)
         print(
             f"Run {format_speckit_command('tasks', paths.repo_root)} first to create the task list.",
             file=sys.stderr,

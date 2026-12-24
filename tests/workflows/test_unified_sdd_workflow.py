@@ -42,11 +42,69 @@ def _sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _write_tasks_file(root: Path, rel_path: str, task_lines: list[str]) -> str:
+_TASK_SPEC_RE = re.compile(
+    r"^\s*-\s*\[(?P<done>[ xX])\]\s*(?P<id>T\d{3,})\s+"
+    r"(?:\[(?P<story>US\d+)\]\s+)?"
+    r"(?:\[(?P<type>[A-Z]+)\]\s+)?"
+    r"(?P<desc>[^|]+?)"
+    r"(?:\s*\|\s*(?P<meta>.+))?\s*$"
+)
+
+
+def _write_tasks_file(root: Path, rel_path: str, task_lines: list[str] | list[dict]) -> str:
+    """Write a schema-valid tasks.json v1.0 file from structured dicts or concise test specs."""
+    from tests.workflows._exit_fixtures import make_tasks_json
+
+    if rel_path.endswith(".md"):
+        rel_path = rel_path[:-3] + ".json"
+    kind = "feature"
+    extra_ctx: dict = {}
+    if rel_path.startswith("tests/explore/"):
+        kind = "experiment"
+        parent = Path(rel_path).parent.as_posix()
+        extra_ctx["explore_dir"] = parent if parent.startswith("tests/explore/EXP-") else "tests/explore/EXP-001-demo"
+    elif rel_path.startswith("bugs/"):
+        kind = "bug"
+        extra_ctx["bug_id"] = Path(rel_path).parent.name or "BUG-001"
+    elif rel_path.startswith("refactors/"):
+        kind = "refactor"
+        extra_ctx["refactor_id"] = "REF-001"
+        extra_ctx["refactor_revision"] = "v1"
+
+    tasks: list[dict] = []
+    for entry in task_lines:
+        if isinstance(entry, dict):
+            tasks.append(dict(entry))
+            continue
+        m = _TASK_SPEC_RE.match(entry)
+        assert m, f"Unparseable test task spec: {entry!r}"
+        meta = {}
+        if m.group("meta"):
+            for seg in m.group("meta").split("|"):
+                if ":" in seg:
+                    k, v = seg.split(":", 1)
+                    meta[k.strip().lower()] = v.strip()
+        refs = [r.strip() for r in meta.get("refs", "FR-001").split(",") if r.strip()]
+        dep_raw = meta.get("depends", "none")
+        depends = [] if dep_raw.lower() == "none" else [d.strip() for d in dep_raw.split(",") if d.strip()]
+        tasks.append({
+            "task_id": m.group("id"),
+            "task_type": m.group("type") or "",
+            "story_id": m.group("story") or ("US1" if kind == "feature" else None),
+            "phase_id": "P1",
+            "description": m.group("desc").strip(),
+            "mode": meta.get("mode") or None,
+            "refs": refs,
+            "depends": depends,
+            "done_when": meta.get("done when", "done"),
+            "status": "COMPLETED" if m.group("done").lower() == "x" else "PENDING",
+            "verified_evidence_refs": [],
+            "research_conclusion": None,
+        })
+    doc = make_tasks_json(tasks, kind=kind, **extra_ctx)
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = "# Tasks\n\n## Tasks\n\n" + "\n".join(task_lines) + "\n"
-    path.write_text(content, encoding="utf-8")
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return rel_path
 
 
@@ -1272,9 +1330,9 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
         ],
     )
     contract_files = [
-        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/contract.json",
         "specs/001-wrong-char-retry/v1/prototype.html",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
     ]
     mixed_rev = stage_human_decision(
         project,

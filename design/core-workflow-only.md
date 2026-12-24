@@ -119,9 +119,38 @@ review/authorization.
 Non-Feature work uses isolated task directories without reading or writing
 `.sdd/feature.json` or fabricating a Feature contract:
 
-- Experiments & exploratory Demos: `tests/explore/<EXP-###>-<slug>/tasks.md`
-- Bugs: `bugs/<BUG-or-batch-id>/tasks.md` (keeping stable links to `F-###`)
-- Refactors: `refactors/<REF-###>/<vN>/tasks.md`
+- Experiments & exploratory Demos: `tests/explore/<EXP-###>-<slug>/tasks.json`
+- Bugs: `bugs/<BUG-or-batch-id>/tasks.json` (keeping stable links to `F-###`)
+- Refactors: `refactors/<REF-###>/<vN>/tasks.json`
+
+## Structured Internal Data Contracts (Issue #88)
+
+SDD's three high-frequency internal data contracts (`contract.json` v2.0,
+`uat.json` v1.0, `tasks.json` v1.0) use versioned JSON backed by JSON Schemas
+(`contracts/requirement-contract.schema.json`, `contracts/uat-expectation.schema.json`,
+`contracts/tasks.schema.json`) and JSON templates (`templates/{spec,uat,tasks}-template.json`)
+with zero dual JSON+Markdown writes:
+
+- **Single authoritative source**: `contract.json` v2.0 embeds all structured
+  requirement fields (replacing `spec.md` + v1 metadata wrapper); `uat.json`
+  replaces `uat.md`; `tasks.json` replaces `tasks.md` and omits duplicated
+  manual coverage tables (derived programmatically).
+- **Non-self-referential freeze boundary**: `contract.json.content_digests`
+  hashes ONLY external sibling artifacts (`uat.json`, applicable `prototype.html`),
+  never itself (`SELF_REFERENTIAL_DIGEST`). External `DEC-###` records bind
+  live SHA-256 digests of frozen `contract.json` + external artifacts.
+- **By-ID read projection & controlled atomic field-level writes**: exposed via
+  Core `FileHelper` (`sdd core read` / `sdd core update`) and standalone
+  stdlib-only project scripts (`contract_check.py read-artifact` / `update-artifact`)
+  with OS file locks (`.sdd/locks/`), optimistic concurrency (`expected_digest` /
+  `expected_revision`), active workflow `run_id`+`request_id` binding checks,
+  and strict role/field ownership enforcement (`sdd-planner` planning fields vs
+  `sdd-implement` execution status/evidence on `assigned_tasks` vs `sdd-qa` read-only).
+- **Upgrade preflight & read-only legacy run rejection**: `data_contract_version: 2`
+  blocks `core install` preflight before writes on legacy `.md` template overrides,
+  unfinished legacy/pre-JSON runs, or mixed `.md`+`.json` directories, while
+  preserving completed historical projects and runs untouched. Pre-JSON runs are
+  rejected read-only on `workflow next` / `resume` / `complete`.
 
 Pre-v3 checkpoints (`checkpoint_schema < 3`, including v1 and v2 runs) are
 rejected read-only without conversion or continuation. User-authored custom

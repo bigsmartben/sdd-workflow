@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "artifact": "uat-expectation",
+  "contract_id": "wrong-char-retry",
+  "contract_revision": "v1",
+  "scenarios": [
+    {
+      "uat_id": "UAT-001",
+      "title": "Retry only wrong characters in current round",
+      "role": "Learner",
+      "journey": "Retry missed characters after completing a quiz",
+      "preconditions": [
+        "Completed a 10-character session with 3 mistakes (items 3, 5, 8)."
+      ],
+      "actions": [
+        "Click the retry entry button.",
+        "Complete the retry session."
+      ],
+      "expected_results": [
+        "Only items 3, 5, and 8 appear in the retry list.",
+        "Original score remains 7/10."
+      ],
+      "pass_criteria": [
+        "Retry list contains exactly items 3, 5, and 8 and original score stays 7/10."
+      ],
+      "requirement_refs": [
+        "US1",
+        "FR-001",
+        "FR-002",
+        "SC-001"
+      ],
+      "prototype_refs": [
+        "retry-entry",
+        "retry-list",
+        "score-keep"
+      ],
+      "subjective_judgments": [
+        "Retry entry is visually discoverable on the summary screen."
+      ]
+    },
+    {
+      "uat_id": "UAT-002",
+      "title": "Hide retry entry when all answers are correct",
+      "role": "Learner",
+      "journey": "Inspect summary after a perfect quiz",
+      "preconditions": [
+        "Completed a 10-character session with 10/10 correct answers."
+      ],
+      "actions": [
+        "Inspect the quiz summary screen."
+      ],
+      "expected_results": [
+        "Retry entry is absent/hidden."
+      ],
+      "pass_criteria": [
+        "No retry button is visible when all 10 answers are correct."
+      ],
+      "requirement_refs": [
+        "FR-001"
+      ],
+      "prototype_refs": [
+        "retry-entry"
+      ],
+      "subjective_judgments": []
+    }
+  ]
+}

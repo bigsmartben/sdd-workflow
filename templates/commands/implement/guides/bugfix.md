@@ -11,7 +11,7 @@ This guide never expands permissions beyond the human `FIX_AUTHORIZATION`,
   `bug-package.json`), verified human `FIX_AUTHORIZATION` (`included` and
   `excluded` `F-###` scope), target `product_version`, and any applicable
   approved contract (0 or 1; never substitute a newer draft contract).
-- Keep `spec.md`, `prototype.html`, `uat.md`, `decisions/`,
+- Keep `contract.json`, `prototype.html`, `uat.json`, `decisions/`,
   `.sdd/memory/constitution.md`, `.sdd/memory/domain.md`, and
   `.sdd/workflows/runs/` untouched. Never touch `.sdd/feature.json` or
   fabricate a Feature contract for standalone bugs.
@@ -66,7 +66,7 @@ This guide never expands permissions beyond the human `FIX_AUTHORIZATION`,
 
 ## 4. Check-Off Conditions & Failure Handling
 
-- Mark `[X]` in `tasks.md` **only** when the authorized `F-###` root cause is
+- Mark `status: "COMPLETED"` and append `verified_evidence_refs` in `tasks.json` (via controlled field-level update) **only** when the authorized `F-###` root cause is
   fixed within scope, the before/after regression proof is valid on the fixed
   build, and affected boundaries/checks pass.
 - If the root cause is invalidated or fixing requires expanding findings,

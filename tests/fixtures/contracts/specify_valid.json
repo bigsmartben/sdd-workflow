@@ -1,78 +1,376 @@
 {
   "scenario": "specify",
   "contract_v1_approved": {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
+    "artifact": "requirement-contract",
     "contract_id": "wrong-char-retry",
     "revision": "v1",
+    "title": "Wrong-Character Retry (v1)",
     "lifecycle_state": "APPROVED",
     "mode": "CREATE",
-    "spec_path": "specs/001-wrong-char-retry/v1/spec.md",
-    "uat_path": "specs/001-wrong-char-retry/v1/uat.md",
+    "requirement_types": [
+      "FEATURE",
+      "PROTOTYPE"
+    ],
+    "summary": {
+      "background": "Learners need targeted practice on missed characters immediately after a quiz.",
+      "goal": "Allow retrying only wrong characters from the current round without mutating the original score.",
+      "current_problem": "Learners must restart the entire 10-character quiz to practice missed items.",
+      "scope_included": [
+        "Retry entry button on summary",
+        "Current-round wrong-character retry list",
+        "Unchanged original score banner"
+      ],
+      "scope_excluded": [
+        "Cross-session historical error bank"
+      ],
+      "constraints": [
+        "Original quiz score remains immutable during retry"
+      ],
+      "expected_outcome": "Learners retry only missed items and keep their original score.",
+      "open_items": []
+    },
+    "delivery_obligations": [
+      {
+        "obligation_id": "OBL-001",
+        "kind": "FEATURE",
+        "summary": "Deliver current-round wrong-character retry with preserved original score.",
+        "preconditions": [],
+        "acceptance_criteria": [
+          "Only missed characters appear in retry list and original score stays 7/10."
+        ],
+        "verification_layers": [
+          "UNIT",
+          "INTEGRATION",
+          "DELIVERABLE"
+        ],
+        "target_refs": [
+          "US1",
+          "FR-001",
+          "FR-002",
+          "SC-001",
+          "UAT-001",
+          "UAT-002"
+        ],
+        "status": "UNCONDITIONAL"
+      }
+    ],
     "prototype": {
       "applicability": "REQUIRED",
       "path": "specs/001-wrong-char-retry/v1/prototype.html",
-      "anchors": ["retry-entry", "retry-list", "score-keep"]
+      "scope": "Retry entry button, current-round retry list, unchanged original score banner.",
+      "design_basis": "Greenfield reference prototype for quiz summary retry controls.",
+      "anchors": [
+        {
+          "anchor": "retry-entry",
+          "requirement_refs": [
+            "FR-001"
+          ],
+          "behavior": "Retry entry trigger button visible only when wrong count > 0"
+        },
+        {
+          "anchor": "retry-list",
+          "requirement_refs": [
+            "FR-002"
+          ],
+          "behavior": "Displays only missed items from the current round"
+        },
+        {
+          "anchor": "score-keep",
+          "requirement_refs": [
+            "FR-002"
+          ],
+          "behavior": "Displays unchanged original quiz score"
+        }
+      ]
     },
-    "ids": {
-      "stories": ["US1"],
-      "requirements": ["FR-001", "FR-002"],
-      "success_criteria": ["SC-001"],
-      "uats": ["UAT-001", "UAT-002"]
+    "uat": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v1/uat.json"
     },
+    "stories": [
+      {
+        "story_id": "US1",
+        "title": "Retry only wrong characters from the current round",
+        "priority": "P1",
+        "narrative": "After finishing a 10-character quiz, the learner can retry only the characters missed in this round while preserving the original score. When all 10 are correct, the retry entry is hidden.",
+        "acceptance_scenarios": [
+          {
+            "given": "3 mistakes out of 10",
+            "when": "learner clicks retry",
+            "then": "only those 3 characters appear and score stays 7/10"
+          },
+          {
+            "given": "10/10 correct answers",
+            "when": "summary screen renders",
+            "then": "retry entry is hidden"
+          }
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "req_id": "FR-001",
+        "statement": "System MUST display a retry entry after a quiz finishes with one or more wrong characters, and hide the entry when all characters are answered correctly.",
+        "story_refs": [
+          "US1"
+        ]
+      },
+      {
+        "req_id": "FR-002",
+        "statement": "System MUST run the retry session using only the wrong characters from the current round without mutating the original quiz score.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      }
+    ],
+    "success_criteria": [
+      {
+        "sc_id": "SC-001",
+        "statement": "Given 3 wrong characters out of 10 (items 3, 5, 8), retrying presents only items 3, 5, and 8 and leaves the original 7/10 score unchanged.",
+        "requirement_refs": [
+          "FR-001",
+          "FR-002"
+        ]
+      }
+    ],
+    "entities": [],
+    "edge_cases": [
+      "All 10 answers correct hides retry entry"
+    ],
+    "assumptions": [
+      "Quiz rounds have fixed 10-character samples"
+    ],
+    "clarifications": [],
     "retired_ids": [],
     "content_digests": {
-      "specs/001-wrong-char-retry/v1/spec.md": "sha256:3c2333d397cf5f8756bcf1445304c2b03f3bc0265f82db3a8d6bc4b42942c1b4",
       "specs/001-wrong-char-retry/v1/prototype.html": "sha256:461971abcb150b1e7064b8516cd822c824506c6d0386e160f5ea925afcd62fa2",
-      "specs/001-wrong-char-retry/v1/uat.md": "sha256:78b929f490670ca6dacd54de3bd41dff4e5c5c6ddaeecf7c48310c377fe714d7"
+      "specs/001-wrong-char-retry/v1/uat.json": "sha256:f90547535ad05d19868426683aedcad9ef0ff5b531bef66751f55969692b0de2"
     }
   },
   "contract_v2_draft": {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
+    "artifact": "requirement-contract",
     "contract_id": "wrong-char-retry",
     "revision": "v2",
+    "title": "Wrong-Character Retry (v2 Draft)",
     "lifecycle_state": "DRAFT",
     "mode": "REVISE",
     "supersedes": "v1",
-    "spec_path": "specs/001-wrong-char-retry/v2/spec.md",
-    "uat_path": "specs/001-wrong-char-retry/v2/uat.md",
+    "requirement_types": [
+      "FEATURE"
+    ],
+    "summary": {
+      "background": "Extend wrong-character review with a backend 7-day filter.",
+      "goal": "Support filtering wrong characters recorded within the last 7 days while preserving v1 behavior.",
+      "current_problem": "Only current-round wrong characters can be queried.",
+      "scope_included": [
+        "Preserved v1 current-round retry",
+        "Backend 7-day wrong-character query filter"
+      ],
+      "scope_excluded": [
+        "Visual UI changes"
+      ],
+      "constraints": [
+        "Preserve all v1 retry semantics"
+      ],
+      "expected_outcome": "7-day filter excludes records older than 7 days.",
+      "open_items": []
+    },
+    "delivery_obligations": [
+      {
+        "obligation_id": "OBL-001",
+        "kind": "FEATURE",
+        "summary": "Deliver backend 7-day wrong-character filter while preserving v1 retry.",
+        "preconditions": [],
+        "acceptance_criteria": [
+          "7-day filter excludes records older than 7 days while preserving current-round retry."
+        ],
+        "verification_layers": [
+          "UNIT",
+          "INTEGRATION"
+        ],
+        "target_refs": [
+          "US1",
+          "US2",
+          "FR-001",
+          "FR-002",
+          "FR-003",
+          "SC-001",
+          "SC-002",
+          "UAT-001",
+          "UAT-002",
+          "UAT-003"
+        ],
+        "status": "UNCONDITIONAL"
+      }
+    ],
     "prototype": {
       "applicability": "NOT_APPLICABLE",
       "reason": "Filter logic runs via backend query parameter on existing list; UI prototype unchanged in this draft."
     },
-    "ids": {
-      "stories": ["US1", "US2"],
-      "requirements": ["FR-001", "FR-002", "FR-003"],
-      "success_criteria": ["SC-001", "SC-002"],
-      "uats": ["UAT-001", "UAT-002", "UAT-003"]
+    "uat": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-wrong-char-retry/v2/uat.json"
     },
+    "stories": [
+      {
+        "story_id": "US1",
+        "title": "Retry only wrong characters from the current round",
+        "priority": "P1",
+        "narrative": "Preserved from v1.",
+        "acceptance_scenarios": [
+          {
+            "given": "3 mistakes",
+            "when": "retry runs",
+            "then": "current-round retry unchanged"
+          }
+        ]
+      },
+      {
+        "story_id": "US2",
+        "title": "View 7-day wrong-character review filter",
+        "priority": "P2",
+        "narrative": "Allows filtering recent 7-day wrong characters separately from current-round retry.",
+        "acceptance_scenarios": [
+          {
+            "given": "historical records",
+            "when": "7-day filter applied",
+            "then": "records older than 7 days are excluded"
+          }
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "req_id": "FR-001",
+        "statement": "Preserved retry entry behavior.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      },
+      {
+        "req_id": "FR-002",
+        "statement": "Preserved current-round retry isolation and score preservation.",
+        "story_refs": [
+          "US1"
+        ],
+        "retained": true
+      },
+      {
+        "req_id": "FR-003",
+        "statement": "System MUST support filtering wrong characters recorded within the last 7 days.",
+        "story_refs": [
+          "US2"
+        ]
+      }
+    ],
+    "success_criteria": [
+      {
+        "sc_id": "SC-001",
+        "statement": "Current-round retry behavior remains exact.",
+        "requirement_refs": [
+          "FR-001",
+          "FR-002"
+        ]
+      },
+      {
+        "sc_id": "SC-002",
+        "statement": "Seven-day filter excludes records older than 7 days.",
+        "requirement_refs": [
+          "FR-003"
+        ]
+      }
+    ],
+    "entities": [],
+    "edge_cases": [],
+    "assumptions": [],
+    "clarifications": [],
     "retired_ids": [],
     "content_digests": {
-      "specs/001-wrong-char-retry/v2/spec.md": "sha256:fa37ab283d5dbe8e1b3bdb9d9616cca3a4db17491c320e790a1ee949d64ee5b0",
-      "specs/001-wrong-char-retry/v2/uat.md": "sha256:c65b396abce5bf35f017f97c48dd4053b2a01b0b10012609025cf2c71fff16bc"
+      "specs/001-wrong-char-retry/v2/uat.json": "sha256:0fd60da26b2d622098bb3f22087eba2fcf8d7213cd0bc5823de6a188c153ac79"
     }
   },
   "non_ui_contract": {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
+    "artifact": "requirement-contract",
     "contract_id": "api-health",
     "revision": "v1",
+    "title": "Non-UI CLI Status Endpoint",
     "lifecycle_state": "DRAFT",
     "mode": "CREATE",
-    "spec_path": "specs/001-api-health/v1/spec.md",
-    "uat_path": "specs/001-api-health/v1/uat.md",
+    "requirement_types": [
+      "FEATURE"
+    ],
+    "summary": {
+      "background": "Operators need machine-readable CLI health status.",
+      "goal": "Provide a JSON CLI health status command.",
+      "current_problem": "Health output is unstructured text.",
+      "scope_included": [
+        "JSON health CLI output"
+      ],
+      "scope_excluded": [
+        "Visual dashboard"
+      ],
+      "constraints": [
+        "Exit code 0 on healthy status"
+      ],
+      "expected_outcome": "Operators parse JSON health status reliably.",
+      "open_items": []
+    },
+    "delivery_obligations": [
+      {
+        "obligation_id": "OBL-001",
+        "kind": "FEATURE",
+        "summary": "Deliver JSON CLI status endpoint.",
+        "preconditions": [],
+        "acceptance_criteria": [
+          "Output validates against health payload schema with exit code 0."
+        ],
+        "verification_layers": [
+          "UNIT"
+        ],
+        "target_refs": [
+          "FR-001",
+          "SC-001",
+          "UAT-001"
+        ],
+        "status": "UNCONDITIONAL"
+      }
+    ],
     "prototype": {
       "applicability": "NOT_APPLICABLE",
       "reason": "Pure JSON CLI diagnostic command with no visual UI or interactive screen changes."
     },
-    "ids": {
-      "stories": [],
-      "requirements": ["FR-001"],
-      "success_criteria": ["SC-001"],
-      "uats": ["UAT-001"]
+    "uat": {
+      "applicability": "REQUIRED",
+      "path": "specs/001-api-health/v1/uat.json"
     },
+    "stories": [],
+    "requirements": [
+      {
+        "req_id": "FR-001",
+        "statement": "Command MUST emit JSON health payload with exit code 0."
+      }
+    ],
+    "success_criteria": [
+      {
+        "sc_id": "SC-001",
+        "statement": "Output validates against health payload schema.",
+        "requirement_refs": [
+          "FR-001"
+        ]
+      }
+    ],
+    "entities": [],
+    "edge_cases": [],
+    "assumptions": [],
+    "clarifications": [],
     "retired_ids": [],
     "content_digests": {
-      "specs/001-api-health/v1/spec.md": "sha256:bb3c64f3f9fcf16ac3328020be99e25835ec4d1b236c6e4f2e4b075efae56a82",
-      "specs/001-api-health/v1/uat.md": "sha256:49978fe3b6bbe4f60fbd6fcdb23aa35e8ebfbef975d61c9e8f7f35cdb9117820"
+      "specs/001-api-health/v1/uat.json": "sha256:c48092bd29d116c8fde9e8df77a08f27474cfc7071d0c33c23da56a97d8dda57"
     }
   }
 }

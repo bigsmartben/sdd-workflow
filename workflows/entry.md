@@ -13,8 +13,9 @@ arguments, never evaluate a string as a shell command.
      Save the run ID. Never supply gate decisions at startup.
    - Recovery: use the original run ID and verify the workflow ID with
      `ENGINE workflow definition <run_id> --json`. Never restart to recover.
-     Legacy pre-v3 checkpoints are read-only and cannot be resumed; start a fresh
-     run on the current workflow instead.
+     Legacy pre-v3 or pre-JSON-protocol checkpoints are read-only and cannot be
+     resumed; finish existing runs on their original verified pin or start a
+     fresh run on the current workflow instead.
 2. **Optional local session continuation**:
    - If this Harness supplied a session key and verified automatic continuation
      through `sdd-init`, follow its local instructions to bind this run. Rebind
@@ -77,8 +78,8 @@ arguments, never evaluate a string as a shell command.
    - **gate** — Present ONLY the human-facing decision context (message,
      requirement summary or experienceable `prototype.html` when applicable,
      scope, exclusions, version/changes, and every current valid option) without
-     forcing the user to read internal engineering contracts (`spec.md`,
-     `tasks.md`, `uat.md`, or checklists) unless explicitly requested. Wait for
+     forcing the user to read internal engineering contracts (`contract.json`,
+     `tasks.json`, `uat.json`, or checklists) unless explicitly requested. Wait for
      a real human reply.
      - **Mandatory strict-choice gates (`strict_choice: true`)** — Requirement
        confirmation, prototype/specification review confirmation, and delivery

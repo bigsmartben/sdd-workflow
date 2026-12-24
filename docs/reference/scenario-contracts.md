@@ -26,26 +26,35 @@ required) ∩ request scope (plus non-empty Engine assignment for
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
 | `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `user-case.md`, `blueprint.md`, `.sdd/memory/domain.md`, `.sdd/contracts/*.json` | `sdd-architect` (`APPLY` with `GOVERNANCE_DECISION`) maintains upper-tier governance; `sdd-init` mechanically maintains managed `AGENTS.md` entrypoints; `.sdd/contracts/` is read-only Core policy | `.sdd/memory/domain.md` is strictly isolated to explicit `speckit.align(ALIGN)` reads and writes |
-| `requirement_contract` | `specs/<feature>/spec.md`, `prototype.html` (if `REQUIRED`), `uat.md`, `checklists/` | `sdd-analyst` authors drafts & author self-check; `sdd-qa` (`checklist`) owns independent QA review checklists; authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
+| `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0), `checklists/` | `sdd-analyst` authors drafts & author self-check; `sdd-qa` (`checklist`) owns independent QA review checklists; authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
 | `product_implementation` | Target repository source, config, build, and migration paths | Written exclusively by `sdd-implement` on non-empty Engine assignments (plus `sdd-cleanup(APPLY)` deletion of approved wholly retired items) | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
 | `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests written by `sdd-implement` (`sdd-qa` never mutates code/tests); experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
-| `delivery_acceptance_records` | `tasks.md`, `DEC-###`, `EVD-###`, `acceptance.md` (`F-###`), `REF-###`, `bugs/` | Version-bound execution records, QA verification evidence, human decisions, and triage history | Separate from `uat.md` expectations; `tasks.md` forbids runtime continuation pointers |
-| `engine_runtime_state` | `.sdd/workflows/runs/<run_id>/state.json` and `.sdd/workflows/.*.lock` | Single source of truth for workflow execution (`checkpoint_schema: 3`), budgets, and deduplication | Writable exclusively by `workflow-engine`; Roles never read/write run state |
+| `delivery_acceptance_records` | `tasks.json` (v1.0), `DEC-###`, `EVD-###`, `acceptance.md` (`F-###`), `REF-###`, `bugs/` | Version-bound execution records, QA verification evidence, human decisions, and triage history | Separate from `uat.json` expectations; `tasks.json` forbids runtime continuation pointers |
+| `engine_runtime_state` | `.sdd/workflows/runs/<run_id>/state.json` and `.sdd/workflows/.*.lock` | Single source of truth for workflow execution (`checkpoint_schema: 3`, `data_contract_version: 2`), budgets, and deduplication | Writable exclusively by `workflow-engine`; Roles never read/write run state |
 
 ### Field-Level Write Ownership on Shared Artifacts
 
-- **`specs/<feature>/uat.md`**: writable only by `sdd-analyst` (`speckit.specify(AUTHOR)`)
-  in `DRAFT` or `IN_REVIEW`; all execution and signoff fields (`status`,
-  `execution_status`, `actual_result`, `evidence`, `evidence_refs`, `deviation`,
-  `signoff`, `verdict`, `executed_at`) are forbidden.
-- **`specs/<feature>/tasks.md`** (plus non-Feature `tests/explore/<EXP-###>-<slug>/tasks.md`,
-  `bugs/<BUG-or-batch-id>/tasks.md`, and `refactors/<REF-###>/<vN>/tasks.md`):
-  `sdd-planner` (`speckit.tasks`) is the sole writer of `task_graph`; `sdd-qa`
-  (`speckit.converge(AUDIT)` / `speckit.analyze(TASK_REVIEW)`) is strictly
-  read-only and never edits `tasks.md`; `sdd-implement` (`speckit.implement`)
-  exclusively owns completion checkboxes; `sdd-planner` and `sdd-implement`
-  append non-overlapping rows in `research_evidence_table`; runtime continuation
-  pointers are forbidden.
+- **`specs/<feature>/contract.json`** (`contracts/requirement-contract.schema.json` v2.0):
+  single authoritative structured requirement contract (replaces `spec.md` + v1 metadata wrapper);
+  writable only by `sdd-analyst` (`speckit.specify(AUTHOR)` / `speckit.clarify`) in `DRAFT` or `IN_REVIEW`.
+  `content_digests` hashes ONLY external sibling artifacts (`uat.json` and applicable `prototype.html`);
+  self-hashing `contract.json` is rejected (`SELF_REFERENTIAL_DIGEST`).
+- **`specs/<feature>/uat.json`** (`contracts/uat-expectation.schema.json` v1.0):
+  writable only by `sdd-analyst` (`speckit.specify(AUTHOR)`) in `DRAFT` or `IN_REVIEW`; all execution
+  and signoff fields (`status`, `execution_status`, `actual_result`, `evidence`, `evidence_refs`,
+  `deviation`, `signoff`, `verdict`, `executed_at`) are forbidden.
+- **`specs/<feature>/tasks.json`** (`contracts/tasks.schema.json` v1.0, plus non-Feature
+  `tests/explore/<EXP-###>-<slug>/tasks.json`, `bugs/<BUG-or-batch-id>/tasks.json`, and
+  `refactors/<REF-###>/<vN>/tasks.json`):
+  `sdd-planner` (`speckit.tasks`) is the sole writer of `phases`, task planning fields (`description`,
+  `refs`, `depends`, `done_when`, `type`, `mode`), `verification_coverage`, and `research_evidence[].planning_citation`;
+  `sdd-qa` (`speckit.converge(AUDIT)` / `speckit.analyze(TASK_REVIEW)`) is strictly read-only and never edits `tasks.json`;
+  `sdd-implement` (`speckit.implement`) exclusively owns `status`, `verified_evidence_refs`,
+  `research_conclusion`, and `research_evidence[].verified_citation` strictly on `assigned_tasks`;
+  runtime continuation pointers (`assigned_tasks`, `current_batch`, `run_id`, `cursor`, `resume_from`) are forbidden.
+  All writes go through controlled locked atomic field-level updates (`sdd core update` or
+  `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`),
+  and scoped reads use by-ID projection (`sdd core read` or `contract_check.py read-artifact`).
 - **`specs/<feature>/acceptance.md`**: Main Agent transcribes verbatim human
   feedback; `sdd-analyst` (`speckit.bug(TRIAGE)`) appends `F-###` findings,
   reproductions, root/escape causes, and fix packages without rewriting history;
@@ -58,15 +67,15 @@ required) ∩ request scope (plus non-empty Engine assignment for
 
 `contracts/uat-expectation.schema.json` separates UAT into four layers:
 
-1. **Expectation** (`specs/<feature>/uat.md`): `UAT-###`, role, preconditions,
+1. **Expectation** (`specs/<feature>/uat.json`): `UAT-###`, role, preconditions,
    actions, expected results, pass criteria, `requirement_refs`, and exact
-   `prototype_refs` (`[]` when UI is `NOT_APPLICABLE`). Written solely by
+   `prototype_refs` (`["N/A"]` when UI is `NOT_APPLICABLE`). Written solely by
    Specify.
 2. **Methods & fixtures**: stored in `test_assets` referencing `(contract_id,
    revision, UAT-###)`.
 3. **Execution results & evidence**: stored in `EVD-###` records
    (`contracts/evidence-record.schema.json`) bound to `product_version`,
-   `contract_ref`, and `environment`. Multiple UAT runs never mutate `uat.md`.
+   `contract_ref`, and `environment`. Multiple UAT runs never mutate `uat.json`.
 4. **Human signoff**: stored as an `ACCEPTANCE_SIGNOFF` record
    (`contracts/human-decision.schema.json`) with `ITEM`, `BATCH`, or `RELEASE`
    granularity.
@@ -84,7 +93,7 @@ tests must never be deleted to hide failures.
 | --- | --- | --- | --- |
 | `vN` | Per `contract_id` | `v1`, `v2` | Monotonic; `v1 APPROVED` and `v2 DRAFT` coexist; old `APPROVED` becomes `SUPERSEDED` only when replacement is approved |
 | `US#`, `FR-###`, `SC-###`, `UAT-###` | Per `contract_id` | `FR-001`, `UAT-001` | Preserved across revisions for unchanged items; `retired_ids` cannot be recycled |
-| Prototype `data-spec-ref` | Per `contract_id` | `retry-entry` | Lowercase identifier; non-visual anchor linking `spec.md`, `prototype.html`, and `uat.md` |
+| Prototype `data-spec-ref` | Per `contract_id` | `retry-entry` | Lowercase identifier; non-visual anchor linking `contract.json`, `prototype.html`, and `uat.json` |
 | `T###`, `F-###` | Feature / acceptance log | `T001`, `F-001` | Append-only (`max + 1`); never renumbered across iterations or sessions |
 | `EXP-###`, `TST-###`, `DEC-###`, `EVD-###`, `REF-###` | Repository | `DEC-002`, `REF-001` | Repo-unique; `REF-###` supports system-wide refactors without inventing a fake single feature |
 
@@ -130,7 +139,7 @@ and `attestation_sha256`), and `verify_authorization` cross-checks the
 (rejecting forged, unsigned, stale, combined, or out-of-scope decisions). Matching
 `content_digests` proves artifact bytes did not change, but **never** grants
 authority when the actor is an agent, script, CI job, or silent default.
-Modifying any byte of `spec.md`, `prototype.html`, or `uat.md` immediately
+Modifying any byte of `contract.json`, `prototype.html`, or `uat.json` immediately
 causes `CONTENT_DIGEST_MISMATCH`.
 
 Minimal cross-session sequence (exercised in
@@ -141,7 +150,7 @@ Minimal cross-session sequence (exercised in
 2. Session 2 (`sdd-workflow`, deliver goal): `DELIVERY_AUTHORIZATION` (`DEC-002`)
    references `DEC-001` (from a distinct human gate) and starts delivery for `v1`
    without the first session.
-3. Tampering with `spec.md`, combining `REVIEW_APPROVAL` and
+3. Tampering with `contract.json`, combining `REVIEW_APPROVAL` and
    `DELIVERY_AUTHORIZATION` on one gate, or substituting an agent-claimed
    approval fails `verify-authorization` fail-closed.
 
@@ -260,11 +269,12 @@ A run paused under `2.0.0` finishes on its original pin or restarts. Existing
 
 ### Typed Engineering Tasks Validation (`check-tasks`)
 
-Under Issue #82, the broad `[BUILD]` task type is retired with zero
-compatibility execution branch. Every active task in `tasks.md` declares one of
-five types (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`); legacy `[UAT]`
-remains preserved only in older lists. `sdd-implement` loads matching internal
-guides on demand from `.sdd/commands/implement/guides/<type>.md`.
+Under Issues #82 and #88, the broad `BUILD` task type and Markdown `tasks.md`
+parsing are retired with zero compatibility execution branch. Every active task
+in `tasks.json` (`contracts/tasks.schema.json` v1.0) declares one of five types
+(`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). `sdd-implement` loads
+matching internal guides on demand from `.sdd/commands/implement/guides/<type>.md`
+and reads assigned tasks by ID via `sdd core read` / `contract_check.py read-artifact`.
 
 Deterministic checks enforced by `contract_check.py check-tasks` (and the
 allowlisted `validate` steps `task_assignment`, `task_completion`, and
@@ -394,7 +404,7 @@ the package. Its digest map binds the exact package, baseline records and
 listed contract JSON. Product source can change during migration, so its
 before-and-after versions belong in the evidence. Tasks, Implement and
 Converge select the package by passing `--refactor-package <path>` to the
-installed prerequisite scripts. They use the `tasks.md` in that package's
+installed prerequisite scripts. They use the `tasks.json` in that package's
 revision directory. Every invocation verifies the live source digests in
 both baselines, including after a pause before the first migration write.
 
@@ -423,14 +433,21 @@ by default.
 
 ```bash
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
-  validate-contract --contract contract.json --uat specs/001/uat.md --json
+  validate-contract --contract specs/001/v1/contract.json --uat specs/001/v1/uat.json --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  read-artifact --kind tasks --path specs/001/v1/tasks.json --id T001 --id T002 --json
+
+uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
+  update-artifact --kind tasks --path specs/001/v1/tasks.json --role sdd-implement \
+  --expected-revision 1 --assigned-task T001 --patch-file patch.json --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   verify-authorization --decision dec-002.json --required-kind DELIVERY_AUTHORIZATION \
   --object-id wrong-char-retry --version v1 --prerequisite dec-001.json --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
-  check-ownership --actor sdd-implement --path specs/001/uat.md --operation write --json
+  check-ownership --actor sdd-implement --path specs/001/v1/uat.json --operation write --json
 
 uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/contract_check.py \
   check-evidence --evidence evd-001.json --product-version 1.0.0 --contract-id wrong-char-retry \

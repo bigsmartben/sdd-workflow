@@ -1,13 +1,14 @@
-"""Scaffold regressions for the three-stage Task work-package contract."""
+"""Scaffold regressions for the three-stage Task work-package JSON contract."""
 
 from __future__ import annotations
 
-import re
+import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
 TASKS_COMMAND = REPO_ROOT / "templates" / "commands" / "tasks.md"
-TASKS_TEMPLATE = REPO_ROOT / "templates" / "tasks-template.md"
+TASKS_TEMPLATE = REPO_ROOT / "templates" / "tasks-template.json"
+TASKS_SCHEMA = REPO_ROOT / "contracts" / "tasks.schema.json"
 IMPLEMENT_COMMAND = REPO_ROOT / "templates" / "commands" / "implement.md"
 ANALYZE_COMMAND = REPO_ROOT / "templates" / "commands" / "analyze.md"
 CONVERGE_COMMAND = REPO_ROOT / "templates" / "commands" / "converge.md"
@@ -23,12 +24,12 @@ def _section(path: Path, start: str, end: str | None = None) -> str:
 
 
 def test_task_generation_preserves_frozen_authority():
-    outline = _section(TASKS_COMMAND, "## Outline", "## Mandatory Post-Execution Hooks")
+    outline = _section(TASKS_COMMAND, "## Outline", "## Research planning")
     for clause in (
-        "`spec.md`",
+        "`contract.json`",
         "`prototype.html`",
-        "`uat.md`",
-        "Treat `spec.md`, `prototype.html`, and `uat.md` as read-only",
+        "`uat.json`",
+        "Treat `contract.json`, `prototype.html`, and `uat.json` as read-only",
         "Do not read or infer a technical plan",
         "Implement owns those decisions",
     ):
@@ -45,7 +46,7 @@ def test_task_generation_blocks_incomplete_or_conflicting_contracts():
         "Resolve every prototype and requirement reference",
         "Detect contradictions",
         "**STOP**",
-        "do not write a new or partial `tasks.md`",
+        "do not write a new or partial `tasks.json`",
         "Do not invent or repair requirements",
         "`__SPECKIT_COMMAND_SPECIFY__`",
         "`__SPECKIT_COMMAND_CLARIFY__`",
@@ -55,16 +56,17 @@ def test_task_generation_blocks_incomplete_or_conflicting_contracts():
 
 def test_task_generation_requires_complete_contract_coverage():
     coverage = _section(
-        TASKS_COMMAND, "6. **Prove complete coverage before writing**", "7. **Write `tasks.md`**"
+        TASKS_COMMAND, "6. **Prove complete coverage before writing**", "7. **Write `tasks.json` atomically**"
     )
     for clause in (
         "Every `FR-*`",
         "Every `SC-*`",
         "Every `data-spec-ref`",
         "Every `UAT-*`",
-        "verification row naming its layer",
-        "Never hand an objective condition to a human row",
+        "`verification_coverage` row naming its `layer`",
+        "Never hand an objective condition to a `HUMAN` row",
         "at least one explicit user story, requirement",
+        "Do **not** maintain a duplicate manual Contract Coverage table",
     ):
         assert clause in coverage, f"Missing Task coverage rule: {clause}"
     assert "exactly one `[UAT]`" not in coverage
@@ -73,14 +75,13 @@ def test_task_generation_requires_complete_contract_coverage():
 def test_task_format_preserves_technology_neutral_boundaries():
     rules = _section(TASKS_COMMAND, "## Task Generation Rules", "## Done When")
     for clause in (
-        "`[FEATURE]`",
-        "`[BUGFIX]`",
-        "`[RESEARCH]`",
-        "`[DEMO]`",
-        "`[REFACTOR]`",
-        "`[UAT]`",
-        "source references",
-        "completion conditions",
+        "`FEATURE`",
+        "`BUGFIX`",
+        "`RESEARCH`",
+        "`DEMO`",
+        "`REFACTOR`",
+        "`refs`",
+        "Observable acceptance condition",
         "framework",
         "repository file path",
         "Implement owns the paths",
@@ -88,23 +89,20 @@ def test_task_format_preserves_technology_neutral_boundaries():
         assert clause in rules, f"Missing Task format rule: {clause}"
 
 
-def test_task_template_has_coverage_and_verification_sections():
-    text = " ".join(TASKS_TEMPLATE.read_text(encoding="utf-8").split())
-    for clause in (
-        "## Contract Coverage",
-        "| Source Kind | Source ID | Task IDs | Coverage Note |",
-        "## Verification Coverage",
-        "| Condition | Source | Kind | Layer | Responsible Task | Depends | Done when |",
-        "Every objective UAT condition must have a Verification Coverage row",
-        "chooses the technical approach, repository paths, and testing mechanisms",
-    ):
-        assert clause in text, f"Missing Task template structure: {clause}"
-    for stale in (
-        "## Phase [N+1]: UAT Execution",
-        "EVD-### UAT_EXECUTION records PASSED",
-        "Every UAT must have exactly one `[UAT]` task",
-    ):
-        assert stale not in text, f"Stale UAT-execution structure: {stale}"
+def test_task_template_is_valid_json_schema_without_duplicate_coverage_table():
+    tpl = json.loads(TASKS_TEMPLATE.read_text(encoding="utf-8"))
+    schema = json.loads(TASKS_SCHEMA.read_text(encoding="utf-8"))
+    assert tpl["schema_version"] == "1.0"
+    assert tpl["artifact"] == "tasks"
+    assert "verification_coverage" in tpl and len(tpl["verification_coverage"]) >= 2
+    assert "research_evidence" in tpl
+    assert "contract_coverage" not in tpl
+    assert "assigned_tasks" not in tpl
+    assert "current_batch" not in tpl
+    assert schema["properties"]["schema_version"]["const"] == "1.0"
+    assert set(schema["properties"]["tasks"]["items"]["properties"]["task_type"]["enum"]) == {
+        "FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR",
+    }
 
 
 def test_verification_is_required_not_optional_and_never_a_task_type():
@@ -116,7 +114,7 @@ def test_verification_is_required_not_optional_and_never_a_task_type():
         "without an Agent session",
         "INTEGRATION row is owned by the task that completes the chain",
         "At least one DELIVERABLE row",
-        "Do not generate new `[UAT]` tasks",
+        "Do not generate new `UAT` tasks",
     ):
         assert clause in tasks, f"Missing Task verification rule: {clause}"
     for stale in ("Tests are OPTIONAL", "exactly one `[UAT]` execution task", "one task per `UAT-*`"):
@@ -143,7 +141,7 @@ def test_constitution_carries_the_verification_obligations():
 
 
 def test_verification_rules_have_single_source_of_truth():
-    for path in (TASKS_COMMAND, TASKS_TEMPLATE, IMPLEMENT_COMMAND, ANALYZE_COMMAND, CONVERGE_COMMAND):
+    for path in (TASKS_COMMAND, IMPLEMENT_COMMAND, ANALYZE_COMMAND, CONVERGE_COMMAND):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "## Verification Obligations" in text, f"Expected Constitution reference in {path}"
     implement = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
@@ -163,7 +161,7 @@ def test_verification_rules_have_single_source_of_truth():
 def test_analyze_checks_all_contract_inventory_and_no_legacy_plan_artifact():
     text = " ".join(ANALYZE_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "`spec.md`, `prototype.html`, `uat.md`, and `tasks.md`",
+        "`contract.json`, `prototype.html`, `uat.json`, and `tasks.json`",
         "**Prototype-anchor inventory**",
         "**UAT inventory**",
         "Every prototype anchor with zero associated UI `[FEATURE]` or `[DEMO]` task",
@@ -188,9 +186,9 @@ def test_implement_owns_automated_verification_and_preserves_read_only_uat_contr
         "**Tests before code (mandatory)**",
         "without an Agent session",
         "**Cover real collaboration boundaries**",
-        "**Legacy `[UAT]` tasks**",
-        "treat `uat.md` as strictly read-only",
-        "Never treat `FAILED`, `NOT_RUN`, or `UNVERIFIABLE` as completion",
+        "sdd core read",
+        "sdd core update",
+        "`contract.json`, `uat.json`, and applicable `prototype.html` are byte-for-byte unchanged",
     ):
         assert clause in text, f"Missing Implement/UAT rule: {clause}"
     assert "reproduce its visual styling, layout, component hierarchy" in feature_guide
@@ -202,8 +200,8 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
         "Select the invocation scope from `$ARGUMENTS`",
-        "`uat.md` is byte-for-byte unchanged",
-        "missing/unknown types, retired `[BUILD]`",
+        "`contract.json`, `uat.json`, and applicable `prototype.html` are byte-for-byte unchanged",
+        "missing/unknown types, retired `BUILD`",
         "RETIRED_TASK_TYPE",
         "MISSING_TASK_TYPE",
         "INVALID_TASK_TYPE",
@@ -218,8 +216,8 @@ def test_implement_handles_scoped_and_blocked_runs_without_claiming_full_complet
 def test_converge_uses_contract_and_uat_state_without_plan():
     text = " ".join(CONVERGE_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "frozen `spec.md`, `prototype.html`, and `uat.md`",
-        "Treat each of the following as remaining work even when the task checkbox is checked",
+        "frozen `contract.json` v2.0, `prototype.html`, and `uat.json` v1.0",
+        "Treat each of the following as remaining work even when the task `status` is `COMPLETED`",
         "prototype anchor, UAT outcome",
         "Never rewrite the UAT baseline in Converge",
         "CONTRACT_CONFLICT",
@@ -231,7 +229,7 @@ def test_converge_uses_contract_and_uat_state_without_plan():
 def test_clarify_updates_and_validates_the_applicable_contract():
     text = " ".join(CLARIFY_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "Load and scan `spec.md` and `uat.md`",
+        "Load and scan `contract.json` (v2.0) and `uat.json` (v1.0)",
         "Write the contract update as one validation transaction",
         "Every changed or newly referenced `data-spec-ref` resolves exactly once",
         "Every changed UAT resolves to an existing requirement",
@@ -245,14 +243,11 @@ def test_prototype_exemption_is_understood_by_all_contract_consumers():
     for path in (TASKS_COMMAND, ANALYZE_COMMAND, IMPLEMENT_COMMAND, CONVERGE_COMMAND, CLARIFY_COMMAND):
         text = path.read_text(encoding="utf-8")
         assert "NOT_APPLICABLE" in text, path
-        assert "N/A" in text, path
-        assert "legacy" in text, path
 
 
 def test_task_and_downstream_commands_omit_parallel_marker():
     for path in (
         TASKS_COMMAND,
-        TASKS_TEMPLATE,
         IMPLEMENT_COMMAND,
         ANALYZE_COMMAND,
     ):
@@ -268,33 +263,26 @@ def test_task_and_downstream_commands_omit_parallel_marker():
 
 
 def test_task_dependencies_are_independent_of_id_order():
-    for path in (TASKS_COMMAND, TASKS_TEMPLATE, IMPLEMENT_COMMAND, ANALYZE_COMMAND):
+    for path in (TASKS_COMMAND, IMPLEMENT_COMMAND, ANALYZE_COMMAND):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "higher-numbered" in text
         assert "cycles" in text
         assert "only an earlier task ID" not in text
         assert "task-ID order by default" not in text
-    for path in (TASKS_COMMAND, TASKS_TEMPLATE):
-        text = " ".join(path.read_text(encoding="utf-8").split())
-        assert "maximum existing ID" in text
-        assert "minimal direct" in text
+    text = " ".join(TASKS_COMMAND.read_text(encoding="utf-8").split())
+    assert "maximum existing ID" in text
+    assert "minimal direct" in text
 
 
-def test_research_checklist_examples_share_the_task_contract():
-    for path in (TASKS_COMMAND, TASKS_TEMPLATE):
-        examples = re.findall(r"^- \[ \] T\d+ .*?\[RESEARCH\].*$", path.read_text(encoding="utf-8"), re.MULTILINE)
-        assert examples
-        for example in examples:
-            assert re.fullmatch(
-                r"- \[ \] T\d{3,} (?:\[US\d+\] )?\[RESEARCH\] [^|]+"
-                r" \| Mode: (SYS|SUB|CMP|MOD|TECH) \| Refs: [^|]+"
-                r" \| Depends: (none|T\d+(?:, T\d+)*) \| Done when: .+",
-                example,
-            )
+def test_research_json_example_matches_tasks_schema():
+    text = TASKS_COMMAND.read_text(encoding="utf-8")
+    assert '"task_type": "RESEARCH"' in text
+    assert '"mode": "CMP"' in text
+    assert '"depends": []' in text
 
 
 def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
-    for path in (TASKS_COMMAND, TASKS_TEMPLATE, ANALYZE_COMMAND):
+    for path in (TASKS_COMMAND, ANALYZE_COMMAND):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "Research never counts as delivery coverage" in text
     analyze = _section(ANALYZE_COMMAND, "### 4.")
@@ -303,7 +291,7 @@ def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
     assert "without a supported alternative" in analyze
     implement = _section(IMPLEMENT_COMMAND, "## Outline")
     assert "INFEASIBLE" in implement and "UNRESOLVED" in implement
-    assert "leave dependent delivery unchecked" in implement
+    assert "leave dependent delivery `PENDING`" in implement
     assert "allows dependent TECH evaluation" in implement
     assert "Decide autonomously even for high-impact or irreversible choices" in implement
     assert "Only Task may add tasks or change edges" in implement
@@ -312,10 +300,9 @@ def test_research_cannot_replace_delivery_or_unlock_infeasible_work():
 def test_implement_isolates_failures_by_dependency_instead_of_parallel_marker():
     text = " ".join(IMPLEMENT_COMMAND.read_text(encoding="utf-8").split())
     for clause in (
-        "A task is ready only after every task ID in its `Depends:` field is complete",
+        "A task is ready only after every task ID in its `depends` array is `COMPLETED`",
         "skip any selected tasks that directly or transitively depend on it",
         "continue executing remaining selected tasks whose dependencies are satisfied",
     ):
         assert clause in text, f"Missing Implement dependency-isolation rule: {clause}"
     assert "non-parallel task" not in text
-

@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from ._commands import console, core_app, emit_json, fail, project_directory
-from .install import CORE_SCRIPT, CoreInstallError, core_install
+from .install import CORE_SCRIPT, DATA_CONTRACT_VERSION, CoreInstallError, core_install
 from .source import SourceResolutionError, resolve_pinned_source
 
 
@@ -43,6 +43,7 @@ def install(
                 "source": result.source,
                 "version": result.version,
                 "script": CORE_SCRIPT,
+                "data_contract_version": DATA_CONTRACT_VERSION,
                 "written": result.written,
                 "unchanged": result.unchanged,
                 "preserved": result.preserved,

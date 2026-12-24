@@ -19,8 +19,8 @@ uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Add a keyboard s
 `sdd-workflow` runs `speckit.specify(CLASSIFY)` via `sdd-analyst` and pauses
 at **Requirement Confirmation** (`confirm-requirements`) so you confirm the
 concise requirement summary before any specification or prototype is written.
-After you confirm, `sdd-analyst` authors the internal specification contract
-(`spec.md`, `contract.json`, expectation-only `uat.md`, and applicable
+After you confirm, `sdd-analyst` authors the internal structured JSON specification contract
+(`contract.json`, expectation-only `uat.json`, and applicable
 `prototype.html`) and `sdd-qa` reviews it independently (`speckit.checklist`
 and `speckit.analyze`). The workflow then pauses at **Prototype / Non-UI Spec
 Review** (`review-prototype` or `review-spec-summary`) so you experience the
@@ -31,7 +31,7 @@ asks for independent **Delivery Authorization** (full scope, two-step partial
 scope, or defer). To deliver an already frozen contract in a later session:
 
 ```bash
-uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/spec.md' --json
+uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/contract.json' --json
 ```
 
 `sdd-workflow` verifies the Engine-bound human `DELIVERY_AUTHORIZATION` decision

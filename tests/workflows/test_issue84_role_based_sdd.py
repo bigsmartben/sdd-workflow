@@ -118,22 +118,22 @@ def test_bugfix_only_assignment_loads_only_bugfix_guide(project: Path) -> None:
         (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=True), True, None),
         (dict(actor="speckit.constitution", role="sdd-architect", mode="PROPOSE", path=".sdd/memory/constitution.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
         (dict(actor="speckit.constitution", role="sdd-architect", mode="APPLY", path=".sdd/memory/constitution.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
-        # Planner vs Implementer tasks.md field separation + non-empty assignment
-        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.md", operation="write", field="checkboxes"), False, "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.md", operation="write", field="task_graph"), False, "FIELD_OWNERSHIP_VIOLATION"),
+        # Planner vs Implementer tasks.json field separation + non-empty assignment
+        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="status"), False, "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "FIELD_OWNERSHIP_VIOLATION"),
         (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="src/app.py", operation="write", has_assignment=False), False, "EMPTY_TASK_ASSIGNMENT"),
         # Independent QA read-only & isolated evidence bounds
-        (dict(actor="speckit.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/spec.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
-        (dict(actor="speckit.converge", role="sdd-qa", mode="AUDIT", path="specs/001/tasks.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="speckit.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/contract.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="speckit.converge", role="sdd-qa", mode="AUDIT", path="specs/001/tasks.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
         (dict(actor="speckit.converge", role="sdd-qa", mode="VERIFY", path="src/app.py", operation="write", asset_category="product_implementation"), False, "OWNERSHIP_VIOLATION"),
         (dict(actor="speckit.converge", role="sdd-qa", mode="VERIFY", path="tests/unit/test_x.py", operation="write", asset_category="test_assets", artifact_kind="formal_tests"), False, "OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.checklist", role="sdd-qa", mode="DESIGN", path="specs/001/uat.md", operation="write"), False, "UAT_EXPECTATION_WRITE_VIOLATION"),
+        (dict(actor="speckit.checklist", role="sdd-qa", mode="DESIGN", path="specs/001/uat.json", operation="write"), False, "UAT_EXPECTATION_WRITE_VIOLATION"),
         # Cleanup PLAN vs unconfirmed APPLY
         (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="PLAN", path="src/old.py", operation="delete"), False, "MODE_WRITE_VIOLATION"),
         (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path="src/old.py", operation="delete", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
         # Role mismatch & retired actor
-        (dict(actor="speckit.tasks", role="sdd-implement", mode="PLAN", path="specs/001/tasks.md", operation="write", field="task_graph"), False, "ROLE_MISMATCH"),
-        (dict(actor="sdd-tasks", path="specs/001/tasks.md", operation="write", field="task_graph"), False, "UNKNOWN_ACTOR"),
+        (dict(actor="speckit.tasks", role="sdd-implement", mode="PLAN", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "ROLE_MISMATCH"),
+        (dict(actor="sdd-tasks", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "UNKNOWN_ACTOR"),
     ],
 )
 def test_ownership_positive_and_negative_matrix_for_roles_commands_and_modes(
@@ -346,11 +346,15 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
 
 def test_e2e_05_readonly_audit_with_deviations_and_unauthorized_fix_stops_outside_engineering(project: Path) -> None:
     """E2E-05: Read-only AUDIT with deviations leaves assets byte-identical; audit-with-fix stops outside engineering."""
-    spec_file = project / "specs" / "001-audit" / "spec.md"
+    spec_file = project / "specs" / "001-audit" / "contract.json"
     spec_file.parent.mkdir(parents=True, exist_ok=True)
-    spec_file.write_text("# Audit spec\n", encoding="utf-8")
-    tasks_file = project / "specs" / "001-audit" / "tasks.md"
-    tasks_file.write_text("- [ ] T001 [FEATURE] Existing | Refs: FR-001 | Depends: none | Done when: ok\n", encoding="utf-8")
+    spec_file.write_text('{"schema_version": "2.0"}\n', encoding="utf-8")
+    tasks_rel = _write_tasks_file(
+        project,
+        "specs/001-audit/tasks.json",
+        ["- [ ] T001 [FEATURE] Existing | Refs: FR-001 | Depends: none | Done when: ok"],
+    )
+    tasks_file = project / tasks_rel
     spec_before = spec_file.read_bytes()
     tasks_before = tasks_file.read_bytes()
 
@@ -856,7 +860,7 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     custom_skill.parent.mkdir(parents=True, exist_ok=True)
     custom_skill.write_text("# Custom user skill\n", encoding="utf-8")
 
-    # Pre-v3 checkpoint on disk
+    # Pre-v3 checkpoint on disk (paused): Issue #88 compatibility preflight blocks upgrade before writing
     old_run = proj / ".sdd" / "workflows" / "runs" / "legacy-v2-run"
     old_run.mkdir(parents=True, exist_ok=True)
     old_state = old_run / "state.json"
@@ -872,7 +876,25 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     }).encode("utf-8")
     old_state.write_bytes(old_payload)
 
-    # Run in-place upgrade
+    from specify_cli.core.install import CoreInstallError
+
+    with pytest.raises(CoreInstallError, match="UNFINISHED_LEGACY_RUN"):
+        core_install(proj, source="new-v2-pin")
+    assert legacy_path.is_file()
+    assert old_state.read_bytes() == old_payload
+
+    # Once finished on old pin (status=completed), in-place upgrade succeeds and keeps historical state untouched
+    completed_payload = json.dumps({
+        "run_id": "legacy-v2-run",
+        "workflow_id": "sdd",
+        "checkpoint_schema": 2,
+        "status": "completed",
+        "workflow_snapshot": "workflow: {id: sdd}",
+        "inputs": {"goal": "old"},
+        "step_results": {},
+        "cursor": [],
+    }).encode("utf-8")
+    old_state.write_bytes(completed_payload)
     res = core_install(proj, source="new-v2-pin")
     assert legacy_rel in res.removed
     assert not legacy_path.exists()
@@ -880,7 +902,8 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     assert (proj / ".sdd" / "skills" / "sdd-workflow" / "SKILL.md").is_file()
     assert sorted(p.stem for p in (proj / ".sdd" / "roles").glob("*.md")) == sorted(REQUIRED_ROLES)
 
-    # Pre-v3 checkpoint is rejected read-only without mutating a single byte
+    # Restore paused pre-v3 checkpoint to verify read-only resume rejection without mutating a single byte
+    old_state.write_bytes(old_payload)
     loaded_old = RunState.load("legacy-v2-run", proj)
     assert is_resumable_checkpoint(loaded_old) is False
     with pytest.raises(ValueError, match="checkpoint_schema=2"):
@@ -982,8 +1005,8 @@ def test_b4_fail_closed_ownership_and_isolation_matrix() -> None:
         (dict(actor="speckit.constitution", role="sdd-architect", path=".sdd/memory/constitution.md", operation="write"), "MODE_WRITE_VIOLATION"),
         (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="evidence/qa/EVD-1.json", operation="write", has_assignment=True), "EVIDENCE_ISOLATION_VIOLATION"),
         (dict(actor="speckit.architect", role="sdd-architect", mode="APPLY", path="AGENTS.md", operation="write", field="agents_managed_index", human_approved=True), "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.md", operation="write", field="research_evidence_verified"), "FIELD_OWNERSHIP_VIOLATION"),
-        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.md", operation="write", field="research_evidence_planning", has_assignment=True), "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="speckit.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="research_evidence_verified"), "FIELD_OWNERSHIP_VIOLATION"),
+        (dict(actor="speckit.implement", role="sdd-implement", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="research_evidence_planning", has_assignment=True), "FIELD_OWNERSHIP_VIOLATION"),
         (dict(actor="speckit.cleanup", role="sdd-cleanup", mode="APPLY", path="src/other.py", operation="delete", human_approved=True, approved_paths=["src/retired.py"]), "OUT_OF_APPROVED_CLEANUP_PLAN"),
     ]
     for kwargs, expected_code in cases:
@@ -1319,9 +1342,9 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
         contract_id="wrong-char-retry",
         contract_revision="v1",
         target_files=[
-            "specs/001-wrong-char-retry/v1/spec.md",
+            "specs/001-wrong-char-retry/v1/contract.json",
             "specs/001-wrong-char-retry/v1/prototype.html",
-            "specs/001-wrong-char-retry/v1/uat.md",
+            "specs/001-wrong-char-retry/v1/uat.json",
         ],
         included=fx["auth"]["scope"]["included"],
         prerequisites=["DEC-001"],

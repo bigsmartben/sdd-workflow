@@ -34,6 +34,80 @@ def _write_junit(project: Path, filename: str, cases: list[tuple[str, str, str]]
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def make_tasks_json(
+    tasks: list[dict[str, Any]],
+    *,
+    kind: str = "feature",
+    contract_id: str | None = "wrong-char-retry",
+    contract_revision: str | None = "v1",
+    contract_path: str | None = "specs/001-wrong-char-retry/v1/contract.json",
+    uat_path: str | None = "specs/001-wrong-char-retry/v1/uat.json",
+    prototype_path: str | None = "specs/001-wrong-char-retry/v1/prototype.html",
+    explore_dir: str | None = None,
+    experiment_id: str | None = None,
+    bug_id: str | None = None,
+    refactor_id: str | None = None,
+    refactor_revision: str | None = None,
+    phases: list[dict[str, Any]] | None = None,
+    verification_coverage: list[dict[str, Any]] | None = None,
+    research_evidence: list[dict[str, Any]] | None = None,
+    revision: int = 1,
+) -> dict[str, Any]:
+    """Build a schema-valid tasks.json v1.0 document for workflow and script tests."""
+    if kind == "explore":
+        kind = "experiment"
+    normalized_tasks: list[dict[str, Any]] = []
+    for raw in tasks:
+        item = dict(raw)
+        item.setdefault("story_id", "US1" if kind == "feature" else None)
+        item.setdefault("phase_id", "P1")
+        item.setdefault("mode", None)
+        item.setdefault("depends", [])
+        item.setdefault("done_when", "tests pass")
+        item.setdefault("status", "PENDING")
+        item.setdefault("verified_evidence_refs", [])
+        item.setdefault("research_conclusion", None)
+        normalized_tasks.append(item)
+    context: dict[str, Any] = {"kind": kind}
+    if kind == "feature":
+        if contract_id is not None:
+            context["contract_id"] = contract_id
+        if contract_revision is not None:
+            context["contract_revision"] = contract_revision
+        if contract_path is not None:
+            context["contract_path"] = contract_path
+        context["uat_path"] = uat_path
+        context["prototype_path"] = prototype_path
+    elif kind == "experiment":
+        context["explore_dir"] = explore_dir or "tests/explore/EXP-001-demo"
+        context["experiment_id"] = experiment_id or "EXP-001"
+    elif kind == "bug":
+        context["bug_id"] = bug_id or "BUG-001"
+    elif kind == "refactor":
+        context["refactor_id"] = refactor_id or "REF-001"
+        context["refactor_revision"] = refactor_revision or "v1"
+    return {
+        "schema_version": "1.0",
+        "artifact": "tasks",
+        "revision": revision,
+        "context": context,
+        "phases": phases if phases is not None else [
+            {
+                "phase_id": "P1",
+                "title": "Phase 1",
+                "story_id": "US1" if kind == "feature" else None,
+                "priority": "P1",
+                "goal": "Deliver scoped tasks",
+                "independent_outcome": "Scoped tasks verified",
+                "checkpoint": "Phase 1 complete",
+            }
+        ],
+        "tasks": normalized_tasks,
+        "verification_coverage": verification_coverage if verification_coverage is not None else [],
+        "research_evidence": research_evidence if research_evidence is not None else [],
+    }
+
+
 def stage_accept_exit(
     project: Path,
     *,
@@ -45,9 +119,9 @@ def stage_accept_exit(
     """Copy reference contract + phased JUnit reports + valid Accept repair/signoff states."""
     ref_root = FIXTURES_DIR / "reference_product"
     for rel in (
-        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/contract.json",
         "specs/001-wrong-char-retry/v1/prototype.html",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
         "src/hanzi_practice/retry.py",
     ):
         src = ref_root / rel
@@ -566,15 +640,15 @@ def stage_research_auth_pair(
 def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json") -> dict:
     """Copy reference contract + passing JUnit report into *project* and write a valid exit state.
 
-    Also writes live-digest-bound ``contract.json``, ``REVIEW_APPROVAL``, and
+    Also writes live-digest-bound ``contract.json`` v2.0, ``REVIEW_APPROVAL``, and
     ``DELIVERY_AUTHORIZATION`` DEC records so deterministic ``verify_authorization``
     checks pass against real files on disk.
     """
     ref_root = FIXTURES_DIR / "reference_product"
     for rel in (
-        "specs/001-wrong-char-retry/v1/spec.md",
+        "specs/001-wrong-char-retry/v1/contract.json",
         "specs/001-wrong-char-retry/v1/prototype.html",
-        "specs/001-wrong-char-retry/v1/uat.md",
+        "specs/001-wrong-char-retry/v1/uat.json",
         "src/hanzi_practice/retry.py",
         "test-results/junit-1.0.0.xml",
     ):
@@ -591,19 +665,9 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
     )
     (project / state_name).write_text(json.dumps(state), encoding="utf-8")
 
-    spec_rel = "specs/001-wrong-char-retry/v1/spec.md"
-    proto_rel = "specs/001-wrong-char-retry/v1/prototype.html"
-    uat_rel = "specs/001-wrong-char-retry/v1/uat.md"
     contract_rel = "specs/001-wrong-char-retry/v1/contract.json"
-    contract_doc = deepcopy(
-        json.loads((FIXTURES_DIR / "minimal_cross_session.json").read_text(encoding="utf-8"))["contract_v1"]
-    )
-    contract_doc["content_digests"] = {
-        spec_rel: _sha256_path(project / spec_rel),
-        proto_rel: _sha256_path(project / proto_rel),
-        uat_rel: _sha256_path(project / uat_rel),
-    }
-    (project / contract_rel).write_text(json.dumps(contract_doc, indent=2) + "\n", encoding="utf-8")
+    proto_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    uat_rel = "specs/001-wrong-char-retry/v1/uat.json"
 
     scope = state["domain_result"]["scope"]
     review_rel = stage_human_decision(
@@ -615,7 +679,7 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
         version=scope["contract_revision"],
         contract_id=scope["object_id"],
         contract_revision=scope["contract_revision"],
-        target_files=[spec_rel, proto_rel, uat_rel],
+        target_files=[contract_rel, proto_rel, uat_rel],
         included=scope["included"],
         excluded=scope["excluded"],
         rel_path="decisions/DEC-001-review.json",
@@ -629,7 +693,7 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
         version=scope["contract_revision"],
         contract_id=scope["object_id"],
         contract_revision=scope["contract_revision"],
-        target_files=[spec_rel, proto_rel, uat_rel],
+        target_files=[contract_rel, proto_rel, uat_rel],
         included=scope["included"],
         excluded=scope["excluded"],
         prerequisites=["DEC-001"],

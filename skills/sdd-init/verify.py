@@ -62,12 +62,26 @@ def _lookup_step(steps, step):
 
 
 def consumed_tasks(files, facts, output):
-    """Verify the exact handoff even when Implement has checked off tasks."""
-    current = files.read_bytes(facts["artifacts"]["tasks"])
+    """Verify the exact handoff even when Implement has updated task completion status."""
+    tasks_path = facts["artifacts"]["tasks"]
+    current = files.read_bytes(tasks_path)
     if "tasks_snapshot" not in facts:
         return digest(current)
     original = files.read_bytes(facts["tasks_snapshot"])
     require(original.strip() and original.decode("utf-8").replace("\r\n", "\n") == output["output"])
+    if tasks_path.lower().endswith(".json"):
+        orig_doc = json.loads(original.decode("utf-8"))
+        curr_doc = json.loads(current.decode("utf-8"))
+        require(isinstance(orig_doc, dict) and isinstance(curr_doc, dict))
+        orig_tasks = {t["task_id"]: t for t in orig_doc.get("tasks") or ()}
+        curr_tasks = {t["task_id"]: t for t in curr_doc.get("tasks") or ()}
+        require(set(orig_tasks.keys()) == set(curr_tasks.keys()))
+        for tid, ot in orig_tasks.items():
+            ct = curr_tasks[tid]
+            for field in ("task_id", "task_type", "description", "mode", "refs", "depends", "done_when"):
+                require(ot.get(field) == ct.get(field))
+            require(ct.get("status") in {"PENDING", "COMPLETED"})
+        return digest(original)
     for before, after in zip(original.splitlines(keepends=True), current.splitlines(keepends=True), strict=True):
         if before != after:
             require(re.match(rb"^- \[ \] T\d+ ", before)

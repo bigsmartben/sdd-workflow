@@ -1,0 +1,104 @@
+{
+  "schema_version": "2.0",
+  "artifact": "requirement-contract",
+  "contract_id": "example-feature",
+  "title": "Replace with feature title",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "mode": "CREATE",
+  "requirement_types": [
+    "FEATURE"
+  ],
+  "summary": {
+    "background": "Business or system context prompting this requirement",
+    "goal": "Primary desired outcome in user or system terms",
+    "current_problem": "Observed gap, pain point, or baseline limitation",
+    "scope_included": [
+      "Explicitly included capability"
+    ],
+    "scope_excluded": [
+      "Concrete out-of-scope exclusion"
+    ],
+    "constraints": [
+      "Applicable Constitution principles, delivery phase, or architecture limits"
+    ],
+    "expected_outcome": "Observable, verifiable end state",
+    "open_items": []
+  },
+  "delivery_obligations": [
+    {
+      "obligation_id": "OBL-001",
+      "kind": "FEATURE",
+      "summary": "Expected capability or deliverable outcome",
+      "preconditions": [],
+      "acceptance_criteria": [
+        "Observable pass criterion"
+      ],
+      "verification_layers": [
+        "UNIT",
+        "DELIVERABLE"
+      ],
+      "target_refs": [
+        "US1",
+        "FR-001",
+        "SC-001",
+        "UAT-001"
+      ],
+      "status": "UNAUTHORIZED"
+    }
+  ],
+  "domain_specific": {
+    "architecture_governance_impact": null,
+    "dual_baselines": null,
+    "reproduction_bounds": null,
+    "isolation": null
+  },
+  "prototype": {
+    "applicability": "PENDING"
+  },
+  "uat": {
+    "applicability": "REQUIRED",
+    "path": "specs/001-example-feature/uat.json"
+  },
+  "stories": [
+    {
+      "story_id": "US1",
+      "title": "Brief User Story Title",
+      "priority": "P1",
+      "narrative": "Describe this user journey in plain language",
+      "why_priority": "Explain the value and priority level",
+      "independent_test": "How this slice can be tested independently",
+      "acceptance_scenarios": [
+        {
+          "given": "initial state",
+          "when": "user action",
+          "then": "expected observable outcome"
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "req_id": "FR-001",
+      "statement": "System MUST provide the specified capability",
+      "story_refs": [
+        "US1"
+      ]
+    }
+  ],
+  "success_criteria": [
+    {
+      "sc_id": "SC-001",
+      "statement": "Measurable, technology-agnostic outcome",
+      "requirement_refs": [
+        "FR-001"
+      ]
+    }
+  ],
+  "entities": [],
+  "edge_cases": [],
+  "assumptions": [],
+  "clarifications": [],
+  "retired_ids": [],
+  "content_digests": {}
+}

@@ -13,7 +13,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points across active editable draft specifications (all Requirement Types) and record confirmed clarifications directly in the editable draft without mutating any `APPROVED` revision or touching `.sdd/memory/domain.md`. When a clarification requires regenerating `prototype.html` or `uat.md`, return the clarification summary so `__SPECKIT_COMMAND_SPECIFY__` synchronizes those artifacts.
+Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points across active editable draft specifications (`contract.json`, `DRAFT`/`IN_REVIEW` only) and record confirmed clarifications directly in the editable draft without mutating any `APPROVED` revision or touching `.sdd/memory/domain.md`. When a clarification requires regenerating `prototype.html` or `uat.json`, return the clarification summary so `__SPECKIT_COMMAND_SPECIFY__` synchronizes those artifacts.
 
 Note: This clarification runs BEFORE `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
 
@@ -23,17 +23,18 @@ Execution steps:
    enabled. Parse:
    - `FEATURE_DIR`
    - `AVAILABLE_DOCS`
-   - Derive `FEATURE_SPEC`, `PROTOTYPE`, and `UAT` under `FEATURE_DIR`.
+   - Derive `CONTRACT_FILE` (`contract.json`), `PROTOTYPE` (`prototype.html`), and `UAT` (`uat.json`) under `FEATURE_DIR`.
    - If JSON parsing fails, abort and instruct user to re-run `__SPECKIT_COMMAND_SPECIFY__` or verify feature branch environment.
    - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints.
 
-3. Load and scan `spec.md` and `uat.md` as one frozen contract.
-   Include `prototype.html` when REQUIRED (also the legacy default). For a
+3. Load and scan `contract.json` (v2.0) and `uat.json` (v1.0) as one contract (use `sdd core read` / `contract_check.py read-artifact` when scoping to specific IDs).
+   Include `prototype.html` when `prototype.applicability == "REQUIRED"`. For a
    justified `NOT_APPLICABLE`, skip HTML and anchor checks. If a clarification
    would change applicability, stop before writing and return the decision
    to `__SPECKIT_COMMAND_SPECIFY__` for a revised contract and review.
+   Verify `contract.json.lifecycle_state` is editable (`DRAFT` or `IN_REVIEW`); never mutate an `APPROVED` contract.
    A clarification may change only user-observable requirements
    and their exact mappings; it must not invent technical design. Compare
    requirement IDs, prototype `data-spec-ref` values, and `UAT-*` references
@@ -149,54 +150,50 @@ Execution steps:
     - If no valid questions exist at start, immediately report no critical ambiguities.
 
 6. Integration after EACH accepted answer (incremental update approach):
-    - Maintain in-memory representations of all applicable frozen artifacts plus
-      their raw file contents, loaded together at the start.
-    - For the first integrated answer in this session:
-       - Ensure a `## Clarifications` section exists (create it just after the highest-level contextual/overview section per the spec template if missing).
-       - Under it, create (if not present) a `### Session YYYY-MM-DD` subheading for today.
-    - Append a bullet line immediately after acceptance: `- Q: <question> → A: <final answer>`.
-    - Then immediately apply the clarification to the most appropriate section(s):
-       - Functional ambiguity → Update or add a bullet in Functional Requirements.
-       - User interaction / actor distinction → Update User Stories or Actors subsection (if present) with clarified role, constraint, or scenario.
-       - Data shape / entities → Update Data Model (add fields, types, relationships) preserving ordering; note added constraints succinctly.
-       - Non-functional constraint → Add/modify measurable criteria in Success Criteria > Measurable Outcomes (convert vague adjective to metric or explicit target).
-       - Edge case / negative flow → Add a new bullet under Edge Cases / Error Handling (or create such subsection if template provides placeholder for it).
+    - Maintain in-memory representations of all applicable draft artifacts plus
+      their optimistic concurrency anchors (`revision` / `digest`), loaded together at the start.
+    - For each integrated answer in this session:
+       - Append an entry `{date: "YYYY-MM-DD", question: "<question>", answer: "<final answer>"}` to `contract.json.clarifications[]` (no duplicate entries).
+    - Then immediately apply the clarification to the most appropriate structured field(s) in `contract.json`:
+       - Functional ambiguity → Update or add an entry in `requirements[]`.
+       - User interaction / actor distinction → Update `stories[]` with clarified role, constraint, or scenario.
+       - Data shape / entities → Update `entities[]` preserving ordering; note added constraints succinctly.
+       - Non-functional constraint → Add/modify measurable criteria in `success_criteria[]` (convert vague adjective to metric or explicit target).
+       - Edge case / negative flow → Add a new entry under `edge_cases[]`.
        - Terminology conflict → Normalize the canonical term across all affected
          artifacts; retain an original only if necessary with a single note.
     - Apply the same requirement decision everywhere it is observable:
-      - Update `spec.md` for requirement/story semantics.
+      - Update `contract.json` via controlled atomic update (`sdd core update` or `contract_check.py update-artifact` with `expected_digest`/`expected_revision`).
       - For REQUIRED, recheck the affected screens and scoped design inputs
         before updating `prototype.html` for the exact visible/interaction/state
         behavior fixed by that clarification, preserving or deliberately
-        adding stable `data-spec-ref` anchors and updating affected mappings.
-      - Update `uat.md` for user-observable actions, expected results, pass
+        adding stable `data-spec-ref` anchors and updating `contract.json.prototype.anchors` plus `content_digests["prototype.html"]`.
+      - Update `uat.json` via controlled atomic update for user-observable actions, expected results, pass
         criteria, requirement references, and applicable prototype references
         without adding execution status, actual results, evidence, deviations,
-        or human signoffs.
+        or human signoffs, and refresh `contract.json.content_digests["uat.json"]` (never self-hashing `contract.json`).
     - If the clarification invalidates an earlier ambiguous statement, replace
       that statement in every affected artifact instead of duplicating it.
       Leave no obsolete contradictory text.
     - Write the contract update as one validation transaction: stage all
-      changed contents, validate their internal references, then save the
-      affected files. Never save only `spec.md` while leaving a dependent
-      prototype or UAT stale.
-    - Preserve formatting: do not reorder unrelated sections; keep heading and
-      stable-ID structure intact.
+      changed contents, validate with `contract_check.py validate-contract`, then save the
+      affected files atomically. Never save only `contract.json` while leaving a dependent
+      prototype or `uat.json` stale.
+    - Preserve stable IDs and unrelated sections.
     - Keep each inserted clarification minimal and testable (avoid narrative drift).
 
 7. Validation (performed after EACH write plus final pass):
-   - Clarifications session contains exactly one bullet per accepted answer
-     in `spec.md` (no duplicates).
+   - `contract.json.clarifications[]` contains exactly one entry per accepted answer (no duplicates).
    - Total asked (accepted) questions ≤ 5.
    - Updated sections contain no lingering vague placeholders the new answer was meant to resolve.
    - No contradictory earlier statement remains across the applicable artifacts.
    - Every changed or newly referenced `data-spec-ref` resolves exactly once in
      `prototype.html`.
    - Every changed UAT resolves to an existing requirement. Require exact prototype
-     references for UI contract scenarios and `N/A` otherwise. UAT IDs remain unique.
-   - `uat.md` contains zero execution, evidence, deviation, or signoff fields; no
+     references for UI contract scenarios and `[]` otherwise. UAT IDs remain unique.
+   - `uat.json` contains zero execution, evidence, deviation, or signoff fields; no
      PASS/FAIL claim is written by Clarify.
-   - Markdown structure valid; only allowed new headings: `## Clarifications`, `### Session YYYY-MM-DD`.
+   - `contract_check.py validate-contract` passes cleanly with updated external `content_digests`.
    - Terminology consistency: same canonical term used across all updated sections.
 
 8. Write all affected contract artifacts as the single aligned update. If one cannot be validated or

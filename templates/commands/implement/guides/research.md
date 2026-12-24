@@ -11,7 +11,7 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
 - Confirm every entry in `Depends:` is another `[RESEARCH]` task (never a
   delivery or Demo task).
 - **For exploratory experiments** (`--explore-dir tests/explore/<EXP-###>-<slug>`
-  or `tasks.md` under `tests/explore/`):
+  or `tasks.json` under `tests/explore/`):
   - Write code, samples, benchmarks, logs, and evidence **strictly inside
     `tests/explore/<EXP-###>-<slug>/`**.
   - Use safe, desensitized sample data (`environment.contains_sensitive_data: false`).
@@ -33,8 +33,8 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
    or inspect source anchors and digests. Capture raw observations, metrics,
    environment metadata, and exact commands.
 4. **Record factual findings**: Record reproducible raw results (including
-   counterevidence when the hypothesis fails) and update `## Research evidence`
-   in `tasks.md` with snapshot path, anchors, version/date, and finding. Do
+   counterevidence when the hypothesis fails) and update `research_evidence[].verified_citation`
+   in `tasks.json` (via controlled field-level update) with snapshot path, anchors, version/date, and finding. Do
    **not** invent requirements or finalize architectural feasibility beyond the
    measured evidence — authoritative feasibility evaluation belongs to
    `__SPECKIT_COMMAND_RESEARCH__` (Role `sdd-analyst`).
@@ -67,7 +67,7 @@ and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
 
 ## 4. Check-Off Conditions & Failure Handling
 
-- Mark `[X]` in `tasks.md` **only** when the experiment or inspection ran
+- Mark `status: "COMPLETED"` (with `verified_evidence_refs` and `research_conclusion`) in `tasks.json` **only** when the experiment or inspection ran
   reproducibly and produced valid `PASSED` or `FALSIFIED` evidence satisfying
   `Done when:`.
 - If a matching verified snapshot already satisfies the task, reuse it, cite it

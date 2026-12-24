@@ -20,7 +20,7 @@
 2. **原型 / 非 UI 规格评审（Prototype / Spec Review）**——有界面变更时直接体验 `prototype.html`，无界面变更（`NOT_APPLICABLE`）时评审精简规格摘要；此步骤**仅冻结规格**（`REVIEW_APPROVAL`），不触发开发。
 3. **独立交付授权（Delivery Authorization）**——在规格冻结后单独选择全量授权、两步法部分范围授权或暂缓开发（`DELIVERY_AUTHORIZATION`）。
 
-工程工件（`spec.md`、`contract.json`、只含验收预期的 `uat.md`、`tasks.md`、检查清单、`EVD-###` 与 `DEC-###`）定位为 Agent 与程序间可验证的内部契约，日常评审无需人类通读工程文档（按需可查）。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
+工程工件（`contract.json`、只含验收预期的 `uat.json`、`tasks.json`、检查清单、`EVD-###` 与 `DEC-###`）定位为 Agent 与程序间版本化、受 Schema 校验且支持按 ID 按需读取与受控原子更新的内部契约，日常评审无需人类通读工程文档（按需可查）。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
 
 ## 用 `sdd-workflow` 表达目标
 

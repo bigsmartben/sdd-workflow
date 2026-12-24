@@ -6,7 +6,6 @@ import json
 import os
 import re
 import sys
-from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -175,56 +174,11 @@ def get_feature_paths(
         repo_root=repo_root,
         current_branch=current_branch,
         feature_dir=feature_dir,
-        feature_spec=feature_dir / "spec.md",
+        feature_spec=feature_dir / "contract.json",
         prototype=feature_dir / "prototype.html",
-        tasks=feature_dir / "tasks.md",
-        uat=feature_dir / "uat.md",
+        tasks=feature_dir / "tasks.json",
+        uat=feature_dir / "uat.json",
     )
-
-
-def _prototype_required(spec: str) -> bool:
-    """Only an explicit, justified declaration can change the legacy default."""
-    # Ignore template notes and fenced examples. Only top-level fields in
-    # the Prototype Contract section belong to the machine-readable contract.
-    in_contract = False
-    seen_contract = False
-    fence = ""
-    fields: dict[str, str] = {}
-    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", spec, flags=re.S).splitlines():
-        if fence:
-            if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*\s*", line):
-                fence = ""
-            continue
-        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if opening:
-            fence = opening[1]
-            continue
-        if re.match(r"^#{1,6}\s", line):
-            heading = line.rstrip()
-            in_contract = heading == "## Prototype Contract" or (
-                heading.startswith("## Prototype Contract *(")
-                and heading.endswith(")*")
-            )
-            if in_contract:
-                if seen_contract:
-                    raise ValueError("duplicate Prototype Contract in spec.md")
-                seen_contract = True
-        if in_contract:
-            field = re.fullmatch(r"- \*\*(Applicability|Reason)\*\*:\s*(.*)", line)
-            if field:
-                if field[1] in fields:
-                    raise ValueError(f"duplicate prototype {field[1]} in spec.md")
-                fields[field[1]] = field[2].strip()
-
-    applicability = fields.get("Applicability", "REQUIRED")
-    if applicability == "REQUIRED":
-        return True
-    if applicability != "NOT_APPLICABLE":
-        raise ValueError("prototype Applicability in spec.md must be REQUIRED or NOT_APPLICABLE")
-    reason = fields.get("Reason", "")
-    if not reason or reason.upper() in {"N/A", "TBD", "TODO"} or re.fullmatch(r"\[.*\]", reason):
-        raise ValueError("NOT_APPLICABLE requires a concrete prototype Reason in spec.md")
-    return False
 
 
 FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
@@ -243,44 +197,93 @@ FORBIDDEN_UAT_EXECUTION_FIELDS = frozenset(
         "baseline_status",
     }
 )
+_PLACEHOLDER_REASON_RE = re.compile(r"^(?:N/A|TBD|TODO|\[.*\])$", re.IGNORECASE)
 
 
-def uat_execution_fields(uat_text: str) -> Iterator[tuple[int, str]]:
-    """Find execution fields in Markdown UAT metadata and scenario lists."""
-    lines = uat_text.lstrip("\ufeff").splitlines()
-    offset = 0
-    if lines and lines[0].strip() == "---":
-        close = next((idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"), None)
-        if close is not None:
-            for line_no, line in enumerate(lines[1:close], start=2):
-                match = re.match(r"""^\s*["']?([A-Za-z_][A-Za-z0-9_ -]*?)["']?\s*:""", line)
-                if match and _is_uat_execution_field(match[1]):
-                    yield line_no, match[1]
-            offset = close + 1
-
-    body = "\n".join(lines[offset:])
-    visible = re.sub(r"<!--.*?(?:-->|\Z)", lambda match: "\n" * match[0].count("\n"), body, flags=re.S)
-    fence = ""
-    for line_no, line in enumerate(visible.splitlines(), start=offset + 1):
-        if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", line):
-                fence = ""
-            continue
-        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if opening:
-            fence = opening[1]
-            continue
-        match = re.match(r"^\s*[-*+]\s+\*\*([^*]+)\*\*\s*:", line)
-        if match and _is_uat_execution_field(match[1]):
-            yield line_no, match[1]
+def _prototype_required_from_contract(contract: dict) -> bool:
+    """Read structured prototype applicability directly from contract.json v2.0."""
+    proto = contract.get("prototype")
+    if not isinstance(proto, dict):
+        raise ValueError("contract.json requires a 'prototype' object")
+    applicability = proto.get("applicability")
+    if applicability == "REQUIRED":
+        return True
+    if applicability != "NOT_APPLICABLE":
+        raise ValueError(
+            "prototype Applicability in contract.json must be REQUIRED or NOT_APPLICABLE"
+        )
+    reason = proto.get("reason")
+    if (
+        not isinstance(reason, str)
+        or not reason.strip()
+        or _PLACEHOLDER_REASON_RE.fullmatch(reason.strip())
+    ):
+        raise ValueError(
+            "NOT_APPLICABLE requires a concrete prototype Reason in contract.json"
+        )
+    if proto.get("path") is not None:
+        raise ValueError("NOT_APPLICABLE prototype in contract.json must not declare path")
+    return False
 
 
-def _is_uat_execution_field(field: str) -> bool:
-    return re.sub(r"[\s-]+", "_", field.strip().lower()) in FORBIDDEN_UAT_EXECUTION_FIELDS
+def _uat_required_from_contract(contract: dict) -> bool:
+    """Read structured UAT applicability directly from contract.json v2.0."""
+    uat = contract.get("uat")
+    if not isinstance(uat, dict):
+        raise ValueError("contract.json requires a 'uat' object")
+    applicability = uat.get("applicability")
+    if applicability == "REQUIRED":
+        uat_path = uat.get("path")
+        if isinstance(uat_path, str) and uat_path.lower().endswith(".md"):
+            raise ValueError(
+                f"LEGACY_DATA_PROTOCOL: contract.json uat.path {uat_path!r} must point to uat.json, not Markdown"
+            )
+        return True
+    if applicability != "NOT_APPLICABLE":
+        raise ValueError(
+            "uat.applicability in contract.json must be REQUIRED or NOT_APPLICABLE"
+        )
+    reason = uat.get("reason")
+    if (
+        not isinstance(reason, str)
+        or not reason.strip()
+        or _PLACEHOLDER_REASON_RE.fullmatch(reason.strip())
+    ):
+        raise ValueError("NOT_APPLICABLE uat requires a concrete reason in contract.json")
+    return False
+
+
+def _validate_uat_json_file(uat_path: Path) -> None:
+    dc = _import_data_contracts()
+    raw = uat_path.read_bytes()
+    try:
+        doc = dc.load_strict_json_bytes(raw, uat_path.name)
+    except ValueError as exc:
+        raise ValueError(f"uat.json is not valid strict JSON: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise ValueError("uat.json must contain a JSON object")
+    if doc.get("schema_version") != dc.UAT_SCHEMA_VERSION:
+        raise ValueError(
+            f"UNSUPPORTED_CONTRACT_VERSION: uat.json schema_version must be "
+            f"{dc.UAT_SCHEMA_VERSION!r}, got {doc.get('schema_version')!r}"
+        )
+    if doc.get("artifact") != "uat-expectation":
+        raise ValueError("uat.json must declare artifact='uat-expectation'")
+    for forbidden in sorted(FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(doc)):
+        raise ValueError(f"uat.json must be expectation-only and must not declare {forbidden!r}")
+    scenarios = doc.get("scenarios")
+    if not isinstance(scenarios, list) or not scenarios:
+        raise ValueError("uat.json must declare at least one UAT scenario")
+    for idx, sc in enumerate(scenarios):
+        if not isinstance(sc, dict):
+            raise ValueError(f"uat.json scenarios[{idx}] must be a JSON object")
+        for forbidden in sorted(FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(sc)):
+            raise ValueError(f"uat.json must be expectation-only and must not declare {forbidden!r}")
 
 
 def validate_contract(paths: FeaturePaths) -> list[Path]:
-    """Validate frozen inputs for both task setup and downstream checks."""
+    """Validate structured JSON contract inputs for task setup and downstream checks."""
+    dc = _import_data_contracts()
 
     def require(path: Path) -> None:
         if not path.is_file():
@@ -288,19 +291,58 @@ def validate_contract(paths: FeaturePaths) -> list[Path]:
         if path.stat().st_size == 0:
             raise ValueError(f"{path.name} is empty in {paths.feature_dir}")
 
+    legacy_spec = paths.feature_dir / "spec.md"
+    legacy_uat = paths.feature_dir / "uat.md"
+    if not paths.feature_spec.is_file() and legacy_spec.exists():
+        raise ValueError(
+            f"LEGACY_DATA_PROTOCOL: legacy spec.md found in {paths.feature_dir}; "
+            "contract.json (schema_version 2.0) is required"
+        )
     require(paths.feature_spec)
+    if legacy_spec.exists() or legacy_spec.is_symlink():
+        raise ValueError(
+            f"MIXED_LEGACY_ARTIFACTS: legacy spec.md coexists with contract.json in {paths.feature_dir}"
+        )
+
+    try:
+        contract_doc = dc.load_strict_json_bytes(
+            paths.feature_spec.read_bytes(), paths.feature_spec.name
+        )
+    except ValueError as exc:
+        raise ValueError(f"contract.json is not valid strict JSON: {exc}") from exc
+    if not isinstance(contract_doc, dict):
+        raise ValueError("contract.json must contain a JSON object")
+    if contract_doc.get("schema_version") != dc.CONTRACT_SCHEMA_VERSION:
+        raise ValueError(
+            f"UNSUPPORTED_CONTRACT_VERSION: contract.json schema_version must be "
+            f"{dc.CONTRACT_SCHEMA_VERSION!r}, got {contract_doc.get('schema_version')!r}"
+        )
+    if contract_doc.get("artifact") != "requirement-contract":
+        raise ValueError("contract.json must declare artifact='requirement-contract'")
+    if "spec_path" in contract_doc or "ids" in contract_doc:
+        raise ValueError("contract.json v2.0 must not declare legacy 'spec_path' or manual 'ids'")
+
     files = [paths.feature_spec]
-    if _prototype_required(paths.feature_spec.read_text(encoding="utf-8-sig")):
+    if _prototype_required_from_contract(contract_doc):
         require(paths.prototype)
         files.append(paths.prototype)
-    elif paths.prototype.exists():
-        raise ValueError("prototype.html conflicts with NOT_APPLICABLE in spec.md")
-    require(paths.uat)
-    forbidden = next(uat_execution_fields(paths.uat.read_text(encoding="utf-8-sig")), None)
-    if forbidden:
-        _, field = forbidden
-        raise ValueError(f"uat.md must be expectation-only and must not declare {field!r}")
-    files.append(paths.uat)
+    elif paths.prototype.exists() or paths.prototype.is_symlink():
+        raise ValueError("prototype.html conflicts with NOT_APPLICABLE in contract.json")
+
+    if _uat_required_from_contract(contract_doc):
+        if not paths.uat.is_file() and legacy_uat.exists():
+            raise ValueError(
+                f"LEGACY_DATA_PROTOCOL: legacy uat.md found in {paths.feature_dir}; uat.json is required"
+            )
+        require(paths.uat)
+        if legacy_uat.exists() or legacy_uat.is_symlink():
+            raise ValueError(
+                f"MIXED_LEGACY_ARTIFACTS: legacy uat.md coexists with uat.json in {paths.feature_dir}"
+            )
+        _validate_uat_json_file(paths.uat)
+        files.append(paths.uat)
+    elif paths.uat.exists() or paths.uat.is_symlink():
+        raise ValueError("uat.json conflicts with NOT_APPLICABLE uat in contract.json")
     return files
 
 
@@ -314,21 +356,53 @@ def _is_safe_component(value: object) -> bool:
     )
 
 
+JSON_DATA_TEMPLATES = frozenset({"spec-template", "uat-template", "tasks-template"})
+
+
 class TemplateResolutionError(RuntimeError):
-    """Raised when a resolved template layer cannot be read."""
+    """Raised when a resolved template layer cannot be read or uses an incompatible legacy override."""
+
+
+def _import_data_contracts():
+    try:
+        import data_contracts
+        return data_contracts
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import data_contracts
+        return data_contracts
 
 
 def resolve_template(template_name: str, repo_root: Path) -> Path | None:
     """Resolve a template name to a file path.
 
-    Order:
-      1. .sdd/templates/overrides/<name>.md (project override)
-      2. .sdd/templates/<name>.md (core)
+    JSON data-contract templates resolve ``.json`` exclusively and fail closed
+    when an incompatible legacy ``.md`` override is present. Markdown templates
+    continue resolving ``.md``:
+      1. .sdd/templates/overrides/<name>.<ext> (project override)
+      2. .sdd/templates/<name>.<ext> (core)
     """
     if not _is_safe_component(template_name):
         return None
 
     base = repo_root / ".sdd" / "templates"
+    if template_name in JSON_DATA_TEMPLATES:
+        legacy_override = base / "overrides" / f"{template_name}.md"
+        if legacy_override.exists() or legacy_override.is_symlink():
+            raise TemplateResolutionError(
+                f"Incompatible legacy Markdown override '{legacy_override.name}' found for JSON "
+                f"data contract template '{template_name}'; migrate to '{template_name}.json'."
+            )
+        for candidate in (
+            base / "overrides" / f"{template_name}.json",
+            base / f"{template_name}.json",
+        ):
+            if candidate.is_file():
+                return candidate
+        return None
+
     for candidate in (
         base / "overrides" / f"{template_name}.md",
         base / f"{template_name}.md",
@@ -344,11 +418,21 @@ def resolve_template_content(template_name: str, repo_root: Path) -> str | None:
     if path is None:
         return None
     try:
-        return path.read_bytes().decode("utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
     except (OSError, UnicodeError) as exc:
         raise TemplateResolutionError(
             f"Failed to read template layer for '{template_name}': {exc}"
         ) from exc
+    if template_name in JSON_DATA_TEMPLATES:
+        dc = _import_data_contracts()
+        try:
+            dc.validate_json_template_bytes(template_name, raw)
+        except ValueError as exc:
+            raise TemplateResolutionError(
+                f"Invalid JSON template '{template_name}' at {path}: {exc}"
+            ) from exc
+    return text
 
 
 def format_speckit_command(command_name: str, repo_root: Path | None = None) -> str:

@@ -38,13 +38,33 @@ def _write_tasks(
     task_type: str = "FEATURE",
     refs: str = "FR-001, F-001, REF-001, EXP-001",
 ) -> str:
-    mark = "X" if checked else " "
+    from tests.workflows._exit_fixtures import make_tasks_json
+
+    if rel_path.endswith(".md"):
+        rel_path = rel_path[:-3] + ".json"
+    kind = "feature"
+    if rel_path.startswith("tests/explore/"):
+        kind = "explore"
+    elif rel_path.startswith("bugs/"):
+        kind = "bug"
+    elif rel_path.startswith("refactors/"):
+        kind = "refactor"
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f"# Tasks\n\n## Tasks\n\n- [{mark}] T001 [{task_type}] Work item | Refs: {refs} | Depends: none | Done when: verified\n",
-        encoding="utf-8",
+    doc = make_tasks_json(
+        [
+            {
+                "task_id": "T001",
+                "task_type": task_type,
+                "description": "Work item",
+                "refs": [r.strip() for r in refs.split(",") if r.strip()],
+                "done_when": "verified",
+                "status": "COMPLETED" if checked else "PENDING",
+            }
+        ],
+        kind=kind,
     )
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return rel_path
 
 
@@ -203,12 +223,12 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     proj = tmp_path / "hanzi_e2e01"
     shutil.copytree(FIXTURES_DIR / "reference_product", proj)
     core_install(proj, source="e2e-pin")
-    uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
+    uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
     uat_before = uat_path.read_bytes()
 
     # 1. RESEARCH / EXPERIMENT (DEMO)
     exp_dir = "tests/explore/EXP-001-e2e"
-    exp_tasks = _write_tasks(proj, f"{exp_dir}/tasks.md", checked=False, task_type="DEMO", refs="EXP-001")
+    exp_tasks = _write_tasks(proj, f"{exp_dir}/tasks.json", checked=False, task_type="DEMO", refs="EXP-001")
     (proj / exp_dir / "probe.py").write_text("print('ok')\n", encoding="utf-8")
     exp_evd = _write_evd(
         proj, f"{exp_dir}/EVD-501.json", evidence_id="EVD-501", evidence_kind="EXPERIMENT_RUN",
@@ -229,7 +249,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         auth_id="DEC-101",
         object_id="EXP-001",
         version="v1",
-        target_files=[f"{exp_dir}/tasks.md"],
+        target_files=[f"{exp_dir}/tasks.json"],
         included=["EXP-001"],
         review_rel_path="decisions/DEC-100-research-review.json",
         auth_rel_path="decisions/DEC-101-research.json",
@@ -265,8 +285,8 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
 
     # 3. DELIVER
     deliver_exit = stage_deliver_exit(proj)
-    deliv_tasks = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.md", checked=False)
-    deliver = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/spec.md")
+    deliv_tasks = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.json", checked=False)
+    deliver = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/contract.json")
     deliver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
     deliver.gate("authorize-delivery")
     assert deliver.last_gate is not None
@@ -292,7 +312,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         "contract_revision": "v1",
         "engineering_exit_path": deliver_exit["state_path"],
     }
-    bug_tasks = _write_tasks(proj, "bugs/BUG-E2E/tasks.md", checked=False, task_type="BUGFIX", refs="F-001")
+    bug_tasks = _write_tasks(proj, "bugs/BUG-E2E/tasks.json", checked=False, task_type="BUGFIX", refs="F-001")
     bug_dec = stage_human_decision(
         proj,
         decision_id="DEC-102",
@@ -351,7 +371,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         "evidence_records": [json.loads((proj / ref_evd1).read_text("utf-8")), json.loads((proj / ref_evd2).read_text("utf-8"))],
         "domain_result": {"outcome": "REFACTOR_VERIFIED", "scope": {"object_id": "REF-001", "contract_revision": "v1", "included": ["src/hanzi_practice/retry.py"], "excluded": []}, "evidence_refs": ["EVD-504", "EVD-505"], "human_decision_state": "PENDING"},
     }), encoding="utf-8")
-    ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.md", checked=False, task_type="REFACTOR", refs="REF-001")
+    ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.json", checked=False, task_type="REFACTOR", refs="REF-001")
     ref_dec = stage_human_decision(
         proj,
         decision_id="DEC-103",
@@ -528,7 +548,7 @@ def test_e2e_05_version_evolution_and_tamper_invalidation(tmp_path: Path) -> Non
     assert _run_validator(proj, "check-evidence", "--evidence", str(evd_file), "--product-version", "1.0.0", "--contract-id", "wrong-char-retry", "--contract-revision", "v1").returncode == 0
     assert _run_validator(proj, "check-evidence", "--evidence", str(evd_file), "--product-version", "1.0.1", "--contract-id", "wrong-char-retry", "--contract-revision", "v2").returncode == 1
 
-    v1_uat = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.md"
+    v1_uat = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
     v1_uat.write_bytes(v1_uat.read_bytes() + b"\n")
     tamper = _run_validator(proj, "verify-authorization", "--decision", str(dec_file), "--required-kind", "REVIEW_APPROVAL", "--object-id", "wrong-char-retry", "--version", "v1")
     assert tamper.returncode == 1 and "CONTENT_DIGEST_MISMATCH" in tamper.stdout
@@ -581,8 +601,8 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     (proj / "DEC-001.json").write_text(json.dumps(record), encoding="utf-8")
     constitution.write_text("# Constitution\n## Approved Engineering Decisions\n- Decision: `DEC-001.json`\n", encoding="utf-8")
     dlv_fx = stage_deliver_exit(proj, state_name="gov-dlv-state.json")
-    tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.md", checked=False)
-    e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/spec.md")
+    tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.json", checked=False)
+    e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/contract.json")
     e2e.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature"})
     e2e.gate("authorize-delivery")
     assert e2e.last_gate is not None

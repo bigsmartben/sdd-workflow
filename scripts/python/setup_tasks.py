@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             "FEATURE_SPEC": str(paths.feature_spec),
             "PROTOTYPE": str(paths.prototype),
             "UAT": str(paths.uat),
+            "TASKS": str(paths.tasks),
             "AVAILABLE_DOCS": [path.name for path in contract],
         }
 
@@ -179,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "Template 'tasks-template' was not found in "
             ".sdd/templates/overrides/ or .sdd/templates/. Add an override "
-            "at .sdd/templates/overrides/tasks-template.md, or run the "
+            "at .sdd/templates/overrides/tasks-template.json, or run the "
             "sdd-init skill to install Spec Kit Core into this project.",
             file=sys.stderr,
         )

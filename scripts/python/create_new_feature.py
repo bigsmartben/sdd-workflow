@@ -383,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     feature_dir = specs_dir / branch_name
-    spec_file = feature_dir / "spec.md"
+    spec_file = feature_dir / "contract.json"
 
     if not args.dry_run:
         if feature_dir.is_dir() and not args.allow_existing:
@@ -443,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         payload: dict[str, object] = {
             "BRANCH_NAME": branch_name,
             "SPEC_FILE": str(spec_file),
+            "CONTRACT_FILE": str(spec_file),
             "FEATURE_NUM": feature_num,
         }
         if args.dry_run:
@@ -451,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"BRANCH_NAME: {branch_name}")
         print(f"SPEC_FILE: {spec_file}")
+        print(f"CONTRACT_FILE: {spec_file}")
         print(f"FEATURE_NUM: {feature_num}")
         if not args.dry_run:
             print(f"# To persist in your shell: {feature_assignment}")

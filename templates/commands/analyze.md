@@ -1,5 +1,5 @@
 ---
-description: Independent read-only QA review of draft specifications (SPEC_REVIEW, no tasks.md required) and post-planning task coverage and traceability (TASK_REVIEW).
+description: Independent read-only QA review of draft specifications (SPEC_REVIEW, no tasks.json required) and post-planning task coverage and traceability (TASK_REVIEW).
 script: scripts/python/check_prerequisites.py --json --require-spec --include-tasks
 ---
 
@@ -15,11 +15,11 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Owned exclusively by independent Role `sdd-qa` (context-isolated from `sdd-analyst` and `sdd-implement`). Executes strictly read-only in one of two explicit modes:
 
-- **`SPEC_REVIEW` (pre-freeze, zero `tasks.md` required)**:
-  - Audits draft `spec.md`, applicable `prototype.html`, expectation-only `uat.md`, refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, delivery obligation coverage, and verification design before human review and freeze.
-  - Does **not** require `tasks.md` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `spec.md`.
-- **`TASK_REVIEW` (post-planning, requires `tasks.md`)**:
-  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `spec.md`, `prototype.html`, `uat.md`, and `tasks.md` (or non-Feature work packages and `tasks.md`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
+- **`SPEC_REVIEW` (pre-freeze, zero `tasks.json` required)**:
+  - Audits draft `contract.json` (v2.0), applicable `prototype.html`, expectation-only `uat.json` (v1.0), refactor/bug/research packages, and candidate Architect constraints for ambiguity, completeness, measurability, testability, delivery obligation coverage, and verification design before human review and freeze.
+  - Does **not** require `tasks.json` and never turns non-Feature work packages into Feature contracts. Pure governance or architecture proposal reviews may run without a Feature `contract.json`.
+- **`TASK_REVIEW` (post-planning, requires `tasks.json`)**:
+  - Audits complete traceability, dependency validity, task-type discipline, obligation coverage, and verification layers across `contract.json`, `prototype.html`, `uat.json`, and `tasks.json` (or non-Feature work packages and `tasks.json`) produced by `__SPECKIT_COMMAND_TASKS__` (`sdd-planner`).
 
 ## Operating Constraints
 
@@ -47,47 +47,40 @@ automatically CRITICAL. Never dilute, reinterpret, or silently ignore a principl
 
 Run `{SCRIPT}` once from repo root (with matching non-Feature context flags when applicable; add `--require-tasks` **only** in `TASK_REVIEW`; skip if explicit non-Feature target paths are already supplied in `$ARGUMENTS`) and parse JSON paths:
 
-- **`SPEC_REVIEW` mode**: inspect the target artifact(s) referenced in `$ARGUMENTS` — Feature draft (`spec.md`, applicable `prototype.html`, `uat.md`), candidate Architect/Constitution proposal, `refactors/<REF-###>/<vN>/work-package.json`, `bugs/<BUG-id>/bug-package.json`, or `tests/explore/<EXP-###>-<slug>/`. Do **not** abort when `tasks.md` (or a Feature `spec.md` for non-Feature/governance reviews) is absent.
-- **`TASK_REVIEW` mode**: require `TASKS` (`tasks.md`) alongside the governing spec/package. If `tasks.md` or the governing contract/package is missing, return `BLOCKED` listing the exact missing prerequisite paths.
+- **`SPEC_REVIEW` mode**: inspect the target artifact(s) referenced in `$ARGUMENTS` — Feature draft (`contract.json`, applicable `prototype.html`, `uat.json`), candidate Architect/Constitution proposal, `refactors/<REF-###>/<vN>/work-package.json`, `bugs/<BUG-id>/bug-package.json`, or `tests/explore/<EXP-###>-<slug>/`. Do **not** abort when `tasks.json` (or a Feature `contract.json` for non-Feature/governance reviews) is absent.
+- **`TASK_REVIEW` mode**: require `TASKS` (`tasks.json`) alongside the governing contract/package. If `tasks.json` or the governing contract/package is missing, return `BLOCKED` listing the exact missing prerequisite paths.
 - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
 ### 2. Load Artifacts (Progressive Disclosure)
 
-Load only the minimal necessary context from each artifact:
+Load only the minimal necessary context from each artifact (prefer `sdd core read` / `contract_check.py read-artifact` when inspecting scoped subsets by ID, plus deterministic `contract_check.py validate-contract` / `check-tasks` outputs):
 
-**From spec.md:**
+**From `contract.json` (v2.0):**
 
-- Overview/Context
-- Functional Requirements
-- Success Criteria (measurable outcomes — e.g., performance, security, availability, user success, business impact)
-- User Stories
-- Edge Cases (if present)
-- Prototype applicability and justification. Flag NOT_APPLICABLE with any UI
-  change, stale links or anchors as a contract conflict. For a valid exemption
+- `summary` & `delivery_obligations`
+- `requirements[]` (`FR-*`) and `success_criteria[]` (`SC-*`)
+- `stories[]`, `entities[]`, `edge_cases[]`
+- `prototype` applicability, `reason`, `anchors[]`, and external-only `content_digests`. Flag `NOT_APPLICABLE` with any UI
+  change, stale links or anchors, or self-referential digest as a contract conflict. For a valid exemption
   skip HTML and anchor coverage. Require requirement refs for every UAT and
   exact anchors for UI contract scenarios. Only other scenarios may use
   `N/A` for prototype refs. Exclude that marker from anchor counts.
 
-**From prototype.html (REQUIRED only):**
+**From `prototype.html` (REQUIRED only):**
 
 - Every `data-spec-ref`
 - Visible layout, component/state behavior, interaction order, and responsive
   contract
 
-**From uat.md:**
+**From `uat.json` (v1.0):**
 
-- Every `UAT-*`
+- Every `UAT-*` in `scenarios[]`
 - Preconditions, ordered actions, expected result, pass criteria, requirement references,
-  and prototype references (verify zero execution/signoff fields appear in `uat.md`)
+  and prototype references (verify zero execution/signoff fields appear in `uat.json`)
 
-**From tasks.md:**
+**From `tasks.json` (v1.0):**
 
-- Task IDs
-- Task type (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`, or preserved legacy `[UAT]`), research mode and evidence links
-- Descriptions
-- Phase grouping
-- Exact source references, dependencies, completion conditions, and coverage
-  matrix
+- `tasks[]` `task_id`, `task_type` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), `mode` (research only), `refs`, `depends`, `done_when`, `status`, `verified_evidence_refs`, `phases[]`, `verification_coverage[]`, and `research_evidence[]` (confirm zero forbidden runtime fields and zero retired `BUILD` or new `UAT` tasks)
 
 **From constitution:**
 
@@ -198,13 +191,11 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 #### F. Inconsistency
 
 - Terminology drift (same concept named differently across files)
-- Prototype or UAT references that contradict `spec.md`
+- Prototype or UAT references that contradict `contract.json`
 - UAT actions/expected results that reference nonexistent or duplicate
   prototype anchors
 - Task dependencies or ordering that contradict priority/acceptance dependencies
-- `[UAT]` tasks (legacy) that rewrite UAT expectations, source references, or execution
-  fields
-- Typed engineering tasks (`[FEATURE]`, `[BUGFIX]`, `[RESEARCH]`, `[DEMO]`, `[REFACTOR]`) that preselect architecture, stack, libraries, APIs, or
+- Typed engineering tasks (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) that preselect architecture, stack, libraries, APIs, or
   file/component paths
 
 ### 5. Severity Assignment
@@ -228,7 +219,7 @@ Output a Markdown report (no file writes) with the following structure:
 
 | ID | Category | Severity | Location(s) | Summary | Recommendation |
 |----|----------|----------|-------------|---------|----------------|
-| A1 | Duplication | HIGH | spec.md:L120-134 | Two similar requirements ... | Merge phrasing; keep clearer version |
+| A1 | Duplication | HIGH | contract.json:FR-002,FR-005 | Two similar requirements ... | Merge phrasing; keep clearer version |
 
 (Add one row per finding; generate stable IDs prefixed by category initial.)
 

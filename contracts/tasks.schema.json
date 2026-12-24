@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/tasks.schema.json",
+  "title": "SDD Typed Engineering Task Graph",
+  "description": "Versioned authoritative task graph (tasks.json). Planner (speckit.tasks) owns planning fields, Implementer (speckit.implement) owns completion status and verified evidence refs on assigned tasks, QA is strictly read-only, and Workflow Engine owns batch assignment and runtime state separately.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "artifact",
+    "revision",
+    "context",
+    "tasks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "artifact": {
+      "const": "tasks"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic optimistic-concurrency revision incremented on controlled updates."
+    },
+    "context": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["feature", "experiment", "bug", "refactor"]
+        },
+        "contract_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "contract_revision": {
+          "type": "string",
+          "pattern": "^v[1-9][0-9]*$"
+        },
+        "contract_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uat_path": {
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "prototype_path": {
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "explore_dir": {
+          "type": "string",
+          "pattern": "^tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+$"
+        },
+        "experiment_id": {
+          "type": "string",
+          "pattern": "^EXP-[0-9]{3,}$"
+        },
+        "bug_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bug_package_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "refactor_id": {
+          "type": "string",
+          "pattern": "^REF-[0-9]{3,}$"
+        },
+        "refactor_revision": {
+          "type": "string",
+          "pattern": "^v[1-9][0-9]*$"
+        },
+        "refactor_package_path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"kind": {"const": "experiment"}}
+          },
+          "then": {
+            "required": ["explore_dir"]
+          }
+        },
+        {
+          "if": {
+            "properties": {"kind": {"const": "bug"}}
+          },
+          "then": {
+            "required": ["bug_id"]
+          }
+        },
+        {
+          "if": {
+            "properties": {"kind": {"const": "refactor"}}
+          },
+          "then": {
+            "required": ["refactor_id", "refactor_revision"]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["phase_id", "title"],
+        "properties": {
+          "phase_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "story_id": {
+            "type": ["string", "null"],
+            "pattern": "^US[1-9][0-9]*$"
+          },
+          "priority": {
+            "type": ["string", "null"],
+            "pattern": "^P[1-9][0-9]*$"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "independent_outcome": {
+            "type": "string"
+          },
+          "checkpoint": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "task_id",
+          "task_type",
+          "description",
+          "refs",
+          "depends",
+          "done_when",
+          "status",
+          "verified_evidence_refs"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "pattern": "^T[0-9]{3,}$"
+          },
+          "task_type": {
+            "enum": ["FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"]
+          },
+          "story_id": {
+            "type": ["string", "null"],
+            "pattern": "^US[1-9][0-9]*$"
+          },
+          "phase_id": {
+            "type": ["string", "null"],
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "enum": ["SYS", "SUB", "CMP", "MOD", "TECH", null]
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "depends": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^T[0-9]{3,}$"
+            }
+          },
+          "done_when": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": ["PENDING", "COMPLETED"]
+          },
+          "verified_evidence_refs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "research_conclusion": {
+            "enum": [
+              "FEASIBLE",
+              "CONDITIONALLY_FEASIBLE",
+              "INFEASIBLE",
+              "FALSIFIED",
+              "INCONCLUSIVE",
+              "UNRESOLVED",
+              null
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {"task_type": {"const": "RESEARCH"}}
+            },
+            "then": {
+              "required": ["mode"],
+              "properties": {
+                "mode": {"enum": ["SYS", "SUB", "CMP", "MOD", "TECH"]}
+              }
+            },
+            "else": {
+              "properties": {
+                "mode": {"type": "null"},
+                "research_conclusion": {"type": "null"}
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "verification_coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "condition_id",
+          "source_id",
+          "kind",
+          "layer",
+          "responsible_task",
+          "depends",
+          "done_when"
+        ],
+        "properties": {
+          "condition_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": ["OBJECTIVE", "HUMAN"]
+          },
+          "layer": {
+            "enum": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN"]
+          },
+          "responsible_task": {
+            "type": ["string", "null"],
+            "pattern": "^T[0-9]{3,}$"
+          },
+          "depends": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^T[0-9]{3,}$"
+            }
+          },
+          "done_when": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {"kind": {"const": "HUMAN"}}
+            },
+            "then": {
+              "properties": {
+                "layer": {"const": "HUMAN"},
+                "responsible_task": {"type": "null"}
+              }
+            },
+            "else": {
+              "properties": {
+                "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+                "responsible_task": {"type": "string", "pattern": "^T[0-9]{3,}$"}
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "research_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "consumers",
+          "research_ref",
+          "subject",
+          "source_refs",
+          "planning_citation"
+        ],
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "pattern": "^RE-[0-9]{3,}$"
+          },
+          "consumers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^T[0-9]{3,}$"
+            }
+          },
+          "research_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_refs": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "planning_citation": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verified_citation": {
+            "type": ["string", "null"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "assigned_tasks": false,
+    "current_batch": false,
+    "runtime_continuation_pointers": false,
+    "run_id": false,
+    "cursor": false,
+    "resume_from": false
+  },
+  "additionalProperties": false
+}

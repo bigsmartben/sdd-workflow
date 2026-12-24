@@ -555,7 +555,10 @@ def _validate_steps(
 # -- Run State Persistence ------------------------------------------------
 
 CHECKPOINT_SCHEMA = 3
+DATA_CONTRACT_VERSION = 2
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
+_LEGACY_DATA_CONTRACT_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md"})
+_DATA_CONTRACT_REF_KEYS = frozenset({"tasks_path", "uat_path", "contract_path", "previous_contract_path", "spec_path"})
 
 
 def _steps_contain_step_type(steps: Any, target_type: str) -> bool:
@@ -629,19 +632,98 @@ def checkpoint_uses_retired_shell(state: RunState) -> bool:
     return False
 
 
+def _find_legacy_data_refs_in_payload(payload: Any) -> tuple[list[str], list[str]]:
+    """Collect (legacy_md_paths, contract_json_paths) from persisted run inputs/step_results."""
+    legacy_md: list[str] = []
+    contract_paths: list[str] = []
+    stack: list[Any] = [payload]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            for key, value in current.items():
+                if key in _DATA_CONTRACT_REF_KEYS and isinstance(value, str) and value.strip():
+                    norm = value.strip().replace("\\", "/")
+                    base = norm.rsplit("/", 1)[-1].lower()
+                    if base in _LEGACY_DATA_CONTRACT_BASENAMES:
+                        legacy_md.append(norm)
+                    elif key in {"contract_path", "previous_contract_path"} and base.endswith(".json"):
+                        contract_paths.append(norm)
+                elif key == "evidence" and isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, str) and item.strip():
+                            norm = item.strip().replace("\\", "/")
+                            base = norm.rsplit("/", 1)[-1].lower()
+                            if base in _LEGACY_DATA_CONTRACT_BASENAMES:
+                                legacy_md.append(norm)
+                elif isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(current, list):
+            for item in current:
+                if isinstance(item, (dict, list)):
+                    stack.append(item)
+    return sorted(set(legacy_md)), sorted(set(contract_paths))
+
+
+def checkpoint_data_protocol_error(state: RunState) -> str | None:
+    """Return a refusal reason if *state* uses or references legacy Markdown/v1 data contracts."""
+    from ..file_helper import FileHelper, FileHelperError
+
+    dcv = getattr(state, "data_contract_version", None)
+    is_bundled_sdd = (
+        state.workflow_id == "sdd"
+        or state.installed_workflow_id == "sdd"
+    )
+    if is_bundled_sdd and dcv != DATA_CONTRACT_VERSION:
+        return (
+            f"data_contract_version={dcv!r} (requires {DATA_CONTRACT_VERSION}; "
+            "pre-upgrade Markdown/v1 contract run cannot be replayed on the structured JSON protocol)"
+        )
+    if dcv is not None and dcv != DATA_CONTRACT_VERSION:
+        return (
+            f"data_contract_version={dcv!r} (requires {DATA_CONTRACT_VERSION})"
+        )
+
+    legacy_md, contract_paths = _find_legacy_data_refs_in_payload(
+        {"inputs": state.inputs, "step_results": state.step_results}
+    )
+    if legacy_md:
+        return (
+            f"checkpoint references legacy Markdown data contract(s) {legacy_md!r}; "
+            "structured JSON contracts (contract.json v2.0 / uat.json / tasks.json) are required"
+        )
+    if contract_paths:
+        try:
+            with FileHelper(state.project_root) as files:
+                for rel in contract_paths:
+                    try:
+                        doc = json.loads(files.read_bytes(rel).decode("utf-8"))
+                    except (FileNotFoundError, FileHelperError, OSError, UnicodeDecodeError, ValueError):
+                        continue
+                    if isinstance(doc, dict) and doc.get("schema_version") != "2.0":
+                        return (
+                            f"checkpoint references legacy requirement contract {rel!r} "
+                            f"(schema_version={doc.get('schema_version')!r}, requires '2.0')"
+                        )
+        except (FileHelperError, OSError):
+            pass
+    return None
+
+
 def is_resumable_checkpoint(state: RunState) -> bool:
-    """Return True only for current-schema checkpoints without retired workflows or shell steps."""
+    """Return True only for current-schema checkpoints compatible with the JSON data contract protocol."""
     if getattr(state, "checkpoint_schema", 1) != CHECKPOINT_SCHEMA:
         return False
     if state.installed_workflow_id in RETIRED_BUNDLED_WORKFLOW_IDS:
         return False
     if checkpoint_uses_retired_shell(state):
         return False
+    if checkpoint_data_protocol_error(state) is not None:
+        return False
     return True
 
 
 def legacy_checkpoint_error(state: RunState) -> str:
-    """Human-readable read-only refusal message for pre-upgrade or retired-shell checkpoints."""
+    """Human-readable read-only refusal message for pre-upgrade, legacy-protocol, or retired-shell checkpoints."""
     reasons: list[str] = []
     schema = getattr(state, "checkpoint_schema", 1)
     if schema != CHECKPOINT_SCHEMA:
@@ -650,12 +732,15 @@ def legacy_checkpoint_error(state: RunState) -> str:
         reasons.append(f"retired bundled workflow {state.installed_workflow_id!r}")
     if checkpoint_uses_retired_shell(state):
         reasons.append("retired step type 'shell' is no longer supported")
+    data_err = checkpoint_data_protocol_error(state)
+    if data_err is not None:
+        reasons.append(data_err)
     detail = "; ".join(reasons) if reasons else "unsupported legacy checkpoint"
     return (
         f"Run {state.run_id!r} cannot be resumed ({detail}). "
-        "Historical and retired-'shell' runs are read-only and preserved untouched; "
-        "start a fresh run using supported non-shell steps (such as 'validate' or "
-        "sdd-workflow: 'sdd workflow run sdd --input goal=...')."
+        "Historical and pre-upgrade runs are read-only and preserved untouched; "
+        "finish existing runs on their original verified pin or start a fresh run "
+        "using sdd-workflow ('sdd workflow run sdd --input goal=...')."
     )
 
 
@@ -767,6 +852,7 @@ class RunState:
         self.installed_registry_root = installed_registry_root
         self.installed_origin_tracked = installed_origin_tracked
         self.checkpoint_schema: int = CHECKPOINT_SCHEMA
+        self.data_contract_version: int | None = DATA_CONTRACT_VERSION
         self.status = RunStatus.CREATED
         self.current_step_index = 0
         self.current_step_id: str | None = None
@@ -869,6 +955,7 @@ class RunState:
                 "run_id": self.run_id,
                 "workflow_id": self.workflow_id,
                 "checkpoint_schema": self.checkpoint_schema,
+                "data_contract_version": self.data_contract_version,
                 "installed_workflow_id": self.installed_workflow_id,
                 "installed_registry_root": self.installed_registry_root,
                 "status": self.status.value,
@@ -1020,6 +1107,12 @@ class RunState:
             raw_schema
             if isinstance(raw_schema, int) and not isinstance(raw_schema, bool)
             else 1
+        )
+        raw_dcv = state_data.get("data_contract_version")
+        state.data_contract_version = (
+            raw_dcv
+            if isinstance(raw_dcv, int) and not isinstance(raw_dcv, bool)
+            else None
         )
         state.status = RunStatus(state_data["status"])
 

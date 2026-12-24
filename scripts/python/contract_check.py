@@ -11,7 +11,7 @@ import re
 import stat
 import sys
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 from typing import Any, NoReturn
@@ -27,6 +27,18 @@ def _import_common():
             sys.path.insert(0, script_dir)
         import common
     return common
+
+
+def _import_data_contracts():
+    sys.dont_write_bytecode = True
+    try:
+        import data_contracts
+    except ImportError:  # pragma: no cover - direct import via ValidateStep/unusual cwd
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import data_contracts
+    return data_contracts
 
 
 def _load_get_repo_root():
@@ -167,8 +179,6 @@ ACCEPT_SIGNOFF_OBJECT_KINDS = frozenset({"product_release", "acceptance_batch"})
 JUNIT_MAX_BYTES = 20 * 1024 * 1024
 _COVERAGE_REQUIRED_REF_RE = re.compile(r"^(?:FR-[0-9]{3,}|UAT-[0-9]{3,}|proto:\S+)$")
 
-_MARKDOWN_UAT_HEADING_RE = re.compile(r"^###\s+(UAT-[0-9]{3,})\b")
-_MARKDOWN_FIELD_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<name>[^*]+)\*\*\s*:\s*(?P<value>.*?)\s*$")
 _DATA_SPEC_REF_RE = re.compile(r"""data-spec-ref\s*=\s*["']([^"']+)["']""")
 _PLACEHOLDER_REASON_RE = re.compile(r"^(?:N/A|TBD|TODO|\[.*\])$", re.IGNORECASE)
 
@@ -329,8 +339,10 @@ def _verify_digests_map(
     field_path: str,
     missing_code: str,
     mismatch_code: str,
+    allow_empty: bool = False,
+    loaded_bytes: dict[str, bytes] | None = None,
 ) -> None:
-    if not isinstance(digests, dict) or not digests:
+    if not isinstance(digests, dict) or (not allow_empty and not digests):
         violations.append(_violation(missing_code, field_path, f"{field_path} must be a non-empty digest map."))
         return
     for rel_path, expected in digests.items():
@@ -341,17 +353,20 @@ def _verify_digests_map(
             continue
         try:
             target = checked_regular_file(project_root, rel_path)
+            raw = target.read_bytes()
         except (OSError, ContractIOError) as exc:
             violations.append(
                 _violation(missing_code, rel_path, f"Bound artifact {rel_path!r} missing or unsafe: {exc}")
             )
             continue
-        if target.stat().st_size == 0:
+        if len(raw) == 0:
             violations.append(
                 _violation(missing_code, rel_path, f"Bound artifact {rel_path!r} is empty.")
             )
             continue
-        actual = sha256_digest(target)
+        if loaded_bytes is not None:
+            loaded_bytes[rel_path] = raw
+        actual = f"sha256:{hashlib.sha256(raw).hexdigest()}"
         if actual != expected:
             violations.append(
                 _violation(
@@ -360,88 +375,6 @@ def _verify_digests_map(
                     f"Content digest mismatch for {rel_path!r}: expected {expected}, got {actual}.",
                 )
             )
-
-
-def _check_markdown_uat(
-    text: str,
-    *,
-    path_label: str,
-    contract_ids: dict[str, set[str]],
-    proto_anchors: set[str],
-    proto_applicable: bool,
-    violations: list[dict[str, str]],
-) -> set[str]:
-    uat_execution_fields = _import_common().uat_execution_fields
-
-    for line_no, field in uat_execution_fields(text):
-        violations.append(
-            _violation(
-                "UAT_CONTAINS_EXECUTION_STATE",
-                f"{path_label}:{line_no}",
-                f"UAT expectation file must not declare execution/signoff field {field!r}.",
-            )
-        )
-    seen_uats: set[str] = set()
-    current_uat: str | None = None
-    body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
-    fence = ""
-    for line_no, raw_line in enumerate(body_no_comments.splitlines(), start=1):
-        stripped = raw_line.strip()
-        if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", raw_line):
-                fence = ""
-            continue
-        opening = re.match(r" {0,3}(`{3,}|~{3,})", raw_line)
-        if opening:
-            fence = opening[1]
-            continue
-
-        heading = _MARKDOWN_UAT_HEADING_RE.match(stripped)
-        if heading:
-            uat_id = heading[1]
-            if uat_id in seen_uats:
-                violations.append(
-                    _violation("DUPLICATE_UAT_ID", f"{path_label}:{line_no}", f"Duplicate UAT ID {uat_id!r}.")
-                )
-            seen_uats.add(uat_id)
-            current_uat = uat_id
-            continue
-
-        field = _MARKDOWN_FIELD_RE.match(raw_line)
-        if not field:
-            continue
-        key = field["name"].strip().lower().replace(" ", "_")
-        val = field["value"].strip()
-        if current_uat and key == "requirement_refs":
-            refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
-            known = contract_ids["stories"] | contract_ids["requirements"] | contract_ids["success_criteria"]
-            if not refs:
-                violations.append(
-                    _violation("MISSING_REQUIREMENT_REF", f"{path_label}:{line_no}", f"{current_uat} has no Requirement Refs.")
-                )
-            for ref in refs:
-                if ref not in known:
-                    violations.append(
-                        _violation("DANGLING_REFERENCE", f"{path_label}:{line_no}", f"{current_uat} references unknown requirement {ref!r}.")
-                    )
-        elif current_uat and key == "prototype_refs":
-            raw_refs = [item.strip() for item in re.split(r"[,;\s]+", val.strip("[]")) if item.strip()]
-            refs = [ref for ref in raw_refs if ref.upper() != "N/A"]
-            if not proto_applicable and refs:
-                violations.append(
-                    _violation("PROTOTYPE_REF_ON_NON_UI", f"{path_label}:{line_no}", f"{current_uat} cites prototype refs {refs!r} while prototype is NOT_APPLICABLE.")
-                )
-            for ref in refs:
-                if ref not in proto_anchors:
-                    violations.append(
-                        _violation("DANGLING_REFERENCE", f"{path_label}:{line_no}", f"{current_uat} references unknown prototype anchor {ref!r}.")
-                    )
-
-    if not seen_uats:
-        violations.append(
-            _violation("MISSING_UAT_SCENARIOS", path_label, "UAT expectation document defines no UAT-### scenarios.")
-        )
-    return seen_uats
 
 
 def _check_json_uat(
@@ -454,13 +387,23 @@ def _check_json_uat(
     proto_anchors: set[str],
     proto_applicable: bool,
     violations: list[dict[str, str]],
+    project_root: Path | None = None,
 ) -> set[str]:
+    dc = _import_data_contracts()
     FORBIDDEN_UAT_EXECUTION_FIELDS = _import_common().FORBIDDEN_UAT_EXECUTION_FIELDS
 
     seen_uats: set[str] = set()
     if not isinstance(uat_data, dict):
         violations.append(_violation("INVALID_UAT_SCHEMA", path_label, "UAT payload must be a JSON object."))
         return seen_uats
+    if uat_data.get("schema_version") != dc.UAT_SCHEMA_VERSION:
+        violations.append(
+            _violation(
+                "UNSUPPORTED_CONTRACT_VERSION",
+                f"{path_label}.schema_version",
+                f"UAT schema_version must be {dc.UAT_SCHEMA_VERSION!r}, got {uat_data.get('schema_version')!r}.",
+            )
+        )
     if uat_data.get("artifact") != "uat-expectation":
         violations.append(_violation("INVALID_UAT_SCHEMA", f"{path_label}.artifact", "UAT artifact must equal 'uat-expectation'."))
     if uat_data.get("contract_id") != contract_id or uat_data.get("contract_revision") != revision:
@@ -471,10 +414,26 @@ def _check_json_uat(
                 f"UAT binding ({uat_data.get('contract_id')}, {uat_data.get('contract_revision')}) does not match contract ({contract_id}, {revision}).",
             )
         )
-    for forbidden in FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(uat_data):
+    for forbidden in sorted(FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(uat_data)):
         violations.append(
             _violation("UAT_CONTAINS_EXECUTION_STATE", f"{path_label}.{forbidden}", f"UAT expectation contract must not contain {forbidden!r}.")
         )
+
+    schema = dc.load_contract_schema(project_root, "uat")
+    for sv in dc.validate_schema(uat_data, schema):
+        spath = sv["path"]
+        if spath in {"$.schema_version", "$.artifact"}:
+            continue
+        if sv["code"] == "FORBIDDEN_FIELD" and any(spath.endswith(f".{f}") for f in FORBIDDEN_UAT_EXECUTION_FIELDS):
+            continue
+        if sv["code"] in {"SCHEMA_TYPE_ERROR", "SCHEMA_CONSTRAINT_ERROR"} and any(
+            spath.endswith(f".{k}") for k in ("scenarios", "actions", "expected_results", "pass_criteria", "requirement_refs", "prototype_refs")
+        ):
+            continue
+        if sv["code"] == "SCHEMA_PATTERN_ERROR" and spath.endswith(".uat_id"):
+            continue
+        violations.append(_violation(sv["code"], f"{path_label}:{spath}", sv["message"]))
+
     scenarios = uat_data.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios:
         violations.append(_violation("MISSING_UAT_SCENARIOS", f"{path_label}.scenarios", "UAT must declare at least one scenario."))
@@ -486,7 +445,7 @@ def _check_json_uat(
         if not isinstance(scenario, dict):
             violations.append(_violation("INVALID_UAT_SCHEMA", sp, "Scenario must be an object."))
             continue
-        for forbidden in FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(scenario):
+        for forbidden in sorted(FORBIDDEN_UAT_EXECUTION_FIELDS.intersection(scenario)):
             violations.append(
                 _violation("UAT_CONTAINS_EXECUTION_STATE", f"{sp}.{forbidden}", f"Scenario must not contain execution/signoff field {forbidden!r}.")
             )
@@ -523,17 +482,45 @@ def validate_contract(
     contract_data: Any,
     *,
     uat_data: Any = None,
-    uat_markdown: str | None = None,
     previous_contract: Any = None,
     verify_digests: bool = True,
+    contract_path: str | None = None,
 ) -> dict[str, Any]:
+    dc = _import_data_contracts()
     violations: list[dict[str, str]] = []
     if not isinstance(contract_data, dict):
         violations.append(_violation("INVALID_CONTRACT_SCHEMA", "contract", "Contract must be a JSON object."))
         return _result(violations)
 
-    if contract_data.get("schema_version") != "1.0":
-        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "schema_version", "schema_version must be '1.0'."))
+    if contract_data.get("schema_version") != dc.CONTRACT_SCHEMA_VERSION:
+        violations.append(
+            _violation(
+                "UNSUPPORTED_CONTRACT_VERSION",
+                "schema_version",
+                f"contract.json schema_version must be {dc.CONTRACT_SCHEMA_VERSION!r}, got {contract_data.get('schema_version')!r}.",
+            )
+        )
+        return _result(violations)
+
+    if contract_data.get("artifact") != "requirement-contract":
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "artifact", "artifact must equal 'requirement-contract'."))
+
+    for legacy_key in ("spec_path", "uat_path", "ids"):
+        if legacy_key in contract_data:
+            violations.append(
+                _violation("FORBIDDEN_FIELD", legacy_key, f"Legacy field {legacy_key!r} is forbidden in contract.json v2.0.")
+            )
+
+    schema = dc.load_contract_schema(project_root, "contract")
+    for sv in dc.validate_schema(contract_data, schema):
+        spath = sv["path"]
+        if spath in {"$.schema_version", "$.artifact", "$.spec_path", "$.uat_path", "$.ids"}:
+            continue
+        # Preserve semantic domain error codes for contract_id, revision, lifecycle_state, prototype, uat
+        if spath in {"$.contract_id", "$.revision", "$.lifecycle_state", "$.prototype", "$.prototype.applicability", "$.prototype.path", "$.prototype.reason", "$.prototype.anchors", "$.uat", "$.uat.applicability", "$.uat.path", "$.uat.reason"}:
+            continue
+        violations.append(_violation(sv["code"], spath, sv["message"]))
+
     contract_id = contract_data.get("contract_id", "")
     if not isinstance(contract_id, str) or not CONTRACT_ID_RE.fullmatch(contract_id):
         violations.append(_violation("INVALID_ID", "contract_id", f"Invalid contract_id: {contract_id!r}."))
@@ -544,13 +531,60 @@ def validate_contract(
     if state not in CONTRACT_LIFECYCLE_STATES:
         violations.append(_violation("INVALID_LIFECYCLE_STATE", "lifecycle_state", f"Unknown lifecycle_state: {state!r}."))
 
-    spec_path = contract_data.get("spec_path")
-    uat_path = contract_data.get("uat_path")
-    for field, val in (("spec_path", spec_path), ("uat_path", uat_path)):
-        try:
-            validate_rel_path(val)
-        except ContractIOError as exc:
-            violations.append(_violation("INVALID_PATH", field, str(exc)))
+    # Derive and validate unique IDs directly from canonical objects (no manual ids block)
+    parsed_ids: dict[str, set[str]] = {
+        "stories": set(),
+        "requirements": set(),
+        "success_criteria": set(),
+        "obligations": set(),
+        "uats": set(),
+    }
+    for idx, story in enumerate(contract_data.get("stories") or ()):
+        if isinstance(story, dict):
+            sid = story.get("story_id")
+            if not isinstance(sid, str) or not US_RE.fullmatch(sid):
+                violations.append(_violation("INVALID_ID", f"stories[{idx}].story_id", f"Invalid story_id: {sid!r}."))
+            elif sid in parsed_ids["stories"]:
+                violations.append(_violation("DUPLICATE_ID", f"stories[{idx}].story_id", f"Duplicate story_id: {sid!r}."))
+            else:
+                parsed_ids["stories"].add(sid)
+
+    for idx, req in enumerate(contract_data.get("requirements") or ()):
+        if isinstance(req, dict):
+            rid = req.get("req_id")
+            if not isinstance(rid, str) or not FR_RE.fullmatch(rid):
+                violations.append(_violation("INVALID_ID", f"requirements[{idx}].req_id", f"Invalid req_id: {rid!r}."))
+            elif rid in parsed_ids["requirements"]:
+                violations.append(_violation("DUPLICATE_ID", f"requirements[{idx}].req_id", f"Duplicate req_id: {rid!r}."))
+            else:
+                parsed_ids["requirements"].add(rid)
+            for sref in req.get("story_refs") or ():
+                if isinstance(sref, str) and parsed_ids["stories"] and sref not in parsed_ids["stories"]:
+                    violations.append(_violation("DANGLING_REFERENCE", f"requirements[{idx}].story_refs", f"{rid} references unknown story {sref!r}."))
+
+    for idx, sc in enumerate(contract_data.get("success_criteria") or ()):
+        if isinstance(sc, dict):
+            scid = sc.get("sc_id")
+            if not isinstance(scid, str) or not SC_RE.fullmatch(scid):
+                violations.append(_violation("INVALID_ID", f"success_criteria[{idx}].sc_id", f"Invalid sc_id: {scid!r}."))
+            elif scid in parsed_ids["success_criteria"]:
+                violations.append(_violation("DUPLICATE_ID", f"success_criteria[{idx}].sc_id", f"Duplicate sc_id: {scid!r}."))
+            else:
+                parsed_ids["success_criteria"].add(scid)
+            for rref in sc.get("requirement_refs") or ():
+                if isinstance(rref, str) and rref not in parsed_ids["requirements"]:
+                    violations.append(_violation("DANGLING_REFERENCE", f"success_criteria[{idx}].requirement_refs", f"{scid} references unknown requirement {rref!r}."))
+
+    for idx, ob in enumerate(contract_data.get("delivery_obligations") or ()):
+        if isinstance(ob, dict):
+            oid = ob.get("obligation_id")
+            if isinstance(oid, str):
+                if oid in parsed_ids["obligations"]:
+                    violations.append(_violation("DUPLICATE_ID", f"delivery_obligations[{idx}].obligation_id", f"Duplicate obligation_id: {oid!r}."))
+                else:
+                    parsed_ids["obligations"].add(oid)
+
+    known_req_targets = parsed_ids["stories"] | parsed_ids["requirements"] | parsed_ids["success_criteria"]
 
     proto = contract_data.get("prototype")
     proto_applicable = False
@@ -571,40 +605,59 @@ def validate_contract(
             if not isinstance(raw_anchors, list) or not raw_anchors:
                 violations.append(_violation("MISSING_PROTOTYPE_ANCHOR", "prototype.anchors", "REQUIRED prototype must declare at least one anchor."))
             else:
-                for anchor in raw_anchors:
+                for idx, entry in enumerate(raw_anchors):
+                    if not isinstance(entry, dict):
+                        violations.append(_violation("INVALID_CONTRACT_SCHEMA", f"prototype.anchors[{idx}]", "Prototype anchor entry must be an object with anchor, requirement_refs, and behavior."))
+                        continue
+                    anchor = entry.get("anchor")
                     if not isinstance(anchor, str) or not PROTO_ANCHOR_RE.fullmatch(anchor):
-                        violations.append(_violation("INVALID_ID", "prototype.anchors", f"Invalid prototype anchor: {anchor!r}."))
+                        violations.append(_violation("INVALID_ID", f"prototype.anchors[{idx}].anchor", f"Invalid prototype anchor: {anchor!r}."))
                     elif anchor in proto_anchors:
-                        violations.append(_violation("DUPLICATE_ID", "prototype.anchors", f"Duplicate prototype anchor: {anchor!r}."))
+                        violations.append(_violation("DUPLICATE_ID", f"prototype.anchors[{idx}].anchor", f"Duplicate prototype anchor: {anchor!r}."))
                     else:
                         proto_anchors.add(anchor)
+                    for rref in entry.get("requirement_refs") or ():
+                        if isinstance(rref, str) and rref not in known_req_targets:
+                            violations.append(
+                                _violation("DANGLING_REFERENCE", f"prototype.anchors[{idx}].requirement_refs", f"Anchor {anchor!r} references unknown requirement {rref!r}.")
+                            )
         elif app == "NOT_APPLICABLE":
             if "path" in proto and proto["path"] is not None:
                 violations.append(_violation("UNEXPECTED_PROTOTYPE_PATH", "prototype.path", "NOT_APPLICABLE prototype must not define 'path'."))
+            if "anchors" in proto and proto["anchors"] is not None:
+                violations.append(_violation("UNEXPECTED_PROTOTYPE_ANCHORS", "prototype.anchors", "NOT_APPLICABLE prototype must not define 'anchors'."))
             reason = proto.get("reason")
             if not isinstance(reason, str) or not reason.strip() or _PLACEHOLDER_REASON_RE.fullmatch(reason.strip()):
                 violations.append(_violation("INVALID_PROTOTYPE_EXEMPTION", "prototype.reason", "NOT_APPLICABLE prototype requires a concrete non-placeholder reason."))
         else:
             violations.append(_violation("INVALID_CONTRACT_SCHEMA", "prototype.applicability", f"Invalid applicability: {app!r}."))
 
-    ids_block = contract_data.get("ids")
-    parsed_ids: dict[str, set[str]] = {"stories": set(), "requirements": set(), "success_criteria": set(), "uats": set()}
-    id_patterns = {"stories": US_RE, "requirements": FR_RE, "success_criteria": SC_RE, "uats": UAT_RE}
-    if not isinstance(ids_block, dict):
-        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "ids", "ids block must be an object."))
+    uat_block = contract_data.get("uat")
+    uat_applicable = False
+    uat_path: str | None = None
+    if not isinstance(uat_block, dict):
+        violations.append(_violation("INVALID_CONTRACT_SCHEMA", "uat", "uat must be an object."))
     else:
-        for cat, pattern in id_patterns.items():
-            values = ids_block.get(cat)
-            if not isinstance(values, list):
-                violations.append(_violation("INVALID_CONTRACT_SCHEMA", f"ids.{cat}", f"ids.{cat} must be a list."))
-                continue
-            for item in values:
-                if not isinstance(item, str) or not pattern.fullmatch(item):
-                    violations.append(_violation("INVALID_ID", f"ids.{cat}", f"Invalid ID {item!r} in ids.{cat}."))
-                elif item in parsed_ids[cat]:
-                    violations.append(_violation("DUPLICATE_ID", f"ids.{cat}", f"Duplicate ID {item!r} in ids.{cat}."))
-                else:
-                    parsed_ids[cat].add(item)
+        uapp = uat_block.get("applicability")
+        if uapp == "REQUIRED":
+            uat_applicable = True
+            uat_path = uat_block.get("path")
+            try:
+                norm_uat = validate_rel_path(uat_path)
+                if norm_uat.lower().endswith(".md") or not norm_uat.lower().endswith(".json"):
+                    violations.append(
+                        _violation("LEGACY_DATA_PROTOCOL", "uat.path", f"uat.path {norm_uat!r} must point to a structured uat.json file.")
+                    )
+            except ContractIOError as exc:
+                violations.append(_violation("INVALID_PATH", "uat.path", str(exc)))
+        elif uapp == "NOT_APPLICABLE":
+            if "path" in uat_block and uat_block["path"] is not None:
+                violations.append(_violation("INVALID_CONTRACT_SCHEMA", "uat.path", "NOT_APPLICABLE uat must not define 'path'."))
+            reason = uat_block.get("reason")
+            if not isinstance(reason, str) or not reason.strip() or _PLACEHOLDER_REASON_RE.fullmatch(reason.strip()):
+                violations.append(_violation("INVALID_CONTRACT_SCHEMA", "uat.reason", "NOT_APPLICABLE uat requires a concrete non-placeholder reason."))
+        else:
+            violations.append(_violation("INVALID_CONTRACT_SCHEMA", "uat.applicability", f"Invalid uat.applicability: {uapp!r}."))
 
     retired_raw = contract_data.get("retired_ids", [])
     retired_set: set[str] = set()
@@ -612,16 +665,33 @@ def validate_contract(
         violations.append(_violation("INVALID_CONTRACT_SCHEMA", "retired_ids", "retired_ids must be a list of non-empty strings."))
     else:
         retired_set = set(retired_raw)
-    all_active_ids = parsed_ids["stories"] | parsed_ids["requirements"] | parsed_ids["success_criteria"] | parsed_ids["uats"] | proto_anchors
-    for recycled in sorted(all_active_ids & retired_set):
-        violations.append(_violation("RETIRED_ID_RECYCLED", "retired_ids", f"Retired ID {recycled!r} cannot be reused in active contract IDs."))
 
     digests = contract_data.get("content_digests")
+    norm_contract_path: str | None = None
+    if contract_path:
+        try:
+            norm_contract_path = validate_rel_path(contract_path)
+        except ContractIOError:
+            norm_contract_path = contract_path
+
+    # Enforce strict non-self-referential digest boundary inside contract.json
     if isinstance(digests, dict):
-        for required_path in (spec_path, uat_path, proto_path if proto_applicable else None):
+        for dkey in digests:
+            if (norm_contract_path and dkey == norm_contract_path) or dkey == "contract.json" or dkey.endswith("/contract.json"):
+                violations.append(
+                    _violation(
+                        "SELF_REFERENTIAL_DIGEST",
+                        f"content_digests.{dkey}",
+                        f"contract.json content_digests must bind external artifacts only and must never hash {dkey!r} itself.",
+                    )
+                )
+        for required_path in (uat_path if uat_applicable else None, proto_path if proto_applicable else None):
             if isinstance(required_path, str) and required_path not in digests:
                 violations.append(_violation("MISSING_CONTENT_DIGEST", f"content_digests.{required_path}", f"content_digests must bind {required_path!r}."))
+
+    loaded_external_bytes: dict[str, bytes] = {}
     if verify_digests:
+        allow_empty_digests = not uat_applicable and not proto_applicable
         _verify_digests_map(
             project_root,
             digests,
@@ -629,22 +699,41 @@ def validate_contract(
             field_path="content_digests",
             missing_code="MISSING_BOUND_ARTIFACT",
             mismatch_code="CONTENT_DIGEST_MISMATCH",
+            allow_empty=allow_empty_digests,
+            loaded_bytes=loaded_external_bytes,
         )
-        if isinstance(spec_path, str) and not proto_applicable:
+        # Check conflicting sibling files when contract_path or uat_path reveals the contract directory
+        ref_rel_for_dir = norm_contract_path or (uat_path if isinstance(uat_path, str) else None)
+        if ref_rel_for_dir:
             try:
-                spec_rel = validate_rel_path(spec_path)
-                sibling_proto = Path(spec_rel).parent.as_posix() + "/prototype.html"
-                sibling_proto = sibling_proto.lstrip("/")
-                if (project_root / sibling_proto).exists() or (project_root / sibling_proto).is_symlink():
-                    violations.append(
-                        _violation("CONFLICTING_PROTOTYPE_FILE", sibling_proto, "prototype.html exists despite NOT_APPLICABLE prototype contract.")
-                    )
+                dir_rel = Path(validate_rel_path(ref_rel_for_dir)).parent.as_posix()
+                prefix = "" if dir_rel in {"", "."} else dir_rel + "/"
+                if not proto_applicable:
+                    sibling_proto = prefix + "prototype.html"
+                    if (project_root / sibling_proto).exists() or (project_root / sibling_proto).is_symlink():
+                        violations.append(
+                            _violation("CONFLICTING_PROTOTYPE_FILE", sibling_proto, "prototype.html exists despite NOT_APPLICABLE prototype contract.")
+                        )
+                if norm_contract_path:
+                    sibling_spec_md = prefix + "spec.md"
+                    if (project_root / sibling_spec_md).exists() or (project_root / sibling_spec_md).is_symlink():
+                        violations.append(
+                            _violation("MIXED_LEGACY_ARTIFACTS", sibling_spec_md, "Legacy spec.md coexists with contract.json v2.0 in the same directory.")
+                        )
+                if uat_applicable and isinstance(uat_path, str):
+                    sibling_uat_md = prefix + "uat.md"
+                    if (project_root / sibling_uat_md).exists() or (project_root / sibling_uat_md).is_symlink():
+                        violations.append(
+                            _violation("MIXED_LEGACY_ARTIFACTS", sibling_uat_md, "Legacy uat.md coexists with uat.json in the same directory.")
+                        )
             except ContractIOError:
                 pass
         if proto_applicable and isinstance(proto_path, str):
             try:
-                proto_file = checked_regular_file(project_root, proto_path)
-                html = proto_file.read_text(encoding="utf-8")
+                raw_proto = loaded_external_bytes.get(proto_path)
+                if raw_proto is None:
+                    raw_proto = checked_regular_file(project_root, proto_path).read_bytes()
+                html = raw_proto.decode("utf-8")
                 found_anchors = set(_DATA_SPEC_REF_RE.findall(html))
                 for missing_anchor in sorted(proto_anchors - found_anchors):
                     violations.append(
@@ -652,52 +741,39 @@ def validate_contract(
                     )
             except (OSError, UnicodeDecodeError, ContractIOError):
                 pass
-        if uat_data is None and uat_markdown is None and isinstance(uat_path, str):
+        if uat_data is None and uat_applicable and isinstance(uat_path, str) and uat_path.lower().endswith(".json"):
             try:
-                uat_file = checked_regular_file(project_root, uat_path)
-                if uat_file.suffix.lower() == ".json":
-                    uat_data = load_strict_json(uat_file)
-                else:
-                    uat_markdown = uat_file.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError, ContractIOError):
-                pass
+                raw_uat = loaded_external_bytes.get(uat_path)
+                if raw_uat is None:
+                    raw_uat = checked_regular_file(project_root, uat_path).read_bytes()
+                uat_data = dc.load_strict_json_bytes(raw_uat, uat_path)
+            except (OSError, UnicodeDecodeError, ContractIOError, ValueError) as exc:
+                violations.append(_violation("INVALID_UAT_SCHEMA", uat_path, str(exc)))
 
     if uat_data is not None:
         seen_uats = _check_json_uat(
             uat_data,
-            path_label=str(uat_path or "uat"),
+            path_label=str(uat_path or "uat.json"),
             contract_id=str(contract_id),
             revision=str(revision),
             contract_ids=parsed_ids,
             proto_anchors=proto_anchors,
             proto_applicable=proto_applicable,
             violations=violations,
+            project_root=project_root,
         )
-        if parsed_ids["uats"] and seen_uats != parsed_ids["uats"]:
-            violations.append(
-                _violation(
-                    "UAT_ID_MISMATCH",
-                    str(uat_path or "uat"),
-                    f"UAT IDs in contract {sorted(parsed_ids['uats'])} differ from UAT scenarios {sorted(seen_uats)}.",
-                )
-            )
-    elif uat_markdown is not None:
-        seen_uats = _check_markdown_uat(
-            uat_markdown,
-            path_label=str(uat_path or "uat.md"),
-            contract_ids=parsed_ids,
-            proto_anchors=proto_anchors,
-            proto_applicable=proto_applicable,
-            violations=violations,
-        )
-        if parsed_ids["uats"] and seen_uats != parsed_ids["uats"]:
-            violations.append(
-                _violation(
-                    "UAT_ID_MISMATCH",
-                    str(uat_path or "uat.md"),
-                    f"UAT IDs in contract {sorted(parsed_ids['uats'])} differ from uat.md {sorted(seen_uats)}.",
-                )
-            )
+        parsed_ids["uats"] = seen_uats
+
+    all_active_ids = (
+        parsed_ids["stories"]
+        | parsed_ids["requirements"]
+        | parsed_ids["success_criteria"]
+        | parsed_ids["obligations"]
+        | parsed_ids["uats"]
+        | proto_anchors
+    )
+    for recycled in sorted(all_active_ids & retired_set):
+        violations.append(_violation("RETIRED_ID_RECYCLED", "retired_ids", f"Retired ID {recycled!r} cannot be reused in active contract IDs."))
 
     if previous_contract is not None:
         if not isinstance(previous_contract, dict):
@@ -714,20 +790,28 @@ def validate_contract(
                 violations.append(
                     _violation("RETIRED_ID_RECYCLED", "retired_ids", f"ID {recycled!r} retired in previous revision cannot be recycled.")
                 )
-            prev_ids = previous_contract.get("ids") or {}
-            prev_all: set[str] = set()
-            for cat in ("stories", "requirements", "success_criteria", "uats"):
-                prev_all.update(prev_ids.get(cat, []) or [])
+            prev_derived = dc.derive_contract_ids(previous_contract)
+            prev_all: set[str] = (
+                prev_derived["stories"]
+                | prev_derived["requirements"]
+                | prev_derived["success_criteria"]
+            )
             for dropped in sorted(prev_all - (all_active_ids | retired_set)):
                 violations.append(
                     _violation(
                         "UNEXPLAINED_ID_REMOVAL",
-                        "ids",
+                        "requirements",
                         f"Previous ID {dropped!r} was dropped without keeping its stable ID or declaring it in retired_ids.",
                     )
                 )
 
-    return _result(violations, contract_id=contract_id, revision=revision, lifecycle_state=state)
+    return _result(
+        violations,
+        contract_id=contract_id,
+        revision=revision,
+        lifecycle_state=state,
+        derived_ids={k: sorted(v) for k, v in {**parsed_ids, "prototype_anchors": proto_anchors}.items()},
+    )
 
 
 def verify_authorization(
@@ -1359,16 +1443,46 @@ def check_ownership(
 
     if artifact_kind is None:
         base_name = Path(norm_path).name
-        if norm_path.endswith("/spec.md") or norm_path == "spec.md":
+        if norm_path.endswith("/contract.json") or norm_path == "contract.json":
             artifact_kind = "spec"
+        elif norm_path.endswith("/spec.md") or norm_path == "spec.md":
+            artifact_kind = "spec"
+            if operation != "read":
+                violations.append(
+                    _violation(
+                        "LEGACY_DATA_PROTOCOL",
+                        norm_path,
+                        "Legacy spec.md is retired for writes; use structured contract.json v2.0.",
+                    )
+                )
         elif norm_path.endswith("/prototype.html") or norm_path == "prototype.html":
             artifact_kind = "prototype"
+        elif norm_path.endswith("/uat.json") or norm_path == "uat.json":
+            artifact_kind = "uat_expectation"
         elif norm_path.endswith("/uat.md") or norm_path == "uat.md":
             artifact_kind = "uat_expectation"
+            if operation != "read":
+                violations.append(
+                    _violation(
+                        "LEGACY_DATA_PROTOCOL",
+                        norm_path,
+                        "Legacy uat.md is retired for writes; use structured uat.json.",
+                    )
+                )
         elif "/checklists/" in f"/{norm_path}":
             artifact_kind = "checklists"
+        elif norm_path.endswith("/tasks.json") or norm_path == "tasks.json":
+            artifact_kind = "tasks"
         elif norm_path.endswith("/tasks.md") or norm_path == "tasks.md":
             artifact_kind = "tasks"
+            if operation != "read":
+                violations.append(
+                    _violation(
+                        "LEGACY_DATA_PROTOCOL",
+                        norm_path,
+                        "Legacy tasks.md is retired for writes; use structured tasks.json.",
+                    )
+                )
         elif norm_path.endswith("/acceptance.md") or norm_path == "acceptance.md" or (norm_path.startswith("bugs/") and norm_path.endswith("/bug.md")):
             artifact_kind = "acceptance_findings"
         elif norm_path.startswith("bugs/"):
@@ -1450,38 +1564,38 @@ def check_ownership(
                 )
 
     if artifact_kind == "tasks" and operation != "read":
-        if field == "runtime_continuation_pointers":
+        if field in {"runtime_continuation_pointers", "assigned_tasks", "current_batch", "run_id", "cursor", "resume_from"}:
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, "Runtime continuation pointers must live in Engine checkpoints, never tasks.md.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Runtime field {field!r} must live in Engine checkpoints, never tasks.json.")
             )
-        elif field == "checkboxes" and actor != "speckit.implement":
+        elif field in {"checkboxes", "status", "verified_evidence_refs", "research_conclusion"} and actor != "speckit.implement":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may update task checkboxes, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may update {field!r} in tasks.json, not {actor!r}.")
             )
-        elif field == "task_graph":
+        elif field in {"task_graph", "phases", "context", "verification_coverage"}:
             if actor != "speckit.tasks":
                 violations.append(
-                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may edit task_graph in tasks.md, not {actor!r}.")
+                    _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may edit {field!r} in tasks.json, not {actor!r}.")
                 )
         elif field == "convergence_phase":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; speckit.converge never writes tasks.md and speckit.tasks owns the task graph.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write convergence_phase; speckit.converge never writes tasks.json and speckit.tasks owns the task graph.")
             )
         elif field == "research_evidence_planning" and actor != "speckit.tasks":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may write research_evidence_planning in tasks.md, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.tasks' (sdd-planner) may write research_evidence_planning in tasks.json, not {actor!r}.")
             )
         elif field == "research_evidence_verified" and actor != "speckit.implement":
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may write research_evidence_verified in tasks.md, not {actor!r}.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Only 'speckit.implement' (sdd-implement) may write research_evidence_verified in tasks.json, not {actor!r}.")
             )
         elif field == "research_evidence_table" and actor not in {"speckit.tasks", "speckit.implement"}:
             violations.append(
-                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence_table in tasks.md.")
+                _violation("FIELD_OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot write research_evidence in tasks.json.")
             )
         elif field is None and actor not in {"speckit.tasks", "speckit.implement"}:
             violations.append(
-                _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.md.")
+                _violation("OWNERSHIP_VIOLATION", norm_path, f"Actor {actor!r} cannot modify tasks.json.")
             )
 
     if operation != "read":
@@ -3569,16 +3683,6 @@ def check_accept_exit(
     return _result(violations, outcome=outcome)
 
 
-_TASK_LINE_RE = re.compile(
-    r"^\s*-\s*\[(?P<mark>[ xX])\]\s+(?P<id>T[0-9]{3,})"
-    r"(?:\s+\[US[1-9][0-9]*\])?"
-    r"(?:\s+\[(?P<type>[A-Za-z0-9_-]+)\])?"
-    r"\s+(?P<desc>[^|]+?)"
-    r"(?:\s*\|\s*Mode:\s*(?P<mode>[A-Z]+))?"
-    r"\s*\|\s*Refs:\s*(?P<refs>[^|]+?)"
-    r"\s*\|\s*Depends:\s*(?P<depends>[^|]+?)"
-    r"\s*\|\s*Done\s+when:\s*(?P<done_when>.+?)\s*$"
-)
 _ACTIVE_TASK_TYPES = frozenset({"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"})
 _LEGACY_TASK_TYPES = frozenset({"UAT"})
 _RETIRED_TASK_TYPES = frozenset({"BUILD"})
@@ -3596,7 +3700,7 @@ _WORK_KIND_ALLOWED_TASK_TYPES: dict[str, frozenset[str]] = {
     "REMEDIATION": _ACTIVE_TASK_TYPES,
 }
 _EXPLORE_DIR_RE = re.compile(r"tests/explore/EXP-[0-9]{3,}-[a-z0-9-]+")
-_PROTECTED_CONTRACT_BASENAMES = frozenset({"spec.md", "prototype.html", "uat.md"})
+_PROTECTED_CONTRACT_BASENAMES = frozenset({"contract.json", "prototype.html", "uat.json", "spec.md", "uat.md"})
 
 
 def _ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
@@ -3810,50 +3914,273 @@ def _collect_direct_research_prereqs(
     return prereqs
 
 
-def _split_csv_tokens(raw: str) -> list[str]:
-    stripped = raw.strip()
-    if not stripped or stripped.lower() == "none":
-        return []
-    return [tok.strip() for tok in re.split(r"[,;]+", stripped) if tok.strip()]
+class TasksSnapshot:
+    """Single-read parsed snapshot of a versioned ``tasks.json`` document."""
+
+    __slots__ = ("rel_path", "raw_bytes", "digest", "doc", "tasks", "by_id", "parse_violations")
+
+    def __init__(
+        self,
+        *,
+        rel_path: str,
+        raw_bytes: bytes,
+        digest: str,
+        doc: dict[str, Any],
+        tasks: list[dict[str, Any]],
+        by_id: dict[str, dict[str, Any]],
+        parse_violations: list[dict[str, str]],
+    ) -> None:
+        self.rel_path = rel_path
+        self.raw_bytes = raw_bytes
+        self.digest = digest
+        self.doc = doc
+        self.tasks = tasks
+        self.by_id = by_id
+        self.parse_violations = parse_violations
 
 
-def parse_tasks_markdown(text: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """Parse checklist tasks from a ``tasks.md`` document."""
-    tasks: list[dict[str, Any]] = []
+def _parse_tasks_document(
+    project_root: Path,
+    rel: str,
+    doc: Any,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, str]]]:
+    """Validate structural ``tasks.schema.json`` rules and build normalized task objects."""
+    dc = _import_data_contracts()
     violations: list[dict[str, str]] = []
-    body_no_comments = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
-    fence = ""
-    for line_no, raw_line in enumerate(body_no_comments.splitlines(), start=1):
-        if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence) + fence[0] + r"*\s*", raw_line):
-                fence = ""
-            continue
-        opening = re.match(r" {0,3}(`{3,}|~{3,})", raw_line)
-        if opening:
-            fence = opening[1]
-            continue
-        if not re.match(r"^\s*-\s*\[[ xX]\]\s+T[0-9]+", raw_line):
-            continue
-        match = _TASK_LINE_RE.match(raw_line)
-        if not match:
-            violations.append(
-                _violation("INVALID_TASK_FORMAT", f"tasks.md:{line_no}", f"Malformed task checklist line: {raw_line.strip()!r}.")
+    if not isinstance(doc, dict):
+        return [], {}, [_violation("INVALID_TASKS_SCHEMA", rel, "tasks.json must contain a JSON object.")]
+
+    if doc.get("schema_version") != dc.TASKS_SCHEMA_VERSION:
+        violations.append(
+            _violation(
+                "UNSUPPORTED_CONTRACT_VERSION",
+                f"{rel}:$.schema_version",
+                f"tasks.json schema_version must be {dc.TASKS_SCHEMA_VERSION!r}, got {doc.get('schema_version')!r}.",
             )
-            continue
-        tasks.append(
-            {
-                "task_id": match["id"],
-                "checked": match["mark"].lower() == "x",
-                "task_type": match["type"],
-                "description": match["desc"].strip(),
-                "mode": match["mode"],
-                "refs": _split_csv_tokens(match["refs"]),
-                "depends": _split_csv_tokens(match["depends"]),
-                "done_when": match["done_when"].strip(),
-                "line_no": line_no,
-            }
         )
-    return tasks, violations
+    if doc.get("artifact") != "tasks":
+        violations.append(
+            _violation(
+                "INVALID_TASKS_SCHEMA",
+                f"{rel}:$.artifact",
+                f"tasks.json artifact must be 'tasks', got {doc.get('artifact')!r}.",
+            )
+        )
+
+    schema = dc.load_contract_schema(project_root, "tasks")
+    raw_schema_violations = dc.validate_schema(doc, schema)
+    # Suppress only duplicate generic enum/type messages for task fields that the domain loop
+    # reports with richer semantic codes (RETIRED_TASK_TYPE, INVALID_TASK_TYPE, MISSING_TASK_TYPE,
+    # INVALID_RESEARCH_MODE, MISSING_TASK_REFS, INVALID_TASK_DEPENDENCY).
+    _domain_field_suffixes = (".task_type", ".mode", ".refs", ".depends")
+    for sv in raw_schema_violations:
+        spath = sv["path"]
+        if spath == "$.schema_version" or spath == "$.artifact":
+            continue
+        if sv["code"] in {"SCHEMA_ENUM_ERROR", "SCHEMA_TYPE_ERROR", "SCHEMA_PATTERN_ERROR", "SCHEMA_CONSTRAINT_ERROR"} and any(
+            spath.endswith(suf) or re.search(r"\.depends\[\d+\]$", spath) for suf in _domain_field_suffixes
+        ):
+            continue
+        if sv["code"] == "MISSING_REQUIRED_FIELD" and (spath.endswith(".task_type") or spath.endswith(".mode")):
+            continue
+        violations.append(_violation(sv["code"], f"{rel}:{spath}", sv["message"]))
+
+    raw_tasks = doc.get("tasks")
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        violations.append(_violation("EMPTY_TASKS_FILE", f"{rel}:$.tasks", "tasks.json defines no valid tasks."))
+        return [], {}, violations
+
+    tasks: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for idx, item in enumerate(raw_tasks):
+        loc = f"{rel}:$.tasks[{idx}]"
+        if not isinstance(item, dict):
+            violations.append(_violation("INVALID_TASK_FORMAT", loc, "Each task entry must be a JSON object."))
+            continue
+        tid = item.get("task_id")
+        if not isinstance(tid, str) or not TASK_RE.fullmatch(tid):
+            violations.append(_violation("INVALID_ID", f"{loc}.task_id", f"Invalid task_id: {tid!r}."))
+            continue
+        status = item.get("status")
+        if status not in {"PENDING", "COMPLETED"}:
+            violations.append(_violation("INVALID_TASK_FORMAT", f"{loc}.status", f"Invalid task status {status!r} on {tid!r}."))
+        raw_refs = item.get("refs")
+        refs = [r.strip() for r in raw_refs if isinstance(r, str) and r.strip()] if isinstance(raw_refs, list) else []
+        raw_deps = item.get("depends")
+        deps = [d.strip() for d in raw_deps if isinstance(d, str) and d.strip()] if isinstance(raw_deps, list) else []
+        raw_ev_refs = item.get("verified_evidence_refs")
+        ev_refs = [e.strip() for e in raw_ev_refs if isinstance(e, str) and e.strip()] if isinstance(raw_ev_refs, list) else []
+        task_obj = {
+            "task_id": tid,
+            "checked": status == "COMPLETED",
+            "status": status,
+            "task_type": item.get("task_type"),
+            "story_id": item.get("story_id"),
+            "phase_id": item.get("phase_id"),
+            "description": item.get("description").strip() if isinstance(item.get("description"), str) else "",
+            "mode": item.get("mode"),
+            "refs": refs,
+            "depends": deps,
+            "done_when": item.get("done_when").strip() if isinstance(item.get("done_when"), str) else "",
+            "verified_evidence_refs": ev_refs,
+            "research_conclusion": item.get("research_conclusion"),
+            "loc": loc,
+        }
+        tasks.append(task_obj)
+        if tid in by_id:
+            violations.append(_violation("DUPLICATE_ID", loc, f"Duplicate task ID {tid!r}."))
+        else:
+            by_id[tid] = task_obj
+
+    # Validate verification_coverage and research_evidence cross-references against by_id
+    seen_conditions: set[str] = set()
+    for idx, row in enumerate(doc.get("verification_coverage") or ()):
+        if not isinstance(row, dict):
+            continue
+        rloc = f"{rel}:$.verification_coverage[{idx}]"
+        cid = row.get("condition_id")
+        if isinstance(cid, str):
+            if cid in seen_conditions:
+                violations.append(_violation("DUPLICATE_ID", f"{rloc}.condition_id", f"Duplicate condition_id {cid!r}."))
+            seen_conditions.add(cid)
+        resp = row.get("responsible_task")
+        if isinstance(resp, str) and resp not in by_id:
+            violations.append(_violation("DANGLING_REFERENCE", f"{rloc}.responsible_task", f"Verification row {cid!r} references missing task {resp!r}."))
+        elif isinstance(resp, str) and by_id[resp]["task_type"] == "RESEARCH":
+            violations.append(_violation("INVALID_TASK_DEPENDENCY", f"{rloc}.responsible_task", f"Verification row {cid!r} cannot assign RESEARCH task {resp!r} as responsible delivery task."))
+        for dep in row.get("depends") or ():
+            if isinstance(dep, str):
+                if dep not in by_id:
+                    violations.append(_violation("DANGLING_REFERENCE", f"{rloc}.depends", f"Verification row {cid!r} depends on missing task {dep!r}."))
+                elif by_id[dep]["task_type"] == "RESEARCH":
+                    violations.append(_violation("INVALID_TASK_DEPENDENCY", f"{rloc}.depends", f"Verification row {cid!r} cannot depend directly on RESEARCH task {dep!r}."))
+
+    seen_re_ids: set[str] = set()
+    for idx, entry in enumerate(doc.get("research_evidence") or ()):
+        if not isinstance(entry, dict):
+            continue
+        eloc = f"{rel}:$.research_evidence[{idx}]"
+        eid = entry.get("entry_id")
+        if isinstance(eid, str):
+            if eid in seen_re_ids:
+                violations.append(_violation("DUPLICATE_ID", f"{eloc}.entry_id", f"Duplicate research_evidence entry_id {eid!r}."))
+            seen_re_ids.add(eid)
+        for consumer in entry.get("consumers") or ():
+            if isinstance(consumer, str) and consumer not in by_id:
+                violations.append(_violation("DANGLING_REFERENCE", f"{eloc}.consumers", f"Research evidence {eid!r} cites missing consumer task {consumer!r}."))
+
+    return tasks, by_id, violations
+
+
+def load_tasks_snapshot(
+    project_root: Path,
+    tasks_path: str,
+) -> tuple[TasksSnapshot | None, list[dict[str, str]]]:
+    """Read and parse ``tasks.json`` exactly once into an immutable-use snapshot."""
+    dc = _import_data_contracts()
+    try:
+        rel = validate_rel_path(tasks_path)
+    except ContractIOError as exc:
+        return None, [_violation("MISSING_TASKS_FILE", str(tasks_path), str(exc))]
+
+    if rel.lower().endswith(".md"):
+        return None, [
+            _violation(
+                "LEGACY_DATA_PROTOCOL",
+                rel,
+                f"Legacy Markdown task file {rel!r} is not supported by the structured JSON protocol; use tasks.json.",
+            )
+        ]
+
+    try:
+        file_path = checked_regular_file(project_root, rel)
+        raw = file_path.read_bytes()
+    except (OSError, ContractIOError) as exc:
+        return None, [_violation("MISSING_TASKS_FILE", rel, str(exc))]
+
+    sibling_md = file_path.parent / "tasks.md"
+    if sibling_md.exists() or sibling_md.is_symlink():
+        return None, [
+            _violation(
+                "MIXED_LEGACY_ARTIFACTS",
+                rel,
+                f"Mixed legacy tasks.md found alongside {rel!r}; keep only one authoritative format per directory.",
+            )
+        ]
+
+    try:
+        doc = dc.load_strict_json_bytes(raw, rel)
+    except dc.DataContractError as exc:
+        return None, [_violation("INVALID_TASKS_SCHEMA", rel, str(exc))]
+
+    tasks, by_id, parse_violations = _parse_tasks_document(project_root, rel, doc)
+    snapshot = TasksSnapshot(
+        rel_path=rel,
+        raw_bytes=raw,
+        digest=dc.sha256_bytes(raw),
+        doc=doc if isinstance(doc, dict) else {},
+        tasks=tasks,
+        by_id=by_id,
+        parse_violations=parse_violations,
+    )
+    return snapshot, []
+
+
+def check_tasks_document(
+    project_root: Path,
+    rel_path: str,
+    doc: Any,
+    *,
+    mode: str = "graph",
+    assigned_tasks: list[str] | None = None,
+    excluded_tasks: list[str] | None = None,
+    completed_tasks: list[str] | None = None,
+    work_kind: str | None = None,
+    explore_dir: str | None = None,
+    product_version: str | None = None,
+    evidence_records: list[Any] | None = None,
+    test_reports: list[Any] | None = None,
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    written_paths: list[str] | None = None,
+    allow_legacy_uat: bool = False,
+    allowed_legacy_uat_ids: list[str] | None = None,
+    research_conclusions: Mapping[str, str] | None = None,
+    authorized_refs: list[str] | None = None,
+    excluded_refs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Validate an already-parsed ``tasks.json`` dict in memory without re-reading disk."""
+    tasks, by_id, parse_violations = _parse_tasks_document(project_root, rel_path, doc)
+    snapshot = TasksSnapshot(
+        rel_path=rel_path,
+        raw_bytes=b"",
+        digest="",
+        doc=doc if isinstance(doc, dict) else {},
+        tasks=tasks,
+        by_id=by_id,
+        parse_violations=parse_violations,
+    )
+    return _validate_tasks_snapshot(
+        project_root,
+        snapshot,
+        mode=mode,
+        assigned_tasks=assigned_tasks,
+        excluded_tasks=excluded_tasks,
+        completed_tasks=completed_tasks,
+        work_kind=work_kind,
+        explore_dir=explore_dir,
+        product_version=product_version,
+        evidence_records=evidence_records,
+        test_reports=test_reports,
+        contract_id=contract_id,
+        contract_revision=contract_revision,
+        written_paths=written_paths,
+        allow_legacy_uat=allow_legacy_uat,
+        allowed_legacy_uat_ids=allowed_legacy_uat_ids,
+        research_conclusions=research_conclusions,
+        authorized_refs=authorized_refs,
+        excluded_refs=excluded_refs,
+    )
 
 
 def check_tasks(
@@ -3872,42 +4199,84 @@ def check_tasks(
     contract_id: str | None = None,
     contract_revision: str | None = None,
     written_paths: list[str] | None = None,
-    allow_legacy_uat: bool = True,
+    allow_legacy_uat: bool = False,
     allowed_legacy_uat_ids: list[str] | None = None,
     research_conclusions: Mapping[str, str] | None = None,
     authorized_refs: list[str] | None = None,
     excluded_refs: list[str] | None = None,
 ) -> dict[str, Any]:
     """Validate typed task DAG integrity, deduplication, authorization, and completion evidence."""
-    violations: list[dict[str, str]] = []
     if mode not in {"graph", "assignment", "completion"}:
         raise ContractIOError(f"Unsupported check-tasks mode {mode!r}.")
-    try:
-        rel = validate_rel_path(tasks_path)
-        file_path = checked_regular_file(project_root, rel)
-        text = file_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError, ContractIOError) as exc:
-        violations.append(_violation("MISSING_TASKS_FILE", str(tasks_path), str(exc)))
-        return _result(violations, mode=mode)
+    snapshot, load_violations = load_tasks_snapshot(project_root, tasks_path)
+    if snapshot is None:
+        return _result(load_violations, mode=mode)
+    return _validate_tasks_snapshot(
+        project_root,
+        snapshot,
+        mode=mode,
+        assigned_tasks=assigned_tasks,
+        excluded_tasks=excluded_tasks,
+        completed_tasks=completed_tasks,
+        work_kind=work_kind,
+        explore_dir=explore_dir,
+        product_version=product_version,
+        evidence_records=evidence_records,
+        test_reports=test_reports,
+        contract_id=contract_id,
+        contract_revision=contract_revision,
+        written_paths=written_paths,
+        allow_legacy_uat=allow_legacy_uat,
+        allowed_legacy_uat_ids=allowed_legacy_uat_ids,
+        research_conclusions=research_conclusions,
+        authorized_refs=authorized_refs,
+        excluded_refs=excluded_refs,
+    )
 
-    parsed, parse_violations = parse_tasks_markdown(text)
-    violations.extend(parse_violations)
+
+def _validate_tasks_snapshot(
+    project_root: Path,
+    snapshot: TasksSnapshot,
+    *,
+    mode: str = "graph",
+    assigned_tasks: list[str] | None = None,
+    excluded_tasks: list[str] | None = None,
+    completed_tasks: list[str] | None = None,
+    work_kind: str | None = None,
+    explore_dir: str | None = None,
+    product_version: str | None = None,
+    evidence_records: list[Any] | None = None,
+    test_reports: list[Any] | None = None,
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    written_paths: list[str] | None = None,
+    allow_legacy_uat: bool = False,
+    allowed_legacy_uat_ids: list[str] | None = None,
+    research_conclusions: Mapping[str, str] | None = None,
+    authorized_refs: list[str] | None = None,
+    excluded_refs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Validate a pre-loaded ``TasksSnapshot`` without re-reading disk."""
+    violations: list[dict[str, str]] = list(snapshot.parse_violations)
+    rel = snapshot.rel_path
+    parsed = snapshot.tasks
     if not parsed:
-        violations.append(_violation("EMPTY_TASKS_FILE", rel, "tasks.md defines no valid checklist tasks."))
+        if not any(v["code"] == "EMPTY_TASKS_FILE" for v in violations):
+            violations.append(_violation("EMPTY_TASKS_FILE", rel, "tasks.json defines no valid tasks."))
         return _result(violations, mode=mode)
 
     allowed_uat_set = set(allowed_legacy_uat_ids) if allowed_legacy_uat_ids is not None else None
-    by_id: dict[str, dict[str, Any]] = {}
+    by_id: dict[str, dict[str, Any]] = snapshot.by_id
+    seen_tids: set[str] = set()
     seen_gaps: dict[tuple[str, frozenset[str], str], str] = {}
     for task in parsed:
         tid = task["task_id"]
-        loc = f"{rel}:{task['line_no']}"
-        if tid in by_id:
-            violations.append(_violation("DUPLICATE_ID", loc, f"Duplicate task ID {tid!r}."))
+        loc = task["loc"]
+        if tid in seen_tids:
             continue
-        by_id[tid] = task
+        seen_tids.add(tid)
         ttype = task["task_type"]
-        if ttype is None:
+        if ttype is None or ttype == "":
             violations.append(
                 _violation(
                     "MISSING_TASK_TYPE",
@@ -3953,7 +4322,7 @@ def check_tasks(
 
     # Validate Depends strictly contains existing T### IDs (never UAT/F/finding refs) and DAG is acyclic.
     for tid, task in by_id.items():
-        loc = f"{rel}:{task['line_no']}"
+        loc = task["loc"]
         for dep in task["depends"]:
             if not TASK_RE.fullmatch(dep):
                 violations.append(
@@ -4570,20 +4939,39 @@ def check_experiment_exit(
             continue
         if not norm.startswith(prefix):
             violations.append(_violation("EXPERIMENT_ISOLATION_VIOLATION", norm, f"Experiment write {norm!r} escapes {prefix!r}."))
-    candidate_tasks_rel = (
-        tasks_path_raw.strip()
-        if isinstance(tasks_path_raw, str) and tasks_path_raw.strip()
-        else f"{explore_dir}/tasks.md"
-    )
-    if not require_demo:
-        try:
-            rel_t = validate_rel_path(candidate_tasks_rel)
-            tfile = checked_regular_file(project_root, rel_t)
-            parsed_tasks, _ = parse_tasks_markdown(tfile.read_text(encoding="utf-8"))
-            if any(t["task_type"] == "DEMO" and t["checked"] for t in parsed_tasks):
+    explicit_tasks_path = isinstance(tasks_path_raw, str) and bool(tasks_path_raw.strip())
+    candidate_tasks_rel = tasks_path_raw.strip() if explicit_tasks_path else f"{explore_dir}/tasks.json"
+    if explicit_tasks_path:
+        snap, load_v = load_tasks_snapshot(project_root, candidate_tasks_rel)
+        if snap is None:
+            violations.extend(load_v)
+        else:
+            graph_v = _validate_tasks_snapshot(project_root, snap, mode="graph")
+            if not graph_v["valid"]:
+                violations.extend(graph_v["violations"])
+            elif not require_demo and any(t["task_type"] == "DEMO" and t["checked"] for t in snap.tasks):
                 require_demo = True
-        except (OSError, UnicodeDecodeError, ContractIOError):
-            pass
+    else:
+        default_tasks_file = project_root / candidate_tasks_rel
+        legacy_tasks_md = project_root / f"{explore_dir}/tasks.md"
+        if default_tasks_file.exists() or default_tasks_file.is_symlink():
+            snap, load_v = load_tasks_snapshot(project_root, candidate_tasks_rel)
+            if snap is None:
+                violations.extend(load_v)
+            else:
+                graph_v = _validate_tasks_snapshot(project_root, snap, mode="graph")
+                if not graph_v["valid"]:
+                    violations.extend(graph_v["violations"])
+                elif not require_demo and any(t["task_type"] == "DEMO" and t["checked"] for t in snap.tasks):
+                    require_demo = True
+        elif legacy_tasks_md.exists() or legacy_tasks_md.is_symlink():
+            violations.append(
+                _violation(
+                    "LEGACY_DATA_PROTOCOL",
+                    f"{explore_dir}/tasks.md",
+                    "Legacy tasks.md found in experiment directory; structured tasks.json is required.",
+                )
+            )
     valid_records: list[dict[str, Any]] = []
     for epath in evidence_paths:
         try:
@@ -5068,10 +5456,23 @@ def check_traceability(
             violations.append(_violation(v["code"], f"contracts[{cid}@{rev}].{v['path']}", v["message"]))
         if contract.get("lifecycle_state") == "APPROVED":
             approved_by_contract.setdefault(cid, []).append(rev)
-        ids_set: set[str] = set()
-        for cat in ("stories", "requirements", "success_criteria", "uats"):
-            ids_set.update((contract.get("ids") or {}).get(cat, []) or [])
-        ids_set.update((contract.get("prototype") or {}).get("anchors", []) or [])
+        dc = _import_data_contracts()
+        derived_ids = dc.derive_contract_ids(contract, uats_by_key.get(key))
+        validated_ids = res.get("derived_ids") if isinstance(res.get("derived_ids"), dict) else {}
+        ids_set: set[str] = (
+            derived_ids["stories"]
+            | derived_ids["requirements"]
+            | derived_ids["success_criteria"]
+            | derived_ids["obligations"]
+            | derived_ids["prototype_anchors"]
+            | derived_ids["uats"]
+            | set(validated_ids.get("stories") or ())
+            | set(validated_ids.get("requirements") or ())
+            | set(validated_ids.get("success_criteria") or ())
+            | set(validated_ids.get("obligations") or ())
+            | set(validated_ids.get("prototype_anchors") or ())
+            | set(validated_ids.get("uats") or ())
+        )
         known_ids_by_key[key] = ids_set
         global_ids.update(ids_set)
 
@@ -5462,10 +5863,10 @@ def compute_task_assignment(
     tracks batch deferrals separately from authorization exclusions.
     Never mutates any file and never returns an empty ``TASKS_ASSIGNED``.
     """
-    graph_check = check_tasks(project_root, tasks_path, mode="graph")
-    if not graph_check["valid"]:
+    snapshot, load_violations = load_tasks_snapshot(project_root, tasks_path)
+    if snapshot is None:
         return _result(
-            list(graph_check["violations"]),
+            load_violations,
             outcome="BLOCKED",
             tasks_path=tasks_path,
             work_kind=work_kind,
@@ -5474,10 +5875,20 @@ def compute_task_assignment(
             exclusion_reasons=[],
         )
 
-    rel = validate_rel_path(tasks_path)
-    text = checked_regular_file(project_root, rel).read_text(encoding="utf-8")
-    parsed, _ = parse_tasks_markdown(text)
-    by_id: dict[str, dict[str, Any]] = {t["task_id"]: t for t in parsed}
+    graph_check = _validate_tasks_snapshot(project_root, snapshot, mode="graph")
+    if not graph_check["valid"]:
+        return _result(
+            list(graph_check["violations"]),
+            outcome="BLOCKED",
+            tasks_path=snapshot.rel_path,
+            work_kind=work_kind,
+            assigned_tasks=[],
+            excluded_tasks=[],
+            exclusion_reasons=[],
+        )
+
+    rel = snapshot.rel_path
+    by_id: dict[str, dict[str, Any]] = snapshot.by_id
 
     # Deterministic topological order (Kahn's algorithm, natural numeric tie-break)
     in_degree: dict[str, int] = {tid: 0 for tid in by_id}
@@ -5670,9 +6081,9 @@ def compute_task_assignment(
         )
 
     excl_id_list = [item["task_id"] for item in exclusion_reasons]
-    assign_check = check_tasks(
+    assign_check = _validate_tasks_snapshot(
         project_root,
-        rel,
+        snapshot,
         mode="assignment",
         assigned_tasks=assigned,
         excluded_tasks=excl_id_list,
@@ -6146,7 +6557,7 @@ def verify_authorization_check(
                 details=[_violation("MISSING_CONTRACT", contract_path, str(exc))],
                 summary=f"Requirement contract {contract_path!r} is missing or unreadable.",
             )
-        vc = validate_contract(project_root, contract_doc)
+        vc = validate_contract(project_root, contract_doc, contract_path=contract_path)
         if not vc["valid"]:
             return _result(
                 [],
@@ -6376,17 +6787,37 @@ def evaluate_cycle_state(
     remaining_unchecked_count: int | None = None
     tasks_path_raw = str(inputs.get("tasks_path") or "").strip()
     if tasks_path_raw:
-        try:
-            t_rel = validate_rel_path(tasks_path_raw)
-            t_file = checked_regular_file(project_root, t_rel)
-            parsed_tasks, _ = parse_tasks_markdown(t_file.read_text(encoding="utf-8"))
-            completed_tasks = sorted(
-                (t["task_id"] for t in parsed_tasks if t["checked"]),
-                key=_task_sort_key,
+        snap, load_violations = load_tasks_snapshot(project_root, tasks_path_raw)
+        if snap is None:
+            return _result(
+                load_violations,
+                outcome="BLOCKED",
+                work_kind=work_kind,
+                tasks_path=tasks_path_raw,
+                product_version=product_version,
+                completed_tasks=[],
+                remaining_obligations=sorted(_coerce_str_list(inputs.get("remaining_obligations"), "remaining_obligations")),
+                gap_fingerprint=gap_fp,
+                progress_fingerprint="",
             )
-            remaining_unchecked_count = sum(1 for t in parsed_tasks if not t["checked"])
-        except (OSError, ValueError, ContractIOError):
-            pass
+        graph_check = _validate_tasks_snapshot(project_root, snap, mode="graph")
+        if not graph_check["valid"]:
+            return _result(
+                list(graph_check["violations"]),
+                outcome="BLOCKED",
+                work_kind=work_kind,
+                tasks_path=snap.rel_path,
+                product_version=product_version,
+                completed_tasks=[],
+                remaining_obligations=sorted(_coerce_str_list(inputs.get("remaining_obligations"), "remaining_obligations")),
+                gap_fingerprint=gap_fp,
+                progress_fingerprint="",
+            )
+        completed_tasks = sorted(
+            (t["task_id"] for t in snap.tasks if t["checked"]),
+            key=_task_sort_key,
+        )
+        remaining_unchecked_count = sum(1 for t in snap.tasks if not t["checked"])
 
     remaining_obligations = sorted(_coerce_str_list(inputs.get("remaining_obligations"), "remaining_obligations"))
 
@@ -6702,13 +7133,11 @@ def validate_contract_check(
     try:
         contract_doc = load_strict_json(checked_regular_file(project_root, validate_rel_path(contract_path)))
         uat_data = None
-        uat_md = None
         if uat_path:
-            uat_file = checked_regular_file(project_root, validate_rel_path(uat_path))
-            if uat_file.suffix.lower() == ".json":
-                uat_data = load_strict_json(uat_file)
-            else:
-                uat_md = uat_file.read_text(encoding="utf-8")
+            norm_uat = validate_rel_path(uat_path)
+            if not norm_uat.lower().endswith(".json"):
+                raise ContractIOError(f"LEGACY_DATA_PROTOCOL: uat_path {norm_uat!r} must be a .json file (uat.json).")
+            uat_data = load_strict_json(checked_regular_file(project_root, norm_uat))
         prev_doc = (
             load_strict_json(checked_regular_file(project_root, validate_rel_path(prev_path)))
             if prev_path
@@ -6728,24 +7157,33 @@ def validate_contract_check(
         project_root,
         contract_doc,
         uat_data=uat_data,
-        uat_markdown=uat_md,
         previous_contract=prev_doc,
         verify_digests=True,
+        contract_path=contract_path,
     )
     all_violations = [*req_violations, *list(checked["violations"])]
-    if confirmed_excluded and isinstance(contract_doc.get("ids"), dict):
-        contract_ids: set[str] = set()
-        for bucket in ("stories", "requirements", "success_criteria", "uats"):
-            vals = contract_doc["ids"].get(bucket)
-            if isinstance(vals, list):
-                contract_ids.update(x.strip() for x in vals if isinstance(x, str) and x.strip())
+    if confirmed_excluded and isinstance(contract_doc, dict):
+        dc = _import_data_contracts()
+        derived = dc.derive_contract_ids(contract_doc, uat_data)
+        contract_ids: set[str] = (
+            derived["stories"]
+            | derived["requirements"]
+            | derived["success_criteria"]
+            | derived["uats"]
+            | derived["obligations"]
+        )
+        summary_block = contract_doc.get("summary")
+        if isinstance(summary_block, dict) and isinstance(summary_block.get("scope_included"), list):
+            contract_ids.update(
+                x.strip() for x in summary_block["scope_included"] if isinstance(x, str) and x.strip()
+            )
         overlap = sorted(contract_ids & confirmed_excluded)
         if overlap:
             all_violations.append(
                 _violation(
                     "EXCLUDED_SCOPE_VIOLATION",
-                    "ids",
-                    f"Contract includes IDs explicitly excluded at requirement confirmation: {overlap}.",
+                    "summary.scope_included",
+                    f"Contract includes items/IDs explicitly excluded at requirement confirmation: {overlap}.",
                 )
             )
     if not all_violations:
@@ -6946,10 +7384,10 @@ def _build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--project-root", help="Explicit project root directory")
         sub.add_argument("--json", action="store_true", required=True, help="Emit single-line JSON output")
 
-    p_contract = subparsers.add_parser("validate-contract", help="Validate requirement contract and single UAT expectations.")
+    p_contract = subparsers.add_parser("validate-contract", help="Validate requirement contract (v2.0) and single UAT expectation JSON.")
     add_common(p_contract)
-    p_contract.add_argument("--contract", required=True, help="Requirement contract JSON path")
-    p_contract.add_argument("--uat", help="Optional UAT expectation path (.json or .md)")
+    p_contract.add_argument("--contract", required=True, help="Requirement contract JSON path (contract.json)")
+    p_contract.add_argument("--uat", help="Optional UAT expectation JSON path (uat.json)")
     p_contract.add_argument("--previous", help="Optional prior revision JSON path")
     p_contract.add_argument("--no-verify-digests", action="store_true", help="Skip live disk digest checks")
 
@@ -7033,7 +7471,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_tasks = subparsers.add_parser("check-tasks", help="Validate task DAG integrity, deduplication, explicit assignment, and completion evidence.")
     add_common(p_tasks)
-    p_tasks.add_argument("--tasks", required=True, help="Project-relative tasks.md path")
+    p_tasks.add_argument("--tasks", required=True, help="Project-relative tasks.json path")
     p_tasks.add_argument("--mode", default="graph", choices=["graph", "assignment", "completion"])
     p_tasks.add_argument("--assign", action="append", default=[], help="Explicit assigned task ID (repeatable)")
     p_tasks.add_argument("--exclude", action="append", default=[], help="Explicit excluded task ID (repeatable)")
@@ -7055,6 +7493,41 @@ def _build_parser() -> argparse.ArgumentParser:
     p_trace.add_argument("--bundle", required=True, help="Traceability bundle JSON path")
     p_trace.add_argument("--no-verify-digests", action="store_true")
 
+    p_read = subparsers.add_parser("read-artifact", help="Read and project a versioned JSON data contract by ID.")
+    add_common(p_read)
+    p_read.add_argument("--kind", required=True, choices=["tasks", "uat", "contract"])
+    p_read.add_argument("--path", required=True, help="Project-relative JSON artifact path")
+    p_read.add_argument("--id", action="append", default=None, help="Target task_id or uat_id (repeatable)")
+    p_read.add_argument("--story-id", action="append", default=None, help="Target story_id for contract")
+    p_read.add_argument("--req-id", action="append", default=None, help="Target req_id for contract")
+    p_read.add_argument("--sc-id", action="append", default=None, help="Target sc_id for contract")
+    p_read.add_argument("--obligation-id", action="append", default=None, help="Target obligation_id for contract")
+    p_read.add_argument("--anchor", action="append", default=None, help="Target prototype anchor for contract")
+    p_read.add_argument("--authorized-ref", action="append", default=None, help="Authorized ref scope filter")
+    p_read.add_argument("--excluded-ref", action="append", default=None, help="Excluded ref scope filter")
+    p_read.add_argument("--requirement-ref", action="append", default=None, help="Filter UAT scenarios by requirement ref")
+    p_read.add_argument("--prototype-ref", action="append", default=None, help="Filter UAT scenarios by prototype anchor")
+    p_read.add_argument("--no-deps", action="store_true", help="Omit dependency summaries for tasks")
+    p_read.add_argument("--no-summary", action="store_true", help="Omit summary section for contract")
+
+    p_update = subparsers.add_parser("update-artifact", help="Apply a locked, validated, field-level atomic update to a versioned JSON contract.")
+    add_common(p_update)
+    p_update.add_argument("--kind", required=True, choices=["tasks", "uat", "contract"])
+    p_update.add_argument("--path", required=True, help="Project-relative JSON artifact path")
+    p_update.add_argument("--actor", required=True, help="Canonical operation ID (e.g. speckit.tasks, speckit.implement)")
+    p_update.add_argument("--role", help="Native Role name")
+    p_update.add_argument("--mode", help="Controlled operation mode")
+    p_update.add_argument("--patch", help="Inline JSON patch object")
+    p_update.add_argument("--patch-file", help="JSON patch file path")
+    p_update.add_argument("--expected-digest", help="Expected live SHA-256 digest")
+    p_update.add_argument("--expected-revision", help="Expected live revision")
+    p_update.add_argument("--create", action="store_true", help="Create a new artifact file")
+    p_update.add_argument("--assigned-task", action="append", default=None, help="Assigned task ID (repeatable)")
+    p_update.add_argument("--run-id", help="Active workflow run ID for request verification")
+    p_update.add_argument("--request-id", help="Active pending request ID")
+    p_update.add_argument("--authorization", help="Project-relative DEC JSON path")
+    p_update.add_argument("--allow-freeze", action="store_true", help="Allow APPROVED lifecycle transition")
+
     return parser
 
 
@@ -7070,23 +7543,28 @@ def main(argv: list[str] | None = None) -> int:
     try:
         root = resolve_project_root(args.project_root)
         if args.command == "validate-contract":
-            contract_data = load_strict_json(checked_cli_file(root, args.contract))
+            contract_file = checked_cli_file(root, args.contract)
+            contract_data = load_strict_json(contract_file)
+            try:
+                contract_rel = contract_file.relative_to(root).as_posix()
+            except ValueError:
+                contract_rel = args.contract
             uat_data = None
-            uat_markdown = None
             if args.uat:
                 uat_file = checked_cli_file(root, args.uat)
-                if uat_file.suffix.lower() == ".json":
-                    uat_data = load_strict_json(uat_file)
-                else:
-                    uat_markdown = uat_file.read_text(encoding="utf-8")
+                if uat_file.suffix.lower() != ".json":
+                    raise ContractIOError(
+                        f"LEGACY_DATA_PROTOCOL: --uat {args.uat!r} must be a structured .json file (uat.json)."
+                    )
+                uat_data = load_strict_json(uat_file)
             prev = load_strict_json(checked_cli_file(root, args.previous)) if args.previous else None
             payload = validate_contract(
                 root,
                 contract_data,
                 uat_data=uat_data,
-                uat_markdown=uat_markdown,
                 previous_contract=prev,
                 verify_digests=not args.no_verify_digests,
+                contract_path=contract_rel,
             )
         elif args.command == "verify-authorization":
             decision_data = load_strict_json(checked_cli_file(root, args.decision))
@@ -7208,6 +7686,58 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "check-traceability":
             bundle_data = load_strict_json(checked_cli_file(root, args.bundle))
             payload = check_traceability(root, bundle_data, verify_digests=not args.no_verify_digests)
+        elif args.command == "read-artifact":
+            dc = _import_data_contracts()
+            payload = dc.standalone_read_artifact(
+                root,
+                artifact_kind=args.kind,
+                rel_path=args.path,
+                ids=args.id,
+                include_dependencies=not args.no_deps,
+                authorized_refs=args.authorized_ref,
+                excluded_refs=args.excluded_ref,
+                requirement_refs=args.requirement_ref,
+                prototype_refs=args.prototype_ref,
+                story_ids=args.story_id,
+                req_ids=args.req_id,
+                sc_ids=args.sc_id,
+                obligation_ids=args.obligation_id,
+                anchors=args.anchor,
+                include_summary=not args.no_summary,
+            )
+        elif args.command == "update-artifact":
+            dc = _import_data_contracts()
+            if bool(args.patch) == bool(args.patch_file):
+                raise ContractIOError("Provide exactly one of --patch or --patch-file.")
+            if args.patch_file:
+                patch_obj = load_strict_json(checked_cli_file(root, args.patch_file))
+            else:
+                patch_obj = dc.load_strict_json_bytes(args.patch.encode("utf-8"), "--patch")
+            if not isinstance(patch_obj, dict):
+                raise ContractIOError("Patch payload must be a JSON object.")
+            exp_rev: int | str | None = args.expected_revision
+            if exp_rev is not None and args.kind == "tasks":
+                try:
+                    exp_rev = int(exp_rev)
+                except ValueError as exc:
+                    raise ContractIOError(f"--expected-revision for tasks must be an integer: {exp_rev!r}") from exc
+            payload = dc.standalone_update_artifact(
+                root,
+                artifact_kind=args.kind,
+                rel_path=args.path,
+                actor=args.actor,
+                role=args.role,
+                mode=args.mode,
+                patch=patch_obj,
+                expected_digest=args.expected_digest,
+                expected_revision=exp_rev,
+                create=args.create,
+                assigned_tasks=args.assigned_task,
+                run_id=args.run_id,
+                request_id=args.request_id,
+                authorization_path=args.authorization,
+                allow_freeze_transition=args.allow_freeze,
+            )
         else:  # pragma: no cover
             raise ContractIOError(f"Unsupported command: {args.command}")
     except (OSError, UnicodeDecodeError, ContractIOError, ValueError, KeyError, TypeError) as exc:

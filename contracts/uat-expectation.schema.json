@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/uat-expectation.schema.json",
   "title": "SDD Single UAT Expectation Contract",
-  "description": "Expectation-only UAT acceptance baseline (uat.md). Written solely by Specify; Deliver, Accept, and Refactor only reference it. Execution results, evidence, deviations, and human signoff are strictly forbidden.",
+  "description": "Expectation-only UAT acceptance baseline (uat.json). Written solely by Specify (AUTHOR); Tasks, Implement, QA, Accept, and Refactor only reference it by uat_id. Execution results, actual results, evidence, deviations, and human signoffs are strictly forbidden.",
   "type": "object",
   "required": [
     "schema_version",
@@ -44,6 +44,7 @@
             "pattern": "^UAT-[0-9]{3,}$"
           },
           "title": {"type": "string", "minLength": 1},
+          "journey": {"type": "string", "minLength": 1},
           "role": {"type": "string", "minLength": 1},
           "preconditions": {
             "type": "array",
@@ -67,6 +68,7 @@
           "requirement_refs": {
             "type": "array",
             "minItems": 1,
+            "uniqueItems": true,
             "items": {
               "type": "string",
               "pattern": "^(?:US[1-9][0-9]*|FR-[0-9]{3,}|SC-[0-9]{3,})$"
@@ -74,6 +76,7 @@
           },
           "prototype_refs": {
             "type": "array",
+            "uniqueItems": true,
             "items": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9._:-]*$"
@@ -88,12 +91,15 @@
           "status": false,
           "execution_status": false,
           "actual_result": false,
+          "actual_results": false,
           "evidence": false,
           "evidence_refs": false,
           "deviation": false,
           "signoff": false,
+          "signoff_decision": false,
           "verdict": false,
-          "executed_at": false
+          "executed_at": false,
+          "baseline_status": false
         },
         "additionalProperties": false
       }
@@ -101,12 +107,15 @@
     "status": false,
     "execution_status": false,
     "actual_result": false,
+    "actual_results": false,
     "evidence": false,
     "evidence_refs": false,
     "deviation": false,
     "signoff": false,
+    "signoff_decision": false,
     "verdict": false,
-    "executed_at": false
+    "executed_at": false,
+    "baseline_status": false
   },
   "additionalProperties": false
 }
