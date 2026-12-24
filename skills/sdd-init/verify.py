@@ -142,19 +142,29 @@ def check_case(files, case, sample):
         require(state["workflow_id"] == "sdd")
         require(request("tasks") != request("implement"))
         _, auth_rec = _lookup_step(steps, "authorize-delivery")
-        require(state["status"] == "completed" and auth_rec["output"]["choice"] == "approve")
+        require(state["status"] == "completed"
+                and auth_rec["output"]["choice"] in {"authorize-delivery", "approve"})
         require(facts["tasks_turn"] and facts["tasks_turn"] == facts["implement_turn"]
                 and facts["extra_prompts"] == 0)
     elif case == "HC-004":
         require(state["workflow_id"] == "sdd")
-        _, review_rec = _lookup_step(steps, "review-spec")
+        review_step = None
+        review_rec = None
+        for candidate in ("review-prototype", "review-spec-summary", "review-spec"):
+            try:
+                _, review_rec = _lookup_step(steps, candidate)
+                review_step = candidate
+                break
+            except KeyError:
+                continue
+        require(review_step is not None and review_rec is not None)
         require(state["status"] == "aborted" and review_rec["output"]["choice"] == "reject")
         require(not {"tasks", "implement"}.intersection(steps))
         waiting = json.loads(files.read_bytes(facts["waiting_snapshot"]))
         waiting_step = re.sub(r":\d+$", "", waiting["current_step_id"]).split(":")[-1]
-        _, wait_review = _lookup_step(waiting["step_results"], "review-spec")
+        _, wait_review = _lookup_step(waiting["step_results"], review_step)
         require(waiting["run_id"] == run and waiting["status"] == "paused"
-                and waiting_step == "review-spec"
+                and waiting_step == review_step
                 and wait_review["output"]["choice"] is None
                 and not {"tasks", "implement"}.intersection(waiting["step_results"]))
         require(facts["human_choice"] == "reject" and facts["automatic_choices"] == 0)

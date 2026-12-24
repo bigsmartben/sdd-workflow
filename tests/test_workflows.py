@@ -7945,3 +7945,88 @@ steps:
         completed = engine.resume(state.run_id, {"spec_verdict": "approve"})
         assert completed.status == RunStatus.COMPLETED
         assert completed.step_results["gate"]["output"]["choice"] == "approve"
+
+
+class TestStrictGateEngine:
+    """Issue #87 engine-level validation and replay checks for strict_choice and require_provenance."""
+
+    def test_strict_choice_validation_and_engine_resume_semantics(self, project_dir):
+        from specify_cli.workflows.base import RunStatus
+        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
+        from specify_cli.workflows.step.gate import GateResponse
+
+        bad_combo = WorkflowDefinition.from_string(
+            """
+schema_version: "1.0"
+workflow: {id: bad-combo, name: Bad Combo, version: "1.0.0"}
+steps:
+  - id: g
+    type: gate
+    record_decisions: true
+    strict_choice: true
+    allow_text: true
+    message: "Pick"
+    options: [approve, reject]
+"""
+        )
+        assert any("strict_choice" in err and "allow_text" in err for err in validate_workflow(bad_combo))
+
+        bad_prov = WorkflowDefinition.from_string(
+            """
+schema_version: "1.0"
+workflow: {id: bad-prov, name: Bad Prov, version: "1.0.0"}
+steps:
+  - id: g
+    type: gate
+    require_provenance: true
+    message: "Pick"
+    options: [approve, reject]
+"""
+        )
+        assert any("require_provenance" in err and "record_decisions" in err for err in validate_workflow(bad_prov))
+
+        valid_strict = WorkflowDefinition.from_string(
+            """
+schema_version: "1.0"
+workflow: {id: ok-strict, name: OK Strict, version: "1.0.0"}
+steps:
+  - id: g1
+    type: gate
+    record_decisions: true
+    strict_choice: true
+    require_provenance: true
+    binding: {stage: requirement_confirmation, version_basis: v1}
+    message: "Confirm requirements"
+    options: [confirm-requirements, pause, reject]
+  - id: g2
+    type: gate
+    record_decisions: true
+    message: "Ordinary follow-up"
+    options: [approve, reject]
+"""
+        )
+        assert validate_workflow(valid_strict) == []
+        engine = WorkflowEngine(project_dir, allow_gate_prompt=False)
+        st = engine.execute(valid_strict)
+        assert st.status is RunStatus.PAUSED
+        g1 = st.step_results["g1"]["output"]
+        gid1 = g1["gate_id"]
+        src1 = f"harness:codex:native_select:{gid1}:turn-1"
+
+        for bad_val in ("CONFIRM-REQUIREMENTS", "1", "没问题", ""):
+            with pytest.raises(ValueError):
+                engine.resume(st.run_id, gate_response=GateResponse(gid1, bad_val, source=src1))
+        with pytest.raises(ValueError):
+            engine.resume(st.run_id, gate_response=GateResponse(gid1, "confirm-requirements"))
+
+        st2 = engine.resume(
+            st.run_id,
+            gate_response=GateResponse(gid1, "confirm-requirements", source=src1),
+        )
+        assert st2.status is RunStatus.PAUSED
+        assert st2.step_results["g1"]["output"]["last_decision"]["provenance"]["channel"] == "native_select"
+        gid2 = st2.step_results["g2"]["output"]["gate_id"]
+        # Ordinary gate remains backward-compatible: case-insensitive match without --gate-source
+        st3 = engine.resume(st.run_id, gate_response=GateResponse(gid2, "APPROVE"))
+        assert st3.status is RunStatus.COMPLETED
+        assert st3.step_results["g2"]["output"]["choice"] == "approve"

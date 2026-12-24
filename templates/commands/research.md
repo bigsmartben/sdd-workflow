@@ -487,6 +487,10 @@ workflow run, or emit routing fields (`next_skill`, `next_command`,
     `pending_paths`, `stale`, `unknown`, `removed`, `summary`).
   - `BLOCKED`: invalid scope/roots, inaccessible paths, or conflicting input
     prevents inspection (`scope`, `blockers`, `summary`).
+- **Human-facing `summary`**: present only decision-relevant scope, goal,
+  constraints, budget/risks, and conclusions; keep internal experiment packages
+  available on demand while directly delivering any research report or runnable
+  Demo explicitly requested by the user.
 
 ## Done When
 

@@ -134,6 +134,13 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "authorization_path",
             "requested_scope",
             "expected_governance_fingerprint",
+            "gate_decision",
+            "expected_choices",
+            "partial_choices",
+            "expected_scope",
+            "expected_excluded",
+            "require_gate_binding",
+            "require_gate_provenance",
         }
     ),
     "evaluate_cycle": frozenset(
@@ -183,7 +190,15 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         }
     ),
     "validate_contract": frozenset(
-        {"contract_path", "uat_path", "previous_contract_path", "strict"}
+        {
+            "contract_path",
+            "uat_path",
+            "previous_contract_path",
+            "strict",
+            "confirmed_requirements_gate",
+            "author_result",
+            "require_confirmed_requirements",
+        }
     ),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
 }
@@ -279,6 +294,8 @@ def _dispatch_check(
     check_name: str,
     project_root: Path,
     resolved_inputs: dict[str, Any],
+    *,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     def _opt_str(val: Any) -> str | None:
         return val if isinstance(val, str) and val.strip() else None
@@ -363,13 +380,28 @@ def _dispatch_check(
         )
     if check_name == "verify_authorization":
         auth_inputs = dict(resolved_inputs)
-        if "requested_scope" in auth_inputs:
-            auth_inputs["requested_scope"] = _coerce_list(
-                auth_inputs["requested_scope"], "requested_scope"
-            )
+        for list_key in (
+            "requested_scope",
+            "expected_choices",
+            "partial_choices",
+            "expected_scope",
+            "expected_excluded",
+        ):
+            if list_key in auth_inputs:
+                auth_inputs[list_key] = _coerce_list(auth_inputs[list_key], list_key)
+        if "gate_decision" in auth_inputs:
+            auth_inputs["gate_decision"] = _coerce_dict(auth_inputs["gate_decision"], "gate_decision")
         if "require_contract" in auth_inputs:
             auth_inputs["require_contract"] = _coerce_bool(auth_inputs["require_contract"], True)
-        return module.verify_authorization_check(project_root, inputs=auth_inputs)
+        if "require_gate_binding" in auth_inputs:
+            auth_inputs["require_gate_binding"] = _coerce_bool(
+                auth_inputs["require_gate_binding"], False
+            )
+        if "require_gate_provenance" in auth_inputs:
+            auth_inputs["require_gate_provenance"] = _coerce_bool(
+                auth_inputs["require_gate_provenance"], False
+            )
+        return module.verify_authorization_check(project_root, inputs=auth_inputs, run_id=run_id)
     if check_name == "evaluate_cycle":
         eval_inputs = dict(resolved_inputs)
         for list_key in (
@@ -399,7 +431,14 @@ def _dispatch_check(
         vc_inputs = dict(resolved_inputs)
         if "strict" in vc_inputs:
             vc_inputs["strict"] = _coerce_bool(vc_inputs["strict"], False)
-        return module.validate_contract_check(project_root, inputs=vc_inputs)
+        if "require_confirmed_requirements" in vc_inputs:
+            vc_inputs["require_confirmed_requirements"] = _coerce_bool(
+                vc_inputs["require_confirmed_requirements"], False
+            )
+        for dict_key in ("confirmed_requirements_gate", "author_result"):
+            if dict_key in vc_inputs:
+                vc_inputs[dict_key] = _coerce_dict(vc_inputs[dict_key], dict_key)
+        return module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)
     if check_name == "cleanup_plan_check":
         cp_inputs = dict(resolved_inputs)
         if "planned_paths" in cp_inputs:
@@ -514,7 +553,13 @@ class ValidateStep(StepBase):
             with FileHelper(Path(context.project_root or ".")) as files:
                 project_root = files.canonical_root
             module = _load_contract_check()
-            payload = _dispatch_check(module, check_name, project_root, resolved_inputs)
+            payload = _dispatch_check(
+                module,
+                check_name,
+                project_root,
+                resolved_inputs,
+                run_id=context.run_id or None,
+            )
         except (FileHelperError, OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             msg = f"Validate step {config.get('id', '?')!r} ({check_name}) failed: {exc}"
             return StepResult(

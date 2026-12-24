@@ -113,7 +113,7 @@ Cleanup never invokes another Role/Command and never starts, advances, or resume
 
 ## Domain Result Contract
 
-- `PLAN` mode: `PLAN_READY` (`base_commit`, `planned_paths`, `summary`), `NOTHING_TO_CLEAN`, or `BLOCKED` (`blockers`, `summary`).
+- `PLAN` mode: `PLAN_READY` (`base_commit`, `planned_paths`, `summary`), `NOTHING_TO_CLEAN`, or `BLOCKED` (`blockers`, `summary`). Include a concise human-readable deletion list, `base_commit`, and risk notes in `summary`.
 - `APPLY` mode: `CLEAN` (`base_commit`, `planned_paths`, `deleted_paths`, `summary`), `PLAN_DRIFTED` (`reason`, `summary`), or `BLOCKED` (`actual_changes`, `remaining_issues`, `summary`).
 
 ## Report

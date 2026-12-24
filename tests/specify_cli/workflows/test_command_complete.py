@@ -30,11 +30,12 @@ def _state_file(project_dir: Path, run_id: str) -> Path:
 class FakeHarness:
     """Executes step requests and gate decisions through the public CLI."""
 
-    def __init__(self, project_dir: Path, verdict: str = "approve"):
+    def __init__(self, project_dir: Path, verdict: str = "authorize-delivery"):
         self.project_dir = project_dir
         self.verdict = verdict
         self.executed: list[str] = []
         self._exit_fx: dict | None = None
+        self._last_gate: dict | None = None
 
     def _deliver_exit_fx(self) -> dict:
         if self._exit_fx is None:
@@ -78,6 +79,16 @@ class FakeHarness:
         if status == "completed":
             if step_base in exit_steps:
                 exit_fx = self._deliver_exit_fx()
+                if step_base == "record-authorization" and self._last_gate is not None:
+                    from tests.workflows._exit_fixtures import bind_decision_to_gate
+
+                    bind_decision_to_gate(
+                        self.project_dir,
+                        exit_fx["authorization_path"],
+                        self._last_gate,
+                        self.verdict,
+                        run_id=payload["run_id"],
+                    )
                 result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
                 if step_base == "handoff-acceptance":
                     evidence = exit_fx["state_path"]
@@ -129,20 +140,23 @@ class FakeHarness:
         return _json(result)
 
     def drive(self, payload: dict) -> dict:
+        from tests.workflows._exit_fixtures import gate_source_token
+
         while payload["status"] == "paused":
             if "request" in payload:
                 payload = self.complete(payload)
             else:
                 gate = payload["gate"]
                 assert gate["step_id"].endswith("authorize-delivery")
-                result = _invoke(
-                    self.project_dir,
-                    [
-                        "workflow", "resume", payload["run_id"],
-                        "--gate-response", f"{gate['gate_id']}={self.verdict}",
-                        "--json",
-                    ],
-                )
+                self._last_gate = gate
+                cmd = [
+                    "workflow", "resume", payload["run_id"],
+                    "--gate-response", f"{gate['gate_id']}={self.verdict}",
+                ]
+                if gate.get("require_provenance"):
+                    cmd.extend(["--gate-source", gate_source_token(gate)])
+                cmd.append("--json")
+                result = _invoke(self.project_dir, cmd)
                 payload = _json(result)
         return payload
 

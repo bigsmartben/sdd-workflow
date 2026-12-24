@@ -572,3 +572,232 @@ steps:
 
         result = runner.invoke(app, ["workflow", "resume", run_id, "--json"])
         assert result.exit_code == 0, result.output
+
+
+class TestStrictChoiceAndGateProvenance:
+    """Issue #87: strict_choice, --gate-source provenance, single gate response, and TTY strict mode."""
+
+    _STRICT_WF = """
+schema_version: "1.0"
+workflow:
+  id: "strict-gate-wf"
+  name: "Strict Gate WF"
+  version: "1.0.0"
+steps:
+  - id: confirm-requirements
+    type: gate
+    record_decisions: true
+    strict_choice: true
+    require_provenance: true
+    binding:
+      stage: requirement_confirmation
+      version_basis: v1
+    message: "Confirm requirements summary"
+    options: [confirm-requirements, revise-requirements, pause]
+    on_reject: skip
+  - id: review-prototype
+    type: gate
+    record_decisions: true
+    strict_choice: true
+    require_provenance: true
+    binding:
+      stage: prototype_review
+      version_basis: v1
+    message: "Confirm prototype"
+    options: [confirm-prototype, revise-prototype, pause]
+    on_reject: skip
+"""
+
+    def _invoke(self, project_dir, args):
+        from unittest.mock import patch
+        from typer.testing import CliRunner
+        from specify_cli import app
+
+        runner = CliRunner()
+        with patch.object(Path, "cwd", return_value=project_dir):
+            return runner.invoke(app, args, catch_exceptions=False)
+
+    def test_strict_choice_rejects_natural_language_prefill_and_forged_provenance_without_mutating_state(
+        self, project_dir
+    ):
+        wf = project_dir / "strict.yml"
+        wf.write_text(self._STRICT_WF, encoding="utf-8")
+        started = json.loads(
+            self._invoke(project_dir, ["workflow", "run", str(wf), "--json"]).stdout
+        )
+        rid = started["run_id"]
+        gate = started["gate"]
+        gid = gate["gate_id"]
+        assert gate["strict_choice"] is True
+        assert gate["require_provenance"] is True
+        assert gate["prompt_digest"].startswith("sha256:")
+        assert gate["binding"]["stage"] == "requirement_confirmation"
+
+        state_path = project_dir / ".sdd" / "workflows" / "runs" / rid / "state.json"
+        checkpoint = state_path.read_bytes()
+        valid_source = f"harness:codex:native_select:{gid}:turn-1"
+
+        # 1. Natural language, silence, case mismatch, numeric index, multi-value, wrong gate_id -> all rejected
+        for bad_response in (
+            f"{gid}=没问题",
+            f"{gid}=同意",
+            f"{gid}=改完就可以开发",
+            f"{gid}=",
+            f"{gid}=   ",
+            f"{gid}=CONFIRM-REQUIREMENTS",
+            f"{gid}=1",
+            f"{gid}=confirm-requirements,revise-requirements",
+            f"{gid}=confirm-prototype",
+            "wrong-gate-id=confirm-requirements",
+        ):
+            res = self._invoke(
+                project_dir,
+                [
+                    "workflow", "resume", rid,
+                    "--gate-response", bad_response,
+                    "--gate-source", valid_source,
+                    "--json",
+                ],
+            )
+            assert res.exit_code == 1, bad_response
+            assert not res.stdout and "Error:" in res.stderr
+            assert state_path.read_bytes() == checkpoint
+
+        # 2. Pre-filling two gates in a single resume call is forbidden
+        prefill = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gid}=confirm-requirements",
+                "--gate-response", "gate-2=confirm-prototype",
+                "--gate-source", valid_source,
+                "--json",
+            ],
+        )
+        assert prefill.exit_code == 1
+        assert state_path.read_bytes() == checkpoint
+
+        # 3. Missing or forged --gate-source is rejected
+        for bad_source_args in (
+            [],
+            ["--gate-source", "trust-me"],
+            ["--gate-source", f"agent:self:native_select:{gid}:turn-1"],
+            ["--gate-source", f"harness:codex:agent_inferred:{gid}:turn-1"],
+            ["--gate-source", "harness:codex:native_select:other-gate:turn-1"],
+            ["--gate-source", "../escape.json"],
+            ["--gate-source", "missing-receipt.json"],
+        ):
+            res = self._invoke(
+                project_dir,
+                [
+                    "workflow", "resume", rid,
+                    "--gate-response", f"{gid}=confirm-requirements",
+                    *bad_source_args,
+                    "--json",
+                ],
+            )
+            assert res.exit_code == 1, bad_source_args
+            assert state_path.read_bytes() == checkpoint
+
+        # 4. Mismatched JSON receipt fields are rejected
+        receipt_path = project_dir / "bad-receipt.json"
+        base_receipt = {
+            "run_id": rid,
+            "gate_id": gid,
+            "step_id": gate["step_id"],
+            "choice": "confirm-requirements",
+            "channel": "native_select",
+            "harness": "codex",
+            "interaction_id": "turn-1",
+            "prompt_digest": gate["prompt_digest"],
+        }
+        for field, bad_val in (
+            ("run_id", "other-run"),
+            ("gate_id", "other-gate"),
+            ("step_id", "review-prototype"),
+            ("choice", "revise-requirements"),
+            ("channel", "agent_inferred"),
+            ("prompt_digest", "sha256:" + "0" * 64),
+        ):
+            bad_obj = dict(base_receipt, **{field: bad_val})
+            receipt_path.write_text(json.dumps(bad_obj), encoding="utf-8")
+            res = self._invoke(
+                project_dir,
+                [
+                    "workflow", "resume", rid,
+                    "--gate-response", f"{gid}=confirm-requirements",
+                    "--gate-source", receipt_path.name,
+                    "--json",
+                ],
+            )
+            assert res.exit_code == 1, (field, bad_val)
+            assert state_path.read_bytes() == checkpoint
+
+        # 5. Valid inline token advances Gate 1 and pauses at Gate 2 with fresh gate_id
+        step1 = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gid}=confirm-requirements",
+                "--gate-source", valid_source,
+                "--json",
+            ],
+        )
+        assert step1.exit_code == 0, step1.stderr
+        step1_payload = json.loads(step1.stdout)
+        assert step1_payload["status"] == "paused"
+        gate2 = step1_payload["gate"]
+        assert gate2["step_id"] == "review-prototype"
+        assert gate2["gate_id"] != gid
+
+        # 6. Valid canonical JSON receipt completes Gate 2 and persists full provenance
+        good_receipt = project_dir / "good-receipt.json"
+        good_receipt.write_text(
+            json.dumps({
+                "run_id": rid,
+                "gate_id": gate2["gate_id"],
+                "step_id": gate2["step_id"],
+                "choice": "confirm-prototype",
+                "channel": "text_code",
+                "harness": "claude-code",
+                "interaction_id": "turn-2",
+                "actor_id": "human-reviewer",
+                "decided_at": "2026-12-23T00:00:00Z",
+                "prompt_digest": gate2["prompt_digest"],
+            }),
+            encoding="utf-8",
+        )
+        step2 = self._invoke(
+            project_dir,
+            [
+                "workflow", "resume", rid,
+                "--gate-response", f"{gate2['gate_id']}=confirm-prototype",
+                "--gate-source", good_receipt.name,
+                "--json",
+            ],
+        )
+        assert step2.exit_code == 0, step2.stderr
+        assert json.loads(step2.stdout)["status"] == "completed"
+        final_state = json.loads(state_path.read_text(encoding="utf-8"))
+        d1 = final_state["step_results"]["confirm-requirements"]["output"]["last_decision"]
+        d2 = final_state["step_results"]["review-prototype"]["output"]["last_decision"]
+        assert d1["provenance"]["channel"] == "native_select"
+        assert d1["prompt_digest"] == gate["prompt_digest"]
+        assert d2["provenance"]["channel"] == "text_code"
+        assert d2["provenance"]["actor_id"] == "human-reviewer"
+        assert d2["prompt_digest"] == gate2["prompt_digest"]
+
+    def test_strict_choice_terminal_tty_prompt_rejects_numeric_empty_and_natural_language(self, monkeypatch):
+        from specify_cli.workflows.step.gate import GateStep
+
+        step = GateStep()
+        answers = iter(["", "1", "APPROVE", "没问题", "approve"])
+        monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+        choice = step._prompt(
+            "Confirm strictly",
+            ["approve", "reject"],
+            allow_text=False,
+            strict_choice=True,
+        )
+        assert choice == "approve"

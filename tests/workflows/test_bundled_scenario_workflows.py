@@ -98,7 +98,18 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
     assert len(prompts) == 0
     assert stayed.current_step_id == gate_id
 
-    pending_gate_id = paused.step_results[gate_id]["output"]["gate_id"]
-    aborted = engine.resume(paused.run_id, gate_response=GateResponse(pending_gate_id, "reject"))
+    from tests.workflows._exit_fixtures import gate_source_token
+
+    pending_gate = next_action(paused)["gate"]
+    assert pending_gate["strict_choice"] is True
+    assert pending_gate["require_provenance"] is True
+    aborted = engine.resume(
+        paused.run_id,
+        gate_response=GateResponse(
+            pending_gate["gate_id"],
+            "reject",
+            source=gate_source_token(pending_gate),
+        ),
+    )
     assert aborted.status is RunStatus.ABORTED
     assert not any(k.split(":")[-1] == "tasks" for k in aborted.step_results)

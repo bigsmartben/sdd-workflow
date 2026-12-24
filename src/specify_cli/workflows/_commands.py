@@ -210,6 +210,14 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
         detail["gate_id"] = output["gate_id"]
     if output.get("allow_text") is True:
         detail["allow_text"] = True
+    if output.get("strict_choice") is True:
+        detail["strict_choice"] = True
+    if output.get("require_provenance") is True:
+        detail["require_provenance"] = True
+    if "prompt_digest" in output:
+        detail["prompt_digest"] = output["prompt_digest"]
+    if "binding" in output:
+        detail["binding"] = output["binding"]
     if scope_path:
         detail["scope_path"] = scope_path
     return detail

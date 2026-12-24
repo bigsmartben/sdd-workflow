@@ -151,6 +151,9 @@ regardless of caller; never emit routing directives:
 - `TARGET_NOT_MET`: post-change target check failed.
 - `BLOCKED`: invalid scope, missing contract/work package, or Constitution
   conflict.
+- **Human-facing `summary`**: include concise scope boundaries, verifiable
+  targets, constraints, and key risks for human authorization without dumping
+  raw `work-package.json` internals (which remain available on demand).
 
 ## Done When
 

@@ -228,10 +228,16 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert first_gate["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
     assert next_action()["type"] == "gate"
 
-    from tests.workflows._exit_fixtures import stage_deliver_exit
+    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
 
     exit_fx = stage_deliver_exit(project)
-    engine("workflow", "resume", run_id, "--gate-response", f"{first_gate['gate']['gate_id']}=approve")
+    gate_id = first_gate["gate"]["gate_id"]
+    engine(
+        "workflow", "resume", run_id,
+        "--gate-response", f"{gate_id}=authorize-delivery",
+        "--gate-source", gate_source_token(first_gate["gate"], client="wheel"),
+    )
+    bind_decision_to_gate(project, exit_fx["authorization_path"], first_gate["gate"], "authorize-delivery", run_id=run_id)
     complete_req("record-authorization", "--evidence", evd_file.name, "--result", json.dumps(exit_fx["auth"]))
     complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
 
@@ -325,10 +331,186 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "--evidence", evd_file.name,
         "--result", '{"outcome":"DELIVER","context_kind":"feature"}',
     )
-    rejected = engine("workflow", "resume", run_id, "--gate-response",
-                      f"{declined_gate['gate']['gate_id']}=reject", expected=1)
+    declined_gid = declined_gate["gate"]["gate_id"]
+    rejected = engine(
+        "workflow", "resume", run_id,
+        "--gate-response", f"{declined_gid}=reject",
+        "--gate-source", gate_source_token(declined_gate["gate"], client="wheel"),
+        expected=1,
+    )
     assert rejected["status"] == "aborted"
     assert next_action()["type"] == "none"
     assert not (project / ".specify").exists()
     assert {name: shutil.which(name, path=env["PATH"]) for name in executables} == before
     assert not bin_dir.exists() or not list(bin_dir.iterdir())
+
+
+def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
+    """Cross-process built-wheel CLI simulation of Issue #87's 3 mandatory gates + rejection + recovery."""
+    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
+
+    project = tmp_path / "project87"
+    project.mkdir()
+    env = os.environ.copy()
+    for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT"):
+        env.pop(name, None)
+    env.update(
+        UV_TOOL_DIR=str(tmp_path / "tools87"),
+        UV_TOOL_BIN_DIR=str(tmp_path / "bin87"),
+        PYTHONUTF8="1",
+    )
+
+    def engine(*args, expected=0):
+        return json.loads(
+            run("uvx", "--from", str(wheel), "sdd", *args, "--json", cwd=project, env=env, expected=expected)
+        )
+
+    engine("core", "install", "--source", PIN)
+    fx = stage_deliver_exit(project)
+    evd = project / "step-evd.txt"
+    evd.write_text("ok\n", encoding="utf-8")
+
+    started = engine("workflow", "run", "sdd", "--input", "goal=Build a retry page with prototype")
+    run_id = started["run_id"]
+    state_file = project / ".sdd" / "workflows" / "runs" / run_id / "state.json"
+
+    def complete_req(expected_step, result_obj):
+        act = engine("workflow", "next", run_id)
+        assert act["type"] == "request", act
+        req = act["request"]
+        assert re.sub(r":\d+$", "", req["step_id"]).split(":")[-1] == expected_step
+        flags = []
+        if req["kind"] == "command":
+            flags = [
+                "--role", req["role"],
+                "--mode", req["mode"],
+                "--role-evidence", f"native:{req['role']}:{req['request_id']}",
+            ]
+        return engine(
+            "workflow", "complete", run_id,
+            "--request", req["request_id"],
+            "--status", "completed",
+            "--evidence", evd.name,
+            "--result", json.dumps(result_obj),
+            *flags,
+        )
+
+    # Gate 1: confirm-requirements
+    g1 = complete_req(
+        "classify-goal",
+        {
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": True,
+            "requirement_summary": {
+                "goal": "Retry wrong characters",
+                "scope_included": ["Retry queue"],
+                "scope_excluded": ["Cloud sync"],
+                "constraints": ["Offline only"],
+                "expected_outcome": "Wrong characters can be retried",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    assert g1["status"] == "paused" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
+    assert engine("workflow", "next", run_id)["type"] == "gate"
+    assert g1["gate"]["strict_choice"] is True and g1["gate"]["require_provenance"] is True
+    g1_id = g1["gate"]["gate_id"]
+    before_bytes = state_file.read_bytes()
+
+    # Negative 1: free-text natural language rejected without mutating state.json
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g1_id}=没问题，直接开始开发",
+        "--gate-source", gate_source_token(g1["gate"], client="wheel"),
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 2: missing --gate-source rejected without mutating state.json
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g1_id}=confirm-requirements",
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Pause & recovery: bare resume keeps the exact same pending gate
+    paused = engine("workflow", "resume", run_id)
+    assert paused["status"] == "paused"
+    assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
+
+    # Gate 1 accepted with canonical JSON receipt
+    receipt_rel = "receipt-g1.json"
+    (project / receipt_rel).write_text(
+        json.dumps({
+            "run_id": run_id,
+            "gate_id": g1_id,
+            "step_id": g1["gate"]["step_id"],
+            "choice": "confirm-requirements",
+            "channel": "native_select",
+            "harness": "wheel-cli",
+            "interaction_id": "turn-001",
+            "prompt_digest": g1["gate"]["prompt_digest"],
+        }),
+        encoding="utf-8",
+    )
+    after_g1 = engine(
+        "workflow", "resume", run_id,
+        "--gate-response", f"{g1_id}=confirm-requirements",
+        "--gate-source", receipt_rel,
+    )
+    assert after_g1["request"]["role"] == "sdd-analyst" and after_g1["request"]["mode"] == "AUTHOR"
+
+    # Author + QA -> Gate 2: review-prototype (freeze only)
+    complete_req("specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
+    complete_req("qa-checklist-design", {"outcome": "CHECKLIST_READY"})
+    complete_req("qa-spec-review", {"outcome": "PASS"})
+    g2 = complete_req("qa-checklist-record", {"outcome": "REVIEW_RECORDED"})
+    assert g2["status"] == "paused" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
+    assert "approve-and-authorize" not in g2["gate"]["options"]
+    g2_id = g2["gate"]["gate_id"]
+
+    engine(
+        "workflow", "resume", run_id,
+        "--gate-response", f"{g2_id}=confirm-prototype",
+        "--gate-source", gate_source_token(g2["gate"], client="wheel"),
+    )
+    bind_decision_to_gate(project, fx["review_approval_path"], g2["gate"], "confirm-prototype", run_id=run_id)
+    g3 = complete_req(
+        "finalize-review",
+        {
+            "outcome": "CONTRACT_APPROVED",
+            "human_decision_state": "APPROVED",
+            "contract_path": fx["contract_path"],
+            "review_approval_path": fx["review_approval_path"],
+        },
+    )
+    # Gate 3: independent post-freeze delivery authorization
+    assert g3["status"] == "paused" and g3["gate"]["step_id"].split(":")[-1] == "authorize-post-freeze-delivery"
+    g3_id = g3["gate"]["gate_id"]
+    assert g3_id != g2_id != g1_id
+
+    # Stale Gate 2 ID rejected at Gate 3
+    before_g3 = state_file.read_bytes()
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g2_id}=authorize-delivery",
+        "--gate-source", gate_source_token(g2["gate"], client="wheel"),
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
+    assert state_file.read_bytes() == before_g3
+
+    # Independent explicit delivery authorization proceeds to record-post-freeze-authorization -> QA inventory-gaps
+    engine(
+        "workflow", "resume", run_id,
+        "--gate-response", f"{g3_id}=authorize-delivery",
+        "--gate-source", gate_source_token(g3["gate"], client="wheel"),
+    )
+    bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
+    after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
+    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "speckit.converge"

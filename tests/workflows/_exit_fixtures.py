@@ -224,6 +224,71 @@ def _sha256_path(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def gate_source_token(
+    gate: dict,
+    *,
+    client: str = "codex",
+    channel: str = "native_select",
+    interaction_id: str | None = None,
+) -> str:
+    """Build a valid ``--gate-source`` provenance token for a paused gate payload."""
+    gid = gate["gate_id"]
+    iid = interaction_id or f"int-{gid[:8]}"
+    return f"harness:{client}:{channel}:{gid}:{iid}"
+
+
+def bind_decision_to_gate(
+    project: Path,
+    decision_rel_path: str,
+    gate: dict,
+    choice: str,
+    *,
+    run_id: str | None = None,
+    client: str = "codex",
+    channel: str = "native_select",
+    interaction_id: str | None = None,
+    verdict: str | None = None,
+    included: list[str] | tuple[str, ...] | None = None,
+    excluded: list[str] | tuple[str, ...] | None = None,
+    prerequisites: list[str] | tuple[str, ...] | None = None,
+    decision_id: str | None = None,
+) -> str:
+    """Bind an on-disk DEC-### JSON record to a real runtime gate payload and choice."""
+    path = project / decision_rel_path
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    gid = gate["gate_id"]
+    iid = interaction_id or f"int-{gid[:8]}"
+    token = f"harness:{client}:{channel}:{gid}:{iid}"
+    source = {
+        "channel": "workflow_gate",
+        "trust_level": "verified_human",
+        "reference": token,
+        "gate_id": gid,
+        "step_id": gate.get("step_id", ""),
+        "choice": choice,
+        "selection_channel": channel,
+        "harness": client,
+        "interaction_id": iid,
+    }
+    if gate.get("prompt_digest"):
+        source["prompt_digest"] = gate["prompt_digest"]
+    if run_id:
+        source["run_id"] = run_id
+    doc["source"] = source
+    if verdict is not None:
+        doc["verdict"] = verdict
+    if included is not None:
+        doc.setdefault("scope", {})["included"] = list(included)
+    if excluded is not None:
+        doc.setdefault("scope", {})["excluded"] = list(excluded)
+    if prerequisites is not None:
+        doc["prerequisites"] = list(prerequisites)
+    if decision_id is not None:
+        doc["decision_id"] = decision_id
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return decision_rel_path
+
+
 def stage_human_decision(
     project: Path,
     *,
@@ -240,6 +305,8 @@ def stage_human_decision(
     contract_revision: str | None = None,
     rel_path: str | None = None,
     create_missing: bool = False,
+    verdict: str = "APPROVE",
+    source_override: dict | None = None,
 ) -> str:
     """Write a schema-valid, live-digest-bound human DEC-### JSON record and return its relative path."""
     digests: dict[str, str] = {}
@@ -259,17 +326,18 @@ def stage_human_decision(
         target["contract_id"] = contract_id
     if contract_revision is not None:
         target["contract_revision"] = contract_revision
+    source = dict(source_override) if source_override is not None else {
+        "channel": "workflow_gate",
+        "trust_level": "verified_human",
+        "reference": f"fixture:{decision_id}:{decision_kind}",
+    }
     record: dict = {
         "schema_version": "1.0",
         "decision_id": decision_id,
         "decision_kind": decision_kind,
-        "verdict": "APPROVE",
+        "verdict": verdict,
         "actor": {"actor_id": "owner-fixture", "actor_kind": "human", "role": "owner"},
-        "source": {
-            "channel": "workflow_gate",
-            "trust_level": "verified_human",
-            "reference": f"fixture:{decision_id}:{decision_kind}",
-        },
+        "source": source,
         "target": target,
         "scope": {"included": list(included), "excluded": list(excluded)},
         "decided_at": "2026-12-23T00:00:00Z",

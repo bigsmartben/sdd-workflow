@@ -18,6 +18,28 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
+## Human-interaction minimization & separate mandatory gates (Issue #87)
+
+Issue #87 stays backward-compatible with `checkpoint_schema: 3`, existing
+`sdd workflow` commands, `request_id` handoff, and historical `DEC-###` files
+(`human-decision.schema.json` remains `1.0` with additive `REQUIREMENT_CONFIRMATION`
+and optional `source` provenance fields):
+
+- **Three separate mandatory strict-choice gates**: new runs under
+  `workflows/sdd/workflow.yml` enforce `confirm-requirements` before `AUTHOR`,
+  freeze-only `review-prototype` / `review-spec-summary` (`REVIEW_APPROVAL`
+  only; combined `approve-and-authorize` is removed), and separate
+  `DELIVERY_AUTHORIZATION` (`authorize-post-freeze-delivery`,
+  `authorize-delivery`, `authorize-after-reverify`, `authorize-upstream-delivery`,
+  plus two-step partial-scope confirmation).
+- **Structured gate provenance (`--gate-source`)**: strict-choice mandatory
+  gates require `--gate-source` (an inline Harness provenance token or a
+  project-relative JSON receipt) alongside a single `--gate-response
+  "<gate_id>=<exact-option>"`. Non-strict custom gates and recovery
+  `retry`/`abort` gates continue working unchanged.
+- **In-flight runs**: already-started v3 runs continue using their saved
+  workflow snapshot; new runs automatically use the updated `workflow.yml`.
+
 ## In-place switch to Role-based SDD (`checkpoint_schema: 3`, Issue #84)
 
 This release switches Core in place to **one** runtime project Skill

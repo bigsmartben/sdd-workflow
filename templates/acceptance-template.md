@@ -93,7 +93,7 @@
 
 #### Next-Action & Handoff Material (Non-Fix Dispositions)
 
-- **Change Request Draft (`CHANGE_REQUEST` for `sdd-specify`)**: `[self-contained behavior change draft without editing contract]`
+- **Change Request Draft (`CHANGE_REQUEST` for `speckit.specify` / `sdd-analyst`)**: `[self-contained behavior change draft without editing contract]`
 - **Clarification Questions (`CLARIFY`)**: `[NEEDS CLARIFICATION: ...]`
 - **Environment Action (`ENVIRONMENT_ACTION`)**: `[setup / runtime / data remediation note]`
 

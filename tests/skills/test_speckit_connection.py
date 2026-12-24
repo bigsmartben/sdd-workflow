@@ -66,7 +66,7 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import stage_deliver_exit
+    from tests.workflows._exit_fixtures import bind_decision_to_gate, gate_source_token, stage_deliver_exit
 
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
@@ -74,7 +74,12 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     # classify-goal -> deterministic verify-authorization -> authorize-delivery gate!
     auth_gate = complete(start["request"], "--result", '{"outcome":"DELIVER","context_kind":"feature","work_kind":"DELIVER"}')["gate"]
     assert auth_gate["step_id"].endswith("authorize-delivery")
-    rec_auth = workflow("resume", run, "--gate-response", f"{auth_gate['gate_id']}=approve")["request"]
+    rec_auth = workflow(
+        "resume", run,
+        "--gate-response", f"{auth_gate['gate_id']}=authorize-delivery",
+        "--gate-source", gate_source_token(auth_gate),
+    )["request"]
+    bind_decision_to_gate(tmp_path, exit_fx["authorization_path"], auth_gate, "authorize-delivery", run_id=run)
     inv = complete(rec_auth, "--result", json.dumps(exit_fx["auth"]))["request"]
     assert inv["role"] == "sdd-qa" and inv["mode"] == "AUDIT"
     complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
@@ -131,13 +136,24 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
 
     rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
-    spec_req = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["request"]
+    req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
+    assert req_gate["step_id"].endswith("confirm-requirements")
+    spec_req = workflow(
+        "resume", run,
+        "--gate-response", f"{req_gate['gate_id']}=confirm-requirements",
+        "--gate-source", gate_source_token(req_gate),
+    )["request"]
     chk_design = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
     qa_spec = complete(chk_design, "--result", '{"outcome":"CHECKLIST_READY"}')["request"]
     chk_rec = complete(qa_spec, "--result", '{"outcome":"PASS"}')["request"]
     gate = complete(chk_rec, "--result", '{"outcome":"REVIEW_RECORDED"}')["gate"]
+    assert gate["step_id"].endswith("review-prototype")
     bind()
-    assert workflow("resume", run, "--gate-response", f"{gate['gate_id']}=reject",
-                    code=1)["status"] == "aborted"
+    assert workflow(
+        "resume", run,
+        "--gate-response", f"{gate['gate_id']}=reject",
+        "--gate-source", gate_source_token(gate),
+        code=1,
+    )["status"] == "aborted"
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "none"

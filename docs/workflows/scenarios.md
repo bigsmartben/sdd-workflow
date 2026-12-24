@@ -7,10 +7,10 @@ choose Roles, memorize Commands, or invoke retired vertical Skills.
 
 | Goal / Branch | Example request | Stages & what to review |
 | --- | --- | --- |
-| Specify (with optional delivery) | Define and deliver CSV export for filtered orders across pages (or specify only without engineering). | Stages 01–04: Analyst drafts unified `spec.md`, applicable `prototype.html`, and expectation-only `uat.md`; independent QA (`sdd-qa`) runs `checklist` + `analyze(SPEC_REVIEW)` (no `tasks.md`); human confirms freeze (`REVIEW_APPROVAL`) and optionally authorizes delivery in the same reply. Spec-only goals exit after Stage 04 with zero Planner/Implementer calls. |
-| Architecture / Governance | Propose and ratify cross-system boundary or delivery-phase governance updates. | Stages 02–05: Architect (`sdd-architect`) produces read-only candidate designs (`PROPOSE`), QA reviews, human confirms `GOVERNANCE_DECISION`, Architect applies (`APPLY`) and Engine re-baselines governance. Governance-only goals exit without fabricating a Feature or tasks. |
+| Specify (with optional delivery) | Define and deliver CSV export for filtered orders across pages (or specify only without engineering). | Stages 01–04 with three separate, independent strict-choice gates: (1) **Requirement Confirmation** (`confirm-requirements`) before authoring; (2) Analyst authors internal `spec.md`, `contract.json`, `uat.md`, and applicable `prototype.html`, independent QA (`sdd-qa`) runs `checklist` + `analyze(SPEC_REVIEW)` (no `tasks.md`), and human completes **Prototype / Non-UI Spec Review** (`review-prototype` / `review-spec-summary`) to freeze the specification only (`REVIEW_APPROVAL`); (3) when engineering is requested, a separate **Delivery Authorization** gate (`authorize-post-freeze-delivery`) authorizes full scope, two-step partial scope, or defer. Spec-only goals exit after freeze with zero Planner/Implementer calls. |
+| Architecture / Governance | Propose and ratify cross-system boundary or delivery-phase governance updates. | Stages 02–05: After Requirement Confirmation, Architect (`sdd-architect`) produces read-only candidate designs (`PROPOSE`), QA reviews, human confirms `GOVERNANCE_DECISION`, Architect applies (`APPLY`) and Engine re-baselines governance. Governance approval applies governance updates only and never unlocks feature engineering without a separate `DELIVERY_AUTHORIZATION`. Governance-only goals exit without fabricating a Feature or tasks. |
 | Research / Demo / Combined | Research local full-text search, build an isolated runnable Demo, and integrate if feasible. | Analyst investigates (`speckit.research`), tracks Research, Demo, and conditional Feature obligations separately; falsified research blocks only dependent integration while independent Demo runs under `tests/explore/<EXP-###>-<slug>/` without touching `.sdd/feature.json`. |
-| Deliver (from approved spec) | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `FR-001`. | Engine `verify_authorization` checks contract/review/governance/auth deterministically; if valid, jumps straight to Stages 05–07 (QA pre-task audit → Planner `tasks` → QA `TASK_REVIEW` → Engine `compute_task_assignment` → Implementer `implement` → QA `VERIFY` + `AUDIT` → `READY_FOR_ACCEPTANCE`). Zero human decision gates inside Stages 05–07. |
+| Deliver (from approved spec) | Deliver approved contract `specs/001-wrong-char-retry/v1/spec.md` for scope `FR-001`. | Engine `verify_authorization` checks contract/review/governance/auth deterministically (and enforces Engine gate-record binding and separation from `REVIEW_APPROVAL`); if valid, jumps straight to Stages 05–07 (QA pre-task audit → Planner `tasks` → QA `TASK_REVIEW` → Engine `compute_task_assignment` → Implementer `implement` → QA `VERIFY` + `AUDIT` → `READY_FOR_ACCEPTANCE`). Zero human decision gates inside Stages 05–07. |
 | Bug | Reproduce and fix login lockout defect `F-001` against an approved rule. | Analyst triages `bugs/<id>/bug-package.json` with `F-###` reproduction; human approves minimal `FIX_AUTHORIZATION`; unified Stages 05–07 Planner → Implementer (BUGFIX guide) → QA loop proves fail-before/pass-after regressions. |
 | Refactor | Refactor retry scoring responsibility or migrate storage across modules. | Analyst authors `refactors/<REF-###>/<vN>/work-package.json` with dual baselines (`BEHAVIOR_BASELINE` + `REFACTOR_TARGET_CHECK`), QA reviews, human approves `REFACTOR_AUTHORIZATION`, Stages 05–07 execute and verify dual baselines. |
 | Independent Audit (`AUDIT`) | Only audit whether the current implementation matches the approved spec — do not modify. | `sdd-qa` runs strictly read-only `speckit.converge(AUDIT)` and returns a scoped report immediately with zero writes, zero tasks, and zero fix-authorization prompts. If the user explicitly requests fixes and gaps exist, Engine verifies authorization before entering Stage 05. |
@@ -37,7 +37,7 @@ or updates the managed `AGENTS.md` entrypoint block, and checks optional local s
 | [Codex CLI](https://developers.openai.com/codex/subagents) | `.codex/agents/*.toml` (and optional `.codex/hooks.json`) | Review generated Role files and inspect `/hooks` after trust approval. |
 | [AGY](https://antigravity.google/docs/subagents/?tab=cli) | `.agents/agents/*.md` | Verify native Role discovery (zero fabricated reasoning-effort fields). |
 | [CodeBuddy](https://www.codebuddy.cn/docs/cli/sub-agents) | `.codebuddy/agents/*.md` | Verify native Role discovery and permission boundaries. |
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agents-reference) | `.github/agents/*.md` (`infer: true`) | Verify native Role discovery and repository instruction inheritance. |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agents-reference) | `.github/agents/*.md` (`include-custom-instructions: true`, `user-invocable: true`, `reasoning-effort`) | Verify native Role discovery and repository instruction inheritance. |
 
 A passing configuration check does not prove live Role invocation or event delivery. When
 policy, trust, runtime permissions, or unsupported versions prevent hooks, use the manual
@@ -75,14 +75,14 @@ ENGINE workflow next <run_id> --json
 ENGINE workflow definition <run_id> --json
 ENGINE workflow complete <run_id> --request <id> --status completed --role <invoked_role> --mode <invoked_mode> --role-evidence <harness-ref> --evidence <verified-path> --result '<json>' --json
 ENGINE workflow complete <run_id> --request <id> --status failed --error "<reason>" --json
-ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" --json
+ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" [--gate-source "<provenance-token-or-receipt.json>"] --json
 ```
 
 Compare `request_id`, `operation`, `role`, `mode`, and `attempt` with existing work before
 acting. A failed step retry issues a new `request_id` with incremented `attempt` (bounded by
-`max_attempts`). Stale IDs, wrong roles/modes, or missing `role_evidence` are rejected
-without mutating run state. Whole-run step budgets (`workflow.max_steps`) persist across
-resumes and never reset.
+`max_attempts`). Stale IDs, wrong roles/modes, missing `role_evidence`, or missing/forged
+`--gate-source` on strict-choice gates are rejected without mutating run state. Whole-run
+step budgets (`workflow.max_steps`) persist across resumes and never reset.
 
 ## Reproduce the acceptance checks
 
@@ -90,7 +90,8 @@ See the [acceptance record](evidence/README.md) for automated test coverage, nat
 status, and unmeasured token/live boundaries.
 
 Automated checks live in `tests/skills/`, `tests/workflows/test_unified_sdd_workflow.py`,
-`tests/workflows/test_issue84_role_based_sdd.py`, `tests/workflows/test_epic36_e2e.py`,
-`tests/test_scenario_contracts.py`, and `tests/contract/test_core_wheel.py`. Run targeted
-tests and wheel verification (`SPECKIT_TEST_WHEEL=1`) in this checkout's `.venv`, and
-record live Harness CLI evidence separately.
+`tests/workflows/test_issue84_role_based_sdd.py`, `tests/workflows/test_issue87_human_interaction.py`,
+`tests/workflows/test_epic36_e2e.py`, `tests/test_scenario_contracts.py`, and
+`tests/contract/test_core_wheel.py`. Run targeted tests and wheel verification
+(`SPECKIT_TEST_WHEEL=1`) in this checkout's `.venv`, and record live Harness CLI evidence
+separately.

@@ -9,12 +9,18 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 | Layer | Responsibility |
 | --- | --- |
 | **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, maintains managed `AGENTS.md` entrypoints, registers native Harness Roles, and verifies handoff. |
-| **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles, and surfaces human confirmation gates. |
+| **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles, and surfaces strict-choice human confirmation gates with provenance (`--gate-source`). |
 | **Six native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implement` (Implementer), `sdd-qa` (context-isolated QA), and `sdd-cleanup` (explicit-only Cleanup). |
 | **Fourteen on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
-| **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 3`), enforces read-only `validate` checks (`verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), finite budgets, and idempotent resume with zero `shell` steps and zero human decision gates inside Stages 05–07. |
+| **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 3`), enforces strict-choice human gates, read-only `validate` checks (`verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), finite budgets, and idempotent resume with zero `shell` steps and zero human decision gates inside Stages 05–07. |
 
-Every feature contract needs `spec.md` and expectation-only `uat.md`, plus a standalone `prototype.html` whenever UI or interaction changes (or an explicit `NOT_APPLICABLE` reason otherwise). Execution evidence (`EVD-###`) and human decisions (`DEC-###`) stay separate from `uat.md`. Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
+Human interaction is kept to two modes: (1) reading concise summaries or experiencing the interactive prototype and giving plain-language feedback in the same chat, and (2) making explicit strict selections at **three separate, independent mandatory gates** (never combined and never inferred from natural-language remarks):
+
+1. **Requirement Confirmation** — confirm the concise requirement summary (goal, scope, exclusions, constraints, version basis) before authoring any specification or prototype.
+2. **Prototype / Non-UI Spec Review** — experience `prototype.html` (for UI changes) or review the concise specification summary (when UI is `NOT_APPLICABLE`) to **freeze the specification only** (`REVIEW_APPROVAL`).
+3. **Independent Delivery Authorization** — explicitly authorize full delivery, select and separately confirm a partial scope, or defer development (`DELIVERY_AUTHORIZATION`).
+
+Internal engineering artifacts (`spec.md`, `contract.json`, expectation-only `uat.md`, `tasks.md`, checklists, `EVD-###`, and `DEC-###`) remain machine-verifiable contracts for Agents and the Engine (inspectable on demand, never required reading for routine reviews). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
 
 ## Example goals with `sdd-workflow`
 
@@ -26,7 +32,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Add order CSV export for all orders matching the active filters across all pages (order ID, timestamp, amount). Analyze and deliver it.
   ```
 
-  Analyst drafts the unified spec, prototype, and UAT; QA reviews independently before freeze; after your confirmation and authorization, Planner, Implementer, and QA autonomously plan, build, verify, and remediate in-scope gaps without asking extra business questions during Stages 05–07.
+  Analyst aligns requirements for your **Requirement Confirmation**; after you confirm, Analyst authors the internal spec, UAT, and interactive prototype while QA reviews independently; you review and freeze the prototype/spec (**Prototype / Spec Review**), then separately grant **Delivery Authorization** (full or two-step partial scope); Planner, Implementer, and QA autonomously build, verify, and remediate in-scope gaps without asking extra business questions during Stages 05–07.
 
 - **Specification and prototype only (Stages 01–04, no engineering)**
 
@@ -34,7 +40,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Only design and review the member points requirement and prototype — do not start development yet.
   ```
 
-  Ends cleanly after QA review and your freeze confirmation with zero Planner/Implementer calls and zero code changes.
+  Ends cleanly after Requirement Confirmation, QA review, and your freeze confirmation with zero delivery authorization prompt, zero Planner/Implementer calls, and zero code changes.
 
 - **Fix a bug against an approved rule**
 

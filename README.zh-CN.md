@@ -9,12 +9,18 @@
 | 层级 | 核心职责 |
 | --- | --- |
 | **用户级引导（`sdd-init`）** | 通过 `uvx --from <approved-source> sdd install` 仅全局安装一次。负责项目级 Core 安装、`AGENTS.md` 受管入口机械初始化、原生 Role 适配与接入验证。 |
-| **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循坏、按固定映射调用原生 Role 并处理真人门禁。 |
+| **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循环、按固定映射调用原生 Role，并以带来源证明（`--gate-source`）的严格选项呈现真人门禁。 |
 | **六个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师，取代原 `sdd-tasks`）、`sdd-implement`（软件工程师）、`sdd-qa`（独立 QA）、`sdd-cleanup`（显式退役清理执行者）。 |
 | **14 个按需 Command 模块与 5 份专项 Guide** | 安装于 `.sdd/commands/` 与 `.sdd/commands/implement/guides/`（`FEATURE`、`BUGFIX`、`RESEARCH`、`DEMO`、`REFACTOR`），仅由所属 Role 按需加载，不注册为独立业务 Skill 或 Agent。 |
-| **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），执行只读确定性 `validate` 检查（`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
+| **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 3`），强制严格选项门禁与只读确定性 `validate` 检查（`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），支持有限预算与幂等恢复，零 `shell` 步骤，05–07 工程循环内零真人业务决策节点。 |
 
-每个功能契约都包含 `spec.md` 与只含验收预期的 `uat.md`；凡新增或变更界面、交互与状态反馈，还需产出可体验 `prototype.html`（无界面变更则显式记录 `NOT_APPLICABLE` 及原因）。执行证据（`EVD-###`）与真人决定（`DEC-###`）独立存放，绝不回写 `uat.md`。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
+系统将真人交互收口为两种方式：（1）在当前对话中阅读精简摘要或体验交互原型，并用自然语言提出反馈；（2）在**三个独立、不可合并的强制门禁**上做显式严格选择（绝不从自然语言或沉默自动推断）：
+
+1. **需求确认（Requirement Confirmation）**——在编写规格与原型之前，先确认精简需求摘要（目标、纳入/排除范围、约束与版本基线）。
+2. **原型 / 非 UI 规格评审（Prototype / Spec Review）**——有界面变更时直接体验 `prototype.html`，无界面变更（`NOT_APPLICABLE`）时评审精简规格摘要；此步骤**仅冻结规格**（`REVIEW_APPROVAL`），不触发开发。
+3. **独立交付授权（Delivery Authorization）**——在规格冻结后单独选择全量授权、两步法部分范围授权或暂缓开发（`DELIVERY_AUTHORIZATION`）。
+
+工程工件（`spec.md`、`contract.json`、只含验收预期的 `uat.md`、`tasks.md`、检查清单、`EVD-###` 与 `DEC-###`）定位为 Agent 与程序间可验证的内部契约，日常评审无需人类通读工程文档（按需可查）。纯治理、调研、缺陷或重构需求绝不虚构 Feature 契约或改写 `.sdd/feature.json`。
 
 ## 用 `sdd-workflow` 表达目标
 
@@ -26,7 +32,7 @@
   给现有订单列表增加跨页 CSV 导出（包含订单号、下单时间、金额），帮我分析并开发。
   ```
 
-  Analyst 对齐需求并起草规格/原型/UAT，QA 冻结前独立评审；你在阶段 04 确认并授权后，Planner、Implementer 与 QA 在阶段 05–07 自主完成规划、开发、测试与授权内纠偏，无需反复打断你做业务决策。
+  Analyst 先整理需求摘要供你完成**需求确认**；确认后再产出内部规格、UAT 与可体验原型并经 QA 独立评审；你在**原型 / 规格评审**中仅确认冻结，再在独立的**交付授权**中明确全量或部分范围授权；随后 Planner、Implementer 与 QA 在阶段 05–07 自主完成规划、开发、测试与授权内纠偏，无需反复打断你做业务决策。
 
 - **仅梳理规格与原型，不进入开发（阶段 01–04）**
 
@@ -34,7 +40,7 @@
   只梳理会员积分需求并输出原型，先不要开发。
   ```
 
-  经 QA 独立评审与真人确认冻结后直接结束，零工程授权询问，零 Planner/Implementer 调用与代码变更。
+  完成需求确认、QA 独立评审与真人确认冻结后直接结束，零工程授权询问，零 Planner/Implementer 调用与代码变更。
 
 - **按已批准规则修复缺陷**
 

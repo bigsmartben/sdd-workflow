@@ -96,15 +96,20 @@ against a `v2` contract revision.
 
 ## 4. Human Decisions and Minimal Cross-Session Flow
 
-`contracts/human-decision.schema.json` recognizes six non-transferable decision
-kinds:
+`contracts/human-decision.schema.json` (`1.0`) recognizes seven non-transferable
+decision kinds:
 
-- `REVIEW_APPROVAL` — approves a requirement contract revision (`v1`), **not**
-  implementation.
+- `REQUIREMENT_CONFIRMATION` — confirms the concise requirement summary and
+  scope boundaries before `AUTHOR` produces specification/prototype drafts
+  (never authorizes delivery).
+- `REVIEW_APPROVAL` — approves and freezes a requirement contract revision
+  (`v1`), **not** implementation.
 - `DELIVERY_AUTHORIZATION` — authorizes implementation for a specific
   `APPROVED` revision and scope; requires a matching `REVIEW_APPROVAL`
-  prerequisite with identical `content_digests`. Pass the review record with
-  `--prerequisite` so the validator can verify it.
+  prerequisite with identical `content_digests` **from a separate human gate**
+  (sharing `gate_id` or `source.reference` fails closed with
+  `COMBINED_DECISION_FORBIDDEN`). Pass the review record with `--prerequisite`
+  so the validator can verify it.
 - `FIX_AUTHORIZATION` — approves a specific subset (`included` vs `excluded`) of
   reproduced findings for remediation without changing requirements.
 - `ACCEPTANCE_SIGNOFF` — human acceptance at `ITEM`, `BATCH`, or `RELEASE`
@@ -112,13 +117,20 @@ kinds:
 - `REFACTOR_AUTHORIZATION` — confirms allowed refactor scope, primary/composite
   types, and verifiable targets.
 - `GOVERNANCE_DECISION` — ratifies repository delivery phase and major
-  constitution amendments.
+  constitution/architecture governance amendments (`sdd-architect(APPLY)` only;
+  never unlocks feature engineering).
 
 Both `actor.actor_kind == "human"` and `source.trust_level == "verified_human"`
-are mandatory. Matching `content_digests` proves artifact bytes did not change,
-but **never** grants authority when the actor is an agent, script, CI job, or
-silent default. Modifying any byte of `spec.md`, `prototype.html`, or `uat.md`
-immediately causes `CONTENT_DIGEST_MISMATCH`.
+are mandatory. For workflow-gate decisions under Issue #87, `source` also
+carries optional Engine provenance fields (`gate_id`, `choice`,
+`selection_channel` in `native_select` / `text_code` / `terminal_tty`,
+`harness`, and `prompt_digest`), and `verify_authorization` cross-checks the
+`DEC-###` record against the persisted Engine `state.json` gate record
+(rejecting forged, stale, combined, or out-of-scope decisions). Matching
+`content_digests` proves artifact bytes did not change, but **never** grants
+authority when the actor is an agent, script, CI job, or silent default.
+Modifying any byte of `spec.md`, `prototype.html`, or `uat.md` immediately
+causes `CONTENT_DIGEST_MISMATCH`.
 
 Minimal cross-session sequence (exercised in
 `tests/fixtures/contracts/minimal_cross_session.json`):
@@ -126,9 +138,11 @@ Minimal cross-session sequence (exercised in
 1. Session 1 (`sdd-workflow`, specify goal): `REVIEW_APPROVAL` (`DEC-001`) approves `v1`
    and ends without generating tasks or writing code.
 2. Session 2 (`sdd-workflow`, deliver goal): `DELIVERY_AUTHORIZATION` (`DEC-002`)
-   references `DEC-001` and starts delivery for `v1` without the first session.
-3. Tampering with `spec.md` or substituting an agent-claimed approval fails
-   `verify-authorization` fail-closed.
+   references `DEC-001` (from a distinct human gate) and starts delivery for `v1`
+   without the first session.
+3. Tampering with `spec.md`, combining `REVIEW_APPROVAL` and
+   `DELIVERY_AUTHORIZATION` on one gate, or substituting an agent-claimed
+   approval fails `verify-authorization` fail-closed.
 
 ## 5. Three-Dimensional State Separation and Shared Run Fields
 
@@ -249,7 +263,7 @@ Under Issue #82, the broad `[BUILD]` task type is retired with zero
 compatibility execution branch. Every active task in `tasks.md` declares one of
 five types (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`); legacy `[UAT]`
 remains preserved only in older lists. `sdd-implement` loads matching internal
-guides on demand from `.sdd/skills/sdd-implement/guides/<type>.md`.
+guides on demand from `.sdd/commands/implement/guides/<type>.md`.
 
 Deterministic checks enforced by `contract_check.py check-tasks` (and the
 allowlisted `validate` steps `task_assignment`, `task_completion`, and

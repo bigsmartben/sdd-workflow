@@ -113,6 +113,11 @@ def workflow_next(
             cli.console.print(f"Options: {options}")
         if gate_id := gate.get("gate_id"):
             response = f"--gate-response {cli._escape_markup(gate_id)}=<choice>"
+            if gate.get("require_provenance"):
+                response += (
+                    f" --gate-source harness:<client>:<native_select|text_code>:"
+                    f"{cli._escape_markup(gate_id)}:<interaction_id>"
+                )
         else:
             response = "--input <name>=<choice>"
         cli.console.print(f"Decide with: [cyan]workflow resume {rid} {response}[/cyan]")

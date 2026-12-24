@@ -79,3 +79,4 @@ Return a structured JSON domain result declaring `outcome` (never routing keys):
 - `NEEDS_EVIDENCE`: required repository/source evidence is missing or stale (`gaps`, `summary`).
 - `NEEDS_CLARIFICATION` / `NEEDS_DECISION`: ambiguous boundary constraint or missing verified human approval (`question`, `options`, `summary`).
 - `BLOCKED`: governance drift, invalid decision binding, or conflicting upper-tier authority (`blockers`, `summary`).
+- **Human-facing `summary`**: present only the proposed architectural/governance diff, impacted boundaries, constraints, and trade-offs needed for the human decision (and deliver the full proposal directly whenever the user explicitly requested an architecture deliverable) without forcing review of unrelated governance files.

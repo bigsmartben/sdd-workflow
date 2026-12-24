@@ -27,7 +27,7 @@ import yaml
 from ._yaml import fast_safe_dump, fast_safe_load
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
-from .step.gate import GateResponse, resolve_choice
+from .step.gate import GateResponse, resolve_choice, validate_gate_source
 
 
 # -- Safe parsing ---------------------------------------------------------
@@ -451,6 +451,14 @@ def _validate_steps(
             if inside_fan_out and step_config.get("record_decisions") is True:
                 errors.append(
                     f"Gate step {step_id!r}: 'record_decisions' is not supported inside fan-out templates."
+                )
+            if inside_fan_out and step_config.get("strict_choice") is True:
+                errors.append(
+                    f"Gate step {step_id!r}: 'strict_choice' is not supported inside fan-out templates."
+                )
+            if inside_fan_out and step_config.get("require_provenance") is True:
+                errors.append(
+                    f"Gate step {step_id!r}: 'require_provenance' is not supported inside fan-out templates."
                 )
             verdict_input = step_config.get("verdict_input")
             if isinstance(verdict_input, str) and verdict_input:
@@ -1735,14 +1743,53 @@ class WorkflowEngine:
         active = active_step(state.execution) if state.execution is not None else None
         record = (active[1].get("result") or {}) if active is not None else {}
         output = record.get("output", {})
-        if record.get("type") != "gate" or not response.gate_id or output.get("gate_id") != response.gate_id:
+        if (
+            active is None
+            or record.get("type") != "gate"
+            or record.get("status") != "paused"
+            or not response.gate_id
+            or output.get("gate_id") != response.gate_id
+        ):
             raise ValueError("The gate response does not match the pending gate. Read workflow next.")
         if not isinstance(response.choice, str):
             raise ValueError("A gate response must be text.")
-        choice = resolve_choice(response.choice, output["options"], output.get("allow_text", False))
+        strict_choice = bool(output.get("strict_choice", False))
+        require_provenance = bool(output.get("require_provenance", False))
+        allow_text = False if strict_choice else bool(output.get("allow_text", False))
+        choice = resolve_choice(
+            response.choice,
+            output["options"],
+            allow_text,
+            strict_choice=strict_choice,
+        )
         if choice is None:
+            if strict_choice:
+                raise ValueError(
+                    "Invalid gate response. Strict choice requires an exact displayed option value "
+                    "without extra text, case changes, numeric indices, or multiple values."
+                )
             raise ValueError("Invalid gate response. Submit a displayed option or the requested text.")
-        return GateResponse(response.gate_id, choice)
+        provenance: dict[str, Any] | None = None
+        if require_provenance and not response.source:
+            raise ValueError(
+                "This gate requires verifiable human selection provenance via --gate-source."
+            )
+        if response.source is not None:
+            provenance = validate_gate_source(
+                response.source,
+                run_id=state.run_id,
+                gate_id=response.gate_id,
+                step_id=active[2],
+                choice=choice,
+                expected_prompt_digest=output.get("prompt_digest"),
+                project_root=state.project_root,
+            )
+        return GateResponse(
+            response.gate_id,
+            choice,
+            source=response.source,
+            provenance=provenance,
+        )
 
     def _resolve_inputs(
         self,

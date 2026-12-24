@@ -883,6 +883,8 @@ class Execution:
                 gate_state = {"output": output}
                 if self.gate_response and output.get("gate_id") == self.gate_response.gate_id:
                     gate_state["choice"] = self.gate_response.choice
+                    if self.gate_response.provenance is not None:
+                        gate_state["provenance"] = self.gate_response.provenance
                     self.gate_response = None
                 config = {**config, GATE_STATE_KEY: gate_state}
             result = impl.execute(config, context)
