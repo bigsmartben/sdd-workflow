@@ -6713,6 +6713,7 @@ def _stage05_source_info(
             contract_doc = None
 
     uat_doc: dict[str, Any] | None = None
+    uat_digest = ""
     if not u_rel and isinstance(contract_doc, dict):
         u_cfg = contract_doc.get("uat")
         if isinstance(u_cfg, dict) and str(u_cfg.get("applicability") or "").upper() != "NOT_APPLICABLE":
@@ -6723,12 +6724,15 @@ def _stage05_source_info(
         try:
             norm_u = validate_rel_path(u_rel)
             ufp = checked_regular_file(project_root, norm_u)
+            uat_raw = ufp.read_bytes()
+            uat_digest = f"sha256:{hashlib.sha256(uat_raw).hexdigest()}"
             parsed_u = load_strict_json(ufp)
             if isinstance(parsed_u, dict):
                 uat_doc = parsed_u
                 u_rel = norm_u
         except (OSError, ValueError, ContractIOError):
             uat_doc = None
+            uat_digest = ""
 
     return {
         "source_kind": source_kind,
@@ -6741,6 +6745,7 @@ def _stage05_source_info(
         "contract_doc": contract_doc,
         "uat_path": u_rel,
         "uat_doc": uat_doc,
+        "uat_digest": uat_digest,
         "package_path": p_rel,
         "package_doc": source_doc if source_kind in {"bug", "refactor"} else None,
         "context": ctx,
@@ -7241,6 +7246,141 @@ def _format_stage05_metric(passed: int, total: int, *, na_reason: str | None = N
     }
 
 
+def _verify_satisfied_by_evidence(
+    project_root: Path,
+    snapshot: TasksSnapshot,
+    live_src_rev: str,
+    violations: list[dict[str, str]],
+) -> set[str]:
+    """Verify live, non-empty, revision-matched satisfied_by_evidence entries."""
+    rel = snapshot.rel_path
+    satisfied_ids: set[str] = set()
+    for idx, entry in enumerate(snapshot.doc.get("satisfied_by_evidence") or ()):
+        if not isinstance(entry, dict):
+            continue
+        sid = str(entry.get("source_id") or "").strip()
+        ev_refs = [e for e in (entry.get("evidence_refs") or ()) if isinstance(e, str) and e.strip()]
+        crev = str(entry.get("contract_revision") or "").strip()
+        if crev and live_src_rev and crev != live_src_rev:
+            violations.append(
+                _violation(
+                    "STALE_SATISFIED_EVIDENCE",
+                    f"{rel}:$.satisfied_by_evidence[{idx}]",
+                    f"satisfied_by_evidence for {sid!r} targets stale revision {crev!r}, live is {live_src_rev!r}.",
+                )
+            )
+            continue
+        ev_ok = bool(ev_refs)
+        for er in ev_refs:
+            try:
+                norm_er = validate_rel_path(er)
+                raw_er = checked_regular_file(project_root, norm_er).read_bytes()
+                if not raw_er.strip():
+                    ev_ok = False
+                    break
+            except (OSError, ContractIOError):
+                ev_ok = False
+                break
+        if not ev_ok:
+            violations.append(
+                _violation(
+                    "STALE_SATISFIED_EVIDENCE",
+                    f"{rel}:$.satisfied_by_evidence[{idx}]",
+                    f"satisfied_by_evidence for {sid!r} lacks existing non-empty evidence file(s): {ev_refs!r}.",
+                )
+            )
+            continue
+        if sid:
+            satisfied_ids.add(sid)
+    return satisfied_ids
+
+
+def _validate_zero_tasks_exemption(
+    snapshot: TasksSnapshot,
+    source_info: dict[str, Any],
+    *,
+    eff_auth: set[str],
+    eff_excl: set[str],
+    inv: dict[str, Any],
+    satisfied_ids: set[str],
+    violations: list[dict[str, str]],
+) -> str:
+    """Validate zero_tasks_reason exemptions against live authorized obligations."""
+    rel = snapshot.rel_path
+    zero_reason = snapshot.doc.get("zero_tasks_reason") or {}
+    cat = str(zero_reason.get("category") or "")
+    is_all = "ALL" in eff_auth
+
+    def _in_auth(item_id: str) -> bool:
+        if item_id in eff_excl:
+            return False
+        return is_all or (item_id in eff_auth)
+
+    req_frs = sorted(fid for fid in inv["frs"] if _in_auth(fid))
+    req_scs = sorted(scid for scid in inv["scs"] if _in_auth(scid))
+    req_anchors = sorted(anc for anc in inv["anchors"] if _in_auth(anc))
+    req_uats = sorted(uid for uid in inv["uats"] if _in_auth(uid))
+    req_findings = sorted(fid for fid in inv["findings"] if _in_auth(fid)) if source_info["source_kind"] == "bug" else []
+    required_items = req_frs + req_scs + req_anchors + req_uats + req_findings
+
+    contract_doc = source_info.get("contract_doc")
+    active_eng_obligations: list[str] = []
+    has_eng_req_types = False
+    if isinstance(contract_doc, dict):
+        for ob in contract_doc.get("delivery_obligations") or ():
+            if not isinstance(ob, dict):
+                continue
+            ob_kind = str(ob.get("kind") or "").strip().upper()
+            ob_status = str(ob.get("status") or "").strip().upper()
+            if ob_kind not in {"FEATURE", "BUGFIX", "REFACTOR", "DEMO"} or ob_status == "EXCLUDED":
+                continue
+            ob_targets = {str(t).strip() for t in (ob.get("target_refs") or ()) if isinstance(t, str) and t.strip()}
+            if is_all or not ob_targets or any(_in_auth(t) for t in ob_targets):
+                active_eng_obligations.append(str(ob.get("obligation_id") or ob_kind))
+        req_types = {
+            str(rt).strip().upper()
+            for rt in (contract_doc.get("requirement_types") or ())
+            if isinstance(rt, str)
+        }
+        has_eng_req_types = bool(req_types & {"FEATURE", "BUGFIX", "REFACTOR", "DEMO", "PROTOTYPE"})
+
+    if cat == "ALREADY_SATISFIED_BY_EVIDENCE":
+        if not required_items and not satisfied_ids:
+            violations.append(
+                _violation(
+                    "MISSING_PLANNED_COVERAGE",
+                    f"{rel}:$.zero_tasks_reason",
+                    "ALREADY_SATISFIED_BY_EVIDENCE requires at least one verified satisfied_by_evidence entry.",
+                )
+            )
+        for sid in required_items:
+            if sid not in satisfied_ids:
+                violations.append(
+                    _violation(
+                        "MISSING_PLANNED_COVERAGE",
+                        f"{rel}:$.zero_tasks_reason",
+                        f"Zero-task plan claims ALREADY_SATISFIED_BY_EVIDENCE but {sid!r} lacks verified satisfied_by_evidence.",
+                    )
+                )
+    else:
+        eng_reasons: list[str] = []
+        if required_items:
+            eng_reasons.append(f"authorized items {required_items!r}")
+        if active_eng_obligations:
+            eng_reasons.append(f"engineering obligations {active_eng_obligations!r}")
+        if has_eng_req_types and not eng_reasons:
+            eng_reasons.append("contract declares engineering requirement_types")
+        if eng_reasons:
+            violations.append(
+                _violation(
+                    "INVALID_ZERO_TASKS_EXEMPTION",
+                    f"{rel}:$.zero_tasks_reason",
+                    f"Zero-task exemption {cat!r} is invalid because the authorized source contains {', '.join(eng_reasons)}. Plan tasks or provide ALREADY_SATISFIED_BY_EVIDENCE.",
+                )
+            )
+    return cat
+
+
 def _validate_authorized_plan_coverage(
     project_root: Path,
     snapshot: TasksSnapshot,
@@ -7306,45 +7446,8 @@ def _validate_authorized_plan_coverage(
             )
 
     # 2. Verify any satisfied_by_evidence declarations (live file exists, version matches)
-    satisfied_ids: set[str] = set()
     live_src_rev = source_info.get("source_revision") or ""
-    for idx, entry in enumerate(snapshot.doc.get("satisfied_by_evidence") or ()):
-        if not isinstance(entry, dict):
-            continue
-        sid = str(entry.get("source_id") or "").strip()
-        ev_refs = [e for e in (entry.get("evidence_refs") or ()) if isinstance(e, str) and e.strip()]
-        crev = str(entry.get("contract_revision") or "").strip()
-        if crev and live_src_rev and crev != live_src_rev:
-            violations.append(
-                _violation(
-                    "STALE_SATISFIED_EVIDENCE",
-                    f"{rel}:$.satisfied_by_evidence[{idx}]",
-                    f"satisfied_by_evidence for {sid!r} targets stale revision {crev!r}, live is {live_src_rev!r}.",
-                )
-            )
-            continue
-        ev_ok = bool(ev_refs)
-        for er in ev_refs:
-            try:
-                norm_er = validate_rel_path(er)
-                raw_er = checked_regular_file(project_root, norm_er).read_bytes()
-                if not raw_er.strip():
-                    ev_ok = False
-                    break
-            except (OSError, ContractIOError):
-                ev_ok = False
-                break
-        if not ev_ok:
-            violations.append(
-                _violation(
-                    "STALE_SATISFIED_EVIDENCE",
-                    f"{rel}:$.satisfied_by_evidence[{idx}]",
-                    f"satisfied_by_evidence for {sid!r} lacks existing non-empty evidence file(s): {ev_refs!r}.",
-                )
-            )
-            continue
-        if sid:
-            satisfied_ids.add(sid)
+    satisfied_ids = _verify_satisfied_by_evidence(project_root, snapshot, live_src_rev, violations)
 
     # Delivery tasks (RESEARCH NEVER counts as delivery coverage!)
     delivery_tasks = [t for t in snapshot.by_id.values() if t["task_type"] != "RESEARCH"]
@@ -7378,17 +7481,15 @@ def _validate_authorized_plan_coverage(
     # Zero-tasks plan check
     zero_reason = snapshot.doc.get("zero_tasks_reason")
     if not snapshot.tasks and isinstance(zero_reason, dict):
-        cat = str(zero_reason.get("category") or "")
-        if cat == "ALREADY_SATISFIED_BY_EVIDENCE":
-            for sid in sorted(eff_auth - {"ALL"} - eff_excl):
-                if sid in inv["frs"] and sid not in satisfied_ids:
-                    violations.append(
-                        _violation(
-                            "MISSING_PLANNED_COVERAGE",
-                            f"{rel}:$.zero_tasks_reason",
-                            f"Zero-task plan claims ALREADY_SATISFIED_BY_EVIDENCE but {sid!r} lacks verified satisfied_by_evidence.",
-                        )
-                    )
+        cat = _validate_zero_tasks_exemption(
+            snapshot,
+            source_info,
+            eff_auth=eff_auth,
+            eff_excl=eff_excl,
+            inv=inv,
+            satisfied_ids=satisfied_ids,
+            violations=violations,
+        )
         return {
             "domain_coverage_status": "N/A",
             "zero_tasks_reason": cat,
@@ -7758,23 +7859,63 @@ def _validate_qa_task_review_result(
                 )
             )
         exp_src_digest = str(expected_review_snapshot.get("source_digest") or "").strip()
-        if exp_src_digest and source_info.get("source_digest") and exp_src_digest != source_info["source_digest"]:
+        live_src_digest = str(source_info.get("source_digest") or "").strip()
+        if exp_src_digest and not live_src_digest:
+            src_path = str(expected_review_snapshot.get("source_path") or source_info.get("source_path") or "source_digest")
+            violations.append(
+                _violation(
+                    "MISSING_GOVERNING_SOURCE",
+                    src_path,
+                    f"Governing source {src_path!r} bound to pre-QA snapshot ({exp_src_digest!r}) is missing or unreadable.",
+                )
+            )
+        elif exp_src_digest and exp_src_digest != live_src_digest:
             stale = True
             violations.append(
                 _violation(
                     "STALE_QA_TASK_REVIEW",
                     "source_digest",
-                    f"Governing source digest drifted during QA review (reviewed {exp_src_digest!r}, live {source_info['source_digest']!r}).",
+                    f"Governing source digest drifted during QA review (reviewed {exp_src_digest!r}, live {live_src_digest!r}).",
+                )
+            )
+        exp_uat_digest = str(expected_review_snapshot.get("uat_digest") or "").strip()
+        live_uat_digest = str(source_info.get("uat_digest") or "").strip()
+        if exp_uat_digest and not live_uat_digest:
+            uat_path = str(expected_review_snapshot.get("uat_path") or source_info.get("uat_path") or "uat_digest")
+            violations.append(
+                _violation(
+                    "MISSING_GOVERNING_SOURCE",
+                    uat_path,
+                    f"UAT expectation file {uat_path!r} bound to pre-QA snapshot ({exp_uat_digest!r}) is missing or unreadable.",
+                )
+            )
+        elif exp_uat_digest and exp_uat_digest != live_uat_digest:
+            stale = True
+            violations.append(
+                _violation(
+                    "STALE_QA_TASK_REVIEW",
+                    "uat_digest",
+                    f"UAT expectation digest drifted during QA review (reviewed {exp_uat_digest!r}, live {live_uat_digest!r}).",
                 )
             )
         exp_auth_digest = str(expected_review_snapshot.get("authorization_digest") or "").strip()
-        if exp_auth_digest and auth_info.get("authorization_digest") and exp_auth_digest != auth_info["authorization_digest"]:
+        live_auth_digest = str(auth_info.get("authorization_digest") or "").strip()
+        if exp_auth_digest and not live_auth_digest:
+            auth_path = str(expected_review_snapshot.get("authorization_ref") or auth_info.get("authorization_ref") or "authorization_digest")
+            violations.append(
+                _violation(
+                    "MISSING_AUTHORIZATION_RECORD",
+                    auth_path,
+                    f"Authorization record {auth_path!r} bound to pre-QA snapshot ({exp_auth_digest!r}) is missing or unreadable.",
+                )
+            )
+        elif exp_auth_digest and exp_auth_digest != live_auth_digest:
             stale = True
             violations.append(
                 _violation(
                     "STALE_QA_TASK_REVIEW",
                     "authorization_digest",
-                    f"Authorization digest drifted during QA review (reviewed {exp_auth_digest!r}, live {auth_info['authorization_digest']!r}).",
+                    f"Authorization digest drifted during QA review (reviewed {exp_auth_digest!r}, live {live_auth_digest!r}).",
                 )
             )
         exp_gov = str(expected_review_snapshot.get("governance_fingerprint") or "").strip()
@@ -7881,6 +8022,8 @@ def stage05_review_snapshot(
         "source_path": source_info["source_path"],
         "source_digest": source_info["source_digest"],
         "source_revision": source_info["source_revision"],
+        "uat_path": source_info["uat_path"],
+        "uat_digest": source_info["uat_digest"],
         "authorization_ref": auth_info["authorization_ref"],
         "authorization_digest": auth_info["authorization_digest"],
         "authorized_refs": auth_info["authorized_refs"],
@@ -7906,6 +8049,8 @@ def stage05_review_snapshot(
         package_path=source_info["package_path"],
         source_digest=source_info["source_digest"],
         source_revision=source_info["source_revision"],
+        uat_path=source_info["uat_path"],
+        uat_digest=source_info["uat_digest"],
         authorization_ref=auth_info["authorization_ref"],
         authorization_digest=auth_info["authorization_digest"],
         authorized_refs=auth_info["authorized_refs"],
@@ -7945,14 +8090,25 @@ def validate_stage05_review(
     if not graph_check["valid"]:
         violations.extend(graph_check["violations"])
 
+    explicit_contract_path = str(inputs.get("contract_path") or "").strip() or None
+    explicit_package_path = str(inputs.get("package_path") or "").strip() or None
     source_info = _stage05_source_info(
         project_root,
         snapshot,
-        contract_path=str(inputs.get("contract_path") or "").strip() or None,
+        contract_path=explicit_contract_path,
         uat_path=str(inputs.get("uat_path") or "").strip() or None,
-        package_path=str(inputs.get("package_path") or "").strip() or None,
+        package_path=explicit_package_path,
         work_kind=work_kind,
     )
+    if (explicit_contract_path or explicit_package_path) and source_info["source_doc"] is None:
+        missing_src = source_info["source_path"] or explicit_package_path or explicit_contract_path or ""
+        violations.append(
+            _violation(
+                "MISSING_GOVERNING_SOURCE",
+                missing_src,
+                f"Explicitly bound governing source {missing_src!r} is missing or unreadable.",
+            )
+        )
     auth_info = _stage05_auth_info(
         project_root,
         authorization_ref=str(inputs.get("authorization_ref") or "").strip() or None,
@@ -8029,6 +8185,8 @@ def validate_stage05_review(
         outcome = "VALID"
     elif "OMITTED_DOMAIN_DETECTED" in violation_codes or "GOVERNANCE_DRIFT" in violation_codes:
         outcome = "UPSTREAM_REQUIRED"
+    elif violation_codes & {"MISSING_GOVERNING_SOURCE", "MISSING_AUTHORIZATION_RECORD"}:
+        outcome = "BLOCKED"
     elif stale and violation_codes <= {"STALE_QA_TASK_REVIEW"}:
         outcome = "STALE_REVIEW"
     elif "STALE_QA_TASK_REVIEW" in violation_codes and not (
@@ -8052,6 +8210,7 @@ def validate_stage05_review(
         "EXCLUDED_VERIFICATION_SOURCE",
         "UNAUTHORIZED_VERIFICATION_SOURCE",
         "STALE_SATISFIED_EVIDENCE",
+        "INVALID_ZERO_TASKS_EXEMPTION",
         "QA_RESULT_CONTRADICTION",
         "DUPLICATE_TASK_GAP",
         "TASK_DEPENDENCY_CYCLE",
@@ -8151,12 +8310,14 @@ def compute_task_assignment(
             exclusion_reasons=[],
         )
 
+    explicit_contract_path = (contract_path or "").strip() or None
+    explicit_package_path = (package_path or "").strip() or None
     source_info = _stage05_source_info(
         project_root,
         snapshot,
-        contract_path=contract_path,
+        contract_path=explicit_contract_path,
         uat_path=uat_path,
-        package_path=package_path,
+        package_path=explicit_package_path,
         work_kind=norm_work_kind,
     )
     auth_info = _stage05_auth_info(
@@ -8176,6 +8337,15 @@ def compute_task_assignment(
     excl_task_set = set(_coerce_str_list(excluded_tasks, "excluded_tasks"))
 
     gate_violations: list[dict[str, str]] = []
+    if (explicit_contract_path or explicit_package_path) and source_info["source_doc"] is None:
+        missing_src = source_info["source_path"] or explicit_package_path or explicit_contract_path or ""
+        gate_violations.append(
+            _violation(
+                "MISSING_GOVERNING_SOURCE",
+                missing_src,
+                f"Explicitly bound governing source {missing_src!r} is missing or unreadable.",
+            )
+        )
     qa_indep_domains: set[str] = set()
     if require_qa_review or expected_review_snapshot or qa_review_result:
         _, _, _, qa_indep_domains = _validate_qa_task_review_result(
@@ -8219,6 +8389,22 @@ def compute_task_assignment(
             qa_independent_domains=qa_indep_domains,
             violations=gate_violations,
         )
+    elif not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict):
+        satisfied_ids = _verify_satisfied_by_evidence(
+            project_root,
+            snapshot,
+            source_info.get("source_revision") or "",
+            gate_violations,
+        )
+        _validate_zero_tasks_exemption(
+            snapshot,
+            source_info,
+            eff_auth=eff_auth,
+            eff_excl=eff_excl,
+            inv=inv,
+            satisfied_ids=satisfied_ids,
+            violations=gate_violations,
+        )
 
     # Hard-block assignment on verification row errors, excluded verification sources,
     # version mismatch, QA contradiction/staleness, or required coverage failure.
@@ -8231,6 +8417,8 @@ def compute_task_assignment(
         "UNAUTHORIZED_COMPOSITE_TASK",
         "CONTRACT_VERSION_MISMATCH",
         "CONTRACT_BINDING_MISMATCH",
+        "MISSING_GOVERNING_SOURCE",
+        "MISSING_AUTHORIZATION_RECORD",
         "STALE_QA_TASK_REVIEW",
         "GOVERNANCE_DRIFT",
         "QA_RESULT_CONTRADICTION",
@@ -8245,6 +8433,7 @@ def compute_task_assignment(
         "MISSING_CROSS_DOMAIN_RULE_PLAN",
         "OMITTED_DOMAIN_DETECTED",
         "STALE_SATISFIED_EVIDENCE",
+        "INVALID_ZERO_TASKS_EXEMPTION",
     }
     blocking_v = [v for v in gate_violations if v["code"] in hard_block_codes]
     if blocking_v:

@@ -1156,3 +1156,331 @@ def test_p2_each_vertical_domain_hit_and_missing_rule_counterexample(tmp_path: P
     miss = _run(req_rules[:-1])
     assert miss["valid"] is False
     assert any(v["code"] == "MISSING_DOMAIN_RULE_PLAN" and req_rules[-1] in v["message"] for v in miss["violations"])
+
+
+# ---------------------------------------------------------------------------
+# PR #95 Codex Review P1 Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_codex_p1_missing_governing_source_after_snapshot_blocked(tmp_path: Path) -> None:
+    """Deleting a bound contract, uat.json, or DEC authorization file after snapshot must fail closed."""
+    contract_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    uat_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    auth_rel = "decisions/DEC-002-delivery.json"
+
+    def _prepare(sub: str) -> tuple[Path, str, dict[str, Any], list[str]]:
+        root = tmp_path / sub
+        root.mkdir(parents=True, exist_ok=True)
+        tasks_rel = _stage_valid_full_coverage_tasks(root)
+        ev = _stage_ev(root, ".evd-codex-src.txt", "QA reviewed")
+        snap = cc.stage05_review_snapshot(
+            root,
+            inputs={
+                "tasks_path": tasks_rel,
+                "contract_path": contract_rel,
+                "uat_path": uat_rel,
+                "authorization_ref": auth_rel,
+                "authorized_refs": ["FR-001", "FR-002"],
+                "excluded_refs": [],
+            },
+        )
+        return root, tasks_rel, snap, ev
+
+    # Subcase A: delete both contract.json and uat.json after snapshotting
+    root_a, tasks_a, snap_a, ev_a = _prepare("del_contract_and_uat")
+    (root_a / contract_rel).unlink()
+    (root_a / uat_rel).unlink()
+    rev_a = cc.validate_stage05_review(
+        root_a,
+        inputs={
+            "strict": True,
+            "tasks_path": tasks_a,
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "authorization_ref": auth_rel,
+            "authorized_refs": ["FR-001", "FR-002"],
+            "excluded_refs": [],
+            "expected_review_snapshot": snap_a,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev_a,
+        },
+    )
+    assert rev_a["valid"] is False
+    assert rev_a["outcome"] == "BLOCKED"
+    assert any(v["code"] == "MISSING_GOVERNING_SOURCE" for v in rev_a["violations"])
+    asg_a = cc.compute_task_assignment(
+        root_a,
+        tasks_path=tasks_a,
+        work_kind="DELIVER",
+        contract_path=contract_rel,
+        uat_path=uat_rel,
+        authorization_ref=auth_rel,
+        authorized_refs=["FR-001", "FR-002"],
+        excluded_refs=[],
+        expected_review_snapshot=snap_a,
+        qa_review_result={"outcome": "PASS"},
+        qa_review_evidence=ev_a,
+        require_qa_review=True,
+        require_coverage_check=True,
+    )
+    assert asg_a["valid"] is False
+    assert asg_a["outcome"] == "BLOCKED"
+    assert asg_a["assigned_tasks"] == []
+    assert any(v["code"] == "MISSING_GOVERNING_SOURCE" for v in asg_a["violations"])
+
+    # Subcase B: delete only uat.json after snapshotting
+    root_b, tasks_b, snap_b, ev_b = _prepare("del_uat_only")
+    (root_b / uat_rel).unlink()
+    rev_b = cc.validate_stage05_review(
+        root_b,
+        inputs={
+            "strict": True,
+            "tasks_path": tasks_b,
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "authorization_ref": auth_rel,
+            "authorized_refs": ["FR-001", "FR-002"],
+            "excluded_refs": [],
+            "expected_review_snapshot": snap_b,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev_b,
+        },
+    )
+    assert rev_b["valid"] is False
+    assert rev_b["outcome"] == "BLOCKED"
+    assert any(v["code"] == "MISSING_GOVERNING_SOURCE" for v in rev_b["violations"])
+    asg_b = cc.compute_task_assignment(
+        root_b,
+        tasks_path=tasks_b,
+        work_kind="DELIVER",
+        contract_path=contract_rel,
+        uat_path=uat_rel,
+        authorization_ref=auth_rel,
+        authorized_refs=["FR-001", "FR-002"],
+        excluded_refs=[],
+        expected_review_snapshot=snap_b,
+        qa_review_result={"outcome": "PASS"},
+        qa_review_evidence=ev_b,
+        require_qa_review=True,
+        require_coverage_check=True,
+    )
+    assert asg_b["valid"] is False
+    assert asg_b["outcome"] == "BLOCKED"
+    assert asg_b["assigned_tasks"] == []
+    assert any(v["code"] == "MISSING_GOVERNING_SOURCE" for v in asg_b["violations"])
+
+    # Subcase C: delete only bound DEC-002-delivery.json authorization file after snapshotting
+    root_c, tasks_c, snap_c, ev_c = _prepare("del_auth_only")
+    (root_c / auth_rel).unlink()
+    rev_c = cc.validate_stage05_review(
+        root_c,
+        inputs={
+            "strict": True,
+            "tasks_path": tasks_c,
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "authorization_ref": auth_rel,
+            "authorized_refs": ["FR-001", "FR-002"],
+            "excluded_refs": [],
+            "expected_review_snapshot": snap_c,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev_c,
+        },
+    )
+    assert rev_c["valid"] is False
+    assert rev_c["outcome"] == "BLOCKED"
+    assert any(v["code"] == "MISSING_AUTHORIZATION_RECORD" for v in rev_c["violations"])
+    asg_c = cc.compute_task_assignment(
+        root_c,
+        tasks_path=tasks_c,
+        work_kind="DELIVER",
+        contract_path=contract_rel,
+        uat_path=uat_rel,
+        authorization_ref=auth_rel,
+        authorized_refs=["FR-001", "FR-002"],
+        excluded_refs=[],
+        expected_review_snapshot=snap_c,
+        qa_review_result={"outcome": "PASS"},
+        qa_review_evidence=ev_c,
+        require_qa_review=True,
+        require_coverage_check=True,
+    )
+    assert asg_c["valid"] is False
+    assert asg_c["outcome"] == "BLOCKED"
+    assert asg_c["assigned_tasks"] == []
+    assert any(v["code"] == "MISSING_AUTHORIZATION_RECORD" for v in asg_c["violations"])
+
+
+def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_path: Path) -> None:
+    """Engineering contracts cannot evade reverse coverage via self-declared zero_tasks_reason exemptions."""
+    fx = stage_deliver_exit(tmp_path)
+    ev = _stage_ev(tmp_path, ".evd-codex-zero.txt", "QA reviewed")
+    ev_satisfied = "specs/001-wrong-char-retry/v1/EVD-SAT-ALL.json"
+    _write_json(tmp_path / ev_satisfied, {"status": "PASSED", "contract_revision": "v1"})
+
+    for cat in ("PURE_DOCUMENTATION", "PURE_GOVERNANCE", "NON_ENGINEERING_RESEARCH"):
+        tasks_rel = f"specs/001-wrong-char-retry/v1/tasks-zero-{cat.lower()}.json"
+        doc = make_tasks_json(
+            [],
+            contract_id="wrong-char-retry",
+            contract_revision="v1",
+            contract_path=fx["contract_path"],
+            uat_path="specs/001-wrong-char-retry/v1/uat.json",
+            prototype_path="specs/001-wrong-char-retry/v1/prototype.html",
+            verification_coverage=[],
+        )
+        doc["zero_tasks_reason"] = {"category": cat, "reason": "claimed exempt"}
+        _write_json(tmp_path / tasks_rel, doc)
+        snap = cc.stage05_review_snapshot(
+            tmp_path,
+            inputs={
+                "tasks_path": tasks_rel,
+                "contract_path": fx["contract_path"],
+                "authorized_refs": ["FR-001", "FR-002"],
+                "excluded_refs": [],
+            },
+        )
+        rev = cc.validate_stage05_review(
+            tmp_path,
+            inputs={
+                "strict": True,
+                "tasks_path": tasks_rel,
+                "contract_path": fx["contract_path"],
+                "authorized_refs": ["FR-001", "FR-002"],
+                "excluded_refs": [],
+                "expected_review_snapshot": snap,
+                "qa_review_result": {"outcome": "PASS"},
+                "qa_review_evidence": ev,
+            },
+        )
+        assert rev["valid"] is False, f"{cat} must be rejected by validate_stage05_review"
+        assert any(v["code"] == "INVALID_ZERO_TASKS_EXEMPTION" for v in rev["violations"])
+
+        asg_full = cc.compute_task_assignment(
+            tmp_path,
+            tasks_path=tasks_rel,
+            work_kind="DELIVER",
+            contract_path=fx["contract_path"],
+            authorized_refs=["FR-001", "FR-002"],
+            excluded_refs=[],
+            expected_review_snapshot=snap,
+            qa_review_result={"outcome": "PASS"},
+            qa_review_evidence=ev,
+            require_qa_review=True,
+            require_coverage_check=True,
+        )
+        assert asg_full["valid"] is False and asg_full["outcome"] == "BLOCKED"
+        assert any(v["code"] == "INVALID_ZERO_TASKS_EXEMPTION" for v in asg_full["violations"])
+
+        asg_direct = cc.compute_task_assignment(
+            tmp_path,
+            tasks_path=tasks_rel,
+            work_kind="DELIVER",
+            authorized_refs=["FR-001", "FR-002"],
+        )
+        assert asg_direct["valid"] is False and asg_direct["outcome"] == "BLOCKED"
+        assert any(v["code"] == "INVALID_ZERO_TASKS_EXEMPTION" for v in asg_direct["violations"])
+
+    # ALREADY_SATISFIED_BY_EVIDENCE missing coverage for SC/proto/UAT must fail
+    partial_rel = "specs/001-wrong-char-retry/v1/tasks-zero-sat-partial.json"
+    partial_doc = make_tasks_json(
+        [],
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        contract_path=fx["contract_path"],
+        uat_path="specs/001-wrong-char-retry/v1/uat.json",
+        prototype_path="specs/001-wrong-char-retry/v1/prototype.html",
+        verification_coverage=[],
+    )
+    partial_doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "partial reuse"}
+    partial_doc["satisfied_by_evidence"] = [
+        {"source_id": sid, "evidence_refs": [ev_satisfied], "contract_revision": "v1", "basis": "reused"}
+        for sid in ("FR-001", "FR-002")
+    ]
+    _write_json(tmp_path / partial_rel, partial_doc)
+    partial_snap = cc.stage05_review_snapshot(
+        tmp_path,
+        inputs={"tasks_path": partial_rel, "contract_path": fx["contract_path"], "authorized_refs": ["FR-001", "FR-002"]},
+    )
+    partial_rev = cc.validate_stage05_review(
+        tmp_path,
+        inputs={
+            "strict": True,
+            "tasks_path": partial_rel,
+            "contract_path": fx["contract_path"],
+            "authorized_refs": ["FR-001", "FR-002"],
+            "expected_review_snapshot": partial_snap,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev,
+        },
+    )
+    assert partial_rev["valid"] is False
+    assert any(v["code"] == "MISSING_PLANNED_COVERAGE" for v in partial_rev["violations"])
+    partial_asg = cc.compute_task_assignment(
+        tmp_path,
+        tasks_path=partial_rel,
+        work_kind="DELIVER",
+        authorized_refs=["FR-001", "FR-002"],
+    )
+    assert partial_asg["valid"] is False and partial_asg["outcome"] == "BLOCKED"
+    assert any(v["code"] == "MISSING_PLANNED_COVERAGE" for v in partial_asg["violations"])
+
+    # ALREADY_SATISFIED_BY_EVIDENCE with full live v1-matched evidence for every authorized obligation passes
+    full_rel = "specs/001-wrong-char-retry/v1/tasks-zero-sat-full.json"
+    full_doc = make_tasks_json(
+        [],
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        contract_path=fx["contract_path"],
+        uat_path="specs/001-wrong-char-retry/v1/uat.json",
+        prototype_path="specs/001-wrong-char-retry/v1/prototype.html",
+        verification_coverage=[],
+    )
+    full_doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "all obligations satisfied"}
+    full_doc["satisfied_by_evidence"] = [
+        {"source_id": sid, "evidence_refs": [ev_satisfied], "contract_revision": "v1", "basis": "reused"}
+        for sid in (
+            "FR-001",
+            "FR-002",
+            "SC-001",
+            "proto:retry-entry",
+            "proto:retry-list",
+            "proto:score-keep",
+            "UAT-001",
+            "UAT-002",
+        )
+    ]
+    _write_json(tmp_path / full_rel, full_doc)
+    full_snap = cc.stage05_review_snapshot(
+        tmp_path,
+        inputs={"tasks_path": full_rel, "contract_path": fx["contract_path"], "authorized_refs": ["FR-001", "FR-002"]},
+    )
+    full_rev = cc.validate_stage05_review(
+        tmp_path,
+        inputs={
+            "strict": True,
+            "tasks_path": full_rel,
+            "contract_path": fx["contract_path"],
+            "authorized_refs": ["FR-001", "FR-002"],
+            "expected_review_snapshot": full_snap,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev,
+        },
+    )
+    assert full_rev["valid"] is True and full_rev["outcome"] == "VALID"
+    full_asg = cc.compute_task_assignment(
+        tmp_path,
+        tasks_path=full_rel,
+        work_kind="DELIVER",
+        contract_path=fx["contract_path"],
+        authorized_refs=["FR-001", "FR-002"],
+        expected_review_snapshot=full_snap,
+        qa_review_result={"outcome": "PASS"},
+        qa_review_evidence=ev,
+        require_qa_review=True,
+        require_coverage_check=True,
+    )
+    assert full_asg["valid"] is True
+    assert full_asg["outcome"] == "ALREADY_SATISFIED"
+    assert full_asg["zero_tasks_verified"] is True
