@@ -42,4 +42,5 @@ _IoStatusBlockPointer = ctypes.POINTER(_IoStatusBlock)
 
 
 class _AttributeTagInfo(ctypes.Structure):
-    _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
+    # Windows DWORD is 32 bits, even when simulated on an LP64 host.
+    _fields_ = [("attributes", ctypes.c_uint32), ("tag", ctypes.c_uint32)]
