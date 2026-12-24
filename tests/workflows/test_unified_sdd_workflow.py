@@ -643,6 +643,16 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
         rep["target_revision"] = live_rev
     if g1_id and step in {"qa-spec-review", "upstream-qa-spec-review"}:
         rep["confirmed_gate_id"] = g1_id
+    else:
+        user_goal = str((state.get("inputs") or {}).get("goal") or "")
+        clar_dec = (sr.get("clarify-goal-gate", {}).get("output", {}).get("decisions") or [])
+        ctx_digest = _cc._compute_effective_context_digest(
+            eff,
+            user_goal=user_goal,
+            clarification_decisions=clar_dec if isinstance(clar_dec, list) else [],
+        )
+        if ctx_digest:
+            rep["scope_snapshot_digest"] = ctx_digest
     return rep
 
 

@@ -170,14 +170,23 @@ def test_speckit_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 
+    from tests.workflows.test_unified_sdd_workflow import (
+        _legacy_build_qa_coverage_report,
+        _legacy_materialize_stage_artifact,
+    )
+
     rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
     req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
     assert req_gate["step_id"].endswith("confirm-requirements")
     spec_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
-    chk_design = complete(spec_req, "--result", '{"outcome":"DRAFT_READY"}')["request"]
+    spec_res = _legacy_materialize_stage_artifact(
+        tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}
+    )
+    chk_design = complete(spec_req, "--result", json.dumps(spec_res))["request"]
     qa_spec = complete(chk_design, "--result", '{"outcome":"CHECKLIST_READY"}')["request"]
-    chk_rec = complete(qa_spec, "--result", '{"outcome":"PASS"}')["request"]
+    qa_cov = _legacy_build_qa_coverage_report(tmp_path, run, "qa-spec-review")
+    chk_rec = complete(qa_spec, "--result", json.dumps({"outcome": "PASS", "qa_coverage_report": qa_cov}))["request"]
     gate = complete(chk_rec, "--result", '{"outcome":"REVIEW_RECORDED"}')["gate"]
     assert gate["step_id"].endswith("review-prototype")
     bind()

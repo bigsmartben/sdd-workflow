@@ -779,7 +779,12 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
         },
     )
     bug_digest = _sha256_file(bug_pkg_path)
-    driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001"]})
+    qa_bug_req = driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001"]})
+    assert qa_bug_req["type"] == "request" and "qa-bug-spec-review" in qa_bug_req["request"]["step_id"]
+    import re as _re
+    m_ctx = _re.search(r"scope_snapshot_digest=(sha256:[0-9a-f]{64})", qa_bug_req["request"]["args"])
+    assert m_ctx, f"Expected scope_snapshot_digest exposed in qa-bug-spec-review args: {qa_bug_req['request']['args']}"
+    bug_ctx_digest = m_ctx.group(1)
     gate = driver.reply(
         "qa-bug-spec-review",
         result={
@@ -788,6 +793,7 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
                 "rules_version": "1.0.0",
                 "target_digest": bug_digest,
                 "target_revision": "1.0.0",
+                "scope_snapshot_digest": bug_ctx_digest,
                 "independent_domains": [],
                 "coverage_items": [
                     {

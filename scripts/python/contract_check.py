@@ -8410,32 +8410,83 @@ def _validate_specialist_package_essentials(
 _QA_TOKEN_ID_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b")
 
 
-def _compute_effective_context_digest(effective_context: Mapping[str, Any]) -> str:
-    """Compute a deterministic SHA-256 digest of the latest effective requirement/scope snapshot."""
-    if not effective_context:
-        return ""
+def _compute_effective_context_digest(
+    effective_context: Mapping[str, Any],
+    *,
+    user_goal: str = "",
+    clarification_decisions: list[Any] | None = None,
+) -> str:
+    """Compute a deterministic SHA-256 digest of the latest effective requirement/scope snapshot,
+    including actual user goal, constraints, clarified decisions, and full scope/obligation text."""
     req_sum = (
         effective_context.get("requirement_summary")
-        if isinstance(effective_context.get("requirement_summary"), Mapping)
+        if isinstance(effective_context, Mapping) and isinstance(effective_context.get("requirement_summary"), Mapping)
         else {}
     )
+    ctx = effective_context if isinstance(effective_context, Mapping) else {}
+    norm_goal = user_goal.strip() if isinstance(user_goal, str) else ""
+    norm_decisions = clarification_decisions if isinstance(clarification_decisions, list) else []
     snapshot = {
-        "outcome": effective_context.get("outcome"),
-        "work_kind": effective_context.get("work_kind"),
-        "version_basis": effective_context.get("version_basis") or req_sum.get("version_basis"),
-        "requirement_types": effective_context.get("requirement_types") or [],
-        "matched_domains": effective_context.get("matched_domains") or [],
-        "domain_rules_version": effective_context.get("domain_rules_version"),
-        "scope_items": effective_context.get("scope_items") or [],
-        "scope_included": req_sum.get("scope_included") or effective_context.get("scope_included") or [],
-        "scope_excluded": req_sum.get("scope_excluded") or effective_context.get("scope_excluded") or [],
-        "delivery_obligations": effective_context.get("delivery_obligations") or [],
-        "open_items": req_sum.get("open_items") or [],
+        "user_goal": norm_goal,
+        "clarification_decisions": norm_decisions,
+        "outcome": ctx.get("outcome"),
+        "work_kind": ctx.get("work_kind"),
+        "summary": ctx.get("summary"),
+        "version_basis": ctx.get("version_basis") or req_sum.get("version_basis"),
+        "requirement_summary": {
+            "goal": req_sum.get("goal"),
+            "background": req_sum.get("background"),
+            "current_problem": req_sum.get("current_problem"),
+            "scope_included": req_sum.get("scope_included") or ctx.get("scope_included") or [],
+            "scope_excluded": req_sum.get("scope_excluded") or ctx.get("scope_excluded") or [],
+            "constraints": req_sum.get("constraints") or ctx.get("constraints") or [],
+            "expected_outcome": req_sum.get("expected_outcome"),
+            "open_items": req_sum.get("open_items") or [],
+            "version_basis": req_sum.get("version_basis"),
+        },
+        "requirement_types": ctx.get("requirement_types") or [],
+        "matched_domains": ctx.get("matched_domains") or [],
+        "domain_rules_version": ctx.get("domain_rules_version"),
+        "scope_items": ctx.get("scope_items") or [],
+        "delivery_obligations": ctx.get("delivery_obligations") or [],
     }
-    if not any(snapshot.values()):
+    has_content = bool(
+        norm_goal
+        or norm_decisions
+        or snapshot["outcome"]
+        or snapshot["work_kind"]
+        or snapshot["summary"]
+        or snapshot["version_basis"]
+        or snapshot["requirement_types"]
+        or snapshot["matched_domains"]
+        or snapshot["domain_rules_version"]
+        or snapshot["scope_items"]
+        or snapshot["delivery_obligations"]
+        or any(snapshot["requirement_summary"].values())
+    )
+    if not has_content:
         return ""
     raw = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return f"sha256:{hashlib.sha256(raw).hexdigest()}"
+
+
+def compute_context_snapshot_digest_check(
+    project_root: Path,
+    *,
+    inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Read-only deterministic helper exposing live scope_snapshot_digest to specialist/upstream QA."""
+    del project_root
+    effective_context = inputs.get("effective_context") if isinstance(inputs.get("effective_context"), Mapping) else {}
+    user_goal = str(inputs.get("user_goal") or "").strip()
+    raw_dec = inputs.get("clarification_decisions")
+    clarification_decisions = raw_dec if isinstance(raw_dec, list) else []
+    digest = _compute_effective_context_digest(
+        effective_context,
+        user_goal=user_goal,
+        clarification_decisions=clarification_decisions,
+    )
+    return _result([], outcome="VALID", scope_snapshot_digest=digest)
 
 
 def _collect_valid_target_refs(
@@ -8837,6 +8888,9 @@ def validate_qa_coverage(
     validate_contract_data = inputs.get("validate_contract_data") if isinstance(inputs.get("validate_contract_data"), dict) else {}
     confirmed_gate = inputs.get("confirmed_requirements_gate") if isinstance(inputs.get("confirmed_requirements_gate"), dict) else {}
     effective_context = inputs.get("effective_context") if isinstance(inputs.get("effective_context"), dict) else {}
+    user_goal = str(inputs.get("user_goal") or "").strip()
+    raw_clar_dec = inputs.get("clarification_decisions")
+    clarification_decisions = raw_clar_dec if isinstance(raw_clar_dec, list) else []
     checklist_design = inputs.get("qa_checklist_design_result") if isinstance(inputs.get("qa_checklist_design_result"), dict) else {}
     qa_review = inputs.get("qa_review_result") if isinstance(inputs.get("qa_review_result"), dict) else {}
     checklist_record = inputs.get("qa_checklist_record_result") if isinstance(inputs.get("qa_checklist_record_result"), dict) else {}
@@ -9085,7 +9139,11 @@ def validate_qa_coverage(
         if isinstance(target_doc, dict) and isinstance(target_doc.get("domain_rules_version"), str)
         else current_rules_version
     )
-    live_context_digest = _compute_effective_context_digest(effective_context)
+    live_context_digest = _compute_effective_context_digest(
+        effective_context,
+        user_goal=user_goal,
+        clarification_decisions=clarification_decisions,
+    )
 
     for src_name, src_obj in (
         ("qa_review_result", qa_review),
@@ -9286,6 +9344,23 @@ def validate_qa_coverage(
                 f"QA coverage report must bind active confirmed_gate_id ({gate_id!r}); omitted Gate 1 bindings cannot pass.",
                 target_id=gate_id,
                 missing=f"confirmed_gate_id={gate_id}",
+                repair_owner="sdd-qa (speckit.analyze)",
+            )
+        )
+    report_ctx_digest = (
+        report.get("scope_snapshot_digest")
+        or report.get("context_digest")
+        or qa_review.get("scope_snapshot_digest")
+        or qa_review.get("context_digest")
+    )
+    if not gate_id and live_context_digest and not (isinstance(report_ctx_digest, str) and report_ctx_digest.strip()):
+        violations.append(
+            _violation(
+                "MISSING_QA_CONTEXT_BINDING",
+                "qa_coverage_report.scope_snapshot_digest",
+                f"QA coverage report must bind latest scope_snapshot_digest ({live_context_digest!r}) when no Gate 1 applies.",
+                target_id=live_context_digest,
+                missing=f"scope_snapshot_digest={live_context_digest}",
                 repair_owner="sdd-qa (speckit.analyze)",
             )
         )

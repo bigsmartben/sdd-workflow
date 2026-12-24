@@ -218,6 +218,8 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "author_evidence",
             "confirmed_requirements_gate",
             "effective_context",
+            "user_goal",
+            "clarification_decisions",
             "validate_contract_data",
             "qa_checklist_design_result",
             "qa_review_result",
@@ -229,6 +231,13 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "require_confirmed_gate",
             "allow_legacy_readonly",
             "strict",
+        }
+    ),
+    "context_snapshot_digest": frozenset(
+        {
+            "effective_context",
+            "user_goal",
+            "clarification_decisions",
         }
     ),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
@@ -503,10 +512,26 @@ def _dispatch_check(
         ):
             if dict_key in qa_inputs:
                 qa_inputs[dict_key] = _coerce_dict(qa_inputs[dict_key], dict_key)
-        for list_key in ("qa_review_evidence", "qa_checklist_record_evidence", "author_evidence"):
+        for list_key in (
+            "qa_review_evidence",
+            "qa_checklist_record_evidence",
+            "author_evidence",
+            "clarification_decisions",
+        ):
             if list_key in qa_inputs:
                 qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
         return module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
+    if check_name == "context_snapshot_digest":
+        ctx_inputs = dict(resolved_inputs)
+        if "effective_context" in ctx_inputs:
+            ctx_inputs["effective_context"] = _coerce_dict(
+                ctx_inputs["effective_context"], "effective_context"
+            )
+        if "clarification_decisions" in ctx_inputs:
+            ctx_inputs["clarification_decisions"] = _coerce_list(
+                ctx_inputs["clarification_decisions"], "clarification_decisions"
+            )
+        return module.compute_context_snapshot_digest_check(project_root, inputs=ctx_inputs)
     if check_name == "cleanup_plan_check":
         cp_inputs = dict(resolved_inputs)
         if "planned_paths" in cp_inputs:

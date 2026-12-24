@@ -2187,6 +2187,14 @@ steps:
                             type: if
                             condition: "{{ steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY' }}"
                             then:
+                              - id: compute-research-context-digest
+                                type: validate
+                                check: context_snapshot_digest
+                                inputs:
+                                  effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                  user_goal: "{{ inputs.goal }}"
+                                  clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
                               - id: qa-research-spec-review
                                 command: speckit.analyze
                                 mode: SPEC_REVIEW
@@ -2199,6 +2207,7 @@ steps:
                                     Strictly read-only independent QA SPEC_REVIEW of experiment/demo design,
                                     questions, falsification/verification criteria, environment/data isolation,
                                     and applicable domain rules for {{ inputs.goal }}.
+                                    Required freshness binding: scope_snapshot_digest={{ steps.compute-research-context-digest.output.data.scope_snapshot_digest }}.
                                     Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
                                     Research output: {{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | to_json }}.
 
@@ -2250,6 +2259,8 @@ steps:
                                       package_path: "{{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | get('package_path') | default('') }}"
                                       author_evidence: "{{ (steps.research-revise.output.evidence | default(steps.research-after-scope.output.evidence) | default(steps.research.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                      user_goal: "{{ inputs.goal }}"
+                                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
                                       qa_checklist_design_result: "{{ steps.qa-research-checklist-design.output.result | to_json }}"
                                       qa_review_result: "{{ steps.qa-research-spec-review.output.result | to_json }}"
                                       qa_review_evidence: "{{ (steps.qa-research-spec-review.output.evidence | default([])) | to_json }}"
@@ -2462,6 +2473,14 @@ steps:
                             type: if
                             condition: "{{ steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY' }}"
                             then:
+                              - id: compute-refactor-context-digest
+                                type: validate
+                                check: context_snapshot_digest
+                                inputs:
+                                  effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                  user_goal: "{{ inputs.goal }}"
+                                  clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
                               - id: qa-refactor-review
                                 command: speckit.analyze
                                 mode: SPEC_REVIEW
@@ -2475,6 +2494,7 @@ steps:
                                     dual baselines, non-regression boundaries, and applicable domain rules
                                     for {{ inputs.goal }}:
                                     {{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | to_json }}.
+                                    Required freshness binding: scope_snapshot_digest={{ steps.compute-refactor-context-digest.output.data.scope_snapshot_digest }}.
                                     Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
 
                               - id: check-qa-refactor-review
@@ -2525,6 +2545,8 @@ steps:
                                       package_path: "{{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('work_package') | default((steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('package_path')) | default('') }}"
                                       author_evidence: "{{ (steps.refactor-revise.output.evidence | default(steps.refactor-rediagnose.output.evidence) | default(steps.refactor.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                      user_goal: "{{ inputs.goal }}"
+                                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
                                       qa_checklist_design_result: "{{ steps.qa-refactor-checklist-design.output.result | to_json }}"
                                       qa_review_result: "{{ steps.qa-refactor-review.output.result | to_json }}"
                                       qa_review_evidence: "{{ (steps.qa-refactor-review.output.evidence | default([])) | to_json }}"
@@ -2805,6 +2827,14 @@ steps:
                                   steps.validate-bug-qa-coverage.output.data | get('details') | default([]),
                                   steps.bug-revise.output.result | get('outcome') | default('')] }}
                             steps:
+                              - id: compute-bug-context-digest
+                                type: validate
+                                check: context_snapshot_digest
+                                inputs:
+                                  effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                  user_goal: "{{ inputs.goal }}"
+                                  clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
                               - id: qa-bug-spec-review
                                 command: speckit.analyze
                                 mode: SPEC_REVIEW
@@ -2819,6 +2849,7 @@ steps:
                                     applicable domain rules, and regression criteria
                                     in {{ steps.bug.output.evidence | join(', ') }}:
                                     {{ (steps.bug-revise.output.result | default(steps.bug.output.result)) | to_json }}.
+                                    Required freshness binding: scope_snapshot_digest={{ steps.compute-bug-context-digest.output.data.scope_snapshot_digest }}.
                                     Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
                                     Inspect only the referenced bug package, governing spec, and affected
                                     code/tests without re-creating a Feature spec or checklist.
@@ -2846,6 +2877,8 @@ steps:
                                       package_path: "{{ (steps.bug-revise.output.result | default(steps.bug.output.result)) | get('bug_package') | default((steps.bug-revise.output.result | default(steps.bug.output.result)) | get('package_path')) | default('') }}"
                                       author_evidence: "{{ (steps.bug-revise.output.evidence | default(steps.bug.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                      user_goal: "{{ inputs.goal }}"
+                                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
                                       qa_review_result: "{{ steps.qa-bug-spec-review.output.result | to_json }}"
                                       qa_review_evidence: "{{ (steps.qa-bug-spec-review.output.evidence | default([])) | to_json }}"
                                       require_checklist: false
@@ -4294,6 +4327,14 @@ steps:
                 type: if
                 condition: "{{ steps.upstream-revise-spec.output.result.outcome == 'DRAFT_READY' }}"
                 then:
+                  - id: compute-upstream-context-digest
+                    type: validate
+                    check: context_snapshot_digest
+                    inputs:
+                      effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                      user_goal: "{{ inputs.goal }}"
+                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
                   - id: upstream-qa-spec-review
                     command: speckit.analyze
                     mode: SPEC_REVIEW
@@ -4305,7 +4346,9 @@ steps:
                       args: >-
                         Strictly read-only independent QA SPEC_REVIEW of revised specification,
                         applicable domain/cross-domain rules, and prototype outside Stages 05-07 for
-                        {{ inputs.goal }}. Emit `qa_coverage_report` when domain rules apply.
+                        {{ inputs.goal }}. Required freshness binding (when no Gate 1 applies):
+                        scope_snapshot_digest={{ steps.compute-upstream-context-digest.output.data.scope_snapshot_digest }}.
+                        Emit `qa_coverage_report` bound to live digest, revision, rules_version, and Gate 1 or scope_snapshot_digest.
 
                   - id: check-upstream-qa-spec-review
                     type: switch
@@ -4339,6 +4382,8 @@ steps:
                           author_evidence: "{{ (steps.upstream-revise-spec.output.evidence | default([])) | to_json }}"
                           confirmed_requirements_gate: "{{ (steps.confirm-requirements.output.last_decision | default('')) | to_json }}"
                           effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                          user_goal: "{{ inputs.goal }}"
+                          clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
                           validate_contract_data: "{{ steps.validate-upstream-draft-contract.output.data | to_json }}"
                           qa_review_result: "{{ steps.upstream-qa-spec-review.output.result | to_json }}"
                           qa_review_evidence: "{{ (steps.upstream-qa-spec-review.output.evidence | default([])) | to_json }}"

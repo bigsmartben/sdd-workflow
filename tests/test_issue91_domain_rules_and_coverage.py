@@ -1476,26 +1476,72 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
         encoding="utf-8",
     )
     ref_digest = _sha256_file(ref_pkg)
-    ctx_v1 = {"outcome": "REFACTOR", "scope_items": [{"scope_id": "SCOPE-REF-1", "status": "INCLUDED", "summary": "Decouple"}]}
-    ctx_v2 = {
+    # Same SCOPE-REF-1 ID, identical package bytes, but meaning/constraints revised!
+    ctx_v1 = {
         "outcome": "REFACTOR",
+        "requirement_summary": {
+            "goal": "Decouple CLI parser",
+            "constraints": ["Preserve exit code 0 on success"],
+        },
+        "scope_items": [{"scope_id": "SCOPE-REF-1", "status": "INCLUDED", "summary": "Decouple parser only"}],
+    }
+    ctx_v2_same_id = {
+        "outcome": "REFACTOR",
+        "requirement_summary": {
+            "goal": "Decouple CLI parser",
+            "constraints": ["Preserve exit code 0 on success AND exit code 2 on invalid flags"],
+        },
         "scope_items": [
-            {"scope_id": "SCOPE-REF-1", "status": "INCLUDED", "summary": "Decouple"},
-            {"scope_id": "SCOPE-REF-2", "status": "INCLUDED", "summary": "Preserve error codes"},
+            {
+                "scope_id": "SCOPE-REF-1",
+                "status": "INCLUDED",
+                "summary": "Decouple parser and preserve structured JSON error formatting",
+            }
         ],
     }
-    stale_ctx_digest = cc._compute_effective_context_digest(ctx_v1)
+    stale_ctx_digest = cc._compute_effective_context_digest(ctx_v1, user_goal="Refactor CLI parser")
+    fresh_ctx_digest = cc._compute_effective_context_digest(ctx_v2_same_id, user_goal="Refactor CLI parser")
+    assert stale_ctx_digest != fresh_ctx_digest
+
     ref_items = [
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-REF-1", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-099", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
     ]
+    # 4a. Omitting scope_snapshot_digest on same-ID revised context -> MISSING_QA_CONTEXT_BINDING!
+    res_omitted_ctx = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "refactor",
+            "package_path": "refactors/REF-099/v1/work-package.json",
+            "effective_context": ctx_v2_same_id,
+            "user_goal": "Refactor CLI parser",
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": ref_digest,
+                    "target_revision": "v1",
+                    "independent_domains": [],
+                    "coverage_items": ref_items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_omitted_ctx["outcome"] == "GAPS_FOUND"
+    assert "MISSING_QA_CONTEXT_BINDING" in {d["code"] for d in res_omitted_ctx["details"]}
+
+    # 4b. Stale scope_snapshot_digest on same-ID revised context -> STALE_QA_REVIEW!
     res_stale_spec = cc.validate_qa_coverage(
         tmp_path,
         inputs={
             "target_kind": "refactor",
             "package_path": "refactors/REF-099/v1/work-package.json",
-            "effective_context": ctx_v2,
+            "effective_context": ctx_v2_same_id,
+            "user_goal": "Refactor CLI parser",
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
@@ -1513,6 +1559,30 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
         },
     )
     assert res_stale_spec["outcome"] == "GAPS_FOUND"
-    spec_codes = {d["code"] for d in res_stale_spec["details"]}
-    assert "STALE_QA_REVIEW" in spec_codes
-    assert "MISSING_SCOPE_COVERAGE_CHECK" in spec_codes
+    assert "STALE_QA_REVIEW" in {d["code"] for d in res_stale_spec["details"]}
+
+    # 4c. Fresh scope_snapshot_digest bound to revised context -> VALID!
+    res_fresh_spec = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "refactor",
+            "package_path": "refactors/REF-099/v1/work-package.json",
+            "effective_context": ctx_v2_same_id,
+            "user_goal": "Refactor CLI parser",
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": ref_digest,
+                    "target_revision": "v1",
+                    "scope_snapshot_digest": fresh_ctx_digest,
+                    "independent_domains": [],
+                    "coverage_items": ref_items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_fresh_spec["outcome"] == "VALID", res_fresh_spec
