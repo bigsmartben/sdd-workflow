@@ -1941,3 +1941,141 @@ def test_pr90_finding5_reapproval_gates_bind_exact_draft_digest_and_reject_post_
             assert r_cli.exit_code == 0, r_cli.output
             assert json.loads(r_cli.stdout)["valid"] is True
             assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+
+
+def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_path: Path) -> None:
+    """Valid non-UI/no-UAT draft with explicit empty content_digests={} preserves {} in Gate 2 binding and freezes via Core."""
+    from specify_cli import app
+    from specify_cli.workflows.step.gate import attestation as gate_att_mod
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
+
+    proj = _copy_ref(tmp_path)
+    base_doc = json.loads((proj / "specs/001-api-health/v1/contract.json").read_text(encoding="utf-8"))
+    draft_doc = deepcopy(base_doc)
+    draft_doc["contract_id"] = "internal-invariant"
+    draft_doc["title"] = "Internal Invariant Contract"
+    draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["prototype"] = {
+        "applicability": "NOT_APPLICABLE",
+        "reason": "Internal library invariant without UI surfaces.",
+    }
+    draft_doc["uat"] = {
+        "applicability": "NOT_APPLICABLE",
+        "reason": "Verified strictly by automated unit tests; no UAT baseline.",
+    }
+    draft_doc["content_digests"] = {}
+
+    crel = "specs/002-internal-invariant/v1/contract.json"
+    cpath = proj / crel
+    cpath.parent.mkdir(parents=True, exist_ok=True)
+    cpath.write_bytes(dc.canonical_json_bytes(draft_doc))
+    draft_bytes = cpath.read_bytes()
+    draft_digest = _sha256_file(cpath)
+
+    # Confirm draft validates cleanly with empty external digests
+    assert cc.validate_contract(proj, draft_doc, contract_path=crel, verify_digests=True)["valid"] is True
+
+    driver = UnifiedDriver(proj, "Freeze internal non-UI/no-UAT contract")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "prototype_applicability": "NOT_APPLICABLE",
+            "requirement_summary": {
+                "goal": "Formalize internal invariant",
+                "scope_included": ["US1"],
+                "scope_excluded": ["UI"],
+                "constraints": ["No external artifacts"],
+                "expected_outcome": "Frozen internal spec",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    driver.answer("confirm-requirements")
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "contract_path": crel,
+            "contract_revision": "v1",
+            "prototype_applicability": "NOT_APPLICABLE",
+            "prototype_reason": "Internal library invariant without UI surfaces.",
+            "summary": "Internal non-UI/no-UAT draft ready.",
+        },
+    )
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-spec-summary"
+    assert g2["gate"]["binding"]["contract_digest"] == draft_digest
+    assert g2["gate"]["binding"]["content_digests"] == {}
+    g2_id = g2["gate"]["gate_id"]
+
+    fin_req = driver.answer("confirm-spec")["request"]
+    assert fin_req["step_id"].split(":")[-1] == "finalize-review"
+
+    # Mutating the draft after Gate 2 approval MUST still fail with STALE_GATE_DIGEST
+    mutated = deepcopy(draft_doc)
+    mutated["title"] = "Tampered after Gate 2"
+    cpath.write_bytes(dc.canonical_json_bytes(mutated))
+    mutated_bytes = cpath.read_bytes()
+    mutated_digest = _sha256_file(cpath)
+    try:
+        r_stale = update_artifact(
+            proj,
+            artifact_kind="contract",
+            rel_path=crel,
+            actor="speckit.specify",
+            role="sdd-analyst",
+            mode="AUTHOR",
+            patch={"lifecycle_state": "APPROVED"},
+            expected_digest=mutated_digest,
+            run_id=driver.run,
+            request_id=fin_req["request_id"],
+            gate_id=g2_id,
+            gate_trust_anchor=driver.gate_trust_anchor,
+        )
+        assert r_stale["valid"] is False
+        assert "STALE_GATE_DIGEST" in {v["code"] for v in r_stale["violations"]}
+        assert cpath.read_bytes() == mutated_bytes
+    finally:
+        cpath.write_bytes(draft_bytes)
+
+    # Valid signed Core CLI freeze succeeds with explicit content_digests={}
+    with patch.object(Path, "cwd", return_value=proj):
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
+            r_cli = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "update",
+                    "--kind",
+                    "contract",
+                    "--path",
+                    crel,
+                    "--actor",
+                    "speckit.specify",
+                    "--role",
+                    "sdd-analyst",
+                    "--mode",
+                    "AUTHOR",
+                    "--expected-digest",
+                    draft_digest,
+                    "--run-id",
+                    driver.run,
+                    "--request-id",
+                    fin_req["request_id"],
+                    "--gate-id",
+                    g2_id,
+                    "--patch",
+                    '{"lifecycle_state":"APPROVED"}',
+                    "--json",
+                ],
+            )
+            assert r_cli.exit_code == 0, r_cli.output
+            frozen = json.loads(cpath.read_text(encoding="utf-8"))
+            assert frozen["lifecycle_state"] == "APPROVED"
+            assert frozen["content_digests"] == {}

@@ -1776,12 +1776,12 @@ def _verify_freeze_gate2_binding(
         )
     bound_content_digests = binding.get("content_digests")
     cur_digests = current_doc.get("content_digests")
-    if not isinstance(bound_content_digests, dict) or not bound_content_digests:
+    if not isinstance(bound_content_digests, dict):
         violations.append(
             _violation(
                 "MISSING_GATE_DIGEST_BINDING",
                 "gate_decision.binding.content_digests",
-                f"Gate 2 record {gate_id!r} must bind the exact reviewed external content_digests before freezing.",
+                f"Gate 2 record {gate_id!r} must bind the exact reviewed external content_digests map before freezing.",
             )
         )
     elif cur_digests != bound_content_digests:
