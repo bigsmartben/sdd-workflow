@@ -1426,7 +1426,58 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     assert partial_asg["valid"] is False and partial_asg["outcome"] == "BLOCKED"
     assert any(v["code"] == "MISSING_PLANNED_COVERAGE" for v in partial_asg["violations"])
 
-    # ALREADY_SATISFIED_BY_EVIDENCE with full live v1-matched evidence for every authorized obligation passes
+    # ALREADY_SATISFIED_BY_EVIDENCE omitting required DELIVERABLE layer must fail
+    no_deliv_rel = "specs/001-wrong-char-retry/v1/tasks-zero-sat-no-deliv.json"
+    no_deliv_doc = make_tasks_json(
+        [],
+        contract_id="wrong-char-retry",
+        contract_revision="v1",
+        contract_path=fx["contract_path"],
+        uat_path="specs/001-wrong-char-retry/v1/uat.json",
+        prototype_path="specs/001-wrong-char-retry/v1/prototype.html",
+        verification_coverage=[],
+    )
+    no_deliv_doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "missing deliverable layer"}
+    no_deliv_doc["satisfied_by_evidence"] = [
+        {
+            "source_id": sid,
+            "evidence_refs": [ev_satisfied],
+            "contract_revision": "v1",
+            "verification_layers": ["UNIT", "INTEGRATION"],
+            "basis": "reused",
+        }
+        for sid in (
+            "FR-001",
+            "FR-002",
+            "SC-001",
+            "proto:retry-entry",
+            "proto:retry-list",
+            "proto:score-keep",
+            "UAT-001",
+            "UAT-002",
+        )
+    ]
+    _write_json(tmp_path / no_deliv_rel, no_deliv_doc)
+    no_deliv_snap = cc.stage05_review_snapshot(
+        tmp_path,
+        inputs={"tasks_path": no_deliv_rel, "contract_path": fx["contract_path"], "authorized_refs": ["FR-001", "FR-002"]},
+    )
+    no_deliv_rev = cc.validate_stage05_review(
+        tmp_path,
+        inputs={
+            "strict": True,
+            "tasks_path": no_deliv_rel,
+            "contract_path": fx["contract_path"],
+            "authorized_refs": ["FR-001", "FR-002"],
+            "expected_review_snapshot": no_deliv_snap,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": ev,
+        },
+    )
+    assert no_deliv_rev["valid"] is False
+    assert any(v["code"] == "MISSING_VERIFICATION_LAYER" and "DELIVERABLE" in v["message"] for v in no_deliv_rev["violations"])
+
+    # ALREADY_SATISFIED_BY_EVIDENCE with full live v1-matched evidence & layers for every authorized obligation passes
     full_rel = "specs/001-wrong-char-retry/v1/tasks-zero-sat-full.json"
     full_doc = make_tasks_json(
         [],
@@ -1439,7 +1490,13 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     )
     full_doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "all obligations satisfied"}
     full_doc["satisfied_by_evidence"] = [
-        {"source_id": sid, "evidence_refs": [ev_satisfied], "contract_revision": "v1", "basis": "reused"}
+        {
+            "source_id": sid,
+            "evidence_refs": [ev_satisfied],
+            "contract_revision": "v1",
+            "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"],
+            "basis": "reused",
+        }
         for sid in (
             "FR-001",
             "FR-002",
@@ -1484,3 +1541,174 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     assert full_asg["valid"] is True
     assert full_asg["outcome"] == "ALREADY_SATISFIED"
     assert full_asg["zero_tasks_verified"] is True
+
+
+def test_zero_task_already_satisfied_enforces_domain_xdom_layers_and_all_minus_exclusions(tmp_path: Path) -> None:
+    """Zero-task ALREADY_SATISFIED_BY_EVIDENCE must enforce REQUIRED DOM/XDOM rules, verification layers, and ALL-minus-exclusions."""
+    c_rel, u_rel, req_rules, req_xdom = _build_offline_refund_contract(tmp_path)
+    assert "XDOM-001" in req_xdom and "XDOM-002" in req_xdom
+    ev_qa = _stage_ev(tmp_path, ".evd-zero-xdom-qa.txt", "QA reviewed")
+    ev_sat = "specs/010-offline-refund/v1/EVD-ZERO-SAT.json"
+    _write_json(tmp_path / ev_sat, {"status": "PASSED", "contract_revision": "v1"})
+
+    def _make_doc(name: str, source_ids: list[str], layers: list[str]) -> str:
+        t_rel = f"specs/010-offline-refund/v1/{name}.json"
+        doc = make_tasks_json(
+            [],
+            contract_id="offline-refund",
+            contract_revision="v1",
+            contract_path=c_rel,
+            uat_path=u_rel,
+            prototype_path=None,
+            verification_coverage=[],
+        )
+        doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": name}
+        doc["satisfied_by_evidence"] = [
+            {
+                "source_id": sid,
+                "evidence_refs": [ev_sat],
+                "contract_revision": "v1",
+                "verification_layers": list(layers),
+                "basis": "verified live v1 evidence",
+            }
+            for sid in source_ids
+        ]
+        _write_json(tmp_path / t_rel, doc)
+        return t_rel
+
+    def _review_and_assign(
+        t_rel: str,
+        *,
+        authorized_refs: list[str],
+        excluded_refs: list[str] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        excl = list(excluded_refs or [])
+        snap = cc.stage05_review_snapshot(
+            tmp_path,
+            inputs={
+                "tasks_path": t_rel,
+                "contract_path": c_rel,
+                "authorized_refs": authorized_refs,
+                "excluded_refs": excl,
+            },
+        )
+        rev = cc.validate_stage05_review(
+            tmp_path,
+            inputs={
+                "strict": True,
+                "tasks_path": t_rel,
+                "contract_path": c_rel,
+                "authorized_refs": authorized_refs,
+                "excluded_refs": excl,
+                "expected_review_snapshot": snap,
+                "qa_review_result": {"outcome": "PASS"},
+                "qa_review_evidence": ev_qa,
+            },
+        )
+        asg_full = cc.compute_task_assignment(
+            tmp_path,
+            tasks_path=t_rel,
+            work_kind="DELIVER",
+            contract_path=c_rel,
+            authorized_refs=authorized_refs,
+            excluded_refs=excl,
+            expected_review_snapshot=snap,
+            qa_review_result={"outcome": "PASS"},
+            qa_review_evidence=ev_qa,
+            require_qa_review=True,
+            require_coverage_check=True,
+        )
+        asg_direct = cc.compute_task_assignment(
+            tmp_path,
+            tasks_path=t_rel,
+            work_kind="DELIVER",
+            authorized_refs=authorized_refs,
+            excluded_refs=excl,
+        )
+        return rev, asg_full, asg_direct
+
+    base_ids = ["FR-001", "FR-002", "SC-001", "UAT-001"]
+    all_layers = ["UNIT", "INTEGRATION", "DELIVERABLE"]
+
+    # Counterexample 1: FR/SC/UAT have evidence, but XDOM-001/XDOM-002 and DOM-* rules are missing
+    t_no_rules = _make_doc("tasks-zero-no-rules", base_ids, all_layers)
+    rev1, asg1_full, asg1_direct = _review_and_assign(t_no_rules, authorized_refs=["FR-001", "FR-002"])
+    for res in (rev1, asg1_full, asg1_direct):
+        assert res["valid"] is False
+        codes = {v["code"] for v in res["violations"]}
+        assert "MISSING_CROSS_DOMAIN_RULE_PLAN" in codes
+        assert "MISSING_DOMAIN_RULE_PLAN" in codes
+
+    # Counterexample 2: All FR/SC/UAT + DOM-* + XDOM-* covered, but DELIVERABLE layer missing
+    t_no_deliv = _make_doc("tasks-zero-no-deliv", base_ids + req_rules + req_xdom, ["UNIT", "INTEGRATION"])
+    rev2, asg2_full, asg2_direct = _review_and_assign(t_no_deliv, authorized_refs=["FR-001", "FR-002"])
+    for res in (rev2, asg2_full, asg2_direct):
+        assert res["valid"] is False
+        assert any(v["code"] == "MISSING_VERIFICATION_LAYER" and "DELIVERABLE" in v["message"] for v in res["violations"])
+
+    # Positive control: Full evidence covering FR/SC/UAT + DOM-* + XDOM-* + all 3 required layers
+    t_full = _make_doc("tasks-zero-full", base_ids + req_rules + req_xdom, all_layers)
+    rev3, asg3_full, asg3_direct = _review_and_assign(t_full, authorized_refs=["FR-001", "FR-002"])
+    assert rev3["valid"] is True and rev3["outcome"] == "VALID"
+    assert rev3["coverage_summary"]["cross_domain"]["status"] == "PASS"
+    assert rev3["coverage_summary"]["verification_layers"]["status"] == "PASS"
+    assert rev3["coverage_summary"]["zero_tasks_reason"] == "ALREADY_SATISFIED_BY_EVIDENCE"
+    assert asg3_full["valid"] is True and asg3_full["outcome"] == "ALREADY_SATISFIED"
+    assert asg3_full["zero_tasks_verified"] is True
+    assert asg3_direct["valid"] is True and asg3_direct["outcome"] == "ALREADY_SATISFIED"
+    assert asg3_direct["zero_tasks_verified"] is True
+
+    # ALL-minus-exclusions control: exclude FR-002 (drops FR-002, SC-001, UAT-001, DOM-PAYMENT, DOM-EXTERNAL-INT, XDOM-001)
+    cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
+    fr1_domains = {"DOM-MOBILE-OFFLINE", "DOM-AUTH-PRIVACY", "DOM-WORKFLOW-STATE"}
+    fr1_rules = [
+        r["rule_id"]
+        for d in cat["domains"]
+        if d["domain_id"] in fr1_domains
+        for r in d["rules"]
+        if r["severity"] == "REQUIRED"
+    ]
+    fr1_xdom = [
+        xr["rule_id"]
+        for xr in cat["cross_domain_rules"]
+        if xr["severity"] == "REQUIRED" and set(xr["domain_ids"]).issubset(fr1_domains)
+    ]
+    assert "XDOM-002" in fr1_xdom and "XDOM-001" not in fr1_xdom
+
+    # Missing XDOM-002 under ALL-minus-FR-002 must fail closed
+    t_excl_miss_x2 = _make_doc(
+        "tasks-zero-excl-miss-x2",
+        ["FR-001"] + fr1_rules + [r for r in fr1_xdom if r != "XDOM-002"],
+        all_layers,
+    )
+    rev4, asg4_full, asg4_direct = _review_and_assign(
+        t_excl_miss_x2, authorized_refs=["ALL"], excluded_refs=["FR-002"]
+    )
+    for res in (rev4, asg4_full, asg4_direct):
+        assert res["valid"] is False
+        assert any(v["code"] == "MISSING_CROSS_DOMAIN_RULE_PLAN" and "XDOM-002" in v["message"] for v in res["violations"])
+
+    # Missing DELIVERABLE under ALL-minus-FR-002 must fail closed
+    t_excl_miss_deliv = _make_doc(
+        "tasks-zero-excl-miss-deliv",
+        ["FR-001"] + fr1_rules + fr1_xdom,
+        ["UNIT", "INTEGRATION"],
+    )
+    rev5, asg5_full, asg5_direct = _review_and_assign(
+        t_excl_miss_deliv, authorized_refs=["ALL"], excluded_refs=["FR-002"]
+    )
+    for res in (rev5, asg5_full, asg5_direct):
+        assert res["valid"] is False
+        assert any(v["code"] == "MISSING_VERIFICATION_LAYER" and "DELIVERABLE" in v["message"] for v in res["violations"])
+
+    # Complete FR-001 scope evidence (without excluded FR-002 / XDOM-001) passes under ALL-minus-FR-002
+    t_excl_ok = _make_doc("tasks-zero-excl-ok", ["FR-001"] + fr1_rules + fr1_xdom, all_layers)
+    rev6, asg6_full, asg6_direct = _review_and_assign(
+        t_excl_ok, authorized_refs=["ALL"], excluded_refs=["FR-002"]
+    )
+    assert rev6["valid"] is True and rev6["outcome"] == "VALID"
+    assert rev6["coverage_summary"]["cross_domain"]["status"] == "PASS"
+    assert asg6_full["valid"] is True and asg6_full["outcome"] == "ALREADY_SATISFIED"
+    assert asg6_full["zero_tasks_verified"] is True
+    assert asg6_direct["valid"] is True and asg6_direct["outcome"] == "ALREADY_SATISFIED"
+    assert asg6_direct["zero_tasks_verified"] is True

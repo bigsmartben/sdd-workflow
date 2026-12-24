@@ -6965,9 +6965,24 @@ def _resolve_effective_authorized_closure(
             eff_excl.update(inv["story_to_frs"][s_id])
 
     if is_all:
+        if eff_excl:
+            for anc, reqs in inv["proto_to_frs"].items():
+                if reqs and reqs & eff_excl:
+                    eff_excl.add(anc)
+            for scid, reqs in inv["sc_to_frs"].items():
+                if reqs and reqs & eff_excl:
+                    eff_excl.add(scid)
+            for uid, reqs in inv["uat_to_reqs"].items():
+                if reqs and reqs & eff_excl:
+                    eff_excl.add(uid)
+            for oid, targets in inv["obl_to_targets"].items():
+                target_frs = {t for t in targets if t in inv["frs"]}
+                if target_frs and target_frs.issubset(eff_excl):
+                    eff_excl.add(oid)
         eff_auth = set(inv["all_known"]) - eff_excl
         eff_auth.add("ALL")
-        return eff_auth, eff_excl, True
+        full_contract_scope = bool(inv["frs"]) and not (inv["frs"] & eff_excl)
+        return eff_auth, eff_excl, full_contract_scope
 
     eff_auth = set(auth_refs) - eff_excl
     # If an authorized item is the contract_id/slug/story, expand its non-excluded children
@@ -7251,10 +7266,14 @@ def _verify_satisfied_by_evidence(
     snapshot: TasksSnapshot,
     live_src_rev: str,
     violations: list[dict[str, str]],
-) -> set[str]:
-    """Verify live, non-empty, revision-matched satisfied_by_evidence entries."""
+) -> tuple[set[str], set[str]]:
+    """Verify live, non-empty, revision-matched satisfied_by_evidence entries.
+
+    Returns ``(satisfied_ids, satisfied_layers)``.
+    """
     rel = snapshot.rel_path
     satisfied_ids: set[str] = set()
+    satisfied_layers: set[str] = set()
     for idx, entry in enumerate(snapshot.doc.get("satisfied_by_evidence") or ()):
         if not isinstance(entry, dict):
             continue
@@ -7292,7 +7311,12 @@ def _verify_satisfied_by_evidence(
             continue
         if sid:
             satisfied_ids.add(sid)
-    return satisfied_ids
+        for ly in entry.get("verification_layers") or ():
+            if isinstance(ly, str):
+                ly_u = ly.strip().upper()
+                if ly_u in {"UNIT", "INTEGRATION", "DELIVERABLE"}:
+                    satisfied_layers.add(ly_u)
+    return satisfied_ids, satisfied_layers
 
 
 def _validate_zero_tasks_exemption(
@@ -7447,7 +7471,9 @@ def _validate_authorized_plan_coverage(
 
     # 2. Verify any satisfied_by_evidence declarations (live file exists, version matches)
     live_src_rev = source_info.get("source_revision") or ""
-    satisfied_ids = _verify_satisfied_by_evidence(project_root, snapshot, live_src_rev, violations)
+    satisfied_ids, satisfied_layers = _verify_satisfied_by_evidence(
+        project_root, snapshot, live_src_rev, violations
+    )
 
     # Delivery tasks (RESEARCH NEVER counts as delivery coverage!)
     delivery_tasks = [t for t in snapshot.by_id.values() if t["task_type"] != "RESEARCH"]
@@ -7470,7 +7496,7 @@ def _validate_authorized_plan_coverage(
         if sid.startswith(("DOM-", "XDOM-")):
             covered_rules_in_ver.add(sid)
     all_covered_rules = covered_rules_in_tasks | covered_rules_in_ver | satisfied_ids
-    layers_present = {str(r.get("layer") or "").upper() for r in obj_rows}
+    layers_present = {str(r.get("layer") or "").upper() for r in obj_rows} | satisfied_layers
 
     is_all = "ALL" in eff_auth
     def _in_auth(item_id: str) -> bool:
@@ -7480,7 +7506,12 @@ def _validate_authorized_plan_coverage(
 
     # Zero-tasks plan check
     zero_reason = snapshot.doc.get("zero_tasks_reason")
-    if not snapshot.tasks and isinstance(zero_reason, dict):
+    zero_reason_cat = (
+        str(zero_reason.get("category") or "")
+        if (not snapshot.tasks and isinstance(zero_reason, dict))
+        else None
+    )
+    if zero_reason_cat is not None and zero_reason_cat != "ALREADY_SATISFIED_BY_EVIDENCE":
         cat = _validate_zero_tasks_exemption(
             snapshot,
             source_info,
@@ -7599,6 +7630,16 @@ def _validate_authorized_plan_coverage(
         if isinstance(catalog, dict):
             dom_catalog = {d["domain_id"]: d for d in catalog.get("domains") or () if isinstance(d, dict)}
             author_domains = set(inv["domains"])
+            full_fr_scope = bool(inv["frs"]) and inv["frs"].issubset(eff_auth) and not (inv["frs"] & eff_excl)
+            if isinstance(contract_doc, dict) and not full_fr_scope and req_frs:
+                scoped_fr_domains: set[str] = set()
+                for req_entry in contract_doc.get("requirements") or ():
+                    if isinstance(req_entry, dict) and req_entry.get("req_id") in req_frs:
+                        for did in req_entry.get("domain_ids") or ():
+                            if isinstance(did, str) and did.strip():
+                                scoped_fr_domains.add(did.strip())
+                if scoped_fr_domains:
+                    author_domains = scoped_fr_domains
             omitted_domains = sorted(qa_independent_domains - author_domains) if isinstance(contract_doc, dict) else []
             for dom_id in omitted_domains:
                 violations.append(
@@ -7680,7 +7721,25 @@ def _validate_authorized_plan_coverage(
 
     total_ob = len(req_frs) + len(req_findings)
     passed_ob = (len(req_frs) - len(miss_frs)) + (len(req_findings) - sum(1 for fid in req_findings if fid not in covered_task_refs))
-    return {
+    if (
+        zero_reason_cat == "ALREADY_SATISFIED_BY_EVIDENCE"
+        and total_ob == 0
+        and len(req_scs) == 0
+        and len(req_anchors) == 0
+        and len(req_uats) == 0
+        and len(domain_metrics) == 0
+        and xdom_total == 0
+        and len(req_layers) == 0
+        and not satisfied_ids
+    ):
+        violations.append(
+            _violation(
+                "MISSING_PLANNED_COVERAGE",
+                f"{rel}:$.zero_tasks_reason",
+                "ALREADY_SATISFIED_BY_EVIDENCE requires at least one verified satisfied_by_evidence entry.",
+            )
+        )
+    summary_out: dict[str, Any] = {
         "domain_coverage_status": domain_coverage_status,
         "authorized_obligations": _format_stage05_metric(passed_ob, total_ob, na_reason="No FR/finding obligations in source"),
         "requirements": _format_stage05_metric(len(req_frs) - len(miss_frs), len(req_frs), na_reason="No authorized FRs"),
@@ -7691,6 +7750,9 @@ def _validate_authorized_plan_coverage(
         "cross_domain": _format_stage05_metric(xdom_passed, xdom_total, na_reason="No applicable cross-domain rules"),
         "domains": domain_metrics,
     }
+    if zero_reason_cat is not None:
+        summary_out["zero_tasks_reason"] = zero_reason_cat
+    return summary_out
 
 
 def _collect_affected_downstream_tasks(changed_ids: set[str], by_id: dict[str, dict[str, Any]]) -> list[str]:
@@ -8376,7 +8438,9 @@ def compute_task_assignment(
         violations=gate_violations,
     )
 
-    if require_coverage_check:
+    if require_coverage_check or (
+        not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict)
+    ):
         _validate_authorized_plan_coverage(
             project_root,
             snapshot,
@@ -8387,22 +8451,6 @@ def compute_task_assignment(
             inv=inv,
             work_kind=norm_work_kind,
             qa_independent_domains=qa_indep_domains,
-            violations=gate_violations,
-        )
-    elif not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict):
-        satisfied_ids = _verify_satisfied_by_evidence(
-            project_root,
-            snapshot,
-            source_info.get("source_revision") or "",
-            gate_violations,
-        )
-        _validate_zero_tasks_exemption(
-            snapshot,
-            source_info,
-            eff_auth=eff_auth,
-            eff_excl=eff_excl,
-            inv=inv,
-            satisfied_ids=satisfied_ids,
             violations=gate_violations,
         )
 
