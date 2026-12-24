@@ -15,7 +15,8 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 Owned exclusively by Role `sdd-architect`. Executes in one explicit mode (`PROPOSE` or `APPLY`; defaults to `PROPOSE` when omitted):
 
-- **`PROPOSE` (strictly read-only — zero writes)**: consumes confirmed requirements and human clarification context from `$ARGUMENTS` (loading `.sdd/contracts/domain-rules.json` on demand when governance/domain impact applies; never `.sdd/memory/domain.md`), analyzes governance impact, delivery-phase constraints, rollback/compatibility boundaries, and candidate principle/boundary amendments before spec freeze without writing `.sdd/memory/constitution.md`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`.
+- **`PROPOSE` (strictly read-only — zero writes)**: consumes confirmed requirements and human clarification context from `$ARGUMENTS` (loading `.sdd/contracts/domain-rules.json` on demand when governance/domain impact applies), analyzes governance impact, delivery-phase constraints, rollback/compatibility boundaries, and candidate principle/boundary amendments before spec freeze without writing `.sdd/memory/constitution.md`.
+  - Never access `.sdd/memory/domain.md` outside explicit `__SPECKIT_COMMAND_ALIGN__`. Candidate proposals carry zero governance authority and return `PROPOSAL_READY`, `UNCHANGED`, `NEEDS_EVIDENCE`, `NEEDS_CLARIFICATION`, `NEEDS_DECISION`, or `BLOCKED`.
 - **`APPLY` (ratified governance update)**: updates `.sdd/memory/constitution.md` only after verified human `GOVERNANCE_DECISION` for delivery phase changes or major amendments, returning `RATIFIED`, `UNCHANGED`, `NEEDS_DECISION`, or `BLOCKED`.
 
 The constitution contains governance

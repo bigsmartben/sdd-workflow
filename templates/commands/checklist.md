@@ -47,7 +47,8 @@ When invoked in **`RECORD_REVIEW`** mode:
 3. **Clarify intent (only if material ambiguity remains)**:
    - Skip clarification when `$ARGUMENTS` and the target artifacts already specify scope and focus.
    - Otherwise ask at most 3 targeted questions (scope, risk priority, depth/boundary exclusions), using sensible defaults (`Standard` depth, top 2 risk clusters) when interaction is unavailable.
-4. **Load minimal target context**: Read only relevant sections/IDs of `contract.json` (via `sdd core read` / `contract_check.py read-artifact`), `prototype.html` (if `REQUIRED`), and `uat.json` (or the non-Feature package referenced in `$ARGUMENTS`), plus matched vertical domain & cross-domain rules from `.sdd/contracts/domain-rules.json` via `read-artifact --kind domain-rules`. Independently assess which domains apply from user intent and evidence instead of copying Author's declared domain list alone. Avoid full-repo scans or loading unrelated files, and never read `.sdd/memory/domain.md`.
+4. **Load minimal target context**: Read only relevant sections/IDs of `contract.json` (via `sdd core read` / `contract_check.py read-artifact`), `prototype.html` (if `REQUIRED`), and `uat.json` (or the non-Feature package referenced in `$ARGUMENTS`), plus matched vertical domain & cross-domain rules from `.sdd/contracts/domain-rules.json` via `read-artifact --kind domain-rules`.
+   - Independently assess which domains apply from user intent and evidence instead of copying Author's declared domain list alone. Avoid full-repo scans or loading unrelated files, and never inspect or access `.sdd/memory/domain.md`.
 5. **Generate checklist from `TEMPLATE_CONTENT`**:
    - Write to `FEATURE_DIR/checklists/<domain>.md` (create starting at `CHK001`, or append continuing from the last `CHK###`; never delete existing items).
    - Leave **every** newly generated item unchecked (`[ ]`).

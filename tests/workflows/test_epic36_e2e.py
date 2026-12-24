@@ -153,6 +153,22 @@ class _E2ERunner:
         req = action["request"]
         base_id = re.sub(r":\d+$", "", req["step_id"]).split(":")[-1]
         assert base_id == step, f"Expected {step}, got {req['step_id']}"
+        if isinstance(result, dict):
+            from tests.workflows.test_unified_sdd_workflow import (
+                _legacy_build_qa_coverage_report,
+                _legacy_materialize_stage_artifact,
+            )
+
+            result = _legacy_materialize_stage_artifact(self.root, self.run_id, base_id, result)
+            if (
+                base_id in {"qa-spec-review", "qa-research-spec-review", "qa-refactor-review", "qa-bug-spec-review", "upstream-qa-spec-review"}
+                and result.get("outcome") in {"PASS", "ISSUES_FOUND"}
+                and "qa_coverage_report" not in result
+                and "independent_domains" not in result
+                and "coverage_items" not in result
+            ):
+                result = dict(result)
+                result["qa_coverage_report"] = _legacy_build_qa_coverage_report(self.root, self.run_id, base_id)
         if evidence is None:
             safe = re.sub(r"[^A-Za-z0-9_.-]", "_", req["step_id"])
             evd = self.root / f"{safe}-{self.run_id}.txt"

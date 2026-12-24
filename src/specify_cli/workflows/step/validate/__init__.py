@@ -215,6 +215,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "contract_path",
             "uat_path",
             "package_path",
+            "author_evidence",
             "confirmed_requirements_gate",
             "effective_context",
             "validate_contract_data",
@@ -225,6 +226,8 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "qa_checklist_record_evidence",
             "require_checklist",
             "require_coverage_report",
+            "require_confirmed_gate",
+            "allow_legacy_readonly",
             "strict",
         }
     ),
@@ -484,7 +487,9 @@ def _dispatch_check(
         for bool_key, default_val in (
             ("strict", False),
             ("require_checklist", True),
-            ("require_coverage_report", False),
+            ("require_coverage_report", True),
+            ("require_confirmed_gate", False),
+            ("allow_legacy_readonly", False),
         ):
             if bool_key in qa_inputs:
                 qa_inputs[bool_key] = _coerce_bool(qa_inputs[bool_key], default_val)
@@ -498,7 +503,7 @@ def _dispatch_check(
         ):
             if dict_key in qa_inputs:
                 qa_inputs[dict_key] = _coerce_dict(qa_inputs[dict_key], dict_key)
-        for list_key in ("qa_review_evidence", "qa_checklist_record_evidence"):
+        for list_key in ("qa_review_evidence", "qa_checklist_record_evidence", "author_evidence"):
             if list_key in qa_inputs:
                 qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
         return module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)

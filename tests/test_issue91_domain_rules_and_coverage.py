@@ -13,7 +13,11 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
+
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:  # pragma: no cover - optional dev dependency outside pyproject extras
+    Draft202012Validator = None
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "python"
@@ -87,41 +91,56 @@ def _catalog() -> dict:
     return json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
 
 
-def _make_domain_coverage_items(domain_ids: list[str], *, omit_rule: str | None = None) -> list[dict]:
+def _make_domain_coverage_items(
+    domain_ids: list[str],
+    *,
+    omit_rule: str | None = None,
+    scope_ids: list[str] | None = None,
+    obligation_ids: list[str] | None = None,
+    uat_ids: list[str] | None = None,
+) -> list[dict]:
     cat = _catalog()
     dom_map = {d["domain_id"]: d for d in cat["domains"]}
-    items: list[dict] = [
-        {
-            "item_id": "CHK-SCOPE-001",
-            "dimension": "confirmed_scope",
-            "severity": "REQUIRED",
-            "applicability": "APPLICABLE",
-            "scope_ref": "SCOPE-001",
-            "target_refs": ["FR-001", "OBL-001"],
-            "basis": "Confirmed scope maps directly to FR-001 and OBL-001.",
-            "conclusion": "PASS",
-        },
-        {
-            "item_id": "CHK-OBL-001",
-            "dimension": "delivery_obligations",
-            "severity": "REQUIRED",
-            "applicability": "APPLICABLE",
-            "scope_ref": "OBL-001",
-            "target_refs": ["FR-001", "SC-001", "UAT-001"],
-            "basis": "Delivery obligation OBL-001 binds FR-001, SC-001, and UAT-001.",
-            "conclusion": "PASS",
-        },
-        {
-            "item_id": "CHK-UAT-001",
-            "dimension": "acceptance_mapping",
-            "severity": "REQUIRED",
-            "applicability": "APPLICABLE",
-            "scope_ref": "UAT-001",
-            "target_refs": ["FR-001", "UAT-001"],
-            "basis": "Expectation-only UAT-001 covers FR-001 with verifiable pass criteria.",
-            "conclusion": "PASS",
-        },
-    ]
+    items: list[dict] = []
+    for i, sid in enumerate(scope_ids or ["SCOPE-001"], start=1):
+        items.append(
+            {
+                "item_id": f"CHK-SCOPE-{i:03d}",
+                "dimension": "confirmed_scope",
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "scope_ref": sid,
+                "target_refs": ["FR-001", "OBL-001"],
+                "basis": f"Confirmed scope {sid} maps directly to contract deliverables.",
+                "conclusion": "PASS",
+            }
+        )
+    for i, oid in enumerate(obligation_ids or ["OBL-001"], start=1):
+        items.append(
+            {
+                "item_id": f"CHK-OBL-{i:03d}",
+                "dimension": "delivery_obligations",
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "scope_ref": oid,
+                "target_refs": [oid, "FR-001", "SC-001", "UAT-001"],
+                "basis": f"Delivery obligation {oid} binds contract deliverables and acceptance criteria.",
+                "conclusion": "PASS",
+            }
+        )
+    for i, uid in enumerate(uat_ids or ["UAT-001"], start=1):
+        items.append(
+            {
+                "item_id": f"CHK-UAT-{i:03d}",
+                "dimension": "acceptance_mapping",
+                "severity": "REQUIRED",
+                "applicability": "APPLICABLE",
+                "scope_ref": uid,
+                "target_refs": ["FR-001", uid],
+                "basis": f"Expectation-only {uid} covers FR-001 with verifiable pass criteria.",
+                "conclusion": "PASS",
+            }
+        )
     for did in domain_ids:
         dom = dom_map.get(did)
         if not dom:
@@ -192,19 +211,26 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
 
     schema = json.loads(installed_schema.read_text(encoding="utf-8"))
     catalog = json.loads(installed_catalog.read_text(encoding="utf-8"))
-    validator = Draft202012Validator(schema)
-    assert list(validator.iter_errors(catalog)) == []
+    assert dc.validate_schema(catalog, schema) == []
+    assert dc.load_domain_rules_catalog(tmp_path)["rules_version"] == catalog["rules_version"]
+    assert schema["$schema"].endswith("2020-12/schema")
+    assert schema["additionalProperties"] is False
+    if Draft202012Validator is not None:
+        validator = Draft202012Validator(schema)
+        assert list(validator.iter_errors(catalog)) == []
 
     assert set(catalog["requirement_types"].keys()) == ALL_7_REQUIREMENT_TYPES
     assert [d["domain_id"] for d in catalog["domains"]] == ALL_12_DOMAINS
     assert catalog["clarification_budget"]["forbid_default_pass_on_exhaustion"] is True
     assert catalog["custom_domain_policy"]["forbid_silent_drop"] is True
 
-    # Data-only guard: executable keys MUST be rejected by schema
+    # Data-only guard: executable keys MUST be rejected by schema validator
     for forbidden_key in ("run", "command", "script", "shell", "exec", "eval"):
         bad = deepcopy(catalog)
         bad["domains"][0][forbidden_key] = "rm -rf /"
-        assert list(validator.iter_errors(bad)), f"Expected schema to reject {forbidden_key!r}"
+        assert dc.validate_schema(bad, schema), f"Expected schema validator to reject {forbidden_key!r}"
+        if Draft202012Validator is not None:
+            assert list(Draft202012Validator(schema).iter_errors(bad)), f"Expected schema to reject {forbidden_key!r}"
 
     # Read-only write protection (Core + Standalone + Ownership check)
     for fn in (update_artifact, dc.standalone_update_artifact):
@@ -1039,3 +1065,454 @@ def test_confirmed_obligation_kind_alias_normalizes_without_weakening_distinct_k
     )
     assert res_distinct["outcome"] == "GAPS_FOUND"
     assert "MISSING_CONFIRMED_OBLIGATION" in {d["code"] for d in res_distinct["details"]}
+
+
+# ---------------------------------------------------------------------------
+# 5. PR #94 P1 Admission Loophole Regressions (All 3 P1 Findings)
+# ---------------------------------------------------------------------------
+
+
+def test_p1_1_legacy_shaped_draft_and_specialist_cannot_bypass_coverage_while_frozen_readonly_preserved(
+    tmp_path: Path,
+) -> None:
+    """PR #94 P1-1: New DRAFT contracts lacking domain fields and specialist packages
+    cannot bypass coverage with bare QA PASS or missing target; only explicit read-only
+    inspection of already-frozen APPROVED legacy contracts returns VALID_LEGACY_UNVERIFIED."""
+    core_install(tmp_path, source="issue91-pin")
+    ev_rel = _write_non_empty_evidence(tmp_path)
+
+    # 1. New legacy-shaped DRAFT contract (zero domain_* fields) + bare QA PASS -> MUST FAIL!
+    api_contract, api_uat = _install_api_health(tmp_path)
+    api_doc = json.loads((tmp_path / api_contract).read_text(encoding="utf-8"))
+    assert api_doc["lifecycle_state"] == "DRAFT"
+    assert "domain_rules_version" not in api_doc
+    res_draft = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": api_contract,
+            "uat_path": api_uat,
+            "qa_checklist_design_result": {"outcome": "CHECKLIST_READY"},
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": [ev_rel],
+            "qa_checklist_record_result": {"outcome": "REVIEW_RECORDED"},
+            "qa_checklist_record_evidence": [ev_rel],
+            "require_checklist": True,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_draft["outcome"] == "GAPS_FOUND"
+    assert res_draft["domain_coverage_status"] == "FAILED"
+    assert res_draft["legacy_unverified"] is False
+    assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in {d["code"] for d in res_draft["details"]}
+
+    # Even with allow_legacy_readonly=True, a DRAFT contract is NEVER treated as frozen historical legacy!
+    res_draft_ro = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": api_contract,
+            "uat_path": api_uat,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": False,
+            "allow_legacy_readonly": True,
+        },
+    )
+    assert res_draft_ro["outcome"] == "GAPS_FOUND"
+    assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in {d["code"] for d in res_draft_ro["details"]}
+
+    # 2. Missing target artifact on specialist package MUST FAIL with MISSING_TARGET_ARTIFACT!
+    res_missing_target = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "refactor",
+            "package_path": "",
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_missing_target["outcome"] == "GAPS_FOUND"
+    codes_mt = {d["code"] for d in res_missing_target["details"]}
+    assert "MISSING_TARGET_ARTIFACT" in codes_mt
+    assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in codes_mt
+
+    # 3. Already-frozen historical APPROVED contract preserves bytes identically, fails strict
+    # admission, and only reports VALID_LEGACY_UNVERIFIED under explicit read-only mode.
+    frozen_rel, _ = _install_wrong_char(tmp_path)
+    frozen_before = (tmp_path / frozen_rel).read_bytes()
+    res_frozen_strict = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": frozen_rel,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_frozen_strict["outcome"] == "GAPS_FOUND"
+    assert res_frozen_strict["domain_coverage_status"] == "UNVERIFIED_LEGACY"
+    assert res_frozen_strict["legacy_unverified"] is True
+
+    res_frozen_ro = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": frozen_rel,
+            "qa_review_result": {"outcome": "PASS"},
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": False,
+            "allow_legacy_readonly": True,
+        },
+    )
+    assert res_frozen_ro["outcome"] == "VALID_LEGACY_UNVERIFIED"
+    assert res_frozen_ro["domain_coverage_status"] == "UNVERIFIED_LEGACY"
+    assert (tmp_path / frozen_rel).read_bytes() == frozen_before
+
+
+def test_p1_2_derived_denominators_catalog_severity_attribution_and_target_ref_resolution(
+    tmp_path: Path,
+) -> None:
+    """PR #94 P1-2: Reject omitted scope/obligation/acceptance dimensions (no bogus N/A),
+    reject catalog-REQUIRED relabeled OPTIONAL/DEFERRED or misattributed domain/dimension,
+    reject unresolvable target_refs, and preserve genuine zero-denominator N/A + shared-ID dedup."""
+    core_install(tmp_path, source="issue91-pin")
+    ev_rel = _write_non_empty_evidence(tmp_path)
+    contract_rel, uat_rel = _install_api_health(tmp_path)
+    doc = json.loads((tmp_path / contract_rel).read_text(encoding="utf-8"))
+    doc["domain_rules_version"] = "1.0.0"
+    doc["scope_items"] = [
+        {"scope_id": "SCOPE-001", "summary": "JSON health CLI output", "status": "INCLUDED", "source": "user_goal", "domain_ids": ["DOM-CLI-SDK"]},
+    ]
+    doc["domain_assessments"] = [
+        {
+            "domain_id": "DOM-CLI-SDK",
+            "rules_version": "1.0.0",
+            "scope_refs": ["SCOPE-001"],
+            "applicability": "APPLICABLE",
+            "rationale": "CLI JSON output command.",
+            "evidence_basis": ["explicit_request"],
+            "rule_bindings": [
+                {"rule_id": "DOM-CLI-SDK-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "basis": "FR-001", "target_refs": ["FR-001", "UAT-001"]},
+                {"rule_id": "DOM-CLI-SDK-002", "severity": "REQUIRED", "applicability": "APPLICABLE", "basis": "SC-001", "target_refs": ["FR-001", "SC-001"]},
+            ],
+        }
+    ]
+    (tmp_path / contract_rel).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    digest = _sha256_file(tmp_path / contract_rel)
+
+    def _run_cov(items: list[dict], *, domains: list[str] | None = None) -> dict:
+        return cc.validate_qa_coverage(
+            tmp_path,
+            inputs={
+                "target_kind": "contract",
+                "contract_path": contract_rel,
+                "uat_path": uat_rel,
+                "qa_review_result": {
+                    "outcome": "PASS",
+                    "qa_coverage_report": {
+                        "rules_version": "1.0.0",
+                        "target_digest": digest,
+                        "target_revision": "v1",
+                        "independent_domains": domains or ["DOM-CLI-SDK"],
+                        "coverage_items": items,
+                        "critical_open_count": 0,
+                        "unresolved_conflicts": [],
+                    },
+                },
+                "qa_review_evidence": [ev_rel],
+                "require_checklist": False,
+                "require_coverage_report": True,
+            },
+        )
+
+    # Baseline valid report: genuine single-domain CLI has cross_domain N/A, 100% everywhere else!
+    good_items = _make_domain_coverage_items(["DOM-CLI-SDK"])
+    res_good = _run_cov(good_items)
+    assert res_good["outcome"] == "VALID", res_good
+    assert res_good["coverage_summary"]["cross_domain"]["status"] == "N/A"
+    assert res_good["coverage_summary"]["confirmed_scope"]["ratio"] == "1/1"
+
+    # Case A: Omitting all scope, obligation, and acceptance checks (supplying only DOM-CLI-SDK rules)
+    domain_only = [i for i in good_items if i["dimension"] == "domain"]
+    res_omit_dims = _run_cov(domain_only)
+    assert res_omit_dims["outcome"] == "GAPS_FOUND"
+    codes_a = {d["code"] for d in res_omit_dims["details"]}
+    assert {
+        "MISSING_SCOPE_COVERAGE_CHECK",
+        "MISSING_OBLIGATION_COVERAGE_CHECK",
+        "MISSING_ACCEPTANCE_COVERAGE_CHECK",
+    } <= codes_a
+    assert res_omit_dims["coverage_summary"]["confirmed_scope"]["status"] == "FAIL"
+    assert res_omit_dims["coverage_summary"]["delivery_obligations"]["status"] == "FAIL"
+    assert res_omit_dims["coverage_summary"]["acceptance_mapping"]["status"] == "FAIL"
+
+    # Case B: Relabeling catalog-REQUIRED DOM-CLI-SDK-001 as OPTIONAL + FAIL
+    downgraded = deepcopy(good_items)
+    for item in downgraded:
+        if item.get("rule_id") == "DOM-CLI-SDK-001":
+            item["severity"] = "OPTIONAL"
+            item["conclusion"] = "FAIL"
+    res_downgrade = _run_cov(downgraded)
+    assert res_downgrade["outcome"] == "GAPS_FOUND"
+    assert "SEVERITY_DOWNGRADE_REJECTED" in {d["code"] for d in res_downgrade["details"]}
+
+    # Case C: Marking catalog-REQUIRED DOM-CLI-SDK-001 as DEFERRED
+    deferred_req = deepcopy(good_items)
+    for item in deferred_req:
+        if item.get("rule_id") == "DOM-CLI-SDK-001":
+            item["conclusion"] = "DEFERRED"
+    res_defer = _run_cov(deferred_req)
+    assert res_defer["outcome"] == "GAPS_FOUND"
+    assert "COVERAGE_GAP" in {d["code"] for d in res_defer["details"]}
+
+    # Case D: Reporting catalog rule DOM-CLI-SDK-001 under wrong domain (DOM-WEB-UI)
+    wrong_dom = deepcopy(good_items)
+    for item in wrong_dom:
+        if item.get("rule_id") == "DOM-CLI-SDK-001":
+            item["domain_ids"] = ["DOM-WEB-UI"]
+    res_wdom = _run_cov(wrong_dom)
+    assert res_wdom["outcome"] == "GAPS_FOUND"
+    assert "WRONG_DOMAIN_ATTRIBUTION" in {d["code"] for d in res_wdom["details"]}
+
+    # Case E: Reporting cross-domain XDOM-001 under wrong dimension ('domain') and downgraded OPTIONAL
+    doc_pay = deepcopy(doc)
+    doc_pay["domain_assessments"] = [
+        {
+            "domain_id": "DOM-PAYMENT",
+            "rules_version": "1.0.0",
+            "scope_refs": ["SCOPE-001"],
+            "applicability": "APPLICABLE",
+            "rationale": "Payment",
+            "evidence_basis": ["explicit_request"],
+            "rule_bindings": [],
+        },
+        {
+            "domain_id": "DOM-EXTERNAL-INT",
+            "rules_version": "1.0.0",
+            "scope_refs": ["SCOPE-001"],
+            "applicability": "APPLICABLE",
+            "rationale": "External",
+            "evidence_basis": ["explicit_request"],
+            "rule_bindings": [],
+        },
+    ]
+    (tmp_path / contract_rel).write_text(json.dumps(doc_pay, indent=2) + "\n", encoding="utf-8")
+    digest = _sha256_file(tmp_path / contract_rel)
+    pay_items = _make_domain_coverage_items(["DOM-PAYMENT", "DOM-EXTERNAL-INT"])
+    for item in pay_items:
+        if item.get("rule_id") == "XDOM-001":
+            item["dimension"] = "domain"
+            item["severity"] = "OPTIONAL"
+    res_xdim = _run_cov(pay_items, domains=["DOM-PAYMENT", "DOM-EXTERNAL-INT"])
+    assert res_xdim["outcome"] == "GAPS_FOUND"
+    codes_e = {d["code"] for d in res_xdim["details"]}
+    assert {"SEVERITY_DOWNGRADE_REJECTED", "WRONG_DIMENSION_ATTRIBUTION"} <= codes_e
+
+    # Case F: PASS with unresolvable fabricated target_refs -> UNRESOLVED_COVERAGE_TARGET_REF
+    (tmp_path / contract_rel).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    digest = _sha256_file(tmp_path / contract_rel)
+    bad_ref_items = deepcopy(good_items)
+    bad_ref_items[0]["target_refs"] = ["FR-999-DOES-NOT-EXIST"]
+    res_badref = _run_cov(bad_ref_items)
+    assert res_badref["outcome"] == "GAPS_FOUND"
+    assert "UNRESOLVED_COVERAGE_TARGET_REF" in {d["code"] for d in res_badref["details"]}
+
+    # Case G: Shared check ID deduplication across domains preserved
+    shared_items = deepcopy(good_items)
+    shared_items.append(
+        {
+            "item_id": "CHK-DOM-CLI-SDK-001",
+            "dimension": "domain",
+            "domain_ids": ["DOM-CLI-SDK"],
+            "rule_id": "DOM-CLI-SDK-001",
+            "severity": "REQUIRED",
+            "applicability": "APPLICABLE",
+            "target_refs": ["FR-001", "UAT-001"],
+            "basis": "Duplicate shared check ID still deduplicates cleanly.",
+            "conclusion": "PASS",
+        }
+    )
+    res_dedup = _run_cov(shared_items)
+    assert res_dedup["outcome"] == "VALID", res_dedup
+    assert res_dedup["coverage_summary"]["domains"]["DOM-CLI-SDK"]["total"] == res_good["coverage_summary"]["domains"]["DOM-CLI-SDK"]["total"]
+
+
+def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_stale_context(
+    tmp_path: Path,
+) -> None:
+    """PR #94 P1-3: Omitted confirmed_gate_id, omitted target_revision, and stale specialist
+    effective_context snapshot must each fail deterministically."""
+    core_install(tmp_path, source="issue91-pin")
+    ev_rel = _write_non_empty_evidence(tmp_path)
+    contract_rel, uat_rel = _install_api_health(tmp_path)
+    doc = json.loads((tmp_path / contract_rel).read_text(encoding="utf-8"))
+    doc["domain_rules_version"] = "1.0.0"
+    doc["scope_items"] = [
+        {"scope_id": "SCOPE-001", "summary": "JSON health CLI output", "status": "INCLUDED", "source": "user_goal", "domain_ids": ["DOM-CLI-SDK"]},
+    ]
+    doc["domain_assessments"] = [
+        {
+            "domain_id": "DOM-CLI-SDK",
+            "rules_version": "1.0.0",
+            "scope_refs": ["SCOPE-001"],
+            "applicability": "APPLICABLE",
+            "rationale": "CLI JSON output.",
+            "evidence_basis": ["explicit_request"],
+            "rule_bindings": [],
+        }
+    ]
+    (tmp_path / contract_rel).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    digest = _sha256_file(tmp_path / contract_rel)
+    items = _make_domain_coverage_items(["DOM-CLI-SDK"])
+    g1 = {"gate_id": "gate1-fresh-001", "choice": "confirm-requirements", "binding": {"scope_included": ["JSON health CLI output"]}}
+
+    # 1. Omitted confirmed_gate_id -> MISSING_QA_GATE_BINDING
+    res_no_gate = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "confirmed_requirements_gate": g1,
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": digest,
+                    "target_revision": "v1",
+                    "independent_domains": ["DOM-CLI-SDK"],
+                    "coverage_items": items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+            "require_confirmed_gate": True,
+        },
+    )
+    assert res_no_gate["outcome"] == "GAPS_FOUND"
+    assert "MISSING_QA_GATE_BINDING" in {d["code"] for d in res_no_gate["details"]}
+
+    # 2. Omitted target_revision -> MISSING_QA_REVISION_BINDING
+    res_no_rev = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "confirmed_requirements_gate": g1,
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": digest,
+                    "confirmed_gate_id": "gate1-fresh-001",
+                    "independent_domains": ["DOM-CLI-SDK"],
+                    "coverage_items": items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+            "require_confirmed_gate": True,
+        },
+    )
+    assert res_no_rev["outcome"] == "GAPS_FOUND"
+    assert "MISSING_QA_REVISION_BINDING" in {d["code"] for d in res_no_rev["details"]}
+
+    # 3. Complete freshness bindings pass cleanly!
+    res_ok = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "contract",
+            "contract_path": contract_rel,
+            "uat_path": uat_rel,
+            "confirmed_requirements_gate": g1,
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": digest,
+                    "target_revision": "v1",
+                    "confirmed_gate_id": "gate1-fresh-001",
+                    "independent_domains": ["DOM-CLI-SDK"],
+                    "coverage_items": items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+            "require_confirmed_gate": True,
+        },
+    )
+    assert res_ok["outcome"] == "VALID", res_ok
+
+    # 4. Specialist freshness bound to latest effective_context without adding a human gate
+    ref_pkg = tmp_path / "refactors" / "REF-099" / "v1" / "work-package.json"
+    ref_pkg.parent.mkdir(parents=True, exist_ok=True)
+    ref_pkg.write_text(
+        json.dumps(
+            {
+                "refactor_id": "REF-099",
+                "revision": "v1",
+                "refactor_type": "RESPONSIBILITY",
+                "included": ["REF-099"],
+                "behavior_baseline": "Existing CLI behavior",
+                "target_baseline": "Decoupled module",
+                "baseline_records": [
+                    {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": ev_rel},
+                    {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": ev_rel},
+                ],
+                "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ref_digest = _sha256_file(ref_pkg)
+    ctx_v1 = {"outcome": "REFACTOR", "scope_items": [{"scope_id": "SCOPE-REF-1", "status": "INCLUDED", "summary": "Decouple"}]}
+    ctx_v2 = {
+        "outcome": "REFACTOR",
+        "scope_items": [
+            {"scope_id": "SCOPE-REF-1", "status": "INCLUDED", "summary": "Decouple"},
+            {"scope_id": "SCOPE-REF-2", "status": "INCLUDED", "summary": "Preserve error codes"},
+        ],
+    }
+    stale_ctx_digest = cc._compute_effective_context_digest(ctx_v1)
+    ref_items = [
+        {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-REF-1", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-099", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ]
+    res_stale_spec = cc.validate_qa_coverage(
+        tmp_path,
+        inputs={
+            "target_kind": "refactor",
+            "package_path": "refactors/REF-099/v1/work-package.json",
+            "effective_context": ctx_v2,
+            "qa_review_result": {
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": ref_digest,
+                    "target_revision": "v1",
+                    "scope_snapshot_digest": stale_ctx_digest,
+                    "independent_domains": [],
+                    "coverage_items": ref_items,
+                },
+            },
+            "qa_review_evidence": [ev_rel],
+            "require_checklist": False,
+            "require_coverage_report": True,
+        },
+    )
+    assert res_stale_spec["outcome"] == "GAPS_FOUND"
+    spec_codes = {d["code"] for d in res_stale_spec["details"]}
+    assert "STALE_QA_REVIEW" in spec_codes
+    assert "MISSING_SCOPE_COVERAGE_CHECK" in spec_codes

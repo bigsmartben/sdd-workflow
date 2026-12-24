@@ -1418,6 +1418,7 @@ steps:
                                       target_kind: contract
                                       contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
                                       uat_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('uat_path') | default('') }}"
+                                      author_evidence: "{{ (steps.propose-architecture-post-draft.output.evidence | default(steps.propose-architecture.output.evidence) | default(steps.propose-constitution.output.evidence) | default(steps.specify.output.evidence) | default([])) | to_json }}"
                                       confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision | to_json }}"
                                       effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                       validate_contract_data: "{{ steps.validate-draft-contract.output.data | to_json }}"
@@ -1427,6 +1428,8 @@ steps:
                                       qa_checklist_record_result: "{{ steps.qa-checklist-record.output.result | to_json }}"
                                       qa_checklist_record_evidence: "{{ (steps.qa-checklist-record.output.evidence | default([])) | to_json }}"
                                       require_checklist: true
+                                      require_coverage_report: true
+                                      require_confirmed_gate: true
                                       strict: false
 
                           - id: handle-stage03-gaps
@@ -1492,7 +1495,7 @@ steps:
                               - id: stage04-human-review
                                 type: if
                                 condition: >-
-                                  {{ (steps.qa-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-record-if-review-ran.output.condition_result | default(false)) == true) and ((steps.qa-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) in ['VALID', 'VALID_LEGACY_UNVERIFIED']) }}
+                                  {{ (steps.qa-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-record-if-review-ran.output.condition_result | default(false)) == true) and ((steps.qa-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                                 then:
                                   # ----------------------------------------------------------
                                   # Mandatory Gate 2/3: Prototype Review (UI) or Spec Summary
@@ -2245,6 +2248,7 @@ steps:
                                     inputs:
                                       target_kind: research
                                       package_path: "{{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | get('package_path') | default('') }}"
+                                      author_evidence: "{{ (steps.research-revise.output.evidence | default(steps.research-after-scope.output.evidence) | default(steps.research.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                       qa_checklist_design_result: "{{ steps.qa-research-checklist-design.output.result | to_json }}"
                                       qa_review_result: "{{ steps.qa-research-spec-review.output.result | to_json }}"
@@ -2252,6 +2256,7 @@ steps:
                                       qa_checklist_record_result: "{{ steps.qa-research-checklist-record.output.result | to_json }}"
                                       qa_checklist_record_evidence: "{{ (steps.qa-research-checklist-record.output.evidence | default([])) | to_json }}"
                                       require_checklist: true
+                                      require_coverage_report: true
                                       strict: false
 
                           - id: research-revise-if-critical
@@ -2289,7 +2294,7 @@ steps:
                       - id: research-authorize-if-qa-passed
                         type: if
                         condition: >-
-                          {{ (steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-research-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-research-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-research-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-research-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) in ['VALID', 'VALID_LEGACY_UNVERIFIED']) }}
+                          {{ (steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-research-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-research-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-research-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-research-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                         then:
                           - id: authorize-research-delivery
                             type: gate
@@ -2518,6 +2523,7 @@ steps:
                                     inputs:
                                       target_kind: refactor
                                       package_path: "{{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('work_package') | default((steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('package_path')) | default('') }}"
+                                      author_evidence: "{{ (steps.refactor-revise.output.evidence | default(steps.refactor-rediagnose.output.evidence) | default(steps.refactor.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                       qa_checklist_design_result: "{{ steps.qa-refactor-checklist-design.output.result | to_json }}"
                                       qa_review_result: "{{ steps.qa-refactor-review.output.result | to_json }}"
@@ -2525,6 +2531,7 @@ steps:
                                       qa_checklist_record_result: "{{ steps.qa-refactor-checklist-record.output.result | to_json }}"
                                       qa_checklist_record_evidence: "{{ (steps.qa-refactor-checklist-record.output.evidence | default([])) | to_json }}"
                                       require_checklist: true
+                                      require_coverage_report: true
                                       strict: false
 
                           - id: refactor-revise-if-critical
@@ -2561,7 +2568,7 @@ steps:
                       - id: refactor-authorize-if-qa-passed
                         type: if
                         condition: >-
-                          {{ (steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-refactor-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-refactor-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-refactor-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-refactor-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) in ['VALID', 'VALID_LEGACY_UNVERIFIED']) }}
+                          {{ (steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-refactor-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-refactor-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-refactor-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-refactor-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                         then:
                           - id: review-refactor-plan
                             type: gate
@@ -2837,10 +2844,12 @@ steps:
                                     inputs:
                                       target_kind: bug
                                       package_path: "{{ (steps.bug-revise.output.result | default(steps.bug.output.result)) | get('bug_package') | default((steps.bug-revise.output.result | default(steps.bug.output.result)) | get('package_path')) | default('') }}"
+                                      author_evidence: "{{ (steps.bug-revise.output.evidence | default(steps.bug.output.evidence) | default([])) | to_json }}"
                                       effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                       qa_review_result: "{{ steps.qa-bug-spec-review.output.result | to_json }}"
                                       qa_review_evidence: "{{ (steps.qa-bug-spec-review.output.evidence | default([])) | to_json }}"
                                       require_checklist: false
+                                      require_coverage_report: true
                                       strict: false
 
                               - id: bug-revise-if-critical
@@ -2874,7 +2883,7 @@ steps:
                           - id: bug-authorize-if-qa-passed
                             type: if
                             condition: >-
-                              {{ (steps.qa-bug-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-bug-qa-coverage.output.data | get('outcome')) in ['VALID', 'VALID_LEGACY_UNVERIFIED']) }}
+                              {{ (steps.qa-bug-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-bug-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                             then:
                               - id: review-bug-triage
                                 type: gate
@@ -4326,16 +4335,21 @@ steps:
                         inputs:
                           target_kind: contract
                           contract_path: "{{ steps.upstream-revise-spec.output.result | get('contract_path') | default('') }}"
+                          uat_path: "{{ steps.upstream-revise-spec.output.result | get('uat_path') | default('') }}"
+                          author_evidence: "{{ (steps.upstream-revise-spec.output.evidence | default([])) | to_json }}"
+                          confirmed_requirements_gate: "{{ (steps.confirm-requirements.output.last_decision | default('')) | to_json }}"
+                          effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                           validate_contract_data: "{{ steps.validate-upstream-draft-contract.output.data | to_json }}"
                           qa_review_result: "{{ steps.upstream-qa-spec-review.output.result | to_json }}"
                           qa_review_evidence: "{{ (steps.upstream-qa-spec-review.output.evidence | default([])) | to_json }}"
                           require_checklist: false
+                          require_coverage_report: true
                           strict: false
 
                   - id: upstream-reapprove-if-passed
                     type: if
                     condition: >-
-                      {{ ((steps.upstream-validate-if-qa-passed.output.condition_result | default(false)) == true) and ((steps.validate-upstream-draft-contract.output.data | get('outcome')) == 'VALID') and ((steps.validate-upstream-qa-coverage.output.data | get('outcome')) in ['VALID', 'VALID_LEGACY_UNVERIFIED']) }}
+                      {{ ((steps.upstream-validate-if-qa-passed.output.condition_result | default(false)) == true) and ((steps.validate-upstream-draft-contract.output.data | get('outcome')) == 'VALID') and ((steps.validate-upstream-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                     then:
 
                       # Step A: Re-Approval (Freeze Only — NEVER authorizes delivery!)

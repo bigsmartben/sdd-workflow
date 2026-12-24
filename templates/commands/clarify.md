@@ -13,14 +13,16 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Outline
 
-Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points either read-only during Stage 01 pre-draft clarification (without requiring or fabricating a Feature) or across an active editable draft specification (`contract.json`, `DRAFT`/`IN_REVIEW` only). Record confirmed clarifications ONLY in Clarify-authorized fields of the active editable `contract.json` (`clarifications`, `open_decisions`, and requirement/story/entity/edge-case/summary/assumption fields) without mutating any `APPROVED` revision, touching `.sdd/memory/domain.md`, or directly writing `prototype.html`, `uat.json`, `prototype`, `uat`, `delivery_obligations`, or `content_digests`. Whenever a clarification requires updating `prototype.html`, `uat.json`, `prototype`/`uat` applicability, `delivery_obligations`, or `content_digests`, mark the clarification `sync_status: "PENDING_SPECIFY_SYNC"` and return `requires_specify_sync: true` with `sync_targets: [...]` so the Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize those artifacts.
+Owned exclusively by Role `sdd-analyst` (mode `CLARIFY`). Goal: Detect and reduce ambiguity or missing decision points either read-only during Stage 01 pre-draft clarification (without requiring or fabricating a Feature) or across an active editable draft specification (`contract.json`, `DRAFT`/`IN_REVIEW` only).
+Record confirmed clarifications ONLY in Clarify-authorized fields of the active editable `contract.json` (`clarifications`, `open_decisions`, and requirement/story/entity/edge-case/summary/assumption fields) without mutating any `APPROVED` revision, touching `.sdd/memory/domain.md`, or directly writing `prototype.html`, `uat.json`, `prototype`, `uat`, `delivery_obligations`, or `content_digests`. Whenever a clarification requires updating `prototype.html`, `uat.json`, `prototype`/`uat` applicability, `delivery_obligations`, or `content_digests`, mark the clarification `sync_status: "PENDING_SPECIFY_SYNC"` and return `requires_specify_sync: true` with `sync_targets: [...]` so the Engine schedules `__SPECKIT_COMMAND_SPECIFY__` (`AUTHOR`) to synchronize those artifacts.
 
 Note: This clarification runs BEFORE `__SPECKIT_COMMAND_TASKS__`. If the user explicitly states they are skipping clarification (for example, an exploratory spike), you may proceed, but must warn that downstream rework risk increases.
 
 Execution steps:
 
 1. Check whether an active draft contract exists:
-   - **Stage 01 pre-draft clarification (read-only)**: When no active draft `contract.json` exists yet (including standalone Research, Refactor, Bug, Architecture, or combined goals), do **not** fail on missing Feature artifacts and do **not** create or modify any file. Inspect only verifiable repository/contract facts and load `.sdd/contracts/domain-rules.json` on demand via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules` (never `.sdd/memory/domain.md`).
+   - **Stage 01 pre-draft clarification (read-only)**: When no active draft `contract.json` exists yet (including standalone Research, Refactor, Bug, Architecture, or combined goals), do **not** fail on missing Feature artifacts and do **not** create or modify any file. Inspect only verifiable repository/contract facts and load `.sdd/contracts/domain-rules.json` on demand via `sdd core read --kind domain-rules` or `contract_check.py read-artifact --kind domain-rules`.
+     - Never access `.sdd/memory/domain.md` outside explicit `__SPECKIT_COMMAND_ALIGN__`.
    - **Active draft clarification**: Run `{SCRIPT}` from repo root **once** with the contract requirement enabled. Parse:
      - `FEATURE_DIR`
      - `AVAILABLE_DOCS`
@@ -28,7 +30,7 @@ Execution steps:
      - If JSON parsing fails and a draft contract was required, abort and report `BLOCKED`.
      - For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints, and load only the matched domain entries from `.sdd/contracts/domain-rules.json` on demand (`--domain-id` / `--requirement-type`). Never read `.sdd/memory/domain.md`. Verify repository facts (existing schemas, APIs, screens, tests, approved contracts) **before** asking the user any factual question.
+2. **IF EXISTS**: Load `/memory/constitution.md` for project principles and governance constraints, and load only the matched domain entries from `.sdd/contracts/domain-rules.json` on demand (`--domain-id` / `--requirement-type`). Never access `.sdd/memory/domain.md`. Verify repository facts (existing schemas, APIs, screens, tests, approved contracts) **before** asking the user any factual question.
 
 3. Load and scan `contract.json` (v2.0) and `uat.json` (v1.0) as one contract (use `sdd core read` / `contract_check.py read-artifact` when scoping to specific IDs).
    Include `prototype.html` when `prototype.applicability == "REQUIRED"`. For a
@@ -178,10 +180,10 @@ Execution steps:
    - Total asked questions in the current round ≤ 5.
    - Updated sections contain no lingering vague placeholders the new answer was meant to resolve; zero critical `open_decisions` remain `OPEN` when returning `CLARIFIED`.
    - No contradictory earlier statement remains inside `contract.json`.
-   - When `requires_specify_sync` is `false`, `contract_check.py validate-contract` passes cleanly. When `requires_specify_sync` is `true`, report `sync_targets` cleanly for Engine-scheduled Specify sync (do not directly write `prototype.html`, `uat.json`, or `content_digests`).
+   - When `requires_specify_sync` is `false`, `contract_check.py validate-contract` passes cleanly: Every changed or newly referenced `data-spec-ref` resolves exactly once, and Every changed UAT resolves to an existing requirement. When `requires_specify_sync` is `true`, report `sync_targets` cleanly for Engine-scheduled Specify sync (do not directly write `prototype.html`, `uat.json`, or `content_digests`) so Specify verifies those same anchor and UAT invariants atomically.
    - Terminology consistency: same canonical term used across all updated sections.
 
-8. Persist ONLY Clarify-authorized updates to `contract.json` as one atomic write. If the update cannot be validated or written, stop, preserve/report what remains unmodified, and do not claim clarification is complete.
+8. Write the contract update as one validation transaction persisting ONLY Clarify-authorized updates to `contract.json` atomically. If the update cannot be validated or written, stop, preserve/report what remains unmodified, and do not claim clarification is complete.
 
 9. **Re-validate Spec Quality Checklist** (if it exists):
    - Check if `FEATURE_DIR/checklists/requirements.md` exists.

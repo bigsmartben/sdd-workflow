@@ -302,7 +302,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
         applicable_domains=["DOM-AI-ALGO"],
     )
 
-    driver = UnifiedDriver(tmp_path, "调研本地检索，交付可运行 Demo，可行后集成")
+    driver = UnifiedDriver(tmp_path, "调研本地检索，交付可运行 Demo，可行后集成", auto_qa_coverage=False)
     g1 = driver.reply(
         "classify-goal",
         result={
@@ -368,7 +368,11 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": ["DOM-AI-ALGO"],
-                "coverage_items": _make_domain_coverage_items(["DOM-AI-ALGO"]),
+                "coverage_items": _make_domain_coverage_items(
+                    ["DOM-AI-ALGO"],
+                    scope_ids=["SCOPE-001", "SCOPE-002", "SCOPE-003"],
+                    obligation_ids=["OBL-001", "OBL-002", "OBL-003"],
+                ),
                 "critical_open_count": 0,
                 "unresolved_conflicts": [],
             },
@@ -498,7 +502,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
         cross_domain_rule_ids=xdoms,
     )
 
-    driver = UnifiedDriver(tmp_path, "移动端离线发起退款，联网后接收支付平台回调")
+    driver = UnifiedDriver(tmp_path, "移动端离线发起退款，联网后接收支付平台回调", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -564,7 +568,12 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,
-                "coverage_items": _make_domain_coverage_items(domains, omit_rule="XDOM-001"),
+                "coverage_items": _make_domain_coverage_items(
+                    domains,
+                    omit_rule="XDOM-001",
+                    scope_ids=["SCOPE-001", "SCOPE-002", "SCOPE-003"],
+                    obligation_ids=["OBL-001"],
+                ),
             },
         },
     )
@@ -593,7 +602,11 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,
-                "coverage_items": _make_domain_coverage_items(domains),
+                "coverage_items": _make_domain_coverage_items(
+                    domains,
+                    scope_ids=["SCOPE-001", "SCOPE-002", "SCOPE-003"],
+                    obligation_ids=["OBL-001"],
+                ),
                 "critical_open_count": 0,
                 "unresolved_conflicts": [],
             },
@@ -656,7 +669,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
         cross_domain_rule_ids=["XDOM-004", "XDOM-005"],
     )
 
-    driver = UnifiedDriver(tmp_path, "给订单列表加跨页导出，只有管理员可导出，明确不改支付")
+    driver = UnifiedDriver(tmp_path, "给订单列表加跨页导出，只有管理员可导出，明确不改支付", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -697,7 +710,11 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,
-                "coverage_items": _make_domain_coverage_items(domains),
+                "coverage_items": _make_domain_coverage_items(
+                    domains,
+                    scope_ids=["SCOPE-001", "SCOPE-002", "SCOPE-003"],
+                    obligation_ids=["OBL-001"],
+                ),
                 "critical_open_count": 0,
                 "unresolved_conflicts": [],
             },
@@ -738,7 +755,7 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
         },
     )
 
-    driver = UnifiedDriver(tmp_path, "修复旧版登录锁定缺陷，顺带调整新规则并重构")
+    driver = UnifiedDriver(tmp_path, "修复旧版登录锁定缺陷，顺带调整新规则并重构", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": "BUG", "summary": "Triage login lockout defect first"})
     driver.reply("bug", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001", "F-002"]})
     # Even if QA mistakenly returns PASS, validate-bug-qa-coverage catches SPEC_CHANGE_IN_FIX_SCOPE and loops to bug-revise!
@@ -761,8 +778,44 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
             ],
         },
     )
+    bug_digest = _sha256_file(bug_pkg_path)
     driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001"]})
-    gate = driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
+    gate = driver.reply(
+        "qa-bug-spec-review",
+        result={
+            "outcome": "PASS",
+            "qa_coverage_report": {
+                "rules_version": "1.0.0",
+                "target_digest": bug_digest,
+                "target_revision": "1.0.0",
+                "independent_domains": [],
+                "coverage_items": [
+                    {
+                        "item_id": "CHK-BUG-SCOPE-001",
+                        "dimension": "confirmed_scope",
+                        "scope_ref": "F-001",
+                        "severity": "REQUIRED",
+                        "applicability": "APPLICABLE",
+                        "target_refs": ["F-001", bug_pkg_rel],
+                        "basis": "Defect F-001 scoped strictly to regression fix while F-002 stays CHANGE_REQUEST.",
+                        "conclusion": "PASS",
+                    },
+                    {
+                        "item_id": "CHK-BUG-OBL-001",
+                        "dimension": "delivery_obligations",
+                        "scope_ref": "BUG-LOGIN-01",
+                        "severity": "REQUIRED",
+                        "applicability": "APPLICABLE",
+                        "target_refs": ["BUG-LOGIN-01", "F-001"],
+                        "basis": "Bug package BUG-LOGIN-01 isolates defect fix.",
+                        "conclusion": "PASS",
+                    },
+                ],
+                "critical_open_count": 0,
+                "unresolved_conflicts": [],
+            },
+        },
+    )
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-bug-triage"
 
 
@@ -808,7 +861,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
     )
     assert not (tmp_path / "specs/005-cli-json/v1/prototype.html").exists()
 
-    driver = UnifiedDriver(tmp_path, "仅给现有 CLI 增加 JSON 输出")
+    driver = UnifiedDriver(tmp_path, "仅给现有 CLI 增加 JSON 输出", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -879,7 +932,7 @@ def test_stage03_qa_checklist_blocked_never_opens_gate2(tmp_path: Path, blocked_
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(REF_API_HEALTH, dst)
 
-    driver = UnifiedDriver(tmp_path, "Check checklist BLOCKED admission guard")
+    driver = UnifiedDriver(tmp_path, "Check checklist BLOCKED admission guard", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -922,6 +975,211 @@ def test_stage03_qa_checklist_blocked_never_opens_gate2(tmp_path: Path, blocked_
     assert "review-prototype" not in driver.gates_by_step
 
 
+def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa_report(
+    tmp_path: Path,
+) -> None:
+    """PR #94 P1-1 workflow negative test: new legacy-shaped DRAFT contract (zero domain fields)
+    and legacy-shaped Specialist package (research/refactor/bug) with bare QA PASS cannot reach
+    Gate 2 or specialist authorization gates."""
+    core_install(tmp_path, source="issue91-pin")
+    # Copy stock 001-api-health DRAFT (zero domain_rules_version / domain_assessments)
+    dst = tmp_path / "specs" / "001-api-health" / "v1"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(
+        REPO_ROOT / "tests" / "fixtures" / "contracts" / "reference_product" / "specs" / "001-api-health" / "v1",
+        dst,
+    )
+    c_rel = "specs/001-api-health/v1/contract.json"
+    u_rel = "specs/001-api-health/v1/uat.json"
+
+    # 1. Stage 03 new DRAFT lacking domain fields + bare QA PASS -> blocked, routes to repair-draft!
+    d_spec = UnifiedDriver(tmp_path, "JSON health CLI output", auto_qa_coverage=False)
+    d_spec.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "prototype_applicability": "NOT_APPLICABLE",
+            "requirement_summary": {
+                "goal": "JSON health CLI output",
+                "scope_included": ["JSON health CLI output"],
+                "scope_excluded": ["Visual dashboard"],
+                "constraints": ["Exit code 0 on healthy status"],
+                "expected_outcome": "Valid JSON",
+                "open_items": [],
+            },
+        },
+    )
+    d_spec.answer("confirm-requirements")
+    d_spec.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "contract_path": c_rel,
+            "uat_path": u_rel,
+            "prototype_applicability": "NOT_APPLICABLE",
+            "prototype_reason": "Pure JSON CLI",
+        },
+    )
+    d_spec.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    d_spec.reply("qa-spec-review", result={"outcome": "PASS"})
+    blocked = d_spec.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert blocked["type"] == "request" and blocked["request"]["step_id"].endswith("repair-draft")
+    assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in blocked["request"]["args"]
+    assert "review-spec-summary" not in d_spec.gates_by_step
+
+    # 2. Legacy-shaped Specialist REFACTOR package with bare QA PASS -> blocked, routes to refactor-revise!
+    ref_pkg_rel = "refactors/REF-LEGACY/v1/work-package.json"
+    _write_json(
+        tmp_path / ref_pkg_rel,
+        {
+            "refactor_id": "REF-LEGACY",
+            "revision": "v1",
+            "refactor_type": "RESPONSIBILITY",
+            "included": ["REF-LEGACY"],
+            "behavior_baseline": "Existing output preserved",
+            "target_baseline": "Cleaner module split",
+            "baseline_records": [
+                {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": c_rel},
+                {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": c_rel},
+            ],
+            "targets": [{"target_id": "TGT-1", "metric": "coupling"}],
+        },
+    )
+    d_ref = UnifiedDriver(tmp_path, "Legacy-shaped refactor package", auto_qa_coverage=False)
+    d_ref.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
+    d_ref.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-LEGACY", "work_package": ref_pkg_rel})
+    d_ref.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    d_ref.reply("qa-refactor-review", result={"outcome": "PASS"})
+    ref_blocked = d_ref.reply("qa-refactor-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert ref_blocked["type"] == "request" and ref_blocked["request"]["step_id"].endswith("refactor-revise")
+    assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in ref_blocked["request"]["args"]
+    assert "review-refactor-plan" not in d_ref.gates_by_step
+
+
+def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_contract_bytes(
+    tmp_path: Path,
+) -> None:
+    """PR #94 P1-3 workflow negative test: changing Gate 1 while contract.json bytes remain
+    identical must reject a QA report that omits confirmed_gate_id (cannot reuse prior QA)."""
+    core_install(tmp_path, source="issue91-pin")
+    c_rel, u_rel, c_digest = _build_contract_with_domains(
+        tmp_path,
+        rel_dir="specs/010-gate-omitted/v1",
+        contract_id="gate-omitted",
+        title="CLI JSON Output",
+        requirement_types=["FEATURE"],
+        scope_included=["CLI JSON output"],
+        scope_excluded=["GUI"],
+        scope_items=[{"scope_id": "SCOPE-001", "summary": "CLI JSON output", "source": "user_goal", "status": "INCLUDED", "domain_ids": ["DOM-CLI-SDK"]}],
+        obligations=[
+            {
+                "obligation_id": "OBL-001",
+                "kind": "FEATURE",
+                "summary": "CLI JSON output",
+                "preconditions": [],
+                "acceptance_criteria": ["Valid JSON output"],
+                "verification_layers": ["UNIT"],
+                "target_refs": ["FR-001", "SC-001", "UAT-001"],
+                "scope_refs": ["SCOPE-001"],
+                "domain_ids": ["DOM-CLI-SDK"],
+                "status": "UNCONDITIONAL",
+            }
+        ],
+        applicable_domains=["DOM-CLI-SDK"],
+        excluded_domains=[],
+    )
+    driver = UnifiedDriver(tmp_path, "CLI JSON output", auto_qa_coverage=False)
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "prototype_applicability": "NOT_APPLICABLE",
+            "domain_rules_version": "1.0.0",
+            "requirement_types": ["FEATURE"],
+            "matched_domains": ["DOM-CLI-SDK"],
+            "requirement_summary": {
+                "goal": "CLI JSON output",
+                "scope_included": ["CLI JSON output"],
+                "scope_excluded": ["GUI"],
+                "constraints": [],
+                "expected_outcome": "Valid JSON",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    driver.answer("confirm-requirements")
+    old_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    driver.reply(
+        "qa-spec-review",
+        result={
+            "outcome": "PASS",
+            "qa_coverage_report": {
+                "rules_version": "1.0.0",
+                "target_digest": c_digest,
+                "target_revision": "v1",
+                "confirmed_gate_id": old_g1,
+                "independent_domains": ["DOM-CLI-SDK"],
+                "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
+            },
+        },
+    )
+    assert driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["gate"]["step_id"] == "review-spec-summary"
+
+    # Re-confirm Gate 1 with a new gate_id while contract.json bytes stay identical!
+    driver.answer("return-to-requirements")
+    driver.answer("Reconfirm CLI JSON output")
+    driver.reply(
+        "revise-requirements-summary",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "prototype_applicability": "NOT_APPLICABLE",
+            "domain_rules_version": "1.0.0",
+            "requirement_types": ["FEATURE"],
+            "matched_domains": ["DOM-CLI-SDK"],
+            "requirement_summary": {
+                "goal": "CLI JSON output",
+                "scope_included": ["CLI JSON output"],
+                "scope_excluded": ["GUI"],
+                "constraints": [],
+                "expected_outcome": "Valid JSON",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    driver.answer("confirm-requirements")
+    new_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    assert new_g1 != old_g1
+    driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
+    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    # QA tries to reuse prior review by omitting confirmed_gate_id -> MUST BE BLOCKED!
+    driver.reply(
+        "qa-spec-review",
+        result={
+            "outcome": "PASS",
+            "qa_coverage_report": {
+                "rules_version": "1.0.0",
+                "target_digest": c_digest,
+                "target_revision": "v1",
+                "independent_domains": ["DOM-CLI-SDK"],
+                "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
+            },
+        },
+    )
+    omitted_blocked = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert omitted_blocked["type"] == "request" and omitted_blocked["request"]["step_id"].endswith("repair-draft")
+    assert "MISSING_QA_GATE_BINDING" in omitted_blocked["request"]["args"]
+
+
 def test_clarification_budget_exhaustion_fails_and_readonly_paths_untouched(tmp_path: Path) -> None:
     """Exhausting clarify-goal-loop max_iterations with unresolved NEEDS_CLARIFICATION MUST fail
     (never default-pass), and Stage 01 CLASSIFY/CLARIFY leave project files byte-identical."""
@@ -931,7 +1189,7 @@ def test_clarification_budget_exhaustion_fails_and_readonly_paths_untouched(tmp_
     sentinel_bytes = b"def main():\n    return 0\n"
     sentinel.write_bytes(sentinel_bytes)
 
-    driver = UnifiedDriver(tmp_path, "Ambiguous request that stays unresolved")
+    driver = UnifiedDriver(tmp_path, "Ambiguous request that stays unresolved", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": "NEEDS_CLARIFICATION", "question": "Which scope?"})
     for idx in range(4):
         driver.reply("clarify-goal-questions", result={"outcome": "NEEDS_CLARIFICATION", "question": f"Round {idx + 1}?"})
@@ -952,7 +1210,7 @@ def test_specialist_qa_checklist_blocked_never_opens_authorization_gate(
 ) -> None:
     """In Research and Refactor QA loops, checklist DESIGN BLOCKED must block authorization."""
     core_install(tmp_path, source="issue91-pin")
-    driver = UnifiedDriver(tmp_path, f"Specialist {branch} checklist BLOCKED check")
+    driver = UnifiedDriver(tmp_path, f"Specialist {branch} checklist BLOCKED check", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": branch})
     if branch == "RESEARCH":
         driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": "tests/explore/EXP-001-x"})
@@ -998,7 +1256,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
         stories=[],
     )
 
-    driver = UnifiedDriver(tmp_path, "CLI JSON output")
+    driver = UnifiedDriver(tmp_path, "CLI JSON output", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -1146,7 +1404,7 @@ def test_qa_checklist_design_blocked_on_iteration2_does_not_leak_stale_review_re
         excluded_domains=[],
     )
 
-    driver = UnifiedDriver(tmp_path, "Add --json flag to CLI")
+    driver = UnifiedDriver(tmp_path, "Add --json flag to CLI", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={

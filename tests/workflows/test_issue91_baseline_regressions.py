@@ -52,7 +52,7 @@ def test_p1_clarification_context_propagates_to_specialist_branches(
     RESEARCH, REFACTOR, and BUG first requests must receive the latest scope,
     exclusions, version basis, and confirmed human answers."""
     core_install(tmp_path, source="issue91-pin")
-    driver = UnifiedDriver(tmp_path, "Initial ambiguous request")
+    driver = UnifiedDriver(tmp_path, "Initial ambiguous request", auto_qa_coverage=False)
 
     driver.reply("classify-goal", result={"outcome": "NEEDS_CLARIFICATION", "question": "Clarify scope?"})
     driver.reply(
@@ -97,7 +97,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
     core_install(tmp_path, source="issue91-pin")
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
-    driver = UnifiedDriver(tmp_path, "调研本地检索、交付可运行 Demo，并提供 JSON 健康检查")
+    driver = UnifiedDriver(tmp_path, "调研本地检索、交付可运行 Demo，并提供 JSON 健康检查", auto_qa_coverage=False)
     g1 = driver.reply(
         "classify-goal",
         result={
@@ -226,7 +226,7 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
     assert 'refresh `contract.json.content_digests["uat.json"]`' not in clarify_md
 
     # 3. Workflow Engine must schedule speckit.specify(AUTHOR) sync before QA review
-    driver = UnifiedDriver(tmp_path, "Clarify then sync prototype and UAT")
+    driver = UnifiedDriver(tmp_path, "Clarify then sync prototype and UAT", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -373,9 +373,10 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     assert "prototype.path: null" not in specify_md
     assert "prototype.anchors: []" not in specify_md
 
-    # 3. spec-template.json must not declare invalid prototype.applicability="PENDING"
+    # 3. spec-template.json keeps PENDING applicability until Specify resolves it, with zero forbidden path/anchors
     spec_tpl = json.loads((REPO_ROOT / "templates" / "spec-template.json").read_text(encoding="utf-8"))
-    assert spec_tpl["prototype"]["applicability"] in {"REQUIRED", "NOT_APPLICABLE"}
+    assert spec_tpl["prototype"] == {"applicability": "PENDING"}
+    assert "path" not in spec_tpl["prototype"] and "anchors" not in spec_tpl["prototype"]
 
     # 4. Copying requirement_summary with version_basis into contract.json.summary validates cleanly
     contract_rel, uat_rel = _install_api_health(tmp_path)

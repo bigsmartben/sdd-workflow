@@ -120,8 +120,7 @@
     "isolation": null
   },
   "prototype": {
-    "applicability": "NOT_APPLICABLE",
-    "reason": "Replace with concrete non-UI exemption reason, or change applicability to REQUIRED with path and anchors."
+    "applicability": "PENDING"
   },
   "uat": {
     "applicability": "REQUIRED",
