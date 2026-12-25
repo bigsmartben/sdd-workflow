@@ -2332,3 +2332,70 @@ def test_unified_sdd_bug_retriage_new_package_path_propagates_to_tasks_and_deliv
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["step_id"] == "implement"
     assert json.loads(impl_req["args"])["tasks_path"] == tasks_rel
+
+
+def test_unified_sdd_stale_reassign_after_prerequisites_does_not_override_cycle2_assignment(project: Path) -> None:
+    from sdd_workflow.workflows.base import StepContext
+    from sdd_workflow.workflows.expressions import evaluate_expression
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    fx = stage_deliver_exit(project, state_name="deliver-stale-reassign.json")
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
+    ev_doc = fx["converge"]["evidence_records"][0]
+    ev_rel = "evidence/implement/EVD-010.json"
+    (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
+
+    driver = UnifiedDriver(project, "Deliver with stale reassign-after-prerequisites")
+    driver.reply("classify-goal", result={"outcome": "DELIVER", "contract_path": fx["contract_path"], "contract_id": "wrong-char-retry", "contract_revision": "v1", "scope_included": fx["auth"]["scope"]["included"], "scope_excluded": []})
+    driver.answer("authorize-delivery")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    driver.reply("implement", result={"outcome": "NEEDS_PREREQUISITES", "gap_fingerprint": "c1-gap", "completed_tasks": []})
+    driver.reply("derive-prerequisites", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
+    driver.reply("investigate-gap", result={"outcome": "FEASIBLE"})
+    driver.reply("qa-prereq-review", result={"outcome": "PASS"})
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
+    driver.reply("resume-implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])
+    driver.reply("converge", result={"outcome": "DEVIATIONS_FOUND", "remediation_items": ["Add T002"]})
+
+    t2 = {"task_id": "T002", "task_type": "FEATURE", "description": "Remediate retry edge case", "refs": ["FR-001"], "done_when": "test passes", "status": "PENDING", "verified_evidence_refs": []}
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", extra_tasks=[t2]), indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks-remediate", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    impl2_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    assert impl2_req["step_id"] == "implement"
+    assert json.loads(impl2_req["args"])["assigned_tasks"] == ["T002"]
+    t2_done = dict(t2, status="COMPLETED")
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", extra_tasks=[t2_done]), indent=2) + "\n", encoding="utf-8")
+    conv2_req = driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T002"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])["request"]
+    assert conv2_req["step_id"] == "converge"
+
+    wf_def = WorkflowDefinition.from_yaml(SDD_WORKFLOW_PATH)
+    comp_step = next(s for s in _all_steps(wf_def.steps) if s.get("id") == "validate-task-completion")
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    ctx = StepContext(steps={k: {"output": v.get("output", {})} for k, v in state["step_results"].items()})
+    assert evaluate_expression(comp_step["inputs"]["assigned_tasks"], ctx) == ["T002"]
+
+
+def test_unified_sdd_remediation_needs_clarification_skips_converge_and_opens_upstream_reentry(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    fx = stage_deliver_exit(project, state_name="deliver-remed-clarify.json")
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
+    ev_doc = fx["converge"]["evidence_records"][0]
+    ev_rel = "evidence/implement/EVD-010.json"
+    (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
+
+    driver = UnifiedDriver(project, "Deliver with remediation clarification")
+    driver.reply("classify-goal", result={"outcome": "DELIVER", "contract_path": fx["contract_path"], "contract_id": "wrong-char-retry", "contract_revision": "v1", "scope_included": fx["auth"]["scope"]["included"], "scope_excluded": []})
+    driver.answer("authorize-delivery")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])
+    driver.reply("converge", result={"outcome": "DEVIATIONS_FOUND", "remediation_items": ["Clarify ambiguous retry cap"]})
+    nxt = driver.reply("tasks-remediate", result={"outcome": "NEEDS_CLARIFICATION", "question": "What is the maximum retry count?"})
+    assert nxt["type"] == "gate" and nxt["gate"]["step_id"] == "upstream-reentry-gate"
