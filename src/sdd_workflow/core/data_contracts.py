@@ -597,6 +597,11 @@ def record_human_decision(
                                 nrp = dc.validate_rel_path(rp.strip())
                                 if nrp not in content_digests:
                                     content_digests[nrp] = "sha256:" + hashlib.sha256(files.read_bytes(nrp)).hexdigest()
+                    rev_scope = rev_doc.get("scope") if isinstance(rev_doc.get("scope"), Mapping) else {}
+                    if incl_list == ["ALL"] and isinstance(rev_scope.get("included"), list) and "ALL" not in rev_scope["included"]:
+                        incl_list = [x for x in rev_scope["included"] if isinstance(x, str) and x.strip()]
+                    if not excl_list and isinstance(rev_scope.get("excluded"), list):
+                        excl_list = [x for x in rev_scope["excluded"] if isinstance(x, str) and x.strip()]
 
             source: dict[str, Any] = {
                 "channel": "workflow_gate",

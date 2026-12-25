@@ -221,7 +221,7 @@ steps:
     type: do-while
     max_iterations: 4
     on_exhausted: fail
-    condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' or (steps.evaluate-cycle.output.data.outcome | default('')) == 'NEEDS_REACCEPTANCE' }}"
+    condition: "{{ ((steps.upstream-exit-branch.output.condition_result | default(false)) == true and (steps.upstream-reentry-gate.output.choice | default('')) in ['return-to-upstream', 'authorize-expanded-scope']) or (steps.evaluate-cycle.output.data.outcome | default('')) == 'NEEDS_REACCEPTANCE' }}"
     progress_key: "{{ steps.evaluate-cycle.output.data.progress_fingerprint | default(steps.classify-goal.output.result.outcome) }}"
     steps:
       - id: entry-routing
@@ -230,7 +230,7 @@ steps:
         then:
           - id: upstream-spec-phase
             type: if
-            condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE'] or (steps.verify-deliver-auth.output.data.outcome | default('')) in ['NEEDS_SPEC', 'NEEDS_SPEC_REVIEW', 'CRITICAL_ISSUES', 'GOVERNANCE_DRIFT'] or (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' }}"
+            condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and ((steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE'] or (steps.verify-deliver-auth.output.data.outcome | default('')) in ['NEEDS_SPEC', 'NEEDS_SPEC_REVIEW', 'CRITICAL_ISSUES', 'GOVERNANCE_DRIFT'] or (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream') }}"
             then:
               - id: upstream-spec-loop
                 type: do-while
@@ -540,7 +540,7 @@ steps:
 
           - id: delivery-auth-phase
             type: if
-            condition: "{{ (steps.verify-deliver-auth.output.data.outcome | default('')) != 'AUTHORIZED' and ((steps.review-prototype.output.choice | default('')) == 'confirm-prototype' or (steps.review-spec-summary.output.choice | default('')) == 'confirm-spec' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'NEEDS_AUTHORIZATION') }}"
+            condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and (steps.verify-deliver-auth.output.data.outcome | default('')) != 'AUTHORIZED' and ((steps.review-prototype.output.choice | default('')) == 'confirm-prototype' or (steps.review-spec-summary.output.choice | default('')) == 'confirm-spec' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'NEEDS_AUTHORIZATION') }}"
             then:
               - id: authorize-delivery
                 type: gate
@@ -909,7 +909,7 @@ steps:
         steps:
           - id: engineering-loop
             type: if
-            condition: "{{ (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' or (steps.confirm-partial-auth.output.persisted.decision_path | default('')) != '' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'AUTHORIZED' or (steps.authorize-research-delivery.output.choice | default('')) == 'approve' or (steps.review-refactor-plan.output.choice | default('')) == 'approve' or ((steps.bug-phase.output.condition_result | default(false)) == true and (steps.review-bug-triage.output.choice | default('')) in ['approve-all', 'approve-partial']) }}"
+            condition: "{{ (steps.upstream-reentry-gate.output.persisted.decision_path | default('')) != '' or (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' or (steps.confirm-partial-auth.output.persisted.decision_path | default('')) != '' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'AUTHORIZED' or (steps.authorize-research-delivery.output.choice | default('')) == 'approve' or (steps.review-refactor-plan.output.choice | default('')) == 'approve' or ((steps.bug-phase.output.condition_result | default(false)) == true and (steps.review-bug-triage.output.persisted.decision_path | default('')) != '') }}"
             then:
               - id: stage05-govern-apply
                 type: if
@@ -969,7 +969,7 @@ steps:
                             evidence_optional_for: [CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                             outcomes: [TASKS_READY, ALREADY_SATISFIED, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                             input:
-                              args: '{"mode":"PLAN","contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"package_path":{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default("")))))) | to_json }},"authorization_path":{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(""))))))) | to_json }}}'
+                              args: '{"mode":"PLAN","contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"package_path":{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default("")))))) | to_json }},"authorization_path":{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default("")))))))) | to_json }}}'
 
                   - id: qa-task-review-if-ready
                     type: if
@@ -984,9 +984,9 @@ steps:
                           contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                           uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                           package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
-                          authorization_ref: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
-                          authorized_refs: "{{ steps.verify-deliver-auth.output.data.authorized_refs | default([]) }}"
-                          excluded_refs: "{{ steps.verify-deliver-auth.output.data.excluded_refs | default([]) }}"
+                          authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                          authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
+                          excluded_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.excluded_refs | default([])) }}"
                           governance_fingerprint: "{{ steps.verify-governance-stage05.output.data.fingerprint | default('') }}"
 
                       - id: qa-task-review
@@ -1011,9 +1011,9 @@ steps:
                               contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                               uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                               package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
-                              authorization_ref: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
-                              authorized_refs: "{{ steps.verify-deliver-auth.output.data.authorized_refs | default([]) }}"
-                              excluded_refs: "{{ steps.verify-deliver-auth.output.data.excluded_refs | default([]) }}"
+                              authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                              authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
+                              excluded_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.excluded_refs | default([])) }}"
                               expected_review_snapshot: "{{ steps.snapshot-task-review.output.data }}"
                               qa_review_result: "{{ steps.qa-task-review.output.result }}"
                               strict: false
@@ -1031,9 +1031,9 @@ steps:
                       contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                       uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                       package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
-                      authorization_ref: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
-                      authorized_refs: "{{ steps.verify-deliver-auth.output.data.authorized_refs | default([]) }}"
-                      excluded_refs: "{{ steps.verify-deliver-auth.output.data.excluded_refs | default([]) }}"
+                      authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                      authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
+                      excluded_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.excluded_refs | default([])) }}"
                       excluded_tasks: "{{ steps.tasks-remediate.output.result.excluded_tasks | default(steps.tasks.output.result.excluded_tasks | default([])) }}"
                       expected_review_snapshot: "{{ steps.snapshot-task-review.output.data }}"
                       qa_review_result: "{{ steps.qa-task-review.output.result }}"
@@ -1062,7 +1062,7 @@ steps:
                         binding:
                           input_files:
                             - "{{ steps.assign-tasks.output.data.tasks_path }}"
-                          authorization: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
+                          authorization: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                           scope: "{{ steps.assign-tasks.output.data.authorized_refs | default([]) }}"
                           assignment: "{{ steps.assign-tasks.output.data.assigned_tasks | default([]) }}"
                         input:
@@ -1071,7 +1071,7 @@ steps:
                         type: while
                         max_iterations: 5
                         condition: "{{ ((steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE']) and ((steps.validate-prereq-review.output.data.outcome | default('VALID')) == 'VALID') }}"
-                        progress_key: "{{ steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome) }}"
+                        progress_key: "{{ [steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks | default([])), steps.resume-implement.output.result.gap_fingerprint | default(steps.implement.output.result.gap_fingerprint | default(steps.resume-implement.output.result.missing_prerequisites | default(steps.implement.output.result.missing_prerequisites | default([])))), steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary | default(''))] }}"
                         steps:
                           - id: derive-prerequisites
                             type: command
@@ -1123,9 +1123,9 @@ steps:
                                   contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                                   uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                                   package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
-                                  authorization_ref: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
-                                  authorized_refs: "{{ steps.verify-deliver-auth.output.data.authorized_refs | default([]) }}"
-                                  excluded_refs: "{{ steps.verify-deliver-auth.output.data.excluded_refs | default([]) }}"
+                                  authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                                  authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
+                                  excluded_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.excluded_refs | default([])) }}"
                                   excluded_tasks: "{{ steps.tasks-remediate.output.result.excluded_tasks | default(steps.tasks.output.result.excluded_tasks | default([])) }}"
                                   expected_review_snapshot: "{{ steps.snapshot-prereq-review.output.data }}"
                                   qa_review_result: "{{ steps.qa-prereq-review.output.result }}"
@@ -1140,7 +1140,7 @@ steps:
                                 binding:
                                   input_files:
                                     - "{{ steps.reassign-after-prerequisites.output.data.tasks_path }}"
-                                  authorization: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))))) }}"
+                                  authorization: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                                   scope: "{{ steps.reassign-after-prerequisites.output.data.authorized_refs | default([]) }}"
                                   assignment: "{{ steps.reassign-after-prerequisites.output.data.assigned_tasks | default([]) }}"
                                 input:
@@ -1186,7 +1186,7 @@ steps:
                         type: validate
                         check: deliver_exit
                         inputs:
-                          authorization: "{{ steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))))) }}"
+                          authorization: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))) }}"
                           deliverable: "{{ steps.resume-implement.output.result | default(steps.implement.output.result | default('{}')) }}"
                           converge: "{{ steps.converge.output.result }}"
                         persist:
@@ -1243,7 +1243,7 @@ steps:
               accept_ran: "{{ steps.accept-phase.output.condition_result | default(false) }}"
               bug_ran: "{{ steps.bug-phase.output.condition_result | default(false) }}"
               bug_outcome: "{{ steps.bug-triage.output.result.outcome | default('') }}"
-              bug_auth_outcome: "{{ ('{\"approve-all\":\"FIX_AUTHORIZED\",\"approve-partial\":\"FIX_AUTHORIZED\",\"defer\":\"NO_FIX_AUTHORIZED\",\"reject\":\"NO_FIX_AUTHORIZED\"}' | from_json) | get(steps.review-bug-triage.output.choice | default('')) | default('') }}"
+              bug_auth_outcome: "{{ ('{\"true\":\"FIX_AUTHORIZED\"}' | from_json) | get((((steps.review-bug-triage.output.persisted.decision_path | default('')) != '') | to_json)) | default(('{\"true\":\"NO_FIX_AUTHORIZED\"}' | from_json) | get((((steps.review-bug-triage.output.choice | default('') | lower) | contains('defer')) or ((steps.review-bug-triage.output.choice | default('') | lower) | contains('reject'))) | to_json) | default('')) }}"
               research_outcome: "{{ steps.evaluate-experiment.output.result.outcome | default(steps.research.output.result.outcome | default('')) }}"
               refactor_outcome: "{{ steps.refactor.output.result.outcome | default('') }}"
               expected_governance_fingerprint: "{{ steps.verify-governance-stage05.output.data.fingerprint | default('') }}"
@@ -1273,9 +1273,12 @@ steps:
                 decision_kind: DELIVERY_AUTHORIZATION
                 object_kind: requirement_contract
                 object_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                version: "{{ steps.specify.output.result.contract_revision | default('v1') }}"
+                contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
+                contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')) }}"
+                version: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')) }}"
                 digest_files: ["{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"]
-                included: ["ALL"]
+                included: "{{ steps.specify.output.result.scope_included | default(['ALL']) }}"
+                excluded: "{{ steps.specify.output.result.scope_excluded | default([]) }}"
           - id: return-to-upstream-handler
             type: if
             condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' }}"

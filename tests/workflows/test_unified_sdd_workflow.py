@@ -1674,3 +1674,95 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
     impl_args = json.loads(impl_req["args"])
     assert impl_args["assigned_tasks"] == ["T003"]
     assert impl_args["required_guides"] == [".sdd/commands/implement/guides/bugfix.md"]
+
+
+def test_unified_sdd_expanded_scope_auth_resumes_delivery_with_new_decision(project: Path) -> None:
+    fx = stage_deliver_exit(project, state_name="deliver-expanded.json")
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    driver = UnifiedDriver(project, "Deliver feature requiring expanded scope")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "DELIVER",
+            "contract_path": fx["contract_path"],
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+            "scope_included": ["US1", "FR-001"],
+            "scope_excluded": [],
+        },
+    )
+    driver.answer("select-partial-scope")
+    driver.answer("US1 FR-001")
+    driver.answer("authorize-selected-scope")
+    gate = driver.reply("tasks", result={"outcome": "SCOPE_EXPANSION_REQUIRED", "summary": "Need expanded scope"})
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
+    next_req = driver.answer("authorize-expanded-scope")["request"]
+    assert next_req["operation"] == "sdd.tasks" and next_req["mode"] == "PLAN"
+    decs = sorted((project / "decisions").glob("DEC-*.json"))
+    latest_dec_path = decs[-1]
+    latest_dec = latest_dec_path.relative_to(project).as_posix()
+    assert json.loads(next_req["args"])["authorization_path"] == latest_dec
+    latest_doc = json.loads(latest_dec_path.read_text(encoding="utf-8"))
+    assert latest_doc["scope"]["included"] == fx["auth"]["scope"]["included"]
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
+    ev_doc = fx["converge"]["evidence_records"][0]
+    ev_rel = "evidence/implement/EVD-010.json"
+    (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
+    driver.reply(
+        "implement",
+        result={
+            "outcome": "COMPLETE",
+            "completed_tasks": ["T001"],
+            "product_version": fx["deliverable"]["product_version"],
+            "evidence_records": [ev_doc],
+        },
+        evidence=[tasks_rel, ev_rel],
+    )
+    done = driver.reply("converge", result=fx["converge"], evidence=[ev_rel])
+    assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_scoped_bug_approval_enters_engineering_loop(project: Path) -> None:
+    driver = UnifiedDriver(project, "Fix crash F-001 with scoped approval")
+    driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
+    driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "findings": ["F-001", "F-002"]})
+    gate = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-bug-triage"
+    plan_req = driver.answer("approve-partial F-001")["request"]
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
+
+
+def test_unified_sdd_gap_loop_progress_key_permits_multiple_distinct_gaps(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    fx = stage_deliver_exit(project, state_name="deliver-gap-loop.json")
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
+    driver = UnifiedDriver(project, "Deliver with two distinct prerequisite gaps")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "DELIVER",
+            "contract_path": fx["contract_path"],
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+            "scope_included": fx["auth"]["scope"]["included"],
+            "scope_excluded": [],
+        },
+    )
+    driver.answer("authorize-delivery")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    assert impl_req["step_id"] == "implement"
+    driver.reply("implement", result={"outcome": "NEEDS_PREREQUISITES", "gap_fingerprint": "gap-1", "completed_tasks": []})
+    driver.reply("derive-prerequisites", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
+    driver.reply("investigate-gap", result={"outcome": "FEASIBLE"})
+    driver.reply("qa-prereq-review", result={"outcome": "PASS"})
+    res_req = driver.reply("resume-implement", result={"outcome": "NEEDS_PREREQUISITES", "gap_fingerprint": "gap-2", "completed_tasks": []})["request"]
+    assert "derive-prerequisites" in res_req["step_id"]
