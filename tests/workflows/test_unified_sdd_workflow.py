@@ -2030,3 +2030,151 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
     conv_doc["test_reports"][0]["contract_revision"] = "v3"
     done = driver.reply("converge", result=conv_doc, evidence=[ev_rel])
     assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_reclassified_goal_scope_binds_requirement_confirmation_and_contract_validation(project: Path) -> None:
+    fx = stage_deliver_exit(project, state_name="deliver-reclassified.json")
+    init_c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    init_u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    draft_c = json.loads((project / init_c_rel).read_text(encoding="utf-8"))
+    draft_c["lifecycle_state"] = "DRAFT"
+    (project / init_c_rel).write_text(json.dumps(draft_c, indent=2) + "\n", encoding="utf-8")
+
+    driver = UnifiedDriver(project, "Deliver feature with reclassified scope")
+    driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "NEEDS_CLARIFICATION",
+            "contract_id": "wrong-char-retry",
+            "summary": "Initial scope without US1",
+            "scope_included": ["FR-001"],
+            "scope_excluded": ["US1"],
+            "version_basis": "v1",
+        },
+    )
+    driver.reply("clarify-goal-questions", result={"outcome": "NEEDS_CLARIFICATION", "question": "Include US1 in scope?"})
+    driver.answer("confirm")
+    full_scope = list(fx["auth"]["scope"]["included"])
+    g1_action = driver.reply(
+        "reclassify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "contract_id": "wrong-char-retry",
+            "summary": "Include US1 and full retry scope",
+            "scope_included": full_scope,
+            "scope_excluded": [],
+            "version_basis": "v2",
+        },
+    )
+    assert g1_action["type"] == "gate" and g1_action["gate"]["step_id"] == "confirm-requirements"
+    assert "Include US1 and full retry scope" in g1_action["gate"]["message"]
+    assert g1_action["gate"]["binding"]["scope_included"] == full_scope
+    assert g1_action["gate"]["binding"]["scope_excluded"] == []
+    assert g1_action["gate"]["binding"]["version_basis"] == "v2"
+    driver.answer("confirm-requirements")
+    g1_dec = json.loads(sorted((project / "decisions").glob("DEC-*.json"))[-1].read_text(encoding="utf-8"))
+    assert g1_dec["decision_kind"] == "REQUIREMENT_CONFIRMATION"
+    assert g1_dec["target"]["version"] == "v2"
+    assert g1_dec["scope"]["included"] == full_scope
+    assert g1_dec["scope"]["excluded"] == []
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "contract_path": init_c_rel,
+            "uat_path": init_u_rel,
+            "prototype_path": init_p_rel,
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+            "prototype_applicability": "REQUIRED",
+            "scope_included": full_scope,
+            "scope_excluded": [],
+        },
+        evidence=[init_c_rel],
+    )
+    g2_action = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert g2_action["type"] == "gate" and g2_action["gate"]["step_id"] == "review-prototype"
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    assert state["step_results"]["validate-draft-contract"]["output"]["data"]["outcome"] == "VALID"
+
+
+def test_unified_sdd_repair_draft_needs_clarification_routes_to_clarify_gate_and_resumes(project: Path) -> None:
+    import copy
+
+    fx = stage_deliver_exit(project, state_name="deliver-repair-clarify.json")
+    init_dir = project / "specs" / "001-wrong-char-retry" / "v1"
+    init_c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    init_u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    draft_v1 = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
+    draft_v1["lifecycle_state"] = "DRAFT"
+    draft_v1["revision"] = "v1"
+    (init_dir / "contract.json").write_text(json.dumps(draft_v1, indent=2) + "\n", encoding="utf-8")
+    scope_inc = list(fx["auth"]["scope"]["included"])
+
+    driver = UnifiedDriver(project, "Deliver feature with repair clarification")
+    driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
+    driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    driver.reply(
+        "specify",
+        result={"outcome": "DRAFT_READY", "contract_path": init_c_rel, "uat_path": init_u_rel, "prototype_path": init_p_rel, "contract_id": "wrong-char-retry", "contract_revision": "v1", "prototype_applicability": "REQUIRED", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[init_c_rel],
+    )
+    driver.reply("qa-spec-review", result={"outcome": "CRITICAL_ISSUES", "gap_fingerprint": "g1", "findings": ["Clarify timer reset"]})
+    clarify_action = driver.reply("repair-draft", result={"outcome": "NEEDS_CLARIFICATION", "question": "Should retry reset timer?"})
+    assert clarify_action["type"] == "gate" and clarify_action["gate"]["step_id"] == "clarify-gate"
+    assert "Should retry reset timer?" in clarify_action["gate"]["message"]
+    driver.answer("Keep elapsed timer")
+    draft_v2 = copy.deepcopy(draft_v1)
+    draft_v2["revision"] = "v2"
+    init_uat = json.loads((init_dir / "uat.json").read_text(encoding="utf-8"))
+    init_uat["contract_revision"] = "v2"
+    (init_dir / "uat.json").write_text(json.dumps(init_uat, indent=2) + "\n", encoding="utf-8")
+    draft_v2["content_digests"][init_u_rel] = _sha256_file(init_dir / "uat.json")
+    (init_dir / "contract.json").write_text(json.dumps(draft_v2, indent=2) + "\n", encoding="utf-8")
+    driver.reply("clarify-apply", result={"outcome": "CLARIFIED", "contract_path": init_c_rel, "uat_path": init_u_rel}, evidence=[init_c_rel])
+    g2_action = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert g2_action["type"] == "gate" and g2_action["gate"]["step_id"] == "review-prototype"
+    driver.answer("confirm-prototype")
+    assert json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+
+
+def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(project: Path) -> None:
+    gov_path = project / ".sdd" / "governance.json"
+    gov_doc = json.loads((REPO_ROOT / "templates" / "governance-template.json").read_text(encoding="utf-8"))
+    gov_doc["version"] = "1.0.0"
+    gov_doc["approved_decisions"] = []
+    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+
+    driver = UnifiedDriver(project, "Refine governance boundary")
+    driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v1"})
+    driver.answer("confirm-requirements")
+    g_action1 = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.1.0", "summary": "Add SUB-001"})
+    assert g_action1["type"] == "gate" and "review-governance-summary" in g_action1["gate"]["step_id"]
+    driver.answer("revise-spec")
+    driver.answer("Include SUB-002 boundary")
+    g_action2 = driver.reply("revise-governance-proposal", result={"outcome": "PROPOSAL_READY", "target_version": "1.2.0", "summary": "Add SUB-001 and SUB-002"})
+    assert g_action2["type"] == "gate" and "review-governance-summary" in g_action2["gate"]["step_id"]
+    assert g_action2["gate"]["binding"]["proposal"]["target_version"] == "1.2.0"
+
+    driver.answer("return-to-requirements")
+    driver.answer("Expand to platform governance")
+    driver.reply("revise-requirements-summary", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v2", "scope_included": ["SUB-001", "SUB-002"], "scope_excluded": [], "version_basis": "v2"})
+    driver.answer("confirm-requirements")
+    g_action3 = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.3.0", "summary": "Platform governance 1.3.0"})
+    assert g_action3["type"] == "gate" and "review-governance-summary" in g_action3["gate"]["step_id"]
+    assert g_action3["gate"]["binding"]["proposal"]["target_version"] == "1.3.0"
+    apply_req = driver.answer("confirm-spec")["request"]
+    assert apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
+    apply_args = json.loads(apply_req["args"])
+    assert apply_args["proposal"]["target_version"] == "1.3.0"
+    dec_path = apply_args["decision_path"]
+    assert json.loads((project / dec_path).read_text(encoding="utf-8"))["target"]["version"] == "1.3.0"
+    gov_doc["version"] = "1.3.0"
+    gov_doc["approved_decisions"] = [dec_path]
+    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
+    assert done["type"] == "done" and done["status"] == "completed"

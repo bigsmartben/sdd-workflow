@@ -230,25 +230,25 @@ steps:
         then:
           - id: upstream-spec-phase
             type: if
-            condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and ((steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE'] or (steps.verify-deliver-auth.output.data.outcome | default('')) in ['NEEDS_SPEC', 'NEEDS_SPEC_REVIEW', 'CRITICAL_ISSUES', 'GOVERNANCE_DRIFT'] or (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream') }}"
+            condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and ((steps.revise-requirements-summary.output.result.outcome | default(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome)))) in ['SPECIFY', 'ARCHITECTURE'] or (steps.verify-deliver-auth.output.data.outcome | default('')) in ['NEEDS_SPEC', 'NEEDS_SPEC_REVIEW', 'CRITICAL_ISSUES', 'GOVERNANCE_DRIFT'] or (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream') }}"
             then:
               - id: upstream-spec-loop
                 type: do-while
                 max_iterations: 4
                 on_exhausted: fail
-                condition: "{{ ((steps.review-prototype.output.choice | default('')) == 'return-to-requirements') or ((steps.review-spec-summary.output.choice | default('')) == 'return-to-requirements') }}"
-                progress_key: "{{ [steps.review-prototype.output.gate_id | default(''), steps.review-spec-summary.output.gate_id | default(''), steps.confirm-requirements.output.gate_id | default('')] }}"
+                condition: "{{ ((steps.govern-and-author.output.condition_result | default(false)) == true) and ((((steps.specify-author.output.condition_result | default(false)) == true) and ((((steps.gate2-ui-switch.output.condition_result | default(false)) == true) and ((steps.review-prototype.output.choice | default('')) == 'return-to-requirements')) or (((steps.gate2-ui-switch.output.condition_result | default(false)) == false) and ((steps.review-spec-summary.output.choice | default('')) == 'return-to-requirements')))) or (((steps.specify-author.output.condition_result | default(false)) == false) and ((steps.pure-architecture-governance.output.condition_result | default(false)) == true) and ((steps.review-governance-summary.output.choice | default('')) == 'return-to-requirements'))) }}"
+                progress_key: "{{ [steps.review-prototype.output.gate_id | default(''), steps.review-spec-summary.output.gate_id | default(''), steps.review-governance-summary.output.gate_id | default(''), steps.confirm-requirements.output.gate_id | default('')] }}"
                 steps:
                   - id: requirement-confirmation-loop
                     type: do-while
                     max_iterations: 5
                     on_exhausted: fail
                     condition: "{{ steps.confirm-requirements.output.choice == 'revise-requirements' }}"
-                    progress_key: "{{ [steps.revise-requirements-summary.output.result.outcome | default(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))), steps.revise-requirements-summary.output.result.summary | default(steps.revise-requirements-summary.output.result.requirement_summary.summary | default(steps.reclassify-goal.output.result.summary | default(steps.reclassify-version-mismatch.output.result.summary | default(steps.classify-goal.output.result.summary | default(steps.classify-goal.output.result.requirement_summary.summary | default('')))))), steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))), steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))), steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1'))))] }}"
+                    progress_key: "{{ [steps.revise-requirements-summary.output.result.outcome | default(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))), steps.revise-requirements-summary.output.result.summary | default(steps.revise-requirements-summary.output.result.requirement_summary.summary | default(steps.reclassify-goal.output.result.summary | default(steps.reclassify-version-mismatch.output.result.summary | default(steps.classify-goal.output.result.summary | default(steps.classify-goal.output.result.requirement_summary.summary | default('')))))), steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))), steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))), steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1'))))))))] }}"
                     steps:
                       - id: handle-req-feedback
                         type: if
-                        condition: "{{ (steps.confirm-requirements.output.choice | default('')) == 'revise-requirements' or (steps.review-prototype.output.choice | default('')) == 'return-to-requirements' or (steps.review-spec-summary.output.choice | default('')) == 'return-to-requirements' }}"
+                        condition: "{{ (steps.confirm-requirements.output.choice | default('')) == 'revise-requirements' or ((((steps.specify-author.output.condition_result | default(false)) == true) and ((((steps.gate2-ui-switch.output.condition_result | default(false)) == true) and ((steps.review-prototype.output.choice | default('')) == 'return-to-requirements')) or (((steps.gate2-ui-switch.output.condition_result | default(false)) == false) and ((steps.review-spec-summary.output.choice | default('')) == 'return-to-requirements')))) or (((steps.specify-author.output.condition_result | default(false)) == false) and ((steps.pure-architecture-governance.output.condition_result | default(false)) == true) and ((steps.review-governance-summary.output.choice | default('')) == 'return-to-requirements'))) }}"
                         then:
                           - id: collect-requirement-feedback
                             type: gate
@@ -271,21 +271,21 @@ steps:
                         strict_choice: true
                         on_reject: abort
                         options: [confirm-requirements, revise-requirements, pause, reject]
-                        message: "Confirm requirement scope: {{ steps.revise-requirements-summary.output.result.summary | default(steps.classify-goal.output.result.summary) }}"
+                        message: "Confirm requirement scope: {{ steps.revise-requirements-summary.output.result.summary | default(steps.revise-requirements-summary.output.result.requirement_summary.summary | default(steps.reclassify-goal.output.result.summary | default(steps.reclassify-goal.output.result.requirement_summary.summary | default(steps.reclassify-version-mismatch.output.result.summary | default(steps.reclassify-version-mismatch.output.result.requirement_summary.summary | default(steps.classify-goal.output.result.summary | default(steps.classify-goal.output.result.requirement_summary.summary | default(inputs.goal)))))))) }}"
                         binding:
                           stage: requirement_confirmation
-                          scope_included: "{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))) }}"
-                          scope_excluded: "{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))) }}"
-                          version_basis: "{{ steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1'))) }}"
+                          scope_included: "{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) }}"
+                          scope_excluded: "{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))))) }}"
+                          version_basis: "{{ steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1')))))))) }}"
                         persist:
                           - kind: record_decision
                             when_choices: [confirm-requirements]
                             decision_kind: REQUIREMENT_CONFIRMATION
                             object_kind: requirement_summary
-                            object_id: "{{ steps.classify-goal.output.result.contract_id | default('goal') }}"
-                            version: "{{ steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1'))) }}"
-                            included: "{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default(['ALL'])))) }}"
-                            excluded: "{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))) }}"
+                            object_id: "{{ steps.revise-requirements-summary.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('goal')))) }}"
+                            version: "{{ steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1')))))))) }}"
+                            included: "{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default(['ALL'])))))))) }}"
+                            excluded: "{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))))) }}"
                             digest_files: []
 
                   - id: govern-and-author
@@ -299,7 +299,7 @@ steps:
                         require_evidence: false
                         outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, UNCHANGED, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
                         input:
-                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
+                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
 
                       - id: specify-author
                         type: if
@@ -313,18 +313,18 @@ steps:
                             evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                             outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                             input:
-                              args: '{"mode":"AUTHOR","goal":{{ inputs.goal | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"confirmed_prompt_digest":{{ steps.confirm-requirements.output.prompt_digest | default("") | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
+                              args: '{"mode":"AUTHOR","goal":{{ inputs.goal | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"confirmed_prompt_digest":{{ steps.confirm-requirements.output.prompt_digest | default("") | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"scope_excluded":{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))))) | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
 
                           - id: review-cycle
                             type: do-while
                             max_iterations: 6
                             on_exhausted: fail
-                            condition: "{{ (((steps.qa-spec-review.output.result.outcome | default('')) in ['CRITICAL_ISSUES', 'NEEDS_CLARIFICATION']) or ((steps.validate-draft-contract.output.data.outcome | default('')) == 'GAPS_FOUND') or ((steps.validate-stage03-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND') or ((steps.review-prototype.output.choice | default('')) == 'revise-prototype') or ((steps.review-spec-summary.output.choice | default('')) == 'revise-spec')) and ((steps.repair-draft.output.result.outcome | default('DRAFT_READY')) == 'DRAFT_READY') and ((steps.qa-spec-review.output.result.outcome | default('')) != 'BLOCKED') }}"
-                            progress_key: "{{ [steps.qa-spec-review.output.result.outcome | default(''), steps.qa-spec-review.output.result.gap_fingerprint | default(''), steps.validate-stage03-qa-coverage.output.data.outcome | default(''), steps.validate-stage03-qa-coverage.output.data.gap_fingerprint | default(''), steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default('')), steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))), steps.confirm-requirements.output.gate_id | default(''), steps.review-prototype.output.gate_id | default(steps.review-spec-summary.output.gate_id | default(''))] }}"
+                            condition: "{{ ((((steps.qa-spec-review.output.result.outcome | default('')) in ['CRITICAL_ISSUES', 'NEEDS_CLARIFICATION']) or ((steps.validate-draft-contract.output.data.outcome | default('')) == 'GAPS_FOUND') or ((steps.validate-stage03-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND') or (((steps.gate2-freeze.output.condition_result | default(false)) == true) and ((((steps.gate2-ui-switch.output.condition_result | default(false)) == true) and ((steps.review-prototype.output.choice | default('')) == 'revise-prototype')) or (((steps.gate2-ui-switch.output.condition_result | default(false)) == false) and ((steps.review-spec-summary.output.choice | default('')) == 'revise-spec')))))) and ((steps.qa-spec-review.output.result.outcome | default('')) != 'BLOCKED') and (not ((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) or ((steps.repair-draft.output.result.outcome | default('')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) and (not ((steps.collect-revise-feedback.output.condition_result | default(false)) == true) or ((steps.revise-draft.output.result.outcome | default('')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) and (not ((steps.clarify-draft.output.condition_result | default(false)) == true) or (((steps.clarify-gate.output.choice | default('')) != 'defer') and ((steps.clarify-apply.output.result.outcome | default('')) != 'BLOCKED'))) }}"
+                            progress_key: "{{ [steps.qa-spec-review.output.result.outcome | default(''), steps.qa-spec-review.output.result.gap_fingerprint | default(''), steps.validate-stage03-qa-coverage.output.data.outcome | default(''), steps.validate-stage03-qa-coverage.output.data.gap_fingerprint | default(''), steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default('')), steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))), steps.repair-draft.output.result.outcome | when((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) | default(''), steps.repair-draft.output.result.contract_revision | when((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) | default(''), steps.repair-draft.output.result.question | when((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) | default(''), steps.clarify-gate.output.gate_id | when((steps.clarify-draft.output.condition_result | default(false)) == true) | default(''), steps.confirm-requirements.output.gate_id | default(''), steps.review-prototype.output.gate_id | default(steps.review-spec-summary.output.gate_id | default(''))] }}"
                             steps:
                               - id: clarify-draft
                                 type: if
-                                condition: "{{ (((steps.specify.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION') and ((steps.clarify-apply.output.result.outcome | default('')) != 'CLARIFIED')) or ((steps.qa-spec-review.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION') }}"
+                                condition: "{{ (((steps.specify.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION') and ((steps.clarify-apply.output.result.outcome | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__'))) | default('')) != 'CLARIFIED') and ((steps.repair-on-qa-issues.output.condition_result | default(false)) == false) and ((steps.collect-revise-feedback.output.condition_result | default(false)) == false)) or (((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) or (((steps.collect-revise-feedback.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) or (((steps.repair-on-qa-issues.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) }}"
                                 then:
                                   - id: clarify-gate
                                     type: gate
@@ -332,19 +332,23 @@ steps:
                                     allow_text: true
                                     on_reject: abort
                                     options: [defer, reject]
-                                    message: "{{ steps.qa-spec-review.output.result.question | default(steps.specify.output.result.question | default('Clarify open requirement decision')) }}"
-                                  - id: clarify-apply
-                                    type: command
-                                    command: sdd.specify
-                                    mode: CLARIFY
-                                    require_evidence: true
-                                    evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
-                                    outcomes: [CLARIFIED, NEEDS_CLARIFICATION, BLOCKED]
-                                    binding:
-                                      scope:
-                                        specify_request_id: "{{ steps.specify.output.request.request_id }}"
-                                    input:
-                                      args: '{"mode":"CLARIFY","contract_path":{{ ((steps.validate-draft-contract.output.data.contract_path | when((steps.validate-draft-contract.output.data.confirmed_requirements_gate_id | default("")) == (steps.confirm-requirements.output.gate_id | default("__none__")))) | default(steps.specify.output.result.contract_path)) | to_json }},"answer":{{ steps.clarify-gate.output.choice | to_json }}}'
+                                    message: "{{ steps.revise-draft.output.result.question | when(((steps.collect-revise-feedback.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) | default(steps.repair-draft.output.result.question | when(((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) | default(steps.qa-spec-review.output.result.question | when(((steps.repair-on-qa-issues.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) | default(steps.specify.output.result.question | default('Clarify open requirement decision')))) }}"
+                                  - id: clarify-apply-if-answered
+                                    type: if
+                                    condition: "{{ (steps.clarify-gate.output.choice | default('')) != 'defer' }}"
+                                    then:
+                                      - id: clarify-apply
+                                        type: command
+                                        command: sdd.specify
+                                        mode: CLARIFY
+                                        require_evidence: true
+                                        evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
+                                        outcomes: [CLARIFIED, NEEDS_CLARIFICATION, BLOCKED]
+                                        binding:
+                                          scope:
+                                            specify_request_id: "{{ steps.specify.output.request.request_id }}"
+                                        input:
+                                          args: '{"mode":"CLARIFY","contract_path":{{ ((steps.validate-draft-contract.output.data.contract_path | when((steps.validate-draft-contract.output.data.confirmed_requirements_gate_id | default("")) == (steps.confirm-requirements.output.gate_id | default("__none__")))) | default(steps.specify.output.result.contract_path)) | to_json }},"answer":{{ steps.clarify-gate.output.choice | to_json }}}'
 
                               - id: validate-draft-contract
                                 type: validate
@@ -354,12 +358,12 @@ steps:
                                   contract_path: "{{ ((steps.clarify-apply.output.result.contract_path | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default(steps.specify.output.result.contract_path)) }}"
                                   uat_path: "{{ ((steps.clarify-apply.output.result.uat_path | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default(steps.specify.output.result.uat_path | default(''))) }}"
                                   confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision }}"
-                                  author_result: "{{ steps.specify.output.result }}"
+                                  author_result: "{{ (steps.clarify-apply.output.result | when((((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__'))) and ((steps.specify.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION'))) | default(steps.specify.output.result) }}"
                                   previous_author_result: "{{ steps.validate-draft-contract.output.data.active_author_result | default('{}') }}"
                                   same_confirm_gate: "{{ (steps.validate-draft-contract.output.data.confirmed_requirements_gate_id | default('')) == (steps.confirm-requirements.output.gate_id | default('__none__')) }}"
-                                  repair_active: "{{ steps.repair-on-qa-issues.output.condition_result | default(false) }}"
+                                  repair_active: "{{ ((steps.repair-on-qa-issues.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result.outcome | default('')) == 'DRAFT_READY') }}"
                                   repair_result: "{{ steps.repair-draft.output.result | default('{}') }}"
-                                  revise_active: "{{ steps.collect-revise-feedback.output.condition_result | default(false) }}"
+                                  revise_active: "{{ ((steps.collect-revise-feedback.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result.outcome | default('')) == 'DRAFT_READY') }}"
                                   revise_result: "{{ steps.revise-draft.output.result | default('{}') }}"
                                   clarify_result: "{{ (steps.clarify-apply.output.result | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default('{}') }}"
 
@@ -405,7 +409,7 @@ steps:
                                     evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                                     outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                                     input:
-                                      args: '{"mode":"AUTHOR","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"findings":{{ steps.qa-spec-review.output.result.findings | default([]) | to_json }},"contract_validation":{{ steps.validate-draft-contract.output.data | default("{}") | to_json }},"qa_coverage":{{ steps.validate-stage03-qa-coverage.output.data | default("{}") | to_json }}}'
+                                      args: '{"mode":"AUTHOR","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"findings":{{ steps.qa-spec-review.output.result.findings | default([]) | to_json }},"contract_validation":{{ steps.validate-draft-contract.output.data | default("{}") | to_json }},"qa_coverage":{{ steps.validate-stage03-qa-coverage.output.data | default("{}") | to_json }},"clarification":{{ (steps.clarify-gate.output.choice | when(((steps.clarify-apply.output.request.scope | get("specify_request_id")) | default("")) == (steps.specify.output.request.request_id | default("__none__")))) | default("") | to_json }}}'
 
                               - id: gate2-freeze
                                 type: if
@@ -533,28 +537,57 @@ steps:
                             type: if
                             condition: "{{ steps.govern-propose.output.result.outcome == 'PROPOSAL_READY' }}"
                             then:
-                              - id: review-governance-summary
-                                type: gate
-                                record_decisions: true
-                                strict_choice: true
-                                on_reject: abort
-                                options: [confirm-spec, revise-spec, return-to-requirements, defer, abandon, reject]
-                                message: "Review proposed governance change in .sdd/governance.json."
-                                binding:
-                                  stage: governance_review
-                                  proposal: "{{ steps.govern-propose.output.result }}"
-                                persist:
-                                  - kind: record_decision
-                                    when_choices: [confirm-spec]
-                                    decision_kind: GOVERNANCE_DECISION
-                                    object_kind: governance
-                                    object_id: "project-governance"
-                                    version: "{{ steps.govern-propose.output.result.target_version | default('v1') }}"
-                                    digest_files: []
-                                    included: ["ALL"]
+                              - id: governance-review-cycle
+                                type: do-while
+                                max_iterations: 4
+                                on_exhausted: fail
+                                condition: "{{ ((steps.review-governance-summary.output.choice | default('')) == 'revise-spec') and (((steps.revise-governance-proposal.output.result.outcome | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default('PROPOSAL_READY')) == 'PROPOSAL_READY') }}"
+                                progress_key: "{{ (steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result) }}"
+                                steps:
+                                  - id: review-governance-summary
+                                    type: gate
+                                    record_decisions: true
+                                    strict_choice: true
+                                    on_reject: abort
+                                    options: [confirm-spec, revise-spec, return-to-requirements, defer, abandon, reject]
+                                    message: "Review proposed governance change in .sdd/governance.json."
+                                    binding:
+                                      stage: governance_review
+                                      proposal: "{{ (steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result) }}"
+                                    persist:
+                                      - kind: record_decision
+                                        when_choices: [confirm-spec]
+                                        decision_kind: GOVERNANCE_DECISION
+                                        object_kind: governance
+                                        object_id: "project-governance"
+                                        version: "{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result)) | get('target_version') | default('v1') }}"
+                                        digest_files: []
+                                        included: ["ALL"]
+                                  - id: revise-governance-if-requested
+                                    type: if
+                                    condition: "{{ (steps.review-governance-summary.output.choice | default('')) == 'revise-spec' }}"
+                                    then:
+                                      - id: collect-governance-feedback
+                                        type: gate
+                                        record_decisions: true
+                                        allow_text: true
+                                        on_reject: abort
+                                        options: [cancel, reject]
+                                        message: "Describe the governance proposal changes needed."
+                                      - id: revise-governance-proposal
+                                        type: command
+                                        command: sdd.govern
+                                        mode: PROPOSE
+                                        require_evidence: false
+                                        outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, UNCHANGED, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
+                                        binding:
+                                          scope:
+                                            govern_propose_request_id: "{{ steps.govern-propose.output.request.request_id }}"
+                                        input:
+                                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"feedback":{{ steps.collect-governance-feedback.output.choice | to_json }},"prior_proposal":{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get("govern_propose_request_id")) | default("")) == (steps.govern-propose.output.request.request_id | default("__none__")))) | default(steps.govern-propose.output.result)) | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
                               - id: apply-governance-arch
                                 type: if
-                                condition: "{{ steps.review-governance-summary.output.choice == 'confirm-spec' }}"
+                                condition: "{{ steps.review-governance-summary.output.choice == 'confirm-spec' and (((steps.revise-governance-proposal.output.result.outcome | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result.outcome)) == 'PROPOSAL_READY') }}"
                                 then:
                                   - id: apply-governance-arch-cmd
                                     type: command
@@ -564,7 +597,7 @@ steps:
                                     evidence_optional_for: [UNCHANGED, NEEDS_DECISION, BLOCKED]
                                     outcomes: [RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED]
                                     input:
-                                      args: '{"mode":"APPLY","decision_path":{{ steps.review-governance-summary.output.persisted.decision_path | default("") | to_json }},"proposal":{{ steps.govern-propose.output.result | to_json }}}'
+                                      args: '{"mode":"APPLY","decision_path":{{ steps.review-governance-summary.output.persisted.decision_path | default("") | to_json }},"proposal":{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get("govern_propose_request_id")) | default("")) == (steps.govern-propose.output.request.request_id | default("__none__")))) | default(steps.govern-propose.output.result)) | to_json }}}'
                                   - id: rebaseline-governance-arch
                                     type: validate
                                     check: engineering_governance
@@ -574,7 +607,7 @@ steps:
 
           - id: delivery-auth-phase
             type: if
-            condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and (steps.verify-deliver-auth.output.data.outcome | default('')) != 'AUTHORIZED' and ((steps.review-prototype.output.choice | default('')) == 'confirm-prototype' or (steps.review-spec-summary.output.choice | default('')) == 'confirm-spec' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'NEEDS_AUTHORIZATION') }}"
+            condition: "{{ (((steps.upstream-spec-phase.output.condition_result | default(false)) == false) or ((steps.specify-author.output.condition_result | default(false)) == true)) and (steps.upstream-reentry-gate.output.choice | default('')) != 'authorize-expanded-scope' and (steps.verify-deliver-auth.output.data.outcome | default('')) != 'AUTHORIZED' and ((steps.review-prototype.output.choice | default('')) == 'confirm-prototype' or (steps.review-spec-summary.output.choice | default('')) == 'confirm-spec' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'NEEDS_AUTHORIZATION') }}"
             then:
               - id: authorize-delivery
                 type: gate
@@ -859,8 +892,8 @@ steps:
                 type: do-while
                 max_iterations: 4
                 on_exhausted: fail
-                condition: "{{ (((steps.qa-bug-review.output.result.outcome | default('')) == 'CRITICAL_ISSUES') or (((steps.qa-bug-review.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND'))) and ((steps.bug-revise.output.result.outcome | default('FIX_REQUIRED')) == 'FIX_REQUIRED') }}"
-                progress_key: "{{ [steps.qa-bug-review.output.result.outcome | default(''), steps.validate-bug-qa-coverage.output.data.outcome | default(''), steps.validate-bug-qa-coverage.output.data.gap_fingerprint | default(''), steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(''))))] }}"
+                condition: "{{ (((steps.qa-bug-review.output.result.outcome | default('')) == 'CRITICAL_ISSUES') or (((steps.qa-bug-review.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND')) or (((steps.bug-gate-if-verified.output.condition_result | default(false)) == true) and (((steps.review-bug-triage.output.choice | default('') | lower) == 'retriage') or ((steps.review-bug-triage.output.choice | default('') | lower) | contains('retriage '))))) and ((steps.bug-revise.output.result.outcome | default('FIX_REQUIRED')) == 'FIX_REQUIRED') }}"
+                progress_key: "{{ [steps.qa-bug-review.output.result.outcome | default(''), steps.validate-bug-qa-coverage.output.data.outcome | default(''), steps.validate-bug-qa-coverage.output.data.gap_fingerprint | default(''), steps.review-bug-triage.output.gate_id | default(''), steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(''))))] }}"
                 steps:
                   - id: qa-bug-review
                     type: command
@@ -921,7 +954,7 @@ steps:
                                 included: "{{ steps.bug-revise.output.result.findings | default(steps.bug-triage.output.result.findings | default(['F-001'])) }}"
                   - id: bug-revise-if-needed
                     type: if
-                    condition: "{{ ((steps.qa-bug-review.output.result.outcome | default('')) == 'CRITICAL_ISSUES') or (((steps.qa-bug-review.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND')) }}"
+                    condition: "{{ ((steps.qa-bug-review.output.result.outcome | default('')) == 'CRITICAL_ISSUES') or (((steps.qa-bug-review.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-bug-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND')) or (((steps.bug-gate-if-verified.output.condition_result | default(false)) == true) and (((steps.review-bug-triage.output.choice | default('') | lower) == 'retriage') or ((steps.review-bug-triage.output.choice | default('') | lower) | contains('retriage ')))) }}"
                     then:
                       - id: bug-revise
                         type: command
@@ -931,7 +964,7 @@ steps:
                         evidence_optional_for: [NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                         outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                         input:
-                          args: '{"mode":"TRIAGE","package_path":{{ steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default("")))) | to_json }},"qa_coverage":{{ steps.validate-bug-qa-coverage.output.data | default("{}") | to_json }}}'
+                          args: '{"mode":"TRIAGE","package_path":{{ steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default("")))) | to_json }},"qa_coverage":{{ steps.validate-bug-qa-coverage.output.data | default("{}") | to_json }},"feedback":{{ steps.review-bug-triage.output.choice | default("") | to_json }}}'
 
       # Stages 05-07: Strictly autonomous engineering loop (ZERO human business decision gates).
       - id: sdd-cycle
