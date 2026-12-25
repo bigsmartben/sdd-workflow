@@ -9542,6 +9542,8 @@ def evaluate_cycle_state(
         outcome = "REMEDIATION_REQUIRED"
     elif verify_outcome in {"DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"} and converge_outcome not in {"CONVERGED", "DELIVERABLE_READY", "REFACTOR_VERIFIED"}:
         outcome = "REMEDIATION_REQUIRED"
+    elif handoff_outcome == "BLOCKED":
+        outcome = "BLOCKED"
     elif primary == "ACCEPT":
         if accept_signoff == "ACCEPTED" or accept_feedback == "SIGNED_OFF":
             outcome = "SIGNED_OFF"
@@ -9595,7 +9597,7 @@ def evaluate_cycle_state(
             outcome = research_outcome
     elif primary == "RESEARCH" and confirm_explore_choice == "defer":
         outcome = "DEFERRED"
-    elif work_kind == "REFACTOR" and converge_outcome in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
+    elif (work_kind == "REFACTOR" or primary == "REFACTOR") and converge_outcome in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         if (
             handoff_outcome == "PHASE_COMPLETED"
             or implement_outcome == "PHASE_COMPLETED"
@@ -9603,18 +9605,22 @@ def evaluate_cycle_state(
             or converge_outcome == "PHASE_COMPLETED"
         ):
             outcome = "MORE_TASKS_REMAINING" if remaining_obligations else "PHASE_COMPLETED"
-        else:
-            outcome = "REFACTOR_VERIFIED"
-    elif primary == "REFACTOR" and refactor_outcome == "ALREADY_SATISFIED":
-        if stage07_ran and (converge_outcome in {"CONVERGED", "REFACTOR_VERIFIED"} or verify_outcome == "REFACTOR_VERIFIED"):
+        elif (
+            refactor_outcome == "ALREADY_SATISFIED"
+            or planning_outcome == "ALREADY_SATISFIED"
+            or assignment_outcome == "ALREADY_SATISFIED"
+        ):
             outcome = "ALREADY_SATISFIED"
         else:
-            outcome = "MORE_TASKS_REMAINING"
+            outcome = "REFACTOR_VERIFIED"
     elif converge_outcome in {"CONVERGED", "DELIVERABLE_READY"}:
         if remaining_obligations:
             outcome = "MORE_TASKS_REMAINING"
         elif planning_outcome == "ALREADY_SATISFIED" or assignment_outcome == "ALREADY_SATISFIED":
-            outcome = "ALREADY_SATISFIED"
+            if primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"} and handoff_outcome not in {"READY_FOR_ACCEPTANCE", "VERIFIED"}:
+                outcome = "BLOCKED"
+            else:
+                outcome = "ALREADY_SATISFIED"
         elif handoff_outcome == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"}:
             outcome = "READY_FOR_ACCEPTANCE"
         else:
@@ -9630,8 +9636,6 @@ def evaluate_cycle_state(
         outcome = "NO_FIX_REQUIRED"
     elif bug_auth_outcome == "NO_FIX_AUTHORIZED":
         outcome = "PAUSED"
-    elif assignment_outcome == "ALREADY_SATISFIED" or planning_outcome == "ALREADY_SATISFIED":
-        outcome = "ALREADY_SATISFIED"
     else:
         outcome = "BLOCKED"
 

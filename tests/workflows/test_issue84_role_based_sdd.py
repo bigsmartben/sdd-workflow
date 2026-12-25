@@ -488,6 +488,43 @@ def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(proje
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-implementer" not in driver.dispatched_roles()
+    sr = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]
+    eval_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "evaluate-cycle")
+    assert eval_out["outcome"] == "ALREADY_SATISFIED"
+
+
+def test_already_satisfied_requires_evidence_and_cannot_override_qa_blocked_or_needs_evidence(project: Path) -> None:
+    """Planner ALREADY_SATISFIED requires evidence and never reports ALREADY_SATISFIED when Stage 07 QA returns BLOCKED or NEEDS_EVIDENCE."""
+    fx = stage_deliver_exit(project)
+
+    for qa_outcome in ("BLOCKED", "NEEDS_EVIDENCE"):
+        driver = UnifiedDriver(project, f"Zero-task delivery where QA returns {qa_outcome}")
+        driver.reply("classify-goal", result={"outcome": "DELIVER"})
+        driver.answer("authorize-delivery")
+        driver.bind_decision(fx["authorization_path"], "authorize-delivery")
+        driver.reply("record-authorization", result=fx["auth"])
+
+        # Planner ALREADY_SATISFIED without evidence must be rejected at handoff
+        if qa_outcome == "BLOCKED":
+            with pytest.raises(HandoffError, match="evidence"):
+                driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"}, evidence=[])
+
+        verify_req = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"})["request"]
+        assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
+
+        settled = driver.reply(
+            "converge",
+            result={"outcome": qa_outcome, "summary": f"Independent QA could not confirm current version ({qa_outcome})"},
+        )
+        assert settled["type"] == "done"
+        assert "sdd-implementer" not in driver.dispatched_roles()
+        sr = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]
+        executed_steps = {re.sub(r":\d+$", "", k).split(":")[-1] for k in sr}
+        assert "handoff-acceptance" not in executed_steps
+        assert "validate-deliver-exit" not in executed_steps
+        eval_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "evaluate-cycle")
+        assert eval_out["outcome"] == "BLOCKED"
+        assert eval_out["outcome"] != "ALREADY_SATISFIED"
 
 
 def test_align_explicit_branch_and_cleanup_plan_drift_invalidates_confirmation(project: Path) -> None:

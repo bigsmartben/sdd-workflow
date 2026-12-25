@@ -92,6 +92,114 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         rel_path=dec_rel,
         decision_id="DEC-100",
         decision_kind="REQUIREMENT_CONFIRMATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        excluded=["Cloud sync"],
+        run_id=driver.run,
+        gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert ok_dec["valid"] is True, ok_dec
+    saved_dec = json.loads((proj / dec_rel).read_text(encoding="utf-8"))
+    assert saved_dec["decision_id"] == "DEC-100"
+    assert saved_dec["verdict"] == "APPROVE"
+    assert saved_dec["source"]["gate_id"] == gate_id
+    assert saved_dec["source"]["verification_method"] == "sshsig_allowed_signers"
+    assert fx["contract_path"] in saved_dec["target"]["content_digests"]
+
+    # Negative 1: missing run_id / missing gate fails closed without writing (cannot mint unbacked verified_human DEC)
+    no_gate_rel = "decisions/DEC-101-no-gate.json"
+    no_gate = record_human_decision(
+        proj,
+        rel_path=no_gate_rel,
+        decision_id="DEC-101",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        run_id=None,
+        gate_step_or_id=None,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert no_gate["valid"] is False
+    assert {v["code"] for v in no_gate["violations"]} == {"MISSING_GATE_PROVENANCE"}
+    assert not (proj / no_gate_rel).exists()
+
+    # Negative 1b: unknown gate_id fails closed without writing
+    bad_dec_rel = "decisions/DEC-102-unknown-gate.json"
+    bad_dec = record_human_decision(
+        proj,
+        rel_path=bad_dec_rel,
+        decision_id="DEC-102",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        excluded=["Cloud sync"],
+        run_id=driver.run,
+        gate_step_or_id="nonexistent-gate-id",
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert bad_dec["valid"] is False
+    assert {v["code"] for v in bad_dec["violations"]} == {"GATE_NOT_FOUND"}
+    assert not (proj / bad_dec_rel).exists()
+
+    # Negative 2: rejected or paused human Gate cannot be recorded as an approved DEC
+    for non_approving_choice in ("reject", "pause"):
+        neg_driver = UnifiedDriver(proj, f"Gate choice {non_approving_choice}")
+        neg_g1 = neg_driver.reply(
+            "classify-goal",
+            result={
+                "outcome": "SPECIFY",
+                "context_kind": "feature",
+                "requires_engineering": False,
+                "requirement_summary": {
+                    "goal": "Retry wrong characters",
+                    "scope_included": ["FR-001"],
+                    "scope_excluded": ["Cloud sync"],
+                    "version_basis": "v1",
+                },
+            },
+        )
+        neg_gid = neg_g1["gate"]["gate_id"]
+        neg_driver.answer(non_approving_choice)
+        rej_rel = f"decisions/DEC-103-{non_approving_choice}.json"
+        rej_res = record_human_decision(
+            proj,
+            rel_path=rej_rel,
+            decision_id="DEC-103",
+            decision_kind="REQUIREMENT_CONFIRMATION",
+            verdict="APPROVE",
+            object_kind="requirement_contract",
+            object_id="wrong-char-retry",
+            version="v1",
+            digest_paths=[fx["contract_path"]],
+            included=["FR-001"],
+            excluded=["Cloud sync"],
+            run_id=neg_driver.run,
+            gate_step_or_id=neg_gid,
+            gate_trust_anchor=neg_driver.gate_trust_anchor,
+        )
+        assert rej_res["valid"] is False
+        assert {v["code"] for v in rej_res["violations"]} == {"GATE_DECISION_NOT_APPROVED"}
+        assert not (proj / rej_rel).exists()
+
+    # Negative 3: kind mismatch (e.g. minting DELIVERY_AUTHORIZATION from Gate 1) or scope tampering fails closed
+    wrong_kind_rel = "decisions/DEC-104-wrong-kind.json"
+    wrong_kind = record_human_decision(
+        proj,
+        rel_path=wrong_kind_rel,
+        decision_id="DEC-104",
+        decision_kind="DELIVERY_AUTHORIZATION",
         verdict="APPROVE",
         object_kind="requirement_contract",
         object_id="wrong-char-retry",
@@ -101,38 +209,100 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         excluded=["Cloud sync"],
         run_id=driver.run,
         gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
     )
-    assert ok_dec["valid"] is True, ok_dec
-    saved_dec = json.loads((proj / dec_rel).read_text(encoding="utf-8"))
-    assert saved_dec["decision_id"] == "DEC-100"
-    assert saved_dec["source"]["gate_id"] == gate_id
-    assert saved_dec["source"]["verification_method"] == "sshsig_allowed_signers"
-    assert fx["contract_path"] in saved_dec["target"]["content_digests"]
+    assert wrong_kind["valid"] is False
+    assert {v["code"] for v in wrong_kind["violations"]} == {"DECISION_KIND_MISMATCH"}
+    assert not (proj / wrong_kind_rel).exists()
 
-    # Negative: missing/unknown gate_id fails closed without writing
-    bad_dec_rel = "decisions/DEC-101-bad.json"
-    bad_dec = record_human_decision(
+    tampered_scope_rel = "decisions/DEC-105-tampered-scope.json"
+    tampered_scope = record_human_decision(
         proj,
-        rel_path=bad_dec_rel,
-        decision_id="DEC-101",
+        rel_path=tampered_scope_rel,
+        decision_id="DEC-105",
         decision_kind="REQUIREMENT_CONFIRMATION",
         verdict="APPROVE",
         object_kind="requirement_contract",
         object_id="wrong-char-retry",
         version="v1",
         digest_paths=[fx["contract_path"]],
-        included=["FR-001"],
+        included=["FR-001", "FR-999"],
+        excluded=[],
         run_id=driver.run,
-        gate_step_or_id="nonexistent-gate-id",
+        gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
     )
-    assert bad_dec["valid"] is False
-    assert not (proj / bad_dec_rel).exists()
+    assert tampered_scope["valid"] is False
+    assert {v["code"] for v in tampered_scope["violations"]} == {"GATE_SCOPE_MISMATCH"}
+    assert not (proj / tampered_scope_rel).exists()
 
-    # Positive CLI: `sdd core write-state` validates against scenario-state.schema.json and writes atomically
+    # Positive & Negative CLI: `sdd core record-decision` requires --run-id/--gate and `sdd core write-state` writes atomically
     valid_state = json.loads((proj / fx["state_path"]).read_text(encoding="utf-8"))
     state_out_rel = "specs/001-wrong-char-retry/v1/closeout-state.json"
+    cli_dec_rel = "decisions/DEC-106-cli.json"
+    cli_missing_gate_rel = "decisions/DEC-107-cli-missing.json"
     with patch.object(Path, "cwd", return_value=proj):
         with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
+            cli_no_gate = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "record-decision",
+                    "--path",
+                    cli_missing_gate_rel,
+                    "--decision-id",
+                    "DEC-107",
+                    "--kind",
+                    "REQUIREMENT_CONFIRMATION",
+                    "--object-kind",
+                    "requirement_contract",
+                    "--object-id",
+                    "wrong-char-retry",
+                    "--version",
+                    "v1",
+                    "--digest-file",
+                    fx["contract_path"],
+                    "--include",
+                    "FR-001",
+                ],
+            )
+            assert cli_no_gate.exit_code != 0
+            assert not (proj / cli_missing_gate_rel).exists()
+
+            cli_dec_ok = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "record-decision",
+                    "--path",
+                    cli_dec_rel,
+                    "--decision-id",
+                    "DEC-106",
+                    "--kind",
+                    "REQUIREMENT_CONFIRMATION",
+                    "--run-id",
+                    driver.run,
+                    "--gate",
+                    "confirm-requirements",
+                    "--object-kind",
+                    "requirement_contract",
+                    "--object-id",
+                    "wrong-char-retry",
+                    "--version",
+                    "v1",
+                    "--digest-file",
+                    fx["contract_path"],
+                    "--include",
+                    "FR-001",
+                    "--exclude",
+                    "Cloud sync",
+                    "--json",
+                ],
+            )
+            assert cli_dec_ok.exit_code == 0, cli_dec_ok.output
+            assert json.loads(cli_dec_ok.stdout)["valid"] is True
+            assert (proj / cli_dec_rel).is_file()
+
             cli_ok = CliRunner().invoke(
                 app,
                 [

@@ -2904,7 +2904,7 @@ steps:
                                         mode: PLAN
                                         max_attempts: 3
                                         require_evidence: true
-                                        evidence_optional_for: [ALREADY_SATISFIED, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
+                                        evidence_optional_for: [CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
                                         outcomes: [TASKS_READY, ALREADY_SATISFIED, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                                         input:
                                           args: >-
@@ -3463,7 +3463,8 @@ steps:
                     then:
                       - id: experiment-postcheck
                         type: if
-                        condition: "{{ (steps.assign-tasks.output.data | get('work_kind')) == 'EXPERIMENT' }}"
+                        condition: >-
+                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'EXPERIMENT') or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'RESEARCH')) }}
                         then:
                           - id: converge-experiment
                             command: sdd.converge
@@ -3546,7 +3547,7 @@ steps:
                       - id: refactor-postcheck
                         type: if
                         condition: >-
-                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'REFACTOR') or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED')) }}
+                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'REFACTOR') or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'REFACTOR')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED')) }}
                         then:
                           - id: converge-refactor
                             command: sdd.converge
@@ -4504,7 +4505,7 @@ steps:
             outcomes: [ACCEPTED, PAUSED, BLOCKED]
             prompt: >-
               Persist human decision {{ steps.confirm-signoff.output.choice | to_json }}
-              deterministically via `ENGINE core record-decision --kind ACCEPTANCE_SIGNOFF`
+              deterministically via `ENGINE core record-decision --run-id <run_id> --gate confirm-signoff --kind ACCEPTANCE_SIGNOFF`
               bound to exact product, contract, revision, product_version, included/excluded
               scope, and granularity (ITEM/BATCH/RELEASE). Keep uat.json unchanged.
 
