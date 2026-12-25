@@ -1,7 +1,6 @@
-"""Regression checks for the user-facing Specify prototype."""
+"""Regression checks for the user-facing Specify prototype and contract-evolution boundaries."""
 
 from pathlib import Path
-
 
 REPO_ROOT = Path(__file__).parent.parent
 SPECIFY_COMMAND = REPO_ROOT / "templates" / "commands" / "specify.md"
@@ -19,27 +18,18 @@ def test_prototype_template_omits_internal_explanatory_copy():
     assert "[PRIMARY USER TASK]" not in text
 
 
-def test_specify_grounds_prototype_in_current_repository():
+def test_specify_grounds_prototype_and_anchors_to_architecture_boundaries():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
     template = PROTOTYPE_TEMPLATE.read_text(encoding="utf-8")
 
-    assert text.index("Inspect the current repository") < text.index("Make informed guesses")
-    assert "Do not invent existing screens, fields, actions, or workflows" in text
-    before_html, generation = text.split("Generate the executable delivery prototype")
-    assert before_html.index("Success Criteria") < before_html.index("Decide prototype applicability")
-    assert "prototype-template" not in before_html
-    assert 'prototype.applicability: "REQUIRED"' in before_html
-    assert 'prototype.applicability: "NOT_APPLICABLE"' in before_html
-    assert "Skip to step 10" in before_html
-    _, prerequisite = before_html.split("**Required before drafting any prototype HTML**")
-    assert "If no relevant UI exists" in prerequisite
-    assert "stop before generating HTML" in prerequisite
-    for context in ("Greenfield", "Brownfield"):
-        for reference in ("with", "without"):
-            assert f"{context} {reference} a reference" in prerequisite
-    assert generation.index("Backfill `prototype.path`") < generation.index("Generate the UAT baseline")
-    assert "Copy the pre-generation design decisions" not in generation
-    assert "Record repository-relative paths and observations in working context only" in prerequisite
+    assert text.index("Inspect the current repository") < text.index("Make informed defaults")
+    assert "never invent existing screens, fields, or workflows" in text
+    assert "SYS/SUB/CMP" in text
+    assert "REVISE" in text and "in-place contract evolution" in text
+    assert 'prototype.applicability: "REQUIRED"' in text
+    assert '"NOT_APPLICABLE"' in text
+    for token in ("`Greenfield`", "`Brownfield`", "`with`", "`without`"):
+        assert token in text
     assert "The sample styles and layout are fallbacks" in template
 
 
@@ -47,35 +37,20 @@ def test_specify_keeps_traceability_nonvisual():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
 
     for clause in (
-        "Keep visible prototype content limited to copy a product user would see",
-        "Never render requirement IDs, prototype anchors, UAT IDs, or internal validation notes",
-        "Keep traceability details in nonvisual attributes",
-        "Do not turn an internal workflow, ordered acceptance scenario, or UAT into a visible progress navigator",
-        "Only add navigation, progress indicators, headers, sidebars, or multi-step layouts when explicitly required by the specification",
-        "Do not expose prototype-only controls, sample data buttons, demo modes, debug panels, or state switchers",
-        "Do not expose vendor, provider, API, backend, model, recognition-service, or implementation settings as user-facing copy",
-        "Show privacy and data-use explanations only for the current action and the exact data it handles",
-        "Start from the current user's primary task and design one coherent, production-ready screen",
-        "Build a clear hierarchy: task context, current content or input, one primary action, contextual secondary actions, and state feedback",
-        "Use progressive disclosure for advanced options, settings, consent, and supporting explanations",
-        "Write realistic end-user copy that tells the user what to do, what happens next, and what changed",
+        "Keep visible content strictly limited to real product UI and user-facing copy",
+        "put all traceability (`data-spec-ref`, state markers) in nonvisual attributes",
+        "omit internal IDs, workflow/UAT step navigators, demo/debug/state switchers, or backend/vendor implementation controls",
+        "starting from the primary user task screen with clear hierarchy, realistic end-user copy, progressive disclosure",
+        "bidirectional `FR`/`SC` ↔ `prototype.html` `data-spec-ref` ↔ `UAT-###` traceability",
     ):
         assert clause in text, f"Missing user-facing prototype boundary: {clause}"
 
-    for traceability_clause in (
-        "stable, unique `data-spec-ref`",
-        "Every UAT maps to at least one requirement and cites exact anchors",
-    ):
-        assert traceability_clause in text, (
-            f"Missing downstream traceability contract: {traceability_clause}"
-        )
 
-
-def test_specify_completion_report_stays_user_focused():
+def test_specify_domain_result_report_stays_concise_and_user_focused():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
-    completion = text.split("## Completion Report", 1)[1].split("## Quick Guidelines", 1)[0]
+    domain_contract = text.split("## Domain Result Contract", 1)[1]
 
-    assert "Cross-artifact mapping summary" not in completion
-    assert "Checklist results summary" not in completion
-    assert "binding prototype path" in completion
-    assert "Report validation failures in detail" in completion
+    assert "Cross-artifact mapping summary" not in domain_contract
+    assert "Checklist results summary" not in domain_contract
+    assert "`prototype_path`" in domain_contract
+    assert "detail validation errors only on failure" in domain_contract

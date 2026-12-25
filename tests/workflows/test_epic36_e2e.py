@@ -258,9 +258,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore = _E2ERunner(proj, "Verify offline speech fallback vs local wrong-char retry store")
     explore.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
     explore.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
-    explore.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
     explore.reply("qa-research-spec-review", result={"outcome": "PASS"})
-    explore.reply("qa-research-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     explore.gate("approve")
     exp_review, exp_dec = stage_research_auth_pair(
         proj,
@@ -285,19 +283,15 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, exp_tasks, checked=True, task_type="DEMO", refs="EXP-001")
     explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd], "evidence_records": [exp_evd]})
-    explore.reply("verify-experiment", result={"outcome": "DELIVERABLE_READY"})
     explore.reply("converge-experiment", result={"outcome": "CONVERGED"})
-    explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])
-    assert explore.reply("archive-experiment", result={"outcome": "FEASIBLE"})["type"] == "done"
+    assert explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])["type"] == "done"
 
     # 2. SPECIFY (spec-only: Requirement Confirmation -> Spec/Prototype Review -> Freeze; zero delivery auth or tasks)
     specify = _E2ERunner(proj, "Wrong-char retry contract v1")
     specify.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature", "requires_engineering": False})
     specify.gate("confirm-requirements")
     specify.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
-    specify.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     specify.reply("qa-spec-review", result={"outcome": "PASS"})
-    specify.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     specify.gate("confirm-prototype")
     assert specify.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})["type"] == "done"
     assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implementer" not in specify.dispatched_roles()
@@ -311,13 +305,11 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     assert deliver.last_gate is not None
     bind_decision_to_gate(proj, deliver_exit["authorization_path"], deliver.last_gate, "authorize-delivery", run_id=deliver.run_id)
     deliver.reply("record-authorization", result=deliver_exit["auth"])
-    deliver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     deliver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": deliv_tasks, "work_kind": "DELIVER"})
     deliver.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, deliv_tasks, checked=True)
     deliv_evd = _write_evd(proj, "specs/001-wrong-char-retry/v1/EVD-502.json", evidence_id="EVD-502", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"])
     deliver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [deliv_evd]})
-    deliver.reply("verify-deliverable", result=deliver_exit["deliverable"])
     deliver.reply("converge", result=deliver_exit["converge"])
     assert deliver.reply("handoff-acceptance", result=deliver_exit["handoff"], evidence=[deliver_exit["state_path"]])["type"] == "done"
     assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in deliver.dispatched_requests())
@@ -363,8 +355,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
     )
     accept.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [bug_evd]})
-    accept.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
-    accept.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    accept.reply("converge", result={"outcome": "CONVERGED", "product_version": "1.0.1", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
     accept.reply(
         "handoff-acceptance",
         result={**acc_fx["verified"], "product_version": "1.0.1", "engineering_exit_path": acc_fx["engineering_exit_path"]},
@@ -381,7 +372,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
 
     # 5. REFACTOR
     src_file = proj / "src" / "hanzi_practice" / "retry.py"
-    src_digest = "sha256:" + hashlib.sha256(src_file.read_bytes()).hexdigest()
+    src_digest = "sha512:" if False else "sha256:" + hashlib.sha256(src_file.read_bytes()).hexdigest()
     ref_evd1 = _write_evd(proj, "refactors/REF-001/v1/EVD-504.json", evidence_id="EVD-504", evidence_kind="BEHAVIOR_BASELINE", target_refs=["REF-001", "T001"], object_kind="refactor_scope", object_id="REF-001", source_digests={"src/hanzi_practice/retry.py": src_digest})
     ref_evd2 = _write_evd(proj, "refactors/REF-001/v1/EVD-505.json", evidence_id="EVD-505", evidence_kind="REFACTOR_TARGET_CHECK", target_refs=["REF-001", "T001"], object_kind="refactor_scope", object_id="REF-001", method_kind="architecture_check", source_digests={"src/hanzi_practice/retry.py": src_digest})
     ref_state_rel = "refactors/REF-001/v1/closeout.json"
@@ -405,17 +396,13 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     refactor = _E2ERunner(proj, "REF-001 align wrong-char retry scoring responsibility")
     refactor.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
-    refactor.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
     refactor.reply("qa-refactor-review", result={"outcome": "PASS"})
-    refactor.reply("qa-refactor-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     refactor.gate("approve")
     refactor.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "authorization_path": ref_dec})
-    refactor.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     refactor.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": ref_tasks, "work_kind": "REFACTOR"})
     refactor.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
     refactor.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ref_evd1, ref_evd2]})
-    refactor.reply("verify-refactor-baselines", result={"outcome": "REFACTOR_VERIFIED"})
     refactor.reply("converge-refactor", result={"outcome": "CONVERGED"})
     assert refactor.reply("closeout-refactor", result={"outcome": "REFACTOR_VERIFIED", "state_path": ref_state_rel}, evidence=[ref_state_rel])["type"] == "done"
     assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in refactor.dispatched_requests())
@@ -441,7 +428,6 @@ def test_e2e_02_fresh_install_yields_single_skill_six_roles_and_fourteen_command
         "sdd-qa",
     ]
     assert sorted(p.stem for p in (proj / ".sdd/commands").glob("*.md")) == [
-        "align",
         "analyze",
         "architect",
         "bug",
@@ -591,7 +577,7 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     bind_decision_to_gate(proj, dlv_fx["authorization_path"], dlv.last_gate, "authorize-delivery", run_id=dlv.run_id)
     dlv.reply("record-authorization", result=dlv_fx["auth"])
     # CONTRACT_CONFLICT exits engineering loop cleanly to outside upstream-reentry-gate!
-    conflict = dlv.reply("inventory-gaps", result={"outcome": "CONTRACT_CONFLICT"})
+    conflict = dlv.reply("tasks", result={"outcome": "CONTRACT_CONFLICT"})
     assert conflict["type"] == "gate" and conflict["gate"]["step_id"] == "upstream-reentry-gate"
 
     with pytest.raises(HandoffError, match="routing"):
@@ -627,7 +613,6 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     assert e2e.last_gate is not None
     bind_decision_to_gate(proj, dlv_fx["authorization_path"], e2e.last_gate, "authorize-delivery", run_id=e2e.run_id)
     e2e.reply("record-authorization", result=dlv_fx["auth"])
-    e2e.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     baseline.write_text("Engine B", encoding="utf-8")
     gate = e2e.reply("qa-task-review", result={"outcome": "PASS"})

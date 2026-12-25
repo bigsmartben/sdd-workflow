@@ -1,10 +1,4 @@
-"""Covers #4431: /constitution's Sync Impact Report must be documented as
-temporary, review-only material rather than committed governance content.
-
-The Outline step that produces the Sync Impact Report must state that it is
-scratch material for human review and is expected to be removed before the
-amended constitution file is committed.
-"""
+"""Contract tests for templates/commands/constitution.md and constitution-template.md."""
 
 from pathlib import Path
 
@@ -13,17 +7,13 @@ CONSTITUTION_COMMAND = REPO_ROOT / "templates" / "commands" / "constitution.md"
 CONSTITUTION_TEMPLATE = REPO_ROOT / "templates" / "constitution-template.md"
 
 
-def test_sync_impact_report_step_documents_temporary_lifecycle():
+def test_constitution_command_forbids_temporary_scratch_html_and_quota_ritual():
     content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
-    step = content.split("Produce a Sync Impact Report", 1)[1].split("\n\n", 1)[0]
-    assert "temporary" in step.lower(), (
-        "Step 4 must document that the Sync Impact Report is temporary, "
-        "review-only material, not governance content"
-    )
-    assert "removed before" in step.lower() and "committed" in step.lower(), (
-        "Step 4 must state the report is expected to be removed before the "
-        "amended constitution file is committed"
-    )
+    normalized = " ".join(content.split()).lower()
+
+    assert "zero temporary scratch html comments" in normalized
+    assert "sync impact report" not in normalized
+    assert ">= 80%" not in content and "≥ 80%" not in content
 
 
 def test_constitution_command_limits_architecture_to_system_boundaries():
@@ -96,44 +86,23 @@ def test_constitution_enforces_source_code_ssot_hierarchy():
     content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
     normalized = " ".join(content.split()).lower()
 
-    # Source code + executable engineering configs are the only primary SSOT.
     assert "single source of truth (ssot)" in normalized
     assert "production / main source code" in normalized
     assert "executable project manifests and engineering configurations" in normalized
-
-    # Tests and comments are supporting-only with main > test precedence.
     assert "main > test" in normalized
     assert "supporting evidence only" in normalized
     assert "comments / docstrings" in normalized
-
-    # Natural-language prose documentation is explicitly excluded as fact evidence.
     assert "read relevant repository evidence such as readme files" not in normalized
     assert "must not be used as evidence of current repository state" in normalized
 
 
-def test_constitution_enforces_brownfield_evidence_coverage_gate():
+def test_constitution_fails_closed_on_missing_evidence_without_guessing():
     content = CONSTITUTION_COMMAND.read_text(encoding="utf-8")
-    normalized = " ".join(content.split()).lower()
+    normalized = " ".join(content.split())
 
-    # Exact enumerated denominator and explicit thresholds.
-    assert "enumerated" in normalized
-    assert "≥ 80%" in content or ">= 80%" in content
-    assert "100%" in content
-    assert "top-level package/module entrypoints" in normalized
-    assert "affected subsystem/component" in normalized
-
-    # Supporting files must not inflate primary coverage.
-    assert (
-        "must **not** count test files or documentation files toward the "
-        "main-source coverage numerator"
-        in normalized
-    )
-
-    # Fail-closed blocking behavior and audit reporting in temporary Sync Impact Report.
-    assert "fail-closed" in normalized
-    assert "do **not** write `.sdd/memory/constitution.md`" in normalized
-    assert "evidence coverage summary" in normalized
-    assert "greenfield" in normalized
+    assert "`NEEDS_EVIDENCE`" in normalized
+    assert "rather than guessing or silently ratifying drift" in normalized
+    assert "research_evidence.py sys-repository --json" in normalized
 
 
 def test_constitution_is_decoupled_from_research_dispatch():

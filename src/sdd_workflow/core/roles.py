@@ -323,13 +323,15 @@ def render_role_markdown(
             "",
             f"# {role.display_name} (`{role.role_id}`)",
             "",
+            "## Goal & What",
+            "",
             role.summary,
             "",
             "## Operating Protocol",
             "",
             "1. Locate the requested `operation` and `mode` in the Operation Index below.",
-            "2. Load **only** the single Command module for that `operation` and, when applicable, the on-demand Guide(s) matching the explicitly assigned Task Type(s). Never preload unrelated Commands, Guides, or `.sdd/memory/domain.md` (reserved exclusively for `sdd.align`).",
-            "3. Enforce effective permissions as the intersection of this Role ceiling, the active Command+Mode read/write scope, active verified authorization, request scope, and Harness permissions. Never combine permissions across Commands under this Role.",
+            "2. Load **only** the single Command module for that `operation` and, when applicable, the on-demand Guide(s) matching the explicitly assigned Task Type(s). Never preload unrelated Commands or Guides.",
+            "3. Operate strictly within the active Command+Mode scope, verified human authorization, and ratified `SYS/SUB/CMP` architectural boundaries.",
             "4. Report factual domain outcomes and verifiable evidence only. Never return routing commands, never invoke other Roles, and never start or advance workflow runs.",
             "",
             "## Operation Index",
@@ -353,22 +355,23 @@ def render_role_markdown(
     lines.extend(
         [
             "",
-            "## Permission Ceiling",
+            "## Strict Boundaries (What NOT)",
             "",
             f"- **Isolation**: `{role.isolation}`",
-            "- **Allowed Read Ceiling**: "
-            + (", ".join(f"`{r}`" for r in role.ceiling_reads) if role.ceiling_reads else "none"),
-            "- **Allowed Write Ceiling**: "
-            + (", ".join(f"`{w}`" for w in role.ceiling_writes) if role.ceiling_writes else "none (read-only)"),
-            "- **Normative Ownership Contract**: `.sdd/contracts/asset-ownership.json` and `.sdd/contracts/roles.json`",
-            "",
-            "## Decision Boundaries",
-            "",
+            "- **Normative Contracts**: `.sdd/contracts/roles.json` and `.sdd/contracts/asset-ownership.json`",
         ]
     )
     for boundary in role.boundaries:
         lines.append(f"- {boundary}")
-    lines.append("")
+    lines.extend(
+        [
+            "",
+            "## How to Verify",
+            "",
+            "- Every returned domain `outcome` belongs to the active Command+Mode contract, cites verifiable repository or execution evidence, and preserves architectural module boundaries without unauthorized parallel additions.",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -387,7 +390,7 @@ def render_command_role_table(registry: RoleRegistry) -> str:
 
 
 def render_role_summary_bullets(registry: RoleRegistry) -> str:
-    """Render the concise 6-Role / 14-Command / Mode bullet list for ``AGENTS.md``."""
+    """Render the concise 6-Role / 13-Command / Mode bullet list for ``AGENTS.md``."""
     lines: list[str] = []
     for role_id, role in registry.roles.items():
         cmd_parts: list[str] = []

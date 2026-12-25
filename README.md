@@ -11,7 +11,7 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 | **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, maintains managed `AGENTS.md` entrypoints, registers native Harness Roles, and verifies handoff. |
 | **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles, and surfaces strict-choice human confirmation gates with provenance (`--gate-source`). |
 | **Six native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), `sdd-qa` (context-isolated QA), and `sdd-cleanup` (explicit-only Cleanup). |
-| **Fourteen on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
+| **Thirteen on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
 | **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 3`), enforces strict-choice human gates, multi-domain matching & Clarify-to-Specify synchronization, read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), finite budgets, and idempotent resume with zero `shell` steps and zero human decision gates inside Stages 05–07. |
 
 Human interaction is kept to two modes: (1) reading concise summaries or experiencing the interactive prototype and giving plain-language feedback in the same chat, and (2) making explicit strict selections at **three separate, independent mandatory gates** (never combined and never inferred from natural-language remarks):
@@ -66,8 +66,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
 
   `sdd-qa` runs strictly read-only `sdd.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.json`, code, or requesting fix authorization.
 
-- **Explicit domain alignment or retired asset cleanup**
-  - Ask explicitly to align domain terms in `.sdd/memory/domain.md` (`sdd.align` via `sdd-analyst`, strictly isolated from normal runs).
+- **Explicit retired asset cleanup**
   - Ask explicitly to clean up retired assets (`sdd.cleanup` `PLAN` → human confirmation → `base_commit` recheck → `APPLY` via `sdd-cleanup`, never triggered automatically).
 
 See [stages, review gates, and recovery](docs/workflows/scenarios.md) for full details.

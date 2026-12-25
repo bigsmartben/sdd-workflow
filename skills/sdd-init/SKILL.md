@@ -77,7 +77,7 @@ runs before upgrading.
      `[ALL_CAPS_PLACEHOLDER]` (omit inapplicable optional bullets), write in the
      repository's primary documentation language while keeping exact paths, Role
      names, operation IDs, and CLI commands, and confirm every indexed local path
-     exists (marking on-demand files like `.sdd/memory/domain.md` accordingly).
+     exists.
    - **If `AGENTS.md` already exists:** read it completely and preserve all
      unrelated content, layout, and human/Architect edits. Leave it unchanged when
      it already covers the governance index, 6 native Roles, single `sdd-workflow`
@@ -128,8 +128,8 @@ runs before upgrading.
      retired vertical Skills remaining.
    - Confirm `ENGINE workflow list` and `ENGINE workflow info sdd` load the
      installed workflow and `AGENTS.md` is valid (no leftover placeholders,
-     indexes `.sdd/core.json`, `.sdd/contracts/roles.json`,
-     `.sdd/memory/constitution.md`, and `.sdd/memory/domain.md`).
+     indexes `.sdd/core.json`, `.sdd/contracts/roles.json`, and
+     `.sdd/memory/constitution.md`).
    - Confirm native Role discovery, named invocation, and `AGENTS.md` inheritance
      in this Harness. If native Role loading requires a client restart or native
      Role invocation is unavailable, report the concrete blocker and stop —

@@ -205,12 +205,10 @@ def test_deliver_workflow_completes_without_integration(project_dir):
     assert harness.executed == [
         "sdd-analyst",         # classify-goal
         "record-authorization",
-        "sdd-qa",              # inventory-gaps
         "sdd-planner",         # tasks
         "sdd-qa",              # qa-task-review
-        "sdd-implementer",       # implement
-        "sdd-qa",              # verify-deliverable
-        "sdd-qa",              # converge
+        "sdd-implementer",     # implement
+        "sdd-qa",              # converge (VERIFY)
         "handoff-acceptance",
     ]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))

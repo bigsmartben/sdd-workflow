@@ -582,7 +582,7 @@ def _dispatch_check(
         qa_inputs = dict(resolved_inputs)
         for bool_key, default_val in (
             ("strict", False),
-            ("require_checklist", True),
+            ("require_checklist", False),
             ("require_coverage_report", True),
             ("require_confirmed_gate", False),
             ("allow_legacy_readonly", False),

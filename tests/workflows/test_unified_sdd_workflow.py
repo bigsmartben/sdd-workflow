@@ -856,9 +856,12 @@ def test_unified_sdd_workflow_structural_invariants() -> None:
 
     assert all(s.get("type") != "shell" for s in all_steps), "workflows/sdd/workflow.yml must contain zero shell steps"
 
-    # All 14 Commands present and all 6 Roles reachable
+    # All non-explicit workflow Commands (plus explicit CLEANUP branch) present and all 6 Roles reachable
     commands_used = {s["command"] for s in all_steps if s.get("command")}
-    assert commands_used == set(registry.commands)
+    expected_wf_commands = {
+        op for op, spec in registry.commands.items() if not spec.explicit_only or op == "sdd.cleanup"
+    }
+    assert commands_used == expected_wf_commands
     roles_reached = {registry.commands[cmd].role for cmd in commands_used}
     assert roles_reached == set(registry.roles)
 
@@ -886,14 +889,10 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
     req = driver.answer("confirm-requirements")["request"]
     assert req["role"] == "sdd-analyst" and req["operation"] == "sdd.specify" and req["mode"] == "AUTHOR"
 
-    qa_design = driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001/v1/prototype.html"})["request"]
-    assert qa_design["role"] == "sdd-qa" and qa_design["operation"] == "sdd.checklist" and qa_design["mode"] == "DESIGN"
-    qa_review = driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})["request"]
+    qa_review = driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001/v1/prototype.html"})["request"]
     assert qa_review["role"] == "sdd-qa" and qa_review["operation"] == "sdd.analyze" and qa_review["mode"] == "SPEC_REVIEW"
-    qa_record = driver.reply("qa-spec-review", result={"outcome": "PASS"})["request"]
-    assert qa_record["role"] == "sdd-qa" and qa_record["operation"] == "sdd.checklist" and qa_record["mode"] == "RECORD_REVIEW"
 
-    gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-prototype"
     assert "approve-and-authorize" not in gate["gate"]["options"]
     assert driver.answer("confirm-prototype")["request"]["step_id"].startswith("finalize-review")
@@ -940,9 +939,7 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     assert req["role"] == "sdd-analyst" and req["operation"] == "sdd.research" and req["mode"] == "INVESTIGATE"
 
     driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
-    driver.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver.reply("qa-research-spec-review", result={"outcome": "PASS"})
-    driver.reply("qa-research-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     driver.answer("approve")
     exp_review, exp_dec = stage_research_auth_pair(
         project,
@@ -993,21 +990,15 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     )["request"]
     assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
 
-    conv_req = driver.reply("verify-experiment", result={"outcome": "DELIVERABLE_READY"})["request"]
-    assert conv_req["role"] == "sdd-qa" and conv_req["operation"] == "sdd.converge" and conv_req["mode"] == "AUDIT"
-
     eval_req = driver.reply("converge-experiment", result={"outcome": "CONVERGED"})["request"]
     assert eval_req["role"] == "sdd-analyst" and eval_req["operation"] == "sdd.research" and eval_req["mode"] == "EVALUATE"
 
-    arch_req = driver.reply(
+    # Engine deterministically runs validate-experiment-exit + evaluate-cycle -> FEASIBLE -> done
+    done = driver.reply(
         "evaluate-experiment",
         result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", ev_rel]},
         evidence=[ev_rel],
-    )["request"]
-    assert arch_req["role"] == "sdd-analyst" and arch_req["operation"] == "sdd.research" and arch_req["mode"] == "ARCHIVE"
-
-    # Engine deterministically runs evaluate-cycle -> FEASIBLE -> done
-    done = driver.reply("archive-experiment", result={"outcome": "FEASIBLE"})
+    )
     assert done["type"] == "done" and done["status"] == "completed"
     assert not (project / ".sdd" / "feature.json").exists()
 
@@ -1026,10 +1017,7 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "authorize-delivery"
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
-    inv_req = driver.reply("record-authorization", result=fx["auth"])["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge" and inv_req["mode"] == "AUDIT"
-
-    plan_req = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]
+    plan_req = driver.reply("record-authorization", result=fx["auth"])["request"]
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -1054,7 +1042,6 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
             "evidence_records": [ev_rel],
         },
     )
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     assert driver.reply("converge", result=fx["converge"])["request"]["step_id"].startswith("handoff-acceptance")
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -1088,14 +1075,10 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
     assert ref_req["role"] == "sdd-analyst" and ref_req["operation"] == "sdd.refactor"
 
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
-    driver.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-refactor-review", result={"outcome": "PASS"})
-    gate = driver.reply("qa-refactor-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    gate = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-refactor-plan"
     driver.answer("approve")
-    inv_req = driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "authorization_path": ref_dec})["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge"
-    plan_req = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})["request"]
+    plan_req = driver.reply("record-refactor-auth", result={"outcome": "AUTHORIZED", "authorization_path": ref_dec})["request"]
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "REFACTOR"})
@@ -1114,7 +1097,6 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path) -> None:
             "evidence_records": ev_paths,
         },
     )
-    driver.reply("verify-refactor-baselines", result={"outcome": "REFACTOR_VERIFIED"})
     driver.reply("converge-refactor", result={"outcome": "CONVERGED"})
     done = driver.reply("closeout-refactor", result=closeout_res, evidence=[closeout_rel])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -1189,7 +1171,6 @@ def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: P
             "evidence_records": [ev_rel],
         },
     )
-    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
     # Converge emits REMEDIATION_SPEC_READY -> deterministic evaluate-cycle loops back to Planner REMEDIATE with ZERO gates!
     remed = driver.reply("converge", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "gap-1"})["request"]
     assert remed["role"] == "sdd-planner" and remed["operation"] == "sdd.tasks" and remed["mode"] == "REMEDIATE"
@@ -1288,7 +1269,6 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
-    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
@@ -1309,7 +1289,6 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
             "evidence_records": [ev_rel],
         },
     )
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     # Round 1 converge requests remediation -> loops back automatically to tasks-remediate
     remed_req = driver.reply("converge", result={"outcome": "REMEDIATION_SPEC_READY", "gap_fingerprint": "r1-gap"})["request"]
     assert remed_req["role"] == "sdd-planner" and remed_req["operation"] == "sdd.tasks" and remed_req["mode"] == "REMEDIATE"
@@ -1376,7 +1355,6 @@ def test_unified_sdd_deliver_remediation_round_two_still_runs_deliver_exit(proje
             "evidence_records": [ev_rel2],
         },
     )
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     driver.reply("converge", result=fx["converge"])
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -1470,8 +1448,7 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
             "evidence_records": [ev_rel],
         },
     )
-    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
-    driver.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    driver.reply("converge", result={"outcome": "CONVERGED", "product_version": "1.0.1", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
     # Handoff provides BOTH verified repair state AND fresh-version 1.0.1 READY_FOR_ACCEPTANCE exit -> deterministic NEEDS_REACCEPTANCE
     reaccept_req = driver.reply(
         "handoff-acceptance",
@@ -1537,8 +1514,7 @@ def test_unified_sdd_standalone_bug_handoff_blocks_arbitrary_evidence(project: P
     bad.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
     bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
-    bad.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
-    bad.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    bad.reply("converge", result={"outcome": "CONVERGED", "product_version": "1.0.1", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
     halted = bad.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "state_path": bogus.name}, evidence=[bogus.name])
     assert halted["status"] == "failed"
     assert "validate-remediation-exit" in halted["error"]
@@ -1584,8 +1560,7 @@ def test_unified_sdd_standalone_bug_handoff_passes_remediation_exit_guard(projec
     good.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
-    good.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
-    good.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    good.reply("converge", result={"outcome": "CONVERGED", "product_version": "1.0.1", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
     done = good.reply("handoff-acceptance", result=fx["verified"], evidence=[fx["verified_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
     step_results = json.loads(good.state_path.read_text(encoding="utf-8"))["step_results"]
@@ -1626,7 +1601,6 @@ def test_unified_sdd_standalone_audit_remediation_blocks_arbitrary_evidence(proj
     bad.reply("qa-task-review", result={"outcome": "PASS"})
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     bad.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
-    bad.reply("verify-deliverable", result=fx["deliverable"])
     bad.reply("converge", result=fx["converge"])
     halted = bad.reply("handoff-acceptance", result={"outcome": "READY_FOR_ACCEPTANCE", "state_path": bogus.name}, evidence=[bogus.name])
     assert halted["status"] == "failed"
@@ -1660,7 +1634,6 @@ def test_unified_sdd_standalone_audit_remediation_passes_exit_guard(project: Pat
     good.reply("qa-task-review", result={"outcome": "PASS"})
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Remediate FR-001"), indent=2) + "\n", encoding="utf-8")
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
-    good.reply("verify-deliverable", result=fx["deliverable"])
     good.reply("converge", result=fx["converge"])
     done = good.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -1710,9 +1683,7 @@ def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project:
     bad = UnifiedDriver(project, "Benchmark and demo offline speech")
     bad.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
     bad.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
-    bad.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
     bad.reply("qa-research-spec-review", result={"outcome": "PASS"})
-    bad.reply("qa-research-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     bad.answer("approve")
     bad.reply(
         "record-research-auth",
@@ -1757,9 +1728,7 @@ def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project:
     good = UnifiedDriver(project, "Benchmark and demo offline speech with runnable demo")
     good.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
     good.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir})
-    good.reply("qa-research-checklist-design", result={"outcome": "CHECKLIST_READY"})
     good.reply("qa-research-spec-review", result={"outcome": "PASS"})
-    good.reply("qa-research-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     good.answer("approve")
     good.reply(
         "record-research-auth",
@@ -1779,10 +1748,8 @@ def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project:
         ],
     )
     good.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001", "T002"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/demo.py"], "evidence_records": [ev_research, ev_demo]})
-    good.reply("verify-experiment", result={"outcome": "DELIVERABLE_READY"})
     good.reply("converge-experiment", result={"outcome": "CONVERGED"})
-    good.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/demo.py"]}, evidence=[ev_research, ev_demo])
-    done = good.reply("archive-experiment", result={"outcome": "FEASIBLE"})
+    done = good.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/demo.py"]}, evidence=[ev_research, ev_demo])
     assert done["type"] == "done" and done["status"] == "completed"
 
 
@@ -1801,7 +1768,7 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
         json.dumps(
             make_tasks_json(
                 [
-                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED"},
+                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED", "research_conclusion": "INFEASIBLE"},
                     {"task_id": "T002", "task_type": "FEATURE", "description": "Build infeasible option", "refs": ["FR-001", "proto:retry-entry", "UAT-002"], "depends": ["T001"], "done_when": "passes"},
                     {"task_id": "T003", "task_type": "BUGFIX", "description": "Fix independent F-001", "refs": ["F-001"], "depends": [], "done_when": "regression passes"},
                 ],
@@ -1817,7 +1784,7 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
         json.dumps(
             make_tasks_json(
                 [
-                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED"},
+                    {"task_id": "T001", "task_type": "RESEARCH", "mode": "TECH", "description": "Test infeasible option", "refs": ["FR-001"], "depends": [], "done_when": "measured", "status": "COMPLETED", "research_conclusion": "INFEASIBLE"},
                     {"task_id": "T002", "task_type": "FEATURE", "description": "Build infeasible option", "refs": ["FR-001", "proto:retry-entry", "UAT-002"], "depends": ["T001"], "done_when": "passes"},
                 ],
                 verification_coverage=mixed_vc,
@@ -1869,7 +1836,6 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
     bad.answer("authorize-delivery")
     bad.bind_decision(mixed_dec, "authorize-delivery")
     bad.reply("record-authorization", result=auth_res)
-    bad.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED", "research_conclusions": {"T001": "INFEASIBLE"}})
     bad.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": only_dep, "work_kind": "DELIVER"})
     partial_or_done = bad.reply("qa-task-review", result={"outcome": "PASS"})
     # T001 is already completed, T002 is blocked by T001:INFEASIBLE -> PARTIAL without dispatching sdd-implementer
@@ -1882,7 +1848,6 @@ def test_unified_sdd_mixed_dag_infeasible_blocks_dependent_and_preserves_indepen
     ok.answer("authorize-delivery")
     ok.bind_decision(mixed_dec, "authorize-delivery")
     ok.reply("record-authorization", result=auth_res)
-    ok.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED", "research_conclusions": {"T001": "INFEASIBLE"}})
     ok.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = ok.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"

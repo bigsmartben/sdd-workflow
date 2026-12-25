@@ -1,7 +1,7 @@
 # Agentic SDD: Native Roles and Command Modules
 
 SDD Workflow exposes **one runtime project Skill** (`sdd-workflow`) and organizes
-all professional capabilities into **six native Harness Roles** and **fourteen
+all professional capabilities into **six native Harness Roles** and **thirteen
 on-demand Command modules** (authoritatively declared in `contracts/roles.json`,
 installed under `.sdd/roles/` and `.sdd/commands/`, with five `implement` guides
 under `.sdd/commands/implement/guides/`). For a guided workflow run, see the
@@ -13,87 +13,33 @@ Skills. The Workflow Engine orchestrates eight logical stages (`01` Intent →
 `02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
 `04` Human Confirmation & Authorization → `05–07` Autonomous Planning,
 Execution, QA Verification & Exit → `08` Independent Human Acceptance), plus
-explicit standalone `ALIGN`, `CLEANUP`, and read-only `AUDIT` branches.
+explicit standalone `CLEANUP` and read-only `AUDIT` branches.
 
 ## Native Roles and Command Modules
 
 After `sdd-init`, the Harness registers these six native Roles and maps the
-fourteen on-demand Command modules exclusively as follows (retired vertical
-Skills including `sdd-tasks` are no longer distributed):
+thirteen on-demand Command modules exclusively as follows (retired vertical
+Skills including `sdd-tasks` and `sdd.align` are no longer distributed):
 
 | Command (`sdd.*`) | Owning Role | Controlled Modes | Core Responsibility |
 | --- | --- | --- | --- |
-| `sdd.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification (loading `.sdd/contracts/domain-rules.json` on demand); unified spec, prototype, UAT, author self-check, and post-Clarify artifact sync |
-| `sdd.align` | `sdd-analyst` | `ALIGN` | Explicit-only domain terminology alignment and `.sdd/memory/domain.md` DSL maintenance |
+| `sdd.specify` | `sdd-analyst` | `CLASSIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification anchored to `SYS/SUB/CMP` boundaries (loading `.sdd/contracts/domain-rules.json` on demand); unified spec, prototype, UAT, author self-check, and post-Clarify artifact sync |
 | `sdd.clarify` | `sdd-analyst` | `CLARIFY` | Read-only Stage 01 targeted clarification (no Feature required) and Clarify-authorized `contract.json` updates under the unified question budget (Engine schedules `sdd.specify(AUTHOR)` for dependent artifact sync) |
-| `sdd.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE`, `ARCHIVE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions |
+| `sdd.research` | `sdd-analyst` | `INVESTIGATE`, `EVALUATE` | Source grounding (`SYS/SUB/CMP/MOD`), `TECH` evaluation, experiment/demo specs, and QA-backed conclusions/archival |
 | `sdd.bug` | `sdd-analyst` | `TRIAGE` | Append `F-###` findings, reproduction evidence, root/escape causes, and fix packages |
 | `sdd.refactor` | `sdd-analyst` | `SPECIFY` | Behavior-invariance & target-property dual baselines and refactor work packages |
 | `sdd.constitution` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance amendments (`PROPOSE`) and ratified `.sdd/memory/constitution.md` updates (`APPLY`) |
 | `sdd.architect` | `sdd-architect` | `PROPOSE`, `APPLY` | Pre-freeze candidate product/system architecture (`PROPOSE`) and ratified `AGENTS.md`/`user-case.md`/`blueprint.md` sync (`APPLY`) |
-| `sdd.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) and deduplicated remediation |
-| `sdd.implement` | `sdd-implementer` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and controlled `tasks.json` status/evidence fields on non-empty Engine assignments (loads matching guides only) |
-| `sdd.checklist` | `sdd-qa` | `DESIGN`, `RECORD_REVIEW` | Unchecked QA quality checklists and version-bound QA review conclusions |
-| `sdd.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.json` required) and post-planning coverage audit |
-| `sdd.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Independent deliverable/baseline verification (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
+| `sdd.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) anchored to `SYS/SUB/CMP` boundaries and deduplicated remediation |
+| `sdd.implement` | `sdd-implementer` | `EXECUTE` | Sole writer of product code, formal tests, isolated experiments/demos, and controlled `tasks.json` status/evidence fields on non-empty Engine assignments within `SYS/SUB/CMP` boundaries (loads matching guides only) |
+| `sdd.checklist` | `sdd-qa` | `DESIGN` | Unchecked QA requirements-quality checklists (`DESIGN`) |
+| `sdd.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec review (zero `tasks.json` required) and post-planning coverage/boundary audit |
+| `sdd.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Unified independent deliverable/baseline verification & convergence check (`VERIFY`) and strictly read-only convergence audit (`AUDIT`) |
 | `sdd.cleanup` | `sdd-cleanup` | `PLAN`, `APPLY` | Explicit-only retired tracked asset deletion from a clean Git tree after human confirmation |
-
-## `sdd.align` (`sdd-analyst`)
-
-Invoke `sdd.align` explicitly through `sdd-workflow` or `sdd-analyst`; it
-needs no feature or active run. Align serves two purposes on explicit invocation:
-
-1. **Maintain the repository DSL corpus (`.sdd/memory/domain.md`)**: records
-   confirmed, cross-feature reusable domain symbols as structured Markdown
-   tables covering `ACT-*` (Actors), `ENT-*` (Entities & States), `OP-*`
-   (Actions / Operations), `UI-*` (Surfaces & Controls), Constitution
-   `SYS/SUB/CMP` boundary references (by ID only, never duplicating
-   Constitution prose), and `Deprecated & Disambiguation` mappings. Supports
-   both incremental updates after confirmed alignment and an explicit
-   bootstrap/sync pass that drafts candidate entries as `DRAFT` for user review.
-2. **Output structured DSL alignment contracts**: uses `align-template.md`
-   (overridable under `.sdd/templates/overrides/`) to produce a structured
-   **Requirement Alignment Contract** (what the user experiences) and/or
-   **Solution Alignment Contract** (how components deliver the same `UseCase`),
-   with explicit `[NEW: ...]`, `[CONFLICT: ...]`, `[CANDIDATE]`, and
-   `[ASSUMPTION]` markers plus `Status: DRAFT | ALIGNED`.
-
-Align is strictly opt-in and isolated: `.sdd/memory/domain.md` is read and
-updated **only** during explicit `sdd.align` execution. Ordinary
-conversation and other Commands/Roles do not load or update it, avoiding
-intrusion on general-domain descriptions elsewhere. Before saving confirmed
-changes, Align creates a missing corpus or rereads and merges into a readable
-one. If it cannot determine whether the file exists or cannot read an existing
-file, it reports the error without writing. Alignment replies stay in the
-conversation (no alignment report file is created) and never advance or approve
-the delivery workflow. Non-authoritative research snapshots
-(`tests/research/*`), draft proposals, and unresolved conflicts do not
-become confirmed DSL entries without explicit user confirmation.
-
-To try both structured contracts in a scratch project, give the Harness a
-prototype with a **Return for edits** button and a Constitution or architecture
-note naming `CMP-REVIEW` (**Review service**) as the owner of the return
-reason:
-
-1. Invoke `sdd.align` (`sdd-analyst`) and ask what “send it back” means for
-   the applicant. Expect a `DRAFT` **Requirement Alignment Contract** describing
-   `ACT-*`, `OP-*`, `UI-*`, `ENT-*`, `As-Is` vs `To-Be`, and `[NEW: ...]`
-   markers — not a list of internal modules. Withhold confirmation: no corpus
-   entry should be written.
-2. Confirm that “send it back” is the team's alias for `OP-RETURN_FOR_EDITS`
-   exposed via **Return for edits**. Expect `Status: ALIGNED` and check that
-   the structured DSL entries and alias are saved in `.sdd/memory/domain.md`
-   while unrelated existing notes remain untouched.
-3. In a fresh conversation invoke `sdd.align` (`sdd-analyst`) to discuss how
-   the reason reaches the applicant. Expect a **Solution Alignment Contract**
-   anchored to the same `UseCase`, reusing the saved DSL IDs and `CMP-REVIEW`,
-   tracing boundary flow to the visible result, and separating verified facts
-   from `[ASSUMPTION]`. Without a new shared symbol the corpus should not
-   change. Neither invocation should create a feature or alignment report.
 
 ## `sdd.research` (`sdd-analyst`)
 
-Run `sdd.research` (`INVESTIGATE`, `EVALUATE`, or `ARCHIVE`) via
+Run `sdd.research` (`INVESTIGATE` or `EVALUATE`) via
 `sdd-workflow` or `sdd-analyst` whenever you need factual repository grounding
 or cross-boundary technical evaluation before updating the constitution,
 planning tasks, or changing existing code. It is governed by
@@ -254,31 +200,29 @@ the built-in requirements checklist, not to independent QA review checklists.
 ## `sdd.checklist` (`sdd-qa`)
 
 Generates an independent QA requirements-quality checklist (`DESIGN`, unchecked
-items only) and records version-bound QA review conclusions (`RECORD_REVIEW`)
-after `sdd.analyze(SPEC_REVIEW)`.
+items only) when explicit checklist generation is requested.
 
 Custom checklists generated by this command are QA-owned requirements-quality
 review artifacts. `sdd-implementer` must never modify them or self-approve them.
-In a custom checklist, `[x]` means QA determined the requirements-quality
-criterion is satisfied based on verified evidence; it does not mean
-implementation work is complete.
 
 ## `sdd.tasks` (`sdd-planner`)
 
 Owned exclusively by `sdd-planner` (modes `PLAN`, `REMEDIATE`,
-`PREREQUISITES`). Reads only the frozen specification (`contract.json`), applicable
-`prototype.html`, `uat.json`, and project constitution/governance references (plus
+`PREREQUISITES`). Reads the frozen specification (`contract.json`), applicable
+`prototype.html`, `uat.json`, project constitution/architecture governance
+(`SYS/SUB/CMP` boundaries), and read-only repository implementation/test paths
+to anchor work packages to existing module boundaries and plan in-place
+evolution or consolidation rather than parallel duplicate structures (plus
 non-authoritative research evidence citations under
-`research_evidence[].planning_citation`). It does not inspect the source tree, an existing
-`plan.md`, or other technical design artifacts.
+`research_evidence[].planning_citation`).
 
 The command writes `tasks.json` (conforming to `contracts/tasks.schema.json` v1.0)
 via controlled atomic updates (`sdd core update` / `contract_check.py update-artifact`)
-as dependency-ordered work packages that are independently deliverable and expressed
-at the requirement level. Coverage totals are derived programmatically rather than
-duplicated in a manual table. A package states the intended outcome and the source
-contract references it fulfills; it does not select a stack, architecture, framework,
-file, module, directory, or implementation path.
+as dependency-ordered work packages (`PLAN` returns `ALREADY_SATISFIED` when verified
+current-build evidence already covers all authorized obligations). Coverage totals are derived programmatically rather than
+duplicated in a manual table. A package anchors to `SYS/SUB/CMP` ownership boundaries,
+states the intended outcome and the source contract references it fulfills, and
+leaves code-level implementation mechanics to `sdd-implementer`.
 
 Planner guarantees that at least one package maps to every:
 
@@ -330,9 +274,10 @@ human authorization. Never self-selects tasks, never executes on an empty
 assignment, and loads ONLY the matching `.sdd/commands/implement/guides/<type>.md`
 file(s) for `assigned_tasks`.
 
-Makes the technical decisions Planner intentionally leaves open, including the
-stack, architecture, libraries, file structure, interfaces, and implementation
-paths. It reads assigned tasks and referenced contract/UAT entries by ID via
+Makes code-level implementation choices within ratified `SYS/SUB/CMP` boundaries
+and approved governance baselines, escalating high-impact or irreversible
+architecture, cross-boundary, or new external-dependency decisions via
+`NEEDS_DECISION` or `SCOPE_EXCEEDED` rather than deciding them unilaterally. It reads assigned tasks and referenced contract/UAT entries by ID via
 `sdd core read` / `contract_check.py read-artifact`, executes them in dependency
 order, updates only `status`/`verified_evidence_refs`/`research_conclusion`/
 `research_evidence[].verified_citation` via controlled atomic updates, and owns
@@ -353,13 +298,14 @@ discoveries to silently rewrite the frozen contract.
 
 Owned by context-isolated `sdd-qa` in two modes:
 
-- **`VERIFY`**: independent deliverable/baseline verification writing isolated
-  QA verification evidence ONLY under `evidence/qa/` (never editing code,
-  tests, specs, or `tasks.json`).
-- **`AUDIT`**: strictly read-only convergence audit and pre-task gap inventory
-  (zero file writes).
+- **`VERIFY`**: unified independent deliverable/baseline verification and
+  convergence evaluation, writing isolated QA verification evidence ONLY under
+  `evidence/qa/` (never editing code, tests, specs, or `tasks.json`) and emitting
+  `CONVERGED` / `DELIVERABLE_READY` / `REFACTOR_VERIFIED` / `PHASE_COMPLETED` or
+  structured `REMEDIATION_SPEC_READY` items when gaps remain.
+- **`AUDIT`**: strictly read-only standalone convergence audit (zero file writes).
 
-When gaps remain, `AUDIT` emits a structured `REMEDIATION_SPEC_READY` payload
+When gaps remain, `VERIFY` or `AUDIT` emits a structured `REMEDIATION_SPEC_READY` payload
 classifying each item with `recommended_task_type` (`FEATURE`, `BUGFIX`,
 `RESEARCH`, `DEMO`, or `REFACTOR`). `sdd-planner` (`sdd.tasks` mode
 `REMEDIATE`) deduplicates those items against existing tasks before creating new
@@ -398,10 +344,9 @@ invocations:
   `BLOCKED`).
 
 Cleanup starts only from a clean Git state with a committed `HEAD`, so every
-deletion stays recoverable from Git history. It reads only the constitution's
-delivery phase (`OFFLINE_ITERATION` / `ONLINE_MAINTENANCE`). It scans other
-project memory but never reads or changes `.sdd/memory/domain.md`: deprecated
-aliases there are intentional, not residue.
+deletion stays recoverable from Git history. It reads the constitution's
+delivery phase (`OFFLINE_ITERATION` / `ONLINE_MAINTENANCE`) and scans project
+references before deleting tracked retired assets.
 
 The read-only project script reports the precondition, the effective phase,
 broken Markdown links and remaining references to retired tokens:

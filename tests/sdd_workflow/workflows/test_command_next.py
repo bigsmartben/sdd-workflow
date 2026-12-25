@@ -149,9 +149,9 @@ def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
             )
         else:
             break
-    # classify-goal -> confirm-requirements gate -> specify -> qa-checklist-design -> qa-spec-review -> qa-checklist-record -> review-prototype gate -> finalize-review -> authorize-post-freeze-delivery gate (defer-delivery) -> done
+    # classify-goal -> confirm-requirements gate -> specify -> qa-spec-review -> review-prototype gate -> finalize-review -> authorize-post-freeze-delivery gate (defer-delivery) -> done
     assert gates_seen == ["confirm-requirements", "review-prototype", "authorize-post-freeze-delivery"]
-    assert seen == ["request", "gate", "request", "request", "request", "request", "gate", "request", "gate", "done"]
+    assert seen == ["request", "gate", "request", "request", "gate", "request", "gate", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

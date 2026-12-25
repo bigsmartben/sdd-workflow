@@ -2,13 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/asset-ownership.json",
   "schema_version": "2.0",
-  "title": "SDD Workflow Six-Role, Fourteen-Command Capability & Six-Category Asset Ownership Matrix",
+  "title": "SDD Workflow Six-Role, Thirteen-Command Capability & Six-Category Asset Ownership Matrix",
   "description": "Normative asset ownership matrix derived from contracts/roles.json for Role/Command/Mode definitions, six asset categories, field-level write rules, isolation boundaries, versioning, validity, and invalidation handling. Effective permissions equal the intersection of Role ceiling, Command+Mode scope, verified authorization, request scope, and Harness permissions.",
   "roles": {
     "sdd-analyst": {
       "commands": [
         "sdd.specify",
-        "sdd.align",
         "sdd.clarify",
         "sdd.research",
         "sdd.bug",
@@ -93,7 +92,6 @@
             "ACCEPT",
             "BUG",
             "AUDIT",
-            "ALIGN",
             "CLEANUP",
             "NEEDS_CLARIFICATION",
             "VERSION_MISMATCH",
@@ -131,43 +129,7 @@
         "May write only DRAFT or IN_REVIEW revisions; never mutates APPROVED or SUPERSEDED revisions.",
         "Never writes execution results, evidence, deviations, or signoffs into uat.json.",
         "Author self-check checklists never substitute for independent QA review checklists.",
-        "Never generates tasks.json, modifies product_implementation, or reads .sdd/memory/domain.md."
-      ]
-    },
-    "sdd.align": {
-      "kind": "command_module",
-      "role": "sdd-analyst",
-      "default_mode": "ALIGN",
-      "reads": [
-        "governance.constitution",
-        "governance.domain_corpus",
-        "test_assets.research_evidence",
-        "requirement_contract"
-      ],
-      "writes": [
-        "governance.domain_corpus"
-      ],
-      "modes": {
-        "ALIGN": {
-          "reads": [
-            "governance.constitution",
-            "governance.domain_corpus",
-            "test_assets.research_evidence",
-            "requirement_contract"
-          ],
-          "writes": [
-            "governance.domain_corpus"
-          ],
-          "outcomes": [
-            "ALIGNED",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
-        }
-      },
-      "restrictions": [
-        "Runs only when explicitly invoked; never added as an automatic workflow step.",
-        "Only operation allowed to read or write .sdd/memory/domain.md."
+        "Never generates tasks.json or modifies product_implementation."
       ]
     },
     "sdd.clarify": {
@@ -210,7 +172,7 @@
       "restrictions": [
         "May clarify only DRAFT or IN_REVIEW revisions (and runs strictly read-only when no draft exists yet); never mutates APPROVED revisions.",
         "Synchronizing delivery_obligations, prototype.html, uat.json, applicability, or content_digests belongs exclusively to sdd.specify (AUTHOR) scheduled by Workflow Engine.",
-        "Never alters accepted phase boundaries, creates tasks, or reads .sdd/memory/domain.md."
+        "Never alters accepted phase boundaries or creates tasks."
       ]
     },
     "sdd.research": {
@@ -265,6 +227,7 @@
             "test_assets.explore_experiments",
             "test_assets.explore_notes",
             "delivery_acceptance_records.evidence_records",
+            "delivery_acceptance_records.human_decision",
             "requirement_contract"
           ],
           "writes": [
@@ -279,31 +242,11 @@
             "NEEDS_DECISION",
             "BLOCKED"
           ]
-        },
-        "ARCHIVE": {
-          "reads": [
-            "governance.constitution",
-            "test_assets.explore_experiments",
-            "test_assets.explore_notes",
-            "delivery_acceptance_records.evidence_records",
-            "delivery_acceptance_records.human_decision"
-          ],
-          "writes": [
-            "test_assets.explore_notes"
-          ],
-          "outcomes": [
-            "FEASIBLE",
-            "CONDITIONALLY_FEASIBLE",
-            "INFEASIBLE",
-            "INCONCLUSIVE",
-            "BLOCKED"
-          ]
         }
       },
       "restrictions": [
         "Non-authoritative snapshots and experiment specs/evaluations/archives only; never modifies product_implementation, requirement_contract, tasks.json, or experiment source code.",
-        "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/.",
-        "Never reads or writes .sdd/memory/domain.md."
+        "Explore notes write only within declared tests/explore/<EXP-###>-<slug>/ path, never tests/research/, .sdd/, or specs/."
       ]
     },
     "sdd.bug": {
@@ -399,8 +342,7 @@
       },
       "restrictions": [
         "Upstream refactor specification producer only; never modifies product_implementation, requirement_contract, .sdd/feature.json, tasks.json, or human_decision.",
-        "Supports 0/1/N approved contracts without fabricating a Feature contract.",
-        "Never reads or writes .sdd/memory/domain.md."
+        "Supports 0/1/N approved contracts without fabricating a Feature contract."
       ]
     },
     "sdd.constitution": {
@@ -411,6 +353,7 @@
         "governance.constitution",
         "governance.agents_entrypoint",
         "governance.architecture_assets",
+        "product_implementation",
         "test_assets.research_evidence",
         "requirement_contract",
         "delivery_acceptance_records.human_decision"
@@ -424,6 +367,7 @@
             "governance.constitution",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "product_implementation",
             "test_assets.research_evidence",
             "requirement_contract"
           ],
@@ -442,6 +386,7 @@
             "governance.constitution",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "product_implementation",
             "test_assets.research_evidence",
             "delivery_acceptance_records.human_decision"
           ],
@@ -458,7 +403,6 @@
         }
       },
       "restrictions": [
-        "Does not read or write .sdd/memory/domain.md.",
         "Does not write .sdd/workflows/runs/.",
         "PROPOSE mode is strictly read-only with zero governance authority.",
         "APPLY mode requires human GOVERNANCE_DECISION for any ratified constitution write; default mode is read-only PROPOSE."
@@ -525,8 +469,7 @@
         }
       },
       "restrictions": [
-        "Does not read or write .sdd/memory/domain.md.",
-        "PROPOSE mode is strictly read-only candidate product/system design with zero governance authority.",
+        "PROPOSE mode is strictly read-only candidate product/system design.",
         "APPLY mode updates AGENTS.md governance content, user-case.md, blueprint.md, and linked models only after matching human approval / GOVERNANCE_DECISION.",
         "Never replaces Analyst in authoring requirement specs or per-feature business expectations."
       ]
@@ -539,8 +482,8 @@
         "governance.constitution",
         "governance.architecture_assets",
         "requirement_contract",
-        "test_assets.research_evidence",
-        "test_assets.explore_experiments",
+        "product_implementation",
+        "test_assets",
         "delivery_acceptance_records.tasks",
         "delivery_acceptance_records.refactor_packages",
         "delivery_acceptance_records.bug_packages",
@@ -556,8 +499,8 @@
             "governance.constitution",
             "governance.architecture_assets",
             "requirement_contract",
-            "test_assets.research_evidence",
-            "test_assets.explore_experiments",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
@@ -569,8 +512,11 @@
           ],
           "outcomes": [
             "TASKS_READY",
+            "ALREADY_SATISFIED",
             "EVIDENCE_REUSED",
             "EXISTING_TASKS_PENDING",
+            "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
             "NEEDS_CLARIFICATION",
             "BLOCKED"
           ]
@@ -578,7 +524,10 @@
         "REMEDIATE": {
           "reads": [
             "governance.constitution",
+            "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
@@ -599,9 +548,11 @@
         "PREREQUISITES": {
           "reads": [
             "governance.constitution",
+            "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
-            "test_assets.research_evidence",
             "delivery_acceptance_records.evidence_records"
           ],
           "writes": [
@@ -618,7 +569,8 @@
         }
       },
       "restrictions": [
-        "Owned exclusively by sdd-planner; sole writer of the typed task DAG in tasks.json using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR (BUILD is retired; zero new UAT tasks).",
+        "Owned exclusively by sdd-planner; sole writer of the typed task DAG in tasks.json using active task types FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR.",
+        "Reads product_implementation and test_assets strictly read-only to anchor tasks to architectural module boundaries and plan in-place evolution.",
         "Never writes requirement_contract, product_implementation, or formal tests.",
         "Never toggles task status or verified_evidence_refs in tasks.json, selects the execution batch, or writes runtime continuation pointers."
       ]
@@ -726,27 +678,10 @@
             "CHECKLIST_READY",
             "BLOCKED"
           ]
-        },
-        "RECORD_REVIEW": {
-          "reads": [
-            "governance.constitution",
-            "governance.core_contracts",
-            "requirement_contract",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "test_assets.explore_notes"
-          ],
-          "writes": [
-            "requirement_contract.checklists.qa_review"
-          ],
-          "outcomes": [
-            "REVIEW_RECORDED",
-            "BLOCKED"
-          ]
         }
       },
       "restrictions": [
-        "Independent QA requirements-quality review checks and version-bound review records only; never modifies contract.json, prototype.html, uat.json, tasks.json, product code, or test code.",
+        "Independent QA requirements-quality review checks only; never modifies contract.json, prototype.html, uat.json, tasks.json, product code, or test code.",
         "DESIGN mode generates unchecked items only; generating a checklist never equals passing review."
       ]
     },
@@ -772,6 +707,7 @@
             "governance.constitution",
             "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
             "test_assets.research_evidence"
@@ -849,13 +785,16 @@
             "delivery_acceptance_records.evidence_records.qa_verification"
           ],
           "outcomes": [
+            "CONVERGED",
             "DELIVERABLE_READY",
             "REFACTOR_VERIFIED",
             "PHASE_COMPLETED",
+            "REMEDIATION_SPEC_READY",
             "DEVIATIONS_FOUND",
             "REGRESSION_DETECTED",
             "TARGET_NOT_MET",
             "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
             "NEEDS_EVIDENCE",
             "BLOCKED"
           ]
@@ -955,8 +894,7 @@
       "restrictions": [
         "Explicit invocation only; never automatically triggered.",
         "PLAN mode is strictly read-only.",
-        "APPLY mode requires clean committed git HEAD, matching base_commit, explicit owner plan confirmation, and adherence to protected paths.",
-        "Never reads or writes .sdd/memory/domain.md."
+        "APPLY mode requires clean committed git HEAD, matching base_commit, explicit owner plan confirmation, and adherence to protected paths."
       ]
     },
     "workflow-engine": {
@@ -1033,11 +971,11 @@
   },
   "asset_categories": {
     "governance": {
-      "description": "Repository-wide principles, boundaries, delivery phase, upper-tier architecture assets (AGENTS.md, constitution.md, user-case.md, blueprint.md), and opt-in Align DSL corpus.",
-      "authority": "constitution.md, AGENTS.md, user-case.md, and blueprint.md are normative upper-tier governance/architecture assets owned by Architect after human approval; domain.md is strictly isolated to sdd.align.",
+      "description": "Repository-wide principles, boundaries, delivery phase, and upper-tier architecture assets (AGENTS.md, constitution.md, user-case.md, blueprint.md).",
+      "authority": "constitution.md, AGENTS.md, user-case.md, and blueprint.md are normative upper-tier governance/architecture assets owned by Architect after human approval.",
       "layout_policy": "Core governance lives under .sdd/memory/, repository root AGENTS.md, and project-declared user-case.md / blueprint.md paths; .sdd/contracts/ holds read-only Core schemas.",
       "versioning": "Semantic version in constitution.md; explicit human GOVERNANCE_DECISION records bind owning governance and architecture artifacts.",
-      "validity_and_invalidation": "Approved governance decisions invalidate when bound content digests drift; Align corpus is never auto-loaded by other operations.",
+      "validity_and_invalidation": "Approved governance decisions invalidate when bound content digests drift.",
       "artifacts": {
         "constitution": {
           "paths": [
@@ -1049,7 +987,6 @@
           "readers": [
             "sdd.constitution",
             "sdd.architect",
-            "sdd.align",
             "sdd.research",
             "sdd.specify",
             "sdd.clarify",
@@ -1091,18 +1028,6 @@
           "readers": [
             "all"
           ]
-        },
-        "domain_corpus": {
-          "paths": [
-            ".sdd/memory/domain.md"
-          ],
-          "writers": [
-            "sdd.align"
-          ],
-          "readers": [
-            "sdd.align"
-          ],
-          "isolated": true
         },
         "core_contracts": {
           "paths": [
@@ -1209,7 +1134,6 @@
           "readers": [
             "sdd.constitution",
             "sdd.architect",
-            "sdd.align",
             "sdd.research",
             "sdd.tasks",
             "sdd.analyze",
@@ -1402,18 +1326,6 @@
     }
   },
   "isolation_rules": {
-    "align_corpus": {
-      "path": ".sdd/memory/domain.md",
-      "allowed_readers": [
-        "sdd.align"
-      ],
-      "allowed_writers": [
-        "sdd.align"
-      ],
-      "allowed_roles": [
-        "sdd-analyst"
-      ]
-    },
     "engine_runtime_state": {
       "path_prefixes": [
         ".sdd/workflows/runs/"
@@ -1425,7 +1337,6 @@
       "forbidden_actors": [
         "sdd.constitution",
         "sdd.architect",
-        "sdd.align",
         "sdd.research",
         "sdd.specify",
         "sdd.clarify",

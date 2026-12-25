@@ -103,7 +103,6 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
     expected_commands = {
         "sdd.constitution",
         "sdd.architect",
-        "sdd.align",
         "sdd.research",
         "sdd.specify",
         "sdd.clarify",
@@ -117,14 +116,13 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "sdd.cleanup",
     }
     assert expected_commands <= set(ownership["capabilities"])
-    for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge"):
+    for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge", "sdd.align"):
         assert retired not in ownership["capabilities"]
     assert ownership["capabilities"]["sdd.converge"]["modes"]["AUDIT"]["writes"] == []
     assert ownership["capabilities"]["sdd.converge"]["modes"]["VERIFY"]["writes"] == [
         "delivery_acceptance_records.evidence_records.qa_verification"
     ]
-    assert ownership["isolation_rules"]["align_corpus"]["allowed_readers"] == ["sdd.align"]
-    assert ownership["isolation_rules"]["align_corpus"]["allowed_writers"] == ["sdd.align"]
+    assert "align_corpus" not in ownership["isolation_rules"]
     assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
 
 
@@ -496,20 +494,17 @@ def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
     assert "INCOMPLETE_REFACTOR_EVIDENCE" in _violation_codes(
         contract_check.check_state(project, ref_bad["behavior_only_missing_target_check"])
     )
-    assert "ALIGN_CORPUS_ISOLATION_VIOLATION" in _violation_codes(
-        contract_check.check_ownership(matrix, **ref_bad["align_corpus_read_by_research"])
+    # Retired sdd.align actor is rejected deterministically.
+    assert "UNKNOWN_ACTOR" in _violation_codes(
+        contract_check.check_ownership(
+            matrix,
+            actor="sdd.align",
+            role="sdd-analyst",
+            mode="ALIGN",
+            path=".sdd/memory/constitution.md",
+            operation="read",
+        )
     )
-    # Explicit sdd.align invocation is permitted to read/write .sdd/memory/domain.md.
-    assert contract_check.check_ownership(
-        matrix,
-        actor="sdd.align",
-        role="sdd-analyst",
-        mode="ALIGN",
-        path=".sdd/memory/domain.md",
-        operation="write",
-        asset_category="governance",
-        artifact_kind="domain_corpus",
-    )["valid"]
 
 
 def test_execution_failure_routing_directives_and_stale_evidence_are_rejected(tmp_path: Path) -> None:
@@ -812,7 +807,7 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
         shlex.split(
             'uv run --no-project --python ">=3.11" python -X utf8 '
             ".sdd/scripts/python/contract_check.py check-ownership "
-            "--actor sdd.tasks --role sdd-planner --path .sdd/memory/domain.md --operation read --json"
+            "--actor sdd.tasks --role sdd-planner --path .sdd/workflows/runs/r1/state.json --operation read --json"
         ),
         cwd=project,
         capture_output=True,
@@ -822,7 +817,7 @@ def test_installed_contract_check_runs_via_uv_in_project(tmp_path: Path) -> None
     )
     assert res.returncode == 1, res.stderr
     payload = json.loads(res.stdout)
-    assert payload["violations"][0]["code"] == "ALIGN_CORPUS_ISOLATION_VIOLATION"
+    assert payload["violations"][0]["code"] == "ENGINE_STATE_ISOLATION_VIOLATION"
 
 
 def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> None:

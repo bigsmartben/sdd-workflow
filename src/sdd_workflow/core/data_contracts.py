@@ -328,3 +328,273 @@ def update_artifact(
                 {"code": "WRITE_FAILED", "path": norm, "message": str(exc)}
             ],
         }
+
+
+def record_human_decision(
+    project_root: Path,
+    *,
+    rel_path: str,
+    decision_id: str,
+    decision_kind: str,
+    verdict: str,
+    object_kind: str,
+    object_id: str,
+    version: str,
+    digest_paths: Sequence[str],
+    included: Sequence[str],
+    excluded: Sequence[str] = (),
+    run_id: str | None = None,
+    gate_step_or_id: str | None = None,
+    contract_id: str | None = None,
+    contract_revision: str | None = None,
+    signoff_granularity: str | None = None,
+    prerequisites: Sequence[str] | None = None,
+    rationale: str | None = None,
+    actor_id: str = "human-operator",
+    actor_role: str = "product_owner",
+) -> dict[str, Any]:
+    """Deterministically serialize and validate a ``DEC-###`` human decision record from live digests and run gate provenance."""
+    import hashlib
+    import json
+    import re
+    from datetime import datetime, timezone
+
+    from ..workflows.step.validate import _load_contract_check
+
+    dc = _load_data_contracts()
+    cc = _load_contract_check()
+    try:
+        norm = dc.validate_rel_path(rel_path)
+    except ValueError as exc:
+        return {"valid": False, "path": str(rel_path), "violations": [{"code": "INVALID_PATH", "path": str(rel_path), "message": str(exc)}]}
+    if not norm.startswith("decisions/") or not norm.lower().endswith(".json"):
+        return {
+            "valid": False,
+            "path": norm,
+            "violations": [{"code": "INVALID_DECISION_PATH", "path": norm, "message": "Human decision records must live under decisions/*.json."}],
+        }
+
+    try:
+        with FileHelper(project_root) as files:
+            root = files.canonical_root
+            content_digests: dict[str, str] = {}
+            for d_rel in digest_paths:
+                norm_d = dc.validate_rel_path(d_rel)
+                raw_bytes = files.read_bytes(norm_d)
+                content_digests[norm_d] = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+
+            source: dict[str, Any] = {
+                "channel": "workflow_gate",
+                "trust_level": "verified_human",
+                "reference": f"gate:{gate_step_or_id or decision_id}",
+            }
+            if run_id:
+                state_raw = files.read_bytes(f".sdd/workflows/runs/{run_id}/state.json")
+                state_doc = json.loads(state_raw.decode("utf-8"))
+                sr = state_doc.get("step_results") or {}
+                matched_decision: dict[str, Any] | None = None
+                for skey, srec in sr.items():
+                    out = (srec or {}).get("output") or {}
+                    last_dec = out.get("last_decision")
+                    if not isinstance(last_dec, dict):
+                        continue
+                    base_step = re.sub(r":\d+$", "", skey).split(":")[-1]
+                    if gate_step_or_id in (None, "", skey, base_step, last_dec.get("gate_id")):
+                        matched_decision = last_dec
+                        if gate_step_or_id:
+                            break
+                if matched_decision is None:
+                    return {
+                        "valid": False,
+                        "path": norm,
+                        "violations": [{"code": "GATE_NOT_FOUND", "path": "gate", "message": f"No settled gate matching {gate_step_or_id!r} in run {run_id!r}."}],
+                    }
+                gid = str(matched_decision.get("gate_id") or "")
+                sid = str(matched_decision.get("step_id") or gate_step_or_id or "")
+                source.update(
+                    reference=f"run:{run_id}:gate:{gid}",
+                    run_id=run_id,
+                    gate_id=gid,
+                    step_id=sid,
+                    choice=str(matched_decision.get("choice") or ""),
+                )
+                for opt_k in ("prompt_digest", "binding_digest"):
+                    if isinstance(matched_decision.get(opt_k), str):
+                        source[opt_k] = matched_decision[opt_k]
+                prov = matched_decision.get("provenance")
+                if isinstance(prov, dict):
+                    if isinstance(prov.get("reference"), str) and prov["reference"]:
+                        source["reference"] = prov["reference"]
+                    sel_ch = prov.get("selection_channel") or prov.get("channel")
+                    if isinstance(sel_ch, str) and sel_ch:
+                        source["selection_channel"] = sel_ch
+                    for pk in ("verification_method", "signer", "attestation_sha256", "harness", "interaction_id", "prompt_digest", "binding_digest"):
+                        if isinstance(prov.get(pk), str) and prov[pk] and pk not in source:
+                            source[pk] = prov[pk]
+
+            target: dict[str, Any] = {
+                "object_kind": object_kind,
+                "object_id": object_id,
+                "version": version,
+                "content_digests": content_digests,
+            }
+            if contract_id:
+                target["contract_id"] = contract_id
+            if contract_revision:
+                target["contract_revision"] = contract_revision
+
+            scope_obj: dict[str, Any] = {
+                "included": list(included),
+                "excluded": list(excluded),
+            }
+            if signoff_granularity:
+                scope_obj["signoff_granularity"] = signoff_granularity
+
+            doc: dict[str, Any] = {
+                "schema_version": "1.0",
+                "decision_id": decision_id,
+                "decision_kind": decision_kind,
+                "verdict": verdict,
+                "actor": {"actor_id": actor_id, "actor_kind": "human", "role": actor_role},
+                "source": source,
+                "target": target,
+                "scope": scope_obj,
+                "decided_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            if prerequisites:
+                doc["prerequisites"] = list(prerequisites)
+            if rationale:
+                doc["rationale"] = rationale
+
+            prereq_docs: list[dict[str, Any]] = []
+            if prerequisites and files.directory_exists("decisions"):
+                wanted = set(prerequisites)
+                for p in sorted(files.iterdir("decisions", select=lambda n: n.endswith(".json"))):
+                    try:
+                        cand = json.loads(files.read_bytes(p).decode("utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if isinstance(cand, dict) and cand.get("decision_id") in wanted:
+                        prereq_docs.append(cand)
+
+            if verdict not in cc.DECISION_VERDICTS:
+                return {
+                    "valid": False,
+                    "path": norm,
+                    "violations": [{"code": "INVALID_DECISION_SCHEMA", "path": "verdict", "message": f"Unknown verdict: {verdict!r}."}],
+                }
+            probe_doc = doc if verdict in {"APPROVE", "PARTIAL_APPROVE"} else {**doc, "verdict": "APPROVE"}
+            check = cc.verify_authorization(root, probe_doc, prerequisites=tuple(prereq_docs), verify_digests=True)
+            if not check.get("valid"):
+                return {"valid": False, "path": norm, "violations": check.get("violations", [])}
+
+            encoded = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            lock_rel = dc.artifact_lock_relpath(norm)
+            files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
+            with files.exclusive_lock(lock_rel):
+                files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
+                files.write_bytes(norm, encoded, mode=0o644)
+            return {
+                "valid": True,
+                "path": norm,
+                "decision_id": decision_id,
+                "decision_kind": decision_kind,
+                "digest": "sha256:" + hashlib.sha256(encoded).hexdigest(),
+                "violations": [],
+            }
+    except (FileHelperError, OSError, ValueError) as exc:
+        return {"valid": False, "path": norm, "violations": [{"code": "WRITE_FAILED", "path": norm, "message": str(exc)}]}
+
+
+def write_scenario_state(
+    project_root: Path,
+    *,
+    rel_path: str,
+    scenario: str = "sdd",
+    outcome: str = "",
+    product_version: str = "",
+    human_decision_state: str = "PENDING",
+    domain_result_extra: Mapping[str, Any] | None = None,
+    evidence_paths: Sequence[str] = (),
+    decision_path: str | None = None,
+    test_reports: Sequence[Mapping[str, Any]] | None = None,
+    uat_progress: Sequence[Mapping[str, Any]] | None = None,
+    payload: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministically serialize and validate a fixed-format exit/closeout ``scenario-state`` JSON record."""
+    import hashlib
+    import json
+
+    from ..workflows.step.validate import _load_contract_check
+
+    dc = _load_data_contracts()
+    cc = _load_contract_check()
+    try:
+        norm = dc.validate_rel_path(rel_path)
+    except ValueError as exc:
+        return {"valid": False, "path": str(rel_path), "violations": [{"code": "INVALID_PATH", "path": str(rel_path), "message": str(exc)}]}
+    if not norm.lower().endswith(".json"):
+        return {"valid": False, "path": norm, "violations": [{"code": "INVALID_PATH", "path": norm, "message": "State output path must end with .json."}]}
+
+    try:
+        with FileHelper(project_root) as files:
+            root = files.canonical_root
+            if payload is not None:
+                if not isinstance(payload, Mapping):
+                    return {"valid": False, "path": norm, "violations": [{"code": "INVALID_STATE_SCHEMA", "path": "state", "message": "State payload must be a JSON object."}]}
+                state_doc = dict(payload)
+                eff_outcome = str((state_doc.get("domain_result") or {}).get("outcome") or outcome)
+                eff_ver = str(state_doc.get("product_version") or product_version)
+            else:
+                ev_records: list[dict[str, Any]] = []
+                for ev_rel in evidence_paths:
+                    norm_ev = dc.validate_rel_path(ev_rel)
+                    ev_doc = json.loads(files.read_bytes(norm_ev).decode("utf-8"))
+                    if isinstance(ev_doc, dict):
+                        ev_records.append(ev_doc)
+
+                domain_res: dict[str, Any] = {"outcome": outcome, "human_decision_state": human_decision_state}
+                if domain_result_extra:
+                    for k, v in domain_result_extra.items():
+                        if k != "outcome":
+                            domain_res[k] = v
+
+                state_doc = {
+                    "scenario": scenario,
+                    "execution_status": "completed",
+                    "product_version": product_version,
+                    "human_decision_state": human_decision_state,
+                    "domain_result": domain_res,
+                }
+                if ev_records:
+                    state_doc["evidence_records"] = ev_records
+                if decision_path:
+                    norm_dec = dc.validate_rel_path(decision_path)
+                    state_doc["human_decision"] = json.loads(files.read_bytes(norm_dec).decode("utf-8"))
+                if test_reports is not None:
+                    state_doc["test_reports"] = list(test_reports)
+                if uat_progress is not None:
+                    state_doc["uat_progress"] = list(uat_progress)
+                eff_outcome = outcome
+                eff_ver = product_version
+
+            check = cc.check_state(root, state_doc, verify_files=True)
+            if not check.get("valid"):
+                return {"valid": False, "path": norm, "violations": check.get("violations", [])}
+
+            encoded = (json.dumps(state_doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            lock_rel = dc.artifact_lock_relpath(norm)
+            files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
+            with files.exclusive_lock(lock_rel):
+                files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
+                files.write_bytes(norm, encoded, mode=0o644)
+            return {
+                "valid": True,
+                "path": norm,
+                "outcome": eff_outcome,
+                "product_version": eff_ver,
+                "digest": "sha256:" + hashlib.sha256(encoded).hexdigest(),
+                "violations": [],
+            }
+    except (FileHelperError, OSError, ValueError) as exc:
+        return {"valid": False, "path": norm, "violations": [{"code": "WRITE_FAILED", "path": norm, "message": str(exc)}]}

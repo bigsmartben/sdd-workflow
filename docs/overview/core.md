@@ -9,7 +9,7 @@ Core installs the following Harness-neutral assets under `.sdd/`:
   retired and no longer distributed.
 - **Six native Role definitions** (`.sdd/roles/`): `sdd-analyst`,
   `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, and `sdd-cleanup`.
-- **Fourteen on-demand Command modules & five Guides** (`.sdd/commands/` and
+- **Thirteen on-demand Command modules & five Guides** (`.sdd/commands/` and
   `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`):
   loaded on demand by their owning Role rather than registered as separate
   Skills.

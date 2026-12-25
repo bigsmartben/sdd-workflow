@@ -98,8 +98,8 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
     check_stop(start["request"])
-    # classify-goal with pre-authorized DELIVER contract -> verify-authorization passes -> inventory-gaps
-    inv = complete(
+    # classify-goal with pre-authorized DELIVER contract -> verify-authorization passes -> tasks
+    tasks = complete(
         start["request"],
         "--result",
         json.dumps({
@@ -111,9 +111,6 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
             "authorization_path": exit_fx["authorization_path"],
         }),
     )["request"]
-    assert inv["role"] == "sdd-qa" and inv["mode"] == "AUDIT"
-    complete(inv, "--result", '{"outcome":"GAPS_INVENTORIED"}')
-    tasks = workflow("next", run)["request"]
     assert tasks["operation"] == "sdd.tasks"
     assert tasks["role"] == "sdd-planner"
     bind()
@@ -151,14 +148,12 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
         "actual_result": {"summary": "passed", "metrics": {}, "artifacts": []},
         "producer": {"producer_kind": "vertical_skill", "producer_id": "sdd-implementer"},
     }), encoding="utf-8")
-    verify = complete(implement, "--result", json.dumps({
+    converge = complete(implement, "--result", json.dumps({
         "outcome": "COMPLETE", "completed_tasks": ["T001"],
         "product_version": "1.0.0", "evidence_records": [evd_rel],
     }))["request"]
-    assert verify["step_id"].split(":")[-1] == "verify-deliverable"
-    assert verify["role"] == "sdd-qa" and verify["mode"] == "VERIFY"
-    converge = complete(verify, "--result", json.dumps(exit_fx["deliverable"]))["request"]
-    assert converge["operation"] == "sdd.converge" and converge["role"] == "sdd-qa" and converge["mode"] == "AUDIT"
+    assert converge["step_id"].split(":")[-1] == "converge"
+    assert converge["operation"] == "sdd.converge" and converge["role"] == "sdd-qa" and converge["mode"] == "VERIFY"
     handoff = complete(converge, "--result", json.dumps(exit_fx["converge"]))["request"]
     assert handoff["step_id"].split(":")[-1] == "handoff-acceptance"
     # Deterministic validate-deliver-exit and evaluate-cycle settle the run automatically!
@@ -183,11 +178,9 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     spec_res = _legacy_materialize_stage_artifact(
         tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}
     )
-    chk_design = complete(spec_req, "--result", json.dumps(spec_res))["request"]
-    qa_spec = complete(chk_design, "--result", '{"outcome":"CHECKLIST_READY"}')["request"]
+    qa_spec = complete(spec_req, "--result", json.dumps(spec_res))["request"]
     qa_cov = _legacy_build_qa_coverage_report(tmp_path, run, "qa-spec-review")
-    chk_rec = complete(qa_spec, "--result", json.dumps({"outcome": "PASS", "qa_coverage_report": qa_cov}))["request"]
-    gate = complete(chk_rec, "--result", '{"outcome":"REVIEW_RECORDED"}')["gate"]
+    gate = complete(qa_spec, "--result", json.dumps({"outcome": "PASS", "qa_coverage_report": qa_cov}))["gate"]
     assert gate["step_id"].endswith("review-prototype")
     bind()
     assert resume_gate(run, gate, "reject", code=1)["status"] == "aborted"

@@ -759,7 +759,11 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
         "review_approval_path": review_rel,
         "authorization_path": auth_rel,
         "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": state["product_version"]},
-        "converge": {"outcome": "CONVERGED", "required_conditions": required_conditions},
+        "converge": {
+            "outcome": "CONVERGED",
+            "product_version": state["product_version"],
+            "required_conditions": required_conditions,
+        },
         "handoff": {
             "outcome": "READY_FOR_ACCEPTANCE",
             "human_decision_state": "PENDING",

@@ -112,8 +112,7 @@ def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
             "## Strict Boundaries",
             f"- Isolation: `{role.isolation}`.",
             load_rule,
-            "- Effective permissions are the intersection of this Role ceiling, active Command+Mode scope, verified authorization, request scope, and Harness permissions.",
-            "- Never touch or read `.sdd/memory/domain.md` outside explicit `sdd.align`.",
+            "- Operate strictly within active Command+Mode scope, verified authorization, and ratified `SYS/SUB/CMP` architectural boundaries.",
             "- Never invoke other Roles, start/advance workflows, or emit routing keys.",
         ]
     )
