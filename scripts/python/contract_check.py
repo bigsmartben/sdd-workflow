@@ -1202,7 +1202,7 @@ def check_ownership(
     if artifact_kind is None:
         if p == ".sdd/governance.json":
             artifact_kind = "policy"
-        elif p == "agents.md":
+        elif p in {"AGENTS.md", "agents.md"}:
             artifact_kind = "agents_entrypoint"
         elif p in {"spec.md", "uat.md", "tasks.md", "acceptance.md"} or p.endswith(("/spec.md", "/uat.md", "/tasks.md", "/acceptance.md")):
             artifact_kind = (
