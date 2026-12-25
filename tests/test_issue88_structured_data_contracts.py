@@ -732,6 +732,39 @@ def test_core_cli_read_and_update_commands(tmp_path: Path) -> None:
         assert udata["valid"] is True and udata["revision"] == 2
 
 
+def test_generic_read_artifact_enforces_schema_validation_in_core_and_standalone(tmp_path: Path) -> None:
+    proj = _copy_ref(tmp_path)
+    templates_dir = Path(__file__).resolve().parents[1] / "templates"
+    gov_rel = ".sdd/governance.json"
+    ref_rel = "refactors/REF-001/v1/work-package.json"
+    (proj / ref_rel).parent.mkdir(parents=True, exist_ok=True)
+
+    # Negative: incomplete governance and unsupported work-package schema_version fail in both paths
+    (proj / gov_rel).write_text(json.dumps({"artifact": "governance"}), encoding="utf-8")
+    (proj / ref_rel).write_text(json.dumps({"artifact": "refactor-package", "schema_version": "2.0"}), encoding="utf-8")
+    for kind, rel in (("governance", gov_rel), ("refactor", ref_rel)):
+        core_res = read_artifact(proj, artifact_kind=kind, rel_path=rel)
+        sa_res = dc.standalone_read_artifact(proj, artifact_kind=kind, rel_path=rel)
+        assert core_res["valid"] is False and core_res["violations"], core_res
+        assert sa_res["valid"] is False and sa_res["violations"], sa_res
+
+    # Positive: schema-valid governance and refactor-package succeed with matching digest and data
+    gov_raw = (templates_dir / "governance-template.json").read_bytes()
+    ref_raw = (templates_dir / "refactor-template.json").read_bytes()
+    (proj / gov_rel).write_bytes(gov_raw)
+    (proj / ref_rel).write_bytes(ref_raw)
+    for kind, rel, expected_art in (
+        ("governance", gov_rel, "governance"),
+        ("refactor", ref_rel, "refactor-package"),
+    ):
+        core_res = read_artifact(proj, artifact_kind=kind, rel_path=rel)
+        sa_res = dc.standalone_read_artifact(proj, artifact_kind=kind, rel_path=rel)
+        assert core_res["valid"] is True and core_res["artifact"] == expected_art, core_res
+        assert sa_res["valid"] is True and sa_res["artifact"] == expected_art, sa_res
+        assert core_res["digest"] == sa_res["digest"]
+        assert core_res["data"] == sa_res["data"]
+
+
 # ---------------------------------------------------------------------------
 # 6. Freeze & Digest Boundary Regression (Tampering any of 3 invalidates DEC-###)
 # ---------------------------------------------------------------------------

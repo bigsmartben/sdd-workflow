@@ -1575,3 +1575,79 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
         },
     )
     assert res_fresh_spec["outcome"] == "VALID", res_fresh_spec
+
+
+def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_path: Path) -> None:
+    core_install(tmp_path, source="test-pin-nested-scope")
+    ev_rel = "evidence/qa/EVD-001.json"
+    ev_path = tmp_path / ev_rel
+    ev_path.parent.mkdir(parents=True, exist_ok=True)
+    ev_path.write_text(json.dumps({"evidence_id": "EVD-001", "status": "PASSED"}), encoding="utf-8")
+
+    pkg_rel = "refactors/REF-100/v1/work-package.json"
+    pkg_doc = {
+        "schema_version": "1.0",
+        "artifact": "refactor-package",
+        "package_id": "REF-100",
+        "revision": "v1",
+        "lifecycle_state": "IN_REVIEW",
+        "refactor_type": "RESPONSIBILITY_ALIGNMENT",
+        "baseline_records": ["EVD-001", "EVD-002"],
+        "scope": {
+            "included": ["src/mod.py"],
+            "excluded": [],
+            "scope_items": [{"scope_id": "SCOPE-001", "status": "INCLUDED", "summary": "Decouple adapter"}],
+            "delivery_obligations": [{"obligation_id": "OBL-001", "kind": "REFACTOR", "status": "UNCONDITIONAL"}],
+        },
+        "targets": {"TGT-001": {"metric": "coupling"}},
+        "content_digests": {},
+    }
+    assert dc.validate_schema(pkg_doc, dc.load_contract_schema(tmp_path, "refactor")) == []
+    pkg_path = tmp_path / pkg_rel
+    pkg_path.parent.mkdir(parents=True, exist_ok=True)
+    pkg_path.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
+    pkg_digest = _sha256_file(pkg_path)
+    ctx = {"outcome": "REFACTOR", "requirement_summary": {"goal": "Decouple adapter"}}
+    ctx_digest = cc._compute_effective_context_digest(ctx, user_goal="Decouple adapter")
+
+    def _run_cov(items: list[dict]) -> dict:
+        return cc.validate_qa_coverage(
+            tmp_path,
+            inputs={
+                "target_kind": "refactor",
+                "package_path": pkg_rel,
+                "effective_context": ctx,
+                "user_goal": "Decouple adapter",
+                "qa_review_result": {
+                    "outcome": "PASS",
+                    "qa_coverage_report": {
+                        "rules_version": "1.0.0",
+                        "target_digest": pkg_digest,
+                        "target_revision": "v1",
+                        "scope_snapshot_digest": ctx_digest,
+                        "independent_domains": [],
+                        "coverage_items": items,
+                    },
+                },
+                "qa_review_evidence": [ev_rel],
+                "require_checklist": False,
+                "require_coverage_report": True,
+            },
+        )
+
+    # Negative: citing only package_id REF-100 while omitting nested OBL-001 must fail
+    neg = _run_cov([
+        {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-100", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-100"], "basis": "Incomplete", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert neg["outcome"] == "GAPS_FOUND", neg
+    assert "MISSING_OBLIGATION_COVERAGE_CHECK" in {d["code"] for d in neg["details"]}, neg
+
+    # Positive: referencing nested SCOPE-001, OBL-001, and object-keyed TGT-001 succeeds
+    pos = _run_cov([
+        {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "OBL-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["OBL-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert pos["outcome"] == "VALID", pos

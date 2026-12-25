@@ -27,20 +27,6 @@ from .install import locate_core_assets
 _LOADER_LOCK = threading.Lock()
 _LOADED_DATA_CONTRACTS: tuple[Path, ModuleType] | None = None
 
-_EXPECTED_ARTIFACTS: dict[str, str] = {
-    "governance": "governance",
-    "tasks": "tasks",
-    "uat": "uat-expectation",
-    "contract": "requirement-contract",
-    "domain-rules": "domain-rules-catalog",
-    "acceptance": "acceptance-ledger",
-    "research": "research-snapshot",
-    "explore": "explore-package",
-    "refactor": "refactor-package",
-    "bug": "bug-package",
-    "cleanup": "cleanup-plan",
-}
-
 _DECISION_GATE_RULES: dict[str, dict[str, Any]] = {}
 
 
@@ -140,7 +126,6 @@ _DECISION_GATE_RULES.update(_init_gate_rules())
 
 
 def _load_data_contracts() -> ModuleType:
-    """Load packaged ``scripts/python/data_contracts.py`` once per asset root."""
     global _LOADED_DATA_CONTRACTS
     script_dir = locate_core_assets().scripts / "python"
     script_path = script_dir / "data_contracts.py"
@@ -199,7 +184,7 @@ def read_artifact(
 ) -> dict[str, Any]:
     """Read and project a structured JSON artifact by ID through Core's FileHelper."""
     dc = _load_data_contracts()
-    expected_art = _EXPECTED_ARTIFACTS.get(artifact_kind)
+    expected_art = dc._ARTIFACT_EXPECTED_TYPE.get(artifact_kind)
     if expected_art is None:
         return _err(str(rel_path), "INVALID_ARTIFACT_KIND", "artifact_kind", f"Unknown artifact_kind {artifact_kind!r}.")
     defaults = {"domain-rules": ".sdd/contracts/domain-rules.json", "governance": ".sdd/governance.json"}
@@ -230,6 +215,8 @@ def read_artifact(
         return dc.project_uat_document(loaded, project_root=root, uat_ids=ids, requirement_refs=requirement_refs, prototype_refs=prototype_refs)
     if artifact_kind == "contract":
         return dc.project_contract_document(loaded, project_root=root, story_ids=story_ids, req_ids=req_ids, sc_ids=sc_ids, obligation_ids=obligation_ids, anchors=anchors, scope_ids=scope_ids, domain_ids=domain_ids, include_summary=include_summary)
+    if (err := dc._schema_guard(root, artifact_kind, expected_art, loaded)) is not None:
+        return err
     return {"valid": True, "path": norm, "artifact": expected_art, "digest": loaded.digest, "data": loaded.doc, "violations": []}
 
 

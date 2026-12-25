@@ -10,14 +10,12 @@ from typing import Any, NoReturn
 
 
 def _filter_default(value: Any, default_value: Any = "") -> Any:
-    """Return *default_value* when *value* is ``None`` or empty string."""
     if value is None or value == "":
         return default_value
     return value
 
 
 def _filter_when(value: Any, condition: Any) -> Any:
-    """Return *value* when *condition* is truthy, else ``None``."""
     return value if bool(condition) else None
 
 
@@ -28,7 +26,6 @@ def _filter_get(value: Any, key: str) -> Any:
 
 
 def _filter_join(value: Any, separator: str = ", ") -> str:
-    """Join a list into a string with *separator*."""
     if not isinstance(separator, str):
         raise ValueError(
             f"join: expected a string separator, got {type(separator).__name__}"
@@ -39,7 +36,6 @@ def _filter_join(value: Any, separator: str = ", ") -> str:
 
 
 def _filter_map(value: Any, attr: str) -> list[Any]:
-    """Map a list of dicts to a specific attribute."""
     if not isinstance(attr, str):
         raise ValueError(
             f"map: expected a string attribute name, got {type(attr).__name__}"
@@ -64,7 +60,6 @@ def _filter_map(value: Any, attr: str) -> list[Any]:
 
 
 def _filter_contains(value: Any, substring: Any) -> bool:
-    """Check if a string or list contains *substring*."""
     if isinstance(value, str):
         if not isinstance(substring, str):
             raise ValueError(
@@ -78,12 +73,10 @@ def _filter_contains(value: Any, substring: Any) -> bool:
 
 
 def _reject_json_constant(value: str) -> NoReturn:
-    """Reject the non-JSON numeric constants accepted by Python's decoder."""
     raise ValueError(f"from_json: invalid JSON constant: {value}")
 
 
 def _filter_from_json(value: Any) -> Any:
-    """Parse a JSON string into a typed value (list/dict/scalar)."""
     if not isinstance(value, str):
         raise ValueError(
             f"from_json: expected a JSON string, got {type(value).__name__}"
@@ -95,21 +88,18 @@ def _filter_from_json(value: Any) -> Any:
 
 
 def _filter_upper(value: Any) -> str:
-    """Return *value* uppercased."""
     if not isinstance(value, str):
         raise ValueError(f"upper: expected a string value, got {type(value).__name__}")
     return value.upper()
 
 
 def _filter_lower(value: Any) -> str:
-    """Return *value* lowercased."""
     if not isinstance(value, str):
         raise ValueError(f"lower: expected a string value, got {type(value).__name__}")
     return value.lower()
 
 
 def _filter_split(value: Any, separator: str) -> list[str]:
-    """Split *value* on *separator* into a list of strings."""
     if not isinstance(value, str):
         raise ValueError(f"split: expected a string value, got {type(value).__name__}")
     if not isinstance(separator, str):
@@ -122,7 +112,6 @@ def _filter_split(value: Any, separator: str) -> list[str]:
 
 
 def _filter_length(value: Any) -> int:
-    """Return the length of a list or string."""
     if isinstance(value, (list, str)):
         return len(value)
     raise ValueError(
@@ -132,7 +121,6 @@ def _filter_length(value: Any) -> int:
 
 
 def _filter_to_json(value: Any) -> str:
-    """Serialize *value* to a JSON string — the inverse of ``from_json``."""
     _check_json_keys(value)
     try:
         return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
@@ -201,7 +189,6 @@ _REGISTERED_FILTERS = tuple(FILTER_TABLE)
 
 
 def _expected_filters() -> str:
-    """Build the expected-filter diagnostic from the built-in table."""
     usages = [
         spec.usage for spec in FILTER_TABLE.values()
     ]

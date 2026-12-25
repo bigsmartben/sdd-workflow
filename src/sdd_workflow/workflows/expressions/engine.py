@@ -41,7 +41,6 @@ _WORD_OPERATORS = tuple(
 
 
 def _path_terminal_pattern(plain_pattern: str, indexed_pattern: str) -> str:
-    """The ``PATH`` regex, built from the namespace's own segment definitions."""
     plain = plain_pattern.strip("^$")
     indexed = indexed_pattern.strip("^$")
     later = f"(?:{indexed}|{plain})"
@@ -109,7 +108,6 @@ NUMBER: /[+-]?(?:(?:\d(?:_?\d)*\.(?:\d(?:_?\d)*)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?
 
 @lru_cache(maxsize=None)
 def _parser_for(plain_pattern: str, indexed_pattern: str) -> Lark:
-    """Build the parser for one pair of namespace patterns, once."""
     return Lark(
         _grammar(_path_terminal_pattern(plain_pattern, indexed_pattern)),
         parser="lalr",
@@ -125,7 +123,6 @@ def _parser() -> Lark:
 
 @v_args(inline=True)
 class _BuildAst(Transformer_NonRecursive):
-    """Turn the parse tree into the tuple AST that ``_eval`` and ``_visit`` walk."""
 
     def string(self, token: Token) -> tuple[str, str]:
         return ("lit", str(token)[1:-1])
@@ -173,7 +170,6 @@ class _BuildAst(Transformer_NonRecursive):
 
 
 class _FilterPrecedenceError(Exception):
-    """A filter chain is the operand of an operator."""
 
     def __init__(self, operator: Token, chain_first: bool) -> None:
         super().__init__(str(operator))
@@ -185,7 +181,6 @@ _OPERATOR_NODES = frozenset({"cmp", "and_op", "or_op", "not_op"})
 
 
 def _misplaced_filter_chains(tree: Tree) -> list[_FilterPrecedenceError]:
-    """Every operator in *tree* that has a filter chain as a direct operand."""
     found: list[_FilterPrecedenceError] = []
     for node in tree.iter_subtrees():
         if node.data not in _OPERATOR_NODES:
@@ -199,7 +194,6 @@ def _misplaced_filter_chains(tree: Tree) -> list[_FilterPrecedenceError]:
 
 
 def _parse(text: str) -> Any:
-    """Parse one block body into the tuple AST."""
     tree = _parser().parse(text)
     misplaced = _misplaced_filter_chains(tree)
     if misplaced:
@@ -213,7 +207,6 @@ _PARSE_ERRORS = (UnexpectedInput, _FilterPrecedenceError, VisitError)
 def _parse_error_message(
     text: str, exc: UnexpectedInput | _FilterPrecedenceError | VisitError
 ) -> str:
-    """The author-facing message for a parse failure of *text*."""
     if isinstance(exc, VisitError):
         return f"invalid expression '{text}': {exc.orig_exc}"
     if isinstance(exc, _FilterPrecedenceError):
@@ -244,7 +237,6 @@ def _parse_error_message(
 
 
 def _syntax_error(text: str) -> str | None:
-    """The parser's complaint about *text*, or ``None`` when it parses."""
     collapsed = _collapse_whitespace(text)
     if not collapsed:
         return None
@@ -258,7 +250,6 @@ def _syntax_error(text: str) -> str | None:
 def _apply_filter(
     value: Any, filt: tuple[str, str, tuple[Any, ...], bool], namespace_: dict[str, Any]
 ) -> Any:
-    """Apply one ``("filter", name, args, has_parens)`` node to *value*."""
     _, name, arg_nodes, has_parens = filt
     display = f"{name}(...)" if has_parens else name
 
@@ -282,7 +273,6 @@ def _apply_filter(
 
 
 def _eval(node: Any, namespace_: dict[str, Any]) -> Any:
-    """Evaluate a tuple AST node against *namespace_*."""
     tag = node[0]
     if tag == "lit":
         return node[1]
@@ -330,7 +320,6 @@ def _eval(node: Any, namespace_: dict[str, Any]) -> Any:
 
 
 def _evaluate_simple_expression(expr: str, namespace_: dict[str, Any]) -> Any:
-    """Evaluate the body of one ``{{ }}`` block against *namespace_*."""
     collapsed = _collapse_whitespace(expr)
     if not collapsed:
         return None
@@ -342,7 +331,6 @@ def _evaluate_simple_expression(expr: str, namespace_: dict[str, Any]) -> Any:
 
 
 def _interpolate_expressions(template: str, namespace_: dict[str, Any]) -> str:
-    """Substitute every top-level ``{{ ... }}`` block, quote-aware."""
     out: list[str] = []
     i = 0
     n = len(template)
@@ -366,7 +354,6 @@ def _interpolate_expressions(template: str, namespace_: dict[str, Any]) -> str:
 
 
 def _evaluate_template(template: str, namespace_: dict[str, Any]) -> Any:
-    """Evaluate *template*: a single block stays typed, text is interpolated."""
     stripped = template.strip()
     if _is_single_expression(stripped):
         return _evaluate_simple_expression(stripped[2:-2].strip(), namespace_)
@@ -377,12 +364,10 @@ _LITERAL_WORDS = ("true", "false", "none", "null")
 
 
 def _is_literal_path(text: str) -> bool:
-    """True for a bare literal keyword, which the grammar lexes as a path."""
     return "." not in text and "[" not in text and text.lower() in _LITERAL_WORDS
 
 
 def _visit(node: Any, paths: list[str] | None = None, filters: list[Any] | None = None) -> None:
-    """Walk *node* in evaluation order, collecting paths and filter nodes."""
     tag = node[0]
     if tag == "path":
         if paths is not None and not _is_literal_path(node[1]):
@@ -409,7 +394,6 @@ def _visit(node: Any, paths: list[str] | None = None, filters: list[Any] | None 
 
 
 def _collect_leaves(text: str) -> list[str]:
-    """Every name *text* hands to the evaluator as a path to resolve."""
     collapsed = _collapse_whitespace(text)
     if not collapsed:
         return []
@@ -423,7 +407,6 @@ def _collect_leaves(text: str) -> list[str]:
 
 
 def _check_filter(filt: tuple[str, str, tuple[Any, ...], bool]) -> str | None:
-    """Why *filt* would be refused at evaluation time, or ``None``."""
     _, name, args, has_parens = filt
     spec = FILTER_TABLE.get(name)
     if spec is None:
@@ -436,7 +419,6 @@ def _check_filter(filt: tuple[str, str, tuple[Any, ...], bool]) -> str | None:
 
 
 def _evaluator_rejects(text: str) -> str | None:
-    """The evaluator's own complaint about how *text* wires its filters."""
     collapsed = _collapse_whitespace(text)
     if not collapsed:
         return None
@@ -459,7 +441,6 @@ _OPERAND_EXPECTED = frozenset({"PATH", "FILTER_NAME"})
 
 
 def _has_incomplete_operand(text: str) -> bool:
-    """True when an operator in *text* is missing an operand on either side."""
     stripped = text.strip()
     if not stripped:
         return True

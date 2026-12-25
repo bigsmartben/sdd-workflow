@@ -33,7 +33,6 @@ def _error_console(json_output: bool):
 def _fail_workflow_execution(
     exc: Exception, *, json_output: bool, state: Any, resume: bool = False,
 ):
-    """Report execution failures with the actual, context-local run state."""
     if json_output:
         payload = _workflow_run_payload(state) if state is not None else {
             "run_id": None, "workflow_id": None,
@@ -50,7 +49,6 @@ def _fail_workflow_execution(
 def _fail_recorded_run(
     exc: Exception, *, json_output: bool, state: Any, resume: bool = False,
 ) -> None:
-    """Report *exc* as the run's outcome when the engine recorded it as one."""
     if state is not None and getattr(state, "_recorded_exception", None) is exc:
         _fail_workflow_execution(
             exc, json_output=json_output, state=state, resume=resume
@@ -60,7 +58,6 @@ def _fail_recorded_run(
 def _parse_input_values(
     input_values: list[str] | None, *, json_output: bool = False
 ) -> dict[str, Any]:
-    """Parse repeated ``key=value`` CLI inputs into a dict."""
     inputs: dict[str, Any] = {}
     for kv in input_values or []:
         if "=" not in kv:
@@ -74,7 +71,6 @@ def _parse_input_values(
 
 
 def _reject_unsafe_workflow_storage(project_root: Path) -> None:
-    """Refuse symlinked workflow storage directories before workflow commands run."""
     from ._storage import WorkflowStorageError, validate_workflow_storage
 
     try:
@@ -96,14 +92,12 @@ def _require_sdd_project() -> Path:
 
 
 def _failed_step_error(state: Any) -> str | None:
-    """Terminal error for a failed/aborted run, if any."""
     if getattr(state.status, "value", state.status) not in ("failed", "aborted"):
         return None
     return getattr(state, "error", None)
 
 
 def _workflow_run_payload(state: Any) -> dict[str, Any]:
-    """Machine-readable summary of a run/resume outcome."""
     payload = {
         "run_id": state.run_id,
         "workflow_id": state.workflow_id,
@@ -138,7 +132,6 @@ def _workflow_run_payload(state: Any) -> dict[str, Any]:
 
 
 def _is_gate_step(step: dict[str, Any]) -> bool:
-    """Whether a recorded step result is a gate."""
     step_type = step.get("type")
     if step_type == "gate":
         return True
@@ -149,7 +142,6 @@ def _is_gate_step(step: dict[str, Any]) -> bool:
 
 
 def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
-    """Build gate metadata from the active step without checking top-level status."""
     step = (getattr(state, "step_results", None) or {}).get(state.current_step_id)
     step_id = state.current_step_id
     scope_path = None
@@ -191,7 +183,6 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
 
 
 def _gate_outcome(state: Any) -> dict[str, Any] | None:
-    """Gate detail for the structured outcome, when the run rests at a gate."""
     if getattr(state.status, "value", state.status) not in ("paused", "aborted"):
         return None
     recovery = getattr(state, "recovery", None)
@@ -212,7 +203,6 @@ def _gate_outcome(state: Any) -> dict[str, Any] | None:
 
 
 def _normalize_gate_options(options: Any) -> list[str] | None:
-    """Normalise a gate's ``options`` to a stable ``list[str]`` (or ``None``)."""
     if options is None:
         return None
     if isinstance(options, (list, tuple)):
@@ -221,7 +211,6 @@ def _normalize_gate_options(options: Any) -> list[str] | None:
 
 
 def _run_outcome_exit_code(status_value: str) -> int:
-    """Exit code for a finished run/resume: non-zero on terminal failure."""
     return 1 if status_value in ("failed", "aborted") else 0
 
 
@@ -235,7 +224,6 @@ _MAX_JSON_KEY_CHARS = 256
 
 
 class _ResponseBudget:
-    """Bytes a whole response may use across several converted payloads."""
 
     def __init__(self, max_bytes: int | None = None) -> None:
         self.max_bytes = _MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
@@ -245,7 +233,6 @@ class _ResponseBudget:
 def _check_json_byte_budget(
     plain: Any, response: _ResponseBudget | None = None
 ) -> None:
-    """Raise ``ValueError`` once *plain* encodes to more than the byte cap."""
     total = 0
     for chunk in json.JSONEncoder(indent=2).iterencode(plain):
         total += len(chunk)
@@ -269,7 +256,6 @@ def _plain_workflow_json(
     max_nodes: int | None = None,
     response: _ResponseBudget | None = None,
 ) -> Any:
-    """Convert *payload* to plain JSON-representable values."""
     remaining_nodes = max_nodes
     set_key_bytes = 0
 
@@ -367,7 +353,6 @@ def _plain_workflow_json(
 def _emit_workflow_json(
     payload: dict[str, Any], *, max_nodes: int | None = None
 ) -> None:
-    """Write a workflow payload as machine-readable JSON to stdout."""
     plain = _plain_workflow_json(payload, max_nodes=max_nodes)
     try:
         text = json.dumps(plain, indent=2)
@@ -379,7 +364,6 @@ def _emit_workflow_json(
 
 
 def _load_run_state(run_id: str, project_root: Path) -> RunState:
-    """Load a run's state; raise ValueError with a user-facing message on failure."""
     from .engine import RunState
 
     try:
@@ -398,7 +382,6 @@ def _load_run_state(run_id: str, project_root: Path) -> RunState:
 
 @contextlib.contextmanager
 def _stdout_to_stderr_when(active: bool):
-    """Redirect everything written to stdout onto stderr while *active*."""
     if not active:
         yield
         return

@@ -4482,6 +4482,7 @@ def _stage05_source_info(
                         or parsed.get("bug_id")
                         or parsed.get("refactor_id")
                         or parsed.get("experiment_id")
+                        or parsed.get("package_id")
                         or ""
                     ).strip()
             primary_rel = norm_p
@@ -4690,10 +4691,30 @@ def _build_contract_id_sets(
                 ]
 
     if isinstance(pkg_doc, dict):
+        pkg_sc = pkg_doc.get("scope") if isinstance(pkg_doc.get("scope"), dict) else {}
         if isinstance(pkg_doc.get("refactor_id"), str) and pkg_doc["refactor_id"]:
             refactors.add(pkg_doc["refactor_id"])
         if isinstance(pkg_doc.get("experiment_id"), str) and pkg_doc["experiment_id"]:
             experiments.add(pkg_doc["experiment_id"])
+        pkg_id = pkg_doc.get("package_id")
+        if isinstance(pkg_id, str) and pkg_id.strip() and (pkg_doc.get("artifact") == "refactor-package" or pkg_id.startswith("REF-")):
+            refactors.add(pkg_id.strip())
+        for ob in (*(pkg_doc.get("delivery_obligations") or ()), *(pkg_sc.get("delivery_obligations") or ())):
+            if isinstance(ob, dict):
+                oid = ob.get("obligation_id") or ob.get("id")
+                if isinstance(oid, str) and oid.strip():
+                    oid_s = oid.strip()
+                    obligations.add(oid_s)
+                    obl_to_targets.setdefault(oid_s, {x for x in (ob.get("target_refs") or ()) if isinstance(x, str)})
+                    for did in ob.get("domain_ids") or ():
+                        if isinstance(did, str) and did.strip():
+                            domains.add(did.strip())
+        for da in pkg_doc.get("domain_assessments") or ():
+            if isinstance(da, dict) and da.get("applicability") == "APPLICABLE" and isinstance(da.get("domain_id"), str):
+                domains.add(da["domain_id"])
+        for xc in pkg_doc.get("cross_domain_conditions") or ():
+            if isinstance(xc, dict) and isinstance(xc.get("condition_id"), str):
+                cross_conds.add(xc["condition_id"])
         for f in pkg_doc.get("findings") or ():
             if isinstance(f, dict):
                 fid = f.get("finding_id")
@@ -6606,7 +6627,7 @@ def _validate_specialist_package_essentials(
 ) -> None:
     owner = f"sdd-architect (sdd.{target_kind})"
     if target_kind == "refactor":
-        rid = str(package_doc.get("refactor_id") or package_path)
+        rid = str(package_doc.get("refactor_id") or package_doc.get("package_id") or package_path)
         rtype = package_doc.get("refactor_type")
         if not isinstance(rtype, str) or not rtype.strip():
             _v(violations, "MISSING_REFACTOR_TYPE", f"{package_path}.refactor_type", "Refactor requires refactor_type.", target=rid, owner=owner)
@@ -6627,12 +6648,13 @@ def _validate_specialist_package_essentials(
                         _v(violations, "INCOMPLETE_COMPOSITE_REFACTOR", f"{package_path}.targets.{ct}", f"Missing target criteria for {ct!r}.",
                             target=str(ct), owner=owner)
     elif target_kind == "bug":
-        bid = str(package_doc.get("bug_id") or package_path)
+        bid = str(package_doc.get("bug_id") or package_doc.get("package_id") or package_path)
         if not isinstance(package_doc.get("findings"), list) or not package_doc["findings"]:
             _v(violations, "MISSING_BUG_FINDINGS", f"{package_path}.findings", "Bug package requires F-### findings.", target=bid, owner=owner)
         if not (isinstance(package_doc.get("product_version"), str) and package_doc["product_version"].strip()):
             _v(violations, "MISSING_PRODUCT_VERSION", f"{package_path}.product_version", "Bug package must bind product_version.", target=bid, owner=owner)
-        inc = set(package_doc.get("included") or ()) if isinstance(package_doc.get("included"), list) else set()
+        raw_inc = package_doc.get("included") if isinstance(package_doc.get("included"), list) else ((package_doc.get("scope") or {}).get("included") if isinstance(package_doc.get("scope"), Mapping) else ())
+        inc = set(raw_inc) if isinstance(raw_inc, list) else set()
         for key in ("finding_details", "findings"):
             for idx, item in enumerate(package_doc.get(key) or ()):
                 if isinstance(item, dict):
@@ -6641,7 +6663,7 @@ def _validate_specialist_package_essentials(
                         _v(violations, "SPEC_CHANGE_IN_FIX_SCOPE", f"{package_path}.{key}[{idx}]",
                             f"SPEC_CONFORMING {fid!r} cannot be authorized as FIX.", target=fid, owner=owner)
     elif target_kind == "research":
-        eid = str(package_doc.get("experiment_id") or package_path)
+        eid = str(package_doc.get("experiment_id") or package_doc.get("package_id") or package_path)
         rtypes = set(package_doc.get("requirement_types") or ()) if isinstance(package_doc.get("requirement_types"), list) else set()
         for flag, spec_key, rtype, code, fields in (
             ("requires_experiment", "experiment_spec", "RESEARCH", "INCOMPLETE_RESEARCH_SPEC",
@@ -6725,6 +6747,7 @@ def _collect_valid_target_refs(
 ) -> set[str]:
     refs = {r.strip() for r in (target_rel, uat_rel, *author_evidence) if isinstance(r, str) and r.strip()}
     if isinstance(target_doc, Mapping):
+        pkg_sc = target_doc.get("scope") if isinstance(target_doc.get("scope"), Mapping) else {}
         for k in ("contract_id", "bug_id", "refactor_id", "experiment_id", "demo_id", "package_id", "id"):
             if isinstance(target_doc.get(k), str) and target_doc[k].strip():
                 refs.add(target_doc[k].strip())
@@ -6734,7 +6757,7 @@ def _collect_valid_target_refs(
             ("cross_domain_conditions", "condition_id"), ("open_decisions", "decision_id"),
             ("clarifications", "clarification_id"),
         ):
-            for it in target_doc.get(sec) or ():
+            for it in (*(target_doc.get(sec) or ()), *((pkg_sc.get(sec) or ()) if sec in {"delivery_obligations", "scope_items"} else ())):
                 if isinstance(it, Mapping):
                     val = it.get(id_k) or (it.get("id") if sec == "delivery_obligations" else None)
                     if isinstance(val, str) and val.strip():
@@ -6763,11 +6786,18 @@ def _collect_valid_target_refs(
                 val = (f.get("finding_id") or f.get("id")) if isinstance(f, Mapping) else f
                 if isinstance(val, str) and val.strip():
                     refs.add(val.strip())
-            for t in target_doc.get("targets") or ():
+            raw_t = target_doc.get("targets")
+            t_seq = [*raw_t.keys(), *(x for v in raw_t.values() for x in (v if isinstance(v, list) else (v,)))] if isinstance(raw_t, Mapping) else (raw_t or ())
+            for t in t_seq:
                 val = (t.get("target_id") or t.get("id") or t.get("metric")) if isinstance(t, Mapping) else t
                 if isinstance(val, str) and val.strip():
                     refs.add(val.strip())
-            refs.update(x.strip() for x in (target_doc.get("included") or ()) if isinstance(x, str) and x.strip())
+            refs.update(x.strip() for x in (*(target_doc.get("included") or ()), *(pkg_sc.get("included") or ())) if isinstance(x, str) and x.strip())
+            if pkg_sc:
+                refs.add("scope")
+                for k in ("included", "excluded", "scope_items", "delivery_obligations"):
+                    if pkg_sc.get(k):
+                        refs.update({k, f"scope.{k}"})
             for sk in (
                 "question", "sources", "hypothesis", "variables", "controls", "safe_samples",
                 "measurement_method", "budget", "stop_conditions", "judgment_criteria",
@@ -6803,6 +6833,7 @@ def _collect_expected_coverage_targets(
     gate_binding: Mapping[str, Any], effective_context: Mapping[str, Any],
 ) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, set[str]]]:
     tdoc = target_doc if isinstance(target_doc, Mapping) else {}
+    pkg_sc = tdoc.get("scope") if isinstance(tdoc.get("scope"), Mapping) else {}
     deferred = {
         sr.strip() for od in (tdoc.get("open_decisions") or ())
         if isinstance(od, Mapping) and str(od.get("status") or "").upper() == "DEFERRED"
@@ -6811,7 +6842,7 @@ def _collect_expected_coverage_targets(
         for sr in (od.get("affected_scope_refs") or ()) if isinstance(sr, str) and sr.strip()
     }
     exp_scope: dict[str, set[str]] = {}
-    for s_list in (tdoc.get("scope_items"), gate_binding.get("scope_items"), effective_context.get("scope_items")):
+    for s_list in (tdoc.get("scope_items"), pkg_sc.get("scope_items"), gate_binding.get("scope_items"), effective_context.get("scope_items")):
         for si in s_list if isinstance(s_list, list) else ():
             if isinstance(si, Mapping):
                 sid = str(si.get("scope_id") or "").strip()
@@ -6823,7 +6854,7 @@ def _collect_expected_coverage_targets(
         sum_obj = tdoc.get("summary") if isinstance(tdoc.get("summary"), Mapping) else {}
         ctx_sum = effective_context.get("requirement_summary") if isinstance(effective_context.get("requirement_summary"), Mapping) else {}
         for cand in (gate_binding.get("scope_included"), sum_obj.get("scope_included"), ctx_sum.get("scope_included"),
-            tdoc.get("included") if target_kind in {"research", "refactor", "bug"} else None):
+            (tdoc.get("included") or pkg_sc.get("included")) if target_kind in {"research", "refactor", "bug"} else None):
             if isinstance(cand, list) and cand:
                 for inc in cand:
                     if isinstance(inc, str) and inc.strip():
@@ -6842,7 +6873,7 @@ def _collect_expected_coverage_targets(
                     exp_scope[tdoc[sc].strip()] = {tdoc[sc].strip()}
                     break
     exp_ob: dict[str, set[str]] = {}
-    for ob_list in (tdoc.get("delivery_obligations"), gate_binding.get("delivery_obligations"), effective_context.get("delivery_obligations")):
+    for ob_list in (tdoc.get("delivery_obligations"), pkg_sc.get("delivery_obligations"), gate_binding.get("delivery_obligations"), effective_context.get("delivery_obligations")):
         for ob in ob_list if isinstance(ob_list, list) else ():
             if isinstance(ob, Mapping):
                 oid = str(ob.get("obligation_id") or ob.get("id") or "").strip()
@@ -6874,10 +6905,18 @@ def _collect_expected_coverage_targets(
                 if fid:
                     exp_acc[fid] = {fid}
     elif target_kind == "refactor" and tdoc:
-        for t in tdoc.get("targets") or ():
-            val = str((t.get("target_id") or t.get("id") or t.get("metric")) if isinstance(t, Mapping) else t).strip() if t else ""
-            if val:
-                exp_acc[val] = {val}
+        raw_t = tdoc.get("targets")
+        if isinstance(raw_t, Mapping):
+            for k, v in raw_t.items():
+                if isinstance(k, str) and k.strip():
+                    ks = k.strip()
+                    vals = {str(x.get("target_id") or x.get("id") or "").strip() for x in (v if isinstance(v, list) else (v,)) if isinstance(x, Mapping)}
+                    exp_acc[ks] = ({ks} | vals) - {""}
+        else:
+            for t in raw_t or ():
+                val = str((t.get("target_id") or t.get("id") or t.get("metric")) if isinstance(t, Mapping) else t).strip() if t else ""
+                if val:
+                    exp_acc[val] = {val}
         if not exp_acc and tdoc.get("behavior_baseline") and tdoc.get("target_baseline"):
             exp_acc = {"behavior_baseline": {"behavior_baseline"}, "target_baseline": {"target_baseline"}}
     elif target_kind == "research" and tdoc:
@@ -7063,8 +7102,10 @@ def validate_qa_coverage(
                 target=exp_rv)
 
     gate_binding = auth_gate.get("binding") if isinstance(auth_gate.get("binding"), dict) else {}
-    has_dom = isinstance(target_doc,
-        dict) and any(k in target_doc for k in ("domain_rules_version", "domain_assessments", "cross_domain_conditions", "scope_items"))
+    has_dom = isinstance(target_doc, dict) and (
+        any(k in target_doc for k in ("domain_rules_version", "domain_assessments", "cross_domain_conditions", "scope_items"))
+        or (isinstance(target_doc.get("scope"), Mapping) and bool(target_doc["scope"].get("scope_items")))
+    )
     is_legacy = target_kind == "contract" and isinstance(target_doc,
         dict) and str(target_doc.get("lifecycle_state") or "").upper() == "APPROVED" and not has_dom
     if not report:

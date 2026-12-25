@@ -2291,6 +2291,8 @@ def standalone_read_artifact(
     if artifact_kind == "contract":
         return project_contract_document(loaded, project_root=project_root, story_ids=story_ids, req_ids=req_ids, sc_ids=sc_ids,
             obligation_ids=obligation_ids, anchors=anchors, scope_ids=scope_ids, domain_ids=domain_ids, include_summary=include_summary)
+    if (err := _schema_guard(project_root, artifact_kind, expected_art, loaded)) is not None:
+        return err
     return {"valid": True, "path": norm, "artifact": expected_art, "digest": loaded.digest, "data": loaded.doc, "violations": []}
 
 

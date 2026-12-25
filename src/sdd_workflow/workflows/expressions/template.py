@@ -4,7 +4,6 @@ from __future__ import annotations
 
 
 def _is_single_expression(stripped: str) -> bool:
-    """True when *stripped* is exactly one top-level ``{{ ... }}`` block."""
     if not (stripped.startswith("{{") and stripped.endswith("}}")):
         return False
     inner = stripped[2:-2]
@@ -27,7 +26,6 @@ def _is_single_expression(stripped: str) -> bool:
 
 
 def _find_block_close(text: str, start: int) -> int:
-    """Index of the ``}}`` closing the block opened by the ``{{`` at *start*, or -1."""
     quote: str | None = None
     i = start + 2
     n = len(text)
@@ -116,7 +114,6 @@ def _collapse_whitespace(text: str) -> str:
 
 
 def _strip_stray_delimiters(text: str) -> str:
-    """Remove every ``{{``/``}}`` that lies outside a quoted operand."""
     out: list[str] = []
     quote: str | None = None
     i = 0
