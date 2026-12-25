@@ -13,11 +13,11 @@ from sdd_workflow.workflows.expressions import (
 
 
 BUILTIN_NAMES = (
-    "default", "get", "join", "map", "contains", "split",
+    "default", "when", "get", "join", "map", "contains", "split",
     "from_json", "upper", "lower", "length", "to_json",
 )
 BUILTIN_LIST = (
-    "default or default('x'), get('key'), join('sep'), map('attr'), contains('s'), "
+    "default or default('x'), when(cond), get('key'), join('sep'), map('attr'), contains('s'), "
     "split('sep'), from_json, upper, lower, length, or to_json"
 )
 
@@ -34,7 +34,7 @@ class TestBuiltinFiltersUnchanged:
         assert tuple(FILTER_TABLE) == BUILTIN_NAMES
         assert _REGISTERED_FILTERS == BUILTIN_NAMES
         assert {n: (s.min_args, s.max_args) for n, s in FILTER_TABLE.items()} == {
-            "default": (0, 1), "get": (1, 1), "join": (1, 1), "map": (1, 1), "contains": (1, 1),
+            "default": (0, 1), "when": (1, 1), "get": (1, 1), "join": (1, 1), "map": (1, 1), "contains": (1, 1),
             "split": (1, 1), "from_json": (0, 0), "upper": (0, 0),
             "lower": (0, 0), "length": (0, 0), "to_json": (0, 0),
         }
@@ -78,6 +78,8 @@ class TestBuiltinFiltersUnchanged:
         assert evaluate_expression("{{ inputs.items | join('-') }}", context) == "a-b"
         assert evaluate_expression("{{ inputs.nope | default }}", context) in (None, "")
         assert evaluate_expression("{{ inputs.nope | default('z') }}", context) == "z"
+        assert evaluate_expression("{{ inputs.s | when(true) }}", context) == "ab"
+        assert evaluate_expression("{{ inputs.s | when(false) | default('fb') }}", context) == "fb"
 
 
 # -- Usage formatter ----------------------------------------------------------

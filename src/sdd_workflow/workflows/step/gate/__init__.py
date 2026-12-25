@@ -345,6 +345,8 @@ def _execute_persist_actions(
         kind = action.get("kind")
         if "when_choices" in action and not _choice_matches(choice, action["when_choices"]):
             continue
+        if "when" in action and not bool(_eval_value(action["when"], context)):
+            continue
         if kind == "freeze_contract":
             res = _execute_freeze_contract(action, project_root, context, decision_entry)
             persisted.update(res)
@@ -395,9 +397,13 @@ def _execute_persist_actions(
                 viols = dec_res.get("violations") or []
                 msg = f"{viols[0].get('code')}: {viols[0].get('message')}" if viols else "record_decision failed"
                 raise ValueError(msg)
-            persisted["decision_id"] = dec_res["decision_id"]
-            persisted["decision_path"] = dec_res["path"]
-            persisted["decision_digest"] = dec_res["digest"]
+            rkey = str(resolved.get("result_key") or "").strip()
+            if rkey:
+                persisted[rkey] = dec_res["path"]
+            else:
+                persisted["decision_id"] = dec_res["decision_id"]
+                persisted["decision_path"] = dec_res["path"]
+                persisted["decision_digest"] = dec_res["digest"]
             persisted["verdict"] = dec_res["verdict"]
         else:
             raise ValueError(f"Unknown gate persist action kind: {kind!r}")

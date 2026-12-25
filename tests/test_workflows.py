@@ -1113,7 +1113,7 @@ class TestExpressions:
         from sdd_workflow.workflows.expressions import _REGISTERED_FILTERS
 
         assert set(_REGISTERED_FILTERS) == {
-            "default", "get",
+            "default", "when", "get",
             "join",
             "map",
             "contains",

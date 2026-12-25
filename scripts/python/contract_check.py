@@ -910,10 +910,11 @@ def verify_authorization(
         raw_d = target.get("content_digests")
         if verify_digests:
             disk_d = raw_d
-            if kind == "REQUIREMENT_CONFIRMATION" and isinstance(raw_d, dict) and "prompt_digest" in raw_d:
-                disk_d = {k: v for k, v in raw_d.items() if k != "prompt_digest"}
-                if not isinstance(src, dict) or raw_d["prompt_digest"] != src.get("prompt_digest"):
-                    bad("CONTENT_DIGEST_MISMATCH", "target.content_digests.prompt_digest", "prompt_digest mismatch.")
+            if kind in {"REQUIREMENT_CONFIRMATION", "GOVERNANCE_DECISION"} and isinstance(raw_d, dict) and ("prompt_digest" in raw_d or "binding_digest" in raw_d):
+                disk_d = {k: v for k, v in raw_d.items() if k not in {"prompt_digest", "binding_digest"}}
+                for mk in ("prompt_digest", "binding_digest"):
+                    if mk in raw_d and (not isinstance(src, dict) or raw_d[mk] != src.get(mk)):
+                        bad("CONTENT_DIGEST_MISMATCH", f"target.content_digests.{mk}", f"{mk} mismatch.")
             if disk_d or not isinstance(raw_d, dict) or not raw_d:
                 _verify_digests_map(project_root, disk_d, viols, field_path="target.content_digests", missing_code="MISSING_BOUND_ARTIFACT",
                     mismatch_code="CONTENT_DIGEST_MISMATCH")

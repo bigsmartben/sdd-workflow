@@ -11,7 +11,7 @@ Steps can reference inputs and previous step outputs using `{{ expression }}` sy
 | `context.run_id`               | Current workflow run ID              |
 | `context.workflow_dir`         | Resolved absolute path to the workflow source directory. Empty string for string-loaded workflows. |
 
-Available filters: `default`, `join`, `contains`, `map`, `from_json`, `to_json`, `upper`, `lower`, `split`, `length`.
+Available filters: `default`, `when`, `get`, `join`, `contains`, `map`, `from_json`, `to_json`, `upper`, `lower`, `split`, `length`.
 
 Core only supports these built-in filters.
 
@@ -33,6 +33,7 @@ This is a dedicated expression language, not full Jinja2 or Python.
 | Filter   | Example                                    | Behavior                                                                                        |
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `default`| `{{ val \| default('fb') }}`               | Fallback for `None` or an empty string                                                                  |
+| `when` | `{{ val \| when(flag) }}` | Pass value through when condition is truthy, or `None` when falsy |
 | `get` | `{{ result \| get('outcome') }}` | Dictionary field, or `None` for a missing key or a non-dictionary value |
 | `join`   | `{{ list \| join(', ') }}`                 | Join list elements into a string                                                                   |
 | `contains`| `{{ text \| contains('sub') }}`           | Substring or membership check                                                                      |

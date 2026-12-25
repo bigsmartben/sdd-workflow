@@ -419,6 +419,7 @@ steps:
                                           contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
                                           prototype_path: "{{ steps.repair-draft.output.result.prototype_path | default(steps.revise-draft.output.result.prototype_path | default(steps.specify.output.result.prototype_path)) }}"
                                           qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
+                                          governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
                                           scope_included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default([]))) }}"
                                           scope_excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
                                         persist:
@@ -441,6 +442,16 @@ steps:
                                             digest_files: ["{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}", "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.specify.output.result.uat_path)) }}", "{{ steps.repair-draft.output.result.prototype_path | default(steps.revise-draft.output.result.prototype_path | default(steps.specify.output.result.prototype_path)) }}"]
                                             included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL']))) }}"
                                             excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                          - kind: record_decision
+                                            when_choices: [confirm-prototype]
+                                            when: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' }}"
+                                            result_key: governance_decision_path
+                                            decision_kind: GOVERNANCE_DECISION
+                                            object_kind: governance
+                                            object_id: "project-governance"
+                                            version: "{{ steps.govern-propose.output.result.target_version | default('v1') }}"
+                                            digest_files: []
+                                            included: ["ALL"]
                                     else:
                                       - id: review-spec-summary
                                         type: gate
@@ -454,6 +465,7 @@ steps:
                                           contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
                                           contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
                                           qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
+                                          governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
                                           scope_included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default([]))) }}"
                                           scope_excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
                                         persist:
@@ -476,6 +488,16 @@ steps:
                                             digest_files: ["{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}", "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.specify.output.result.uat_path)) }}"]
                                             included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL']))) }}"
                                             excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                          - kind: record_decision
+                                            when_choices: [confirm-spec]
+                                            when: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' }}"
+                                            result_key: governance_decision_path
+                                            decision_kind: GOVERNANCE_DECISION
+                                            object_kind: governance
+                                            object_id: "project-governance"
+                                            version: "{{ steps.govern-propose.output.result.target_version | default('v1') }}"
+                                            digest_files: []
+                                            included: ["ALL"]
 
                                   - id: collect-revise-feedback
                                     type: if
@@ -509,14 +531,17 @@ steps:
                                 on_reject: abort
                                 options: [confirm-spec, revise-spec, return-to-requirements, defer, abandon, reject]
                                 message: "Review proposed governance change in .sdd/governance.json."
+                                binding:
+                                  stage: governance_review
+                                  proposal: "{{ steps.govern-propose.output.result }}"
                                 persist:
                                   - kind: record_decision
                                     when_choices: [confirm-spec]
                                     decision_kind: GOVERNANCE_DECISION
                                     object_kind: governance
                                     object_id: "project-governance"
-                                    version: "v1"
-                                    digest_files: [".sdd/governance.json"]
+                                    version: "{{ steps.govern-propose.output.result.target_version | default('v1') }}"
+                                    digest_files: []
                                     included: ["ALL"]
                               - id: apply-governance-arch
                                 type: if
@@ -530,7 +555,7 @@ steps:
                                     evidence_optional_for: [UNCHANGED, NEEDS_DECISION, BLOCKED]
                                     outcomes: [RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED]
                                     input:
-                                      args: '{"mode":"APPLY","decision_path":{{ steps.review-governance-summary.output.persisted.decision_path | default("") | to_json }}}'
+                                      args: '{"mode":"APPLY","decision_path":{{ steps.review-governance-summary.output.persisted.decision_path | default("") | to_json }},"proposal":{{ steps.govern-propose.output.result | to_json }}}'
                                   - id: rebaseline-governance-arch
                                     type: validate
                                     check: engineering_governance
@@ -913,7 +938,7 @@ steps:
             then:
               - id: stage05-govern-apply
                 type: if
-                condition: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' and ((steps.review-spec-summary.output.choice | default('')) == 'confirm-spec' or (steps.review-prototype.output.choice | default('')) == 'confirm-prototype') }}"
+                condition: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' and (steps.review-spec-summary.output.persisted.governance_decision_path | default(steps.review-prototype.output.persisted.governance_decision_path | default(''))) != '' and ((steps.apply-governance.output.result.outcome | default('')) not in ['RATIFIED', 'APPLIED', 'UNCHANGED']) }}"
                 then:
                   - id: apply-governance
                     type: command
@@ -923,12 +948,12 @@ steps:
                     evidence_optional_for: [UNCHANGED, NEEDS_DECISION, BLOCKED]
                     outcomes: [RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED]
                     input:
-                      args: '{"mode":"APPLY","decision_path":{{ steps.review-spec-summary.output.persisted.decision_path | default(steps.review-prototype.output.persisted.decision_path | default("")) | to_json }}}'
+                      args: '{"mode":"APPLY","decision_path":{{ steps.review-spec-summary.output.persisted.governance_decision_path | default(steps.review-prototype.output.persisted.governance_decision_path | default("")) | to_json }},"proposal":{{ steps.govern-propose.output.result | to_json }}}'
                   - id: rebaseline-governance
                     type: validate
                     check: engineering_governance
                     inputs:
-                      approved_decision_path: "{{ steps.review-spec-summary.output.persisted.decision_path | default(steps.review-prototype.output.persisted.decision_path | default('')) }}"
+                      approved_decision_path: "{{ steps.review-spec-summary.output.persisted.governance_decision_path | default(steps.review-prototype.output.persisted.governance_decision_path | default('')) }}"
                       require_approved_decision: true
 
               - id: verify-governance-stage05
@@ -1070,8 +1095,8 @@ steps:
                       - id: gap-loop
                         type: while
                         max_iterations: 5
-                        condition: "{{ ((steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE']) and ((steps.validate-prereq-review.output.data.outcome | default('VALID')) == 'VALID') }}"
-                        progress_key: "{{ [steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks | default([])), steps.resume-implement.output.result.gap_fingerprint | default(steps.implement.output.result.gap_fingerprint | default(steps.resume-implement.output.result.missing_prerequisites | default(steps.implement.output.result.missing_prerequisites | default([])))), steps.resume-implement.output.result.summary | default(steps.implement.output.result.summary | default(''))] }}"
+                        condition: "{{ ((steps.resume-implement.output.result.outcome | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.outcome)) in ['NEEDS_PREREQUISITES', 'NEEDS_EVIDENCE']) and ((steps.validate-prereq-review.output.data.outcome | default('VALID')) == 'VALID') }}"
+                        progress_key: "{{ [steps.resume-implement.output.result.outcome | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.outcome), steps.resume-implement.output.result.completed_tasks | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.completed_tasks | default([])), steps.resume-implement.output.result.gap_fingerprint | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.gap_fingerprint | default(steps.resume-implement.output.result.missing_prerequisites | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.missing_prerequisites | default([])))), steps.resume-implement.output.result.summary | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.summary | default(''))] }}"
                         steps:
                           - id: derive-prerequisites
                             type: command
@@ -1140,14 +1165,16 @@ steps:
                                 binding:
                                   input_files:
                                     - "{{ steps.reassign-after-prerequisites.output.data.tasks_path }}"
-                                  authorization: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                                  authorization:
+                                    authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
+                                    parent_request_id: "{{ steps.implement.output.request.request_id }}"
                                   scope: "{{ steps.reassign-after-prerequisites.output.data.authorized_refs | default([]) }}"
                                   assignment: "{{ steps.reassign-after-prerequisites.output.data.assigned_tasks | default([]) }}"
                                 input:
                                   args: '{"mode":"EXECUTE","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"assigned_tasks":{{ steps.reassign-after-prerequisites.output.data.assigned_tasks | default([]) | to_json }}}'
                       - id: task-completion-if-done
                         type: if
-                        condition: "{{ (steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome | default(''))) in ['COMPLETE', 'PHASE_COMPLETED', 'PARTIAL'] }}"
+                        condition: "{{ (steps.resume-implement.output.result.outcome | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.outcome | default(''))) in ['COMPLETE', 'PHASE_COMPLETED', 'PARTIAL'] }}"
                         then:
                           - id: validate-task-completion
                             type: validate
@@ -1159,15 +1186,15 @@ steps:
                               contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')) }}"
                               explore_dir: "{{ steps.research.output.result.explore_dir | default('') }}"
                               assigned_tasks: "{{ steps.reassign-after-prerequisites.output.data.assigned_tasks | default(steps.assign-tasks.output.data.assigned_tasks | default([])) }}"
-                              completed_tasks: "{{ steps.resume-implement.output.result.completed_tasks | default(steps.implement.output.result.completed_tasks | default([])) }}"
-                              product_version: "{{ steps.resume-implement.output.result.product_version | default(steps.implement.output.result.product_version | default('')) }}"
-                              evidence_records: "{{ steps.resume-implement.output.result.evidence_records | default(steps.implement.output.result.evidence_records | default([])) }}"
-                              test_reports: "{{ steps.resume-implement.output.result.test_reports | default(steps.implement.output.result.test_reports | default([])) }}"
-                              written_paths: "{{ steps.resume-implement.output.result.written_paths | default(steps.implement.output.result.written_paths | default([])) }}"
+                              completed_tasks: "{{ steps.resume-implement.output.result.completed_tasks | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.completed_tasks | default([])) }}"
+                              product_version: "{{ steps.resume-implement.output.result.product_version | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.product_version | default('')) }}"
+                              evidence_records: "{{ steps.resume-implement.output.result.evidence_records | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.evidence_records | default([])) }}"
+                              test_reports: "{{ steps.resume-implement.output.result.test_reports | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.test_reports | default([])) }}"
+                              written_paths: "{{ steps.resume-implement.output.result.written_paths | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.written_paths | default([])) }}"
 
               - id: stage07-verify-and-exit
                 type: if
-                condition: "{{ ((steps.tasks.output.result.outcome | default('')) == 'ALREADY_SATISFIED') or ((steps.assign-tasks.output.data.outcome | default('')) == 'ALREADY_SATISFIED') or ((steps.resume-implement.output.result.outcome | default(steps.implement.output.result.outcome | default(''))) in ['COMPLETE', 'PHASE_COMPLETED']) }}"
+                condition: "{{ ((steps.tasks.output.result.outcome | default('')) == 'ALREADY_SATISFIED') or ((steps.assign-tasks.output.data.outcome | default('')) == 'ALREADY_SATISFIED') or ((steps.resume-implement.output.result.outcome | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.outcome | default(''))) in ['COMPLETE', 'PHASE_COMPLETED']) }}"
                 then:
                   - id: converge
                     type: command
@@ -1177,7 +1204,7 @@ steps:
                     evidence_optional_for: [NEEDS_EVIDENCE, BLOCKED]
                     outcomes: [CONVERGED, DELIVERABLE_READY, REFACTOR_VERIFIED, PHASE_COMPLETED, REMEDIATION_SPEC_READY, DEVIATIONS_FOUND, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED]
                     input:
-                      args: '{"mode":"VERIFY","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"product_version":{{ steps.resume-implement.output.result.product_version | default(steps.implement.output.result.product_version | default("")) | to_json }}}'
+                      args: '{"mode":"VERIFY","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"product_version":{{ steps.resume-implement.output.result.product_version | when(((steps.resume-implement.output.request.authorization | get("parent_request_id")) | default("")) == (steps.implement.output.request.request_id | default("__none__"))) | default(steps.implement.output.result.product_version | default("")) | to_json }}}'
                   - id: validate-deliver-exit
                     type: if
                     condition: "{{ ((steps.converge.output.result.outcome | default('')) in ['CONVERGED', 'DELIVERABLE_READY']) and ((steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))) not in ['RESEARCH', 'REFACTOR']) }}"
@@ -1187,7 +1214,7 @@ steps:
                         check: deliver_exit
                         inputs:
                           authorization: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))) }}"
-                          deliverable: "{{ steps.resume-implement.output.result | default(steps.implement.output.result | default('{}')) }}"
+                          deliverable: "{{ steps.resume-implement.output.result | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result | default('{}')) }}"
                           converge: "{{ steps.converge.output.result }}"
                         persist:
                           state_path: "evidence/state/deliver-exit.json"
@@ -1225,7 +1252,7 @@ steps:
             inputs:
               primary_outcome: "{{ steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome)) }}"
               work_kind: "{{ steps.classify-goal.output.result.work_kind | default('') }}"
-              product_version: "{{ steps.persist-deliver-exit.output.data.product_version | default(steps.resume-implement.output.result.product_version | default(steps.implement.output.result.product_version | default(steps.converge.output.result.product_version | default('')))) }}"
+              product_version: "{{ steps.persist-deliver-exit.output.data.product_version | default(steps.resume-implement.output.result.product_version | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.product_version | default(steps.converge.output.result.product_version | default('')))) }}"
               previous_product_version: "{{ steps.validate-accept-entry.output.data.product_version | default('') }}"
               new_version_exit_path: "{{ steps.persist-deliver-exit.output.persisted.state_path | default('') }}"
               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
@@ -1233,7 +1260,7 @@ steps:
               qa_task_review_result: "{{ steps.qa-task-review.output.result | default('{}') }}"
               qa_prereq_review_result: "{{ steps.qa-prereq-review.output.result | default('{}') }}"
               stage05_review_data: "{{ steps.validate-task-review.output.data | default('{}') }}"
-              implement_result: "{{ steps.resume-implement.output.result | default(steps.implement.output.result | default('{}')) }}"
+              implement_result: "{{ steps.resume-implement.output.result | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result | default('{}')) }}"
               converge_result: "{{ steps.converge.output.result | default('{}') }}"
               assignment_outcome: "{{ steps.assign-tasks.output.data.outcome | default('') }}"
               handoff_outcome: "{{ steps.persist-deliver-exit.output.data.outcome | default(steps.persist-refactor-exit.output.data.outcome | default('')) }}"

@@ -16,6 +16,11 @@ def _filter_default(value: Any, default_value: Any = "") -> Any:
     return value
 
 
+def _filter_when(value: Any, condition: Any) -> Any:
+    """Return *value* when *condition* is truthy, else ``None``."""
+    return value if bool(condition) else None
+
+
 def _filter_get(value: Any, key: str) -> Any:
     if not isinstance(key, str):
         raise ValueError("get: expected a string key")
@@ -178,6 +183,7 @@ def call_form_ok(spec: FilterSpec, arg_count: int, has_parens: bool) -> bool:
 
 FILTER_TABLE: Mapping[str, FilterSpec] = MappingProxyType({
     "default": FilterSpec(_filter_default, 0, 1, "default or default('x')"),
+    "when": FilterSpec(_filter_when, 1, 1, "when(cond)"),
     "get": FilterSpec(_filter_get, 1, 1, "get('key')"),
     "join": FilterSpec(_filter_join, 1, 1, "join('sep')"),
     "map": FilterSpec(_filter_map, 1, 1, "map('attr')"),

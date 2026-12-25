@@ -61,20 +61,15 @@ def _init_gate_rules() -> dict[str, dict[str, Any]]:
             "objects": req_objs,
             "exact": {"confirm-requirements": "APPROVE"},
         }),
-        (("review-prototype", "upstream-reapprove-prototype"), {
-            "kinds": frozenset({"REVIEW_APPROVAL"}),
-            "objects": frozenset({"requirement_contract"}),
-            "exact": {"confirm-prototype": "APPROVE"},
-        }),
-        (("review-spec-summary", "review-governance-summary"), {
+        (("review-prototype", "review-spec-summary", "review-governance-summary"), {
             "kinds": frozenset({"REVIEW_APPROVAL", "GOVERNANCE_DECISION"}),
             "objects": gov_objs,
-            "exact": {"confirm-spec": "APPROVE"},
+            "exact": {"confirm-prototype": "APPROVE", "confirm-spec": "APPROVE"},
         }),
-        (("reapprove-after-reverify", "upstream-reapprove-spec"), {
+        (("reapprove-after-reverify", "upstream-reapprove-spec", "upstream-reapprove-prototype"), {
             "kinds": frozenset({"REVIEW_APPROVAL"}),
             "objects": frozenset({"requirement_contract"}),
-            "exact": {"confirm-spec": "APPROVE"},
+            "exact": {"confirm-prototype": "APPROVE", "confirm-spec": "APPROVE"},
         }),
         ((
             "authorize-delivery", "authorize-after-reverify",
@@ -528,12 +523,18 @@ def record_human_decision(
                     pd = matched_decision.get("prompt_digest")
                     if isinstance(pd, str) and pd:
                         content_digests["prompt_digest"] = pd
+            elif not content_digests and decision_kind == "GOVERNANCE_DECISION":
+                pd = matched_decision.get("prompt_digest")
+                if isinstance(pd, str) and pd:
+                    content_digests["prompt_digest"] = pd
+                if isinstance(b_digest, str) and b_digest:
+                    content_digests["binding_digest"] = b_digest
             effective_cid = contract_id
             effective_crev = contract_revision
             effective_prereqs = list(prerequisites) if prerequisites else []
 
             if binding is not None:
-                b_contract = binding.get("contract_path")
+                b_contract = binding.get("contract_path") if object_kind != "governance" else None
                 if isinstance(b_contract, str) and b_contract.strip():
                     bcp = dc.validate_rel_path(b_contract.strip())
                     if bcp not in content_digests:
@@ -557,13 +558,13 @@ def record_human_decision(
                     for bp, bsha in binding["content_digests"].items():
                         if isinstance(bp, str) and isinstance(bsha, str) and content_digests.get(dc.validate_rel_path(bp)) != bsha:
                             return _err(norm, "STALE_GATE_DIGEST", f"target.content_digests.{bp}", f"Digest mismatch for {bp!r}.")
-                if isinstance(binding.get("scope_excluded"), list):
+                if object_kind != "governance" and isinstance(binding.get("scope_excluded"), list):
                     b_excl = [x.strip() for x in binding["scope_excluded"] if isinstance(x, str) and x.strip()]
                     if set(incl_list) & set(b_excl):
                         return _err(norm, "CONFLICTING_AUTHORIZATION_SCOPE", "scope.included", "Included overlaps gate-bound exclusions.")
                     if not set(b_excl).issubset(set(excl_list)):
                         return _err(norm, "GATE_SCOPE_MISMATCH", "scope.excluded", "Excluded omits gate-bound exclusions.")
-                if isinstance(binding.get("scope_included"), list):
+                if object_kind != "governance" and isinstance(binding.get("scope_included"), list):
                     b_incl = [x.strip() for x in binding["scope_included"] if isinstance(x, str) and x.strip()]
                     if b_incl and (effective_verdict == "PARTIAL_APPROVE" or "ALL" not in b_incl) and set(incl_list) != set(b_incl):
                         return _err(norm, "GATE_SCOPE_MISMATCH", "scope.included", f"Included {incl_list} != gate-bound scope {b_incl}.")
