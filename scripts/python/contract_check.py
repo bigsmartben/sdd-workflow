@@ -2248,6 +2248,51 @@ def _verify_engineering_exit_prerequisite(
     return exit_data
 
 
+def _resolve_accept_paths(
+    project_root: Path, exit_data: dict[str, Any], prep: dict[str, Any], cid: str, crev: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    cands: list[str] = []
+    uat_hints: list[str] = []
+    for raw in (prep.get("contract_path"), exit_data.get("contract_path")):
+        if isinstance(raw, str) and raw.strip():
+            cands.append(raw.strip())
+    for ev in exit_data.get("evidence_records") or ():
+        dig = ((ev.get("version_binding") or {}).get("contract_ref") or {}).get("content_digests") if isinstance(ev, dict) else None
+        if isinstance(dig, dict):
+            for k in dig:
+                if isinstance(k, str) and k.endswith("/contract.json"):
+                    cands.append(k)
+                elif isinstance(k, str) and k.endswith("/uat.json"):
+                    uat_hints.append(k)
+    specs_dir = project_root / "specs"
+    if specs_dir.is_dir():
+        cands.extend(p.relative_to(project_root).as_posix() for p in sorted(specs_dir.rglob("contract.json")))
+    seen: set[str] = set()
+    for rel in cands:
+        try:
+            nrel = validate_rel_path(rel)
+        except ContractIOError:
+            continue
+        if nrel in seen:
+            continue
+        seen.add(nrel)
+        try:
+            doc = load_strict_json(checked_cli_file(project_root, nrel))
+        except (OSError, ValueError, ContractIOError):
+            continue
+        if not isinstance(doc, dict) or doc.get("contract_id") != cid:
+            continue
+        if crev and doc.get("revision") != crev:
+            continue
+        c_dir = Path(nrel).parent.as_posix()
+        uat_obj = doc.get("uat") if isinstance(doc.get("uat"), dict) else {}
+        uat_rel = uat_obj.get("path") if isinstance(uat_obj.get("path"), str) and uat_obj["path"].strip() else None
+        if not uat_rel:
+            uat_rel = next((h for h in uat_hints if Path(h).parent.as_posix() == c_dir), f"{c_dir}/uat.json")
+        return nrel, uat_rel, f"{c_dir}/acceptance.json"
+    return None, None, None
+
+
 def check_accept_entry_readiness(
     project_root: Path,
     *,
@@ -2296,8 +2341,13 @@ def check_accept_entry_readiness(
             extra["product_version"] = pver
         if cid:
             extra["contract_id"] = cid
-            extra["acceptance_path"] = f"specs/{cid}/acceptance.json"
-            extra["uat_path"] = f"specs/{cid}/uat.json"
+            c_rel, u_rel, a_rel = _resolve_accept_paths(project_root, exit_data, prep, str(cid), str(crev) if crev else None)
+            if not c_rel or not u_rel or not a_rel:
+                _v(violations, "MISSING_CONTRACT", f"specs/{cid}", f"Cannot resolve feature contract for {cid!r} ({crev or 'any'}).")
+            else:
+                extra["contract_path"] = c_rel
+                extra["uat_path"] = u_rel
+                extra["acceptance_path"] = a_rel
             extra["uat_presentation"] = f"UAT scenarios for {cid} ({crev or 'v1'}, build {pver or 'current'})."
         if crev:
             extra["contract_revision"] = crev

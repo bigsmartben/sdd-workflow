@@ -16,6 +16,7 @@
         "required": ["round_id", "product_version", "contract_revision", "uat_progress", "findings"],
         "properties": {
           "round_id": {"type": "integer", "minimum": 1},
+          "gate_id": {"type": "string", "minLength": 1},
           "product_version": {"type": "string", "minLength": 1},
           "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
           "recorded_at": {"type": "string"},

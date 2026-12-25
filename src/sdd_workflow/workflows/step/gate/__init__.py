@@ -280,27 +280,25 @@ def _execute_record_uat_round(
                 ledger = {"schema_version": "1.0", "artifact": "acceptance-ledger", "contract_id": contract_id, "rounds": []}
             rounds = list(ledger.get("rounds") or [])
             gid = str(decision_entry.get("gate_id") or "")
+            low = choice.strip().lower()
+            token = _LEADING_TOKEN_RE.split(low, maxsplit=1)[0] if low else ""
             for existing in rounds:
-                if existing.get("gate_id") == gid and gid:
-                    return {"acceptance_path": norm, "round_id": existing["round_id"], "feedback_choice": choice, "idempotent": True}
+                if gid and existing.get("gate_id") == gid:
+                    return {"acceptance_path": norm, "round_id": existing["round_id"], "feedback_choice": choice, "choice_token": token, "idempotent": True}
             uat_ids: list[str] = []
             if uat_path:
-                try:
-                    udoc = json.loads(files.read_bytes(uat_path).decode("utf-8"))
-                    uat_ids = [s["uat_id"] for s in (udoc.get("scenarios") or ()) if isinstance(s, dict) and isinstance(s.get("uat_id"), str)]
-                except (FileNotFoundError, FileHelperError, OSError, ValueError):
-                    uat_ids = []
-            low = choice.strip().lower()
-            if low.startswith(("pass-batch", "confirm-and-signoff")):
-                u_status = "ACCEPTED" if low.startswith("confirm-and-signoff") else "FEEDBACK_PASSED"
-            elif low.startswith("report-deviations"):
+                udoc = json.loads(files.read_bytes(uat_path).decode("utf-8"))
+                uat_ids = [s["uat_id"] for s in (udoc.get("scenarios") or ()) if isinstance(s, dict) and isinstance(s.get("uat_id"), str)]
+            if token in {"pass-batch", "confirm-and-signoff"}:
+                u_status = "ACCEPTED" if token == "confirm-and-signoff" else "FEEDBACK_PASSED"
+            elif token == "report-deviations":
                 u_status = "DEVIATION"
-            elif low.startswith("pause"):
+            elif token == "pause":
                 u_status = "PENDING"
             else:
                 u_status = "FEEDBACK_PASSED"
             round_id = (max((int(r.get("round_id", 0)) for r in rounds), default=0)) + 1
-            entry = {
+            entry: dict[str, Any] = {
                 "round_id": round_id,
                 "product_version": product_version,
                 "contract_revision": contract_revision,
@@ -311,11 +309,13 @@ def _execute_record_uat_round(
                 "repair_verifications": [],
                 "signoff_refs": [],
             }
+            if gid:
+                entry["gate_id"] = gid
             rounds.append(entry)
             ledger["rounds"] = rounds
             files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
             files.write_bytes(norm, (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), mode=0o644)
-            return {"acceptance_path": norm, "round_id": round_id, "feedback_choice": choice}
+            return {"acceptance_path": norm, "round_id": round_id, "feedback_choice": choice, "choice_token": token}
 
 
 def _execute_persist_actions(

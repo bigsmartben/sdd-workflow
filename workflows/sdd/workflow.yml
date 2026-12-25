@@ -806,7 +806,7 @@ steps:
 
       - id: bug-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'BUG' or (steps.collect-uat-feedback.output.choice | default('')) == 'report-deviations' }}"
+        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'BUG' or (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'report-deviations' }}"
         then:
           - id: bug-triage
             type: command
@@ -1296,11 +1296,11 @@ steps:
 
   - id: accept-closeout-branch
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'ACCEPT' and ((steps.collect-uat-feedback.output.choice | default('')) == 'pass-batch' or (steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '') }}"
+    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'ACCEPT' and ((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'pass-batch' or (steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '') }}"
     then:
       - id: confirm-signoff-branch
         type: if
-        condition: "{{ (steps.collect-uat-feedback.output.choice | default('')) == 'pass-batch' }}"
+        condition: "{{ (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'pass-batch' }}"
         then:
           - id: confirm-signoff
             type: gate

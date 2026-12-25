@@ -1328,11 +1328,42 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
         result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]},
     )
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "collect-uat-feedback"
-    signoff_gate = driver.answer("pass-batch")
+    signoff_gate = driver.answer("pass-batch UAT-001")
     assert signoff_gate["type"] == "gate" and signoff_gate["gate"]["step_id"] == "confirm-signoff"
     done = driver.answer("signoff-release")
     assert done["type"] == "done" and done["status"] == "completed"
-    assert (project / "specs/wrong-char-retry/acceptance.json").is_file()
+    ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
+    assert ledger_path.is_file()
+    assert not (project / "specs/wrong-char-retry/acceptance.json").exists()
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    schema = json.loads((REPO_ROOT / "contracts" / "acceptance-ledger.schema.json").read_text(encoding="utf-8"))
+    assert set(schema["required"]) <= set(ledger) and set(ledger) <= set(schema["properties"])
+    assert len(ledger["rounds"]) == 1
+    rnd = ledger["rounds"][0]
+    round_schema = schema["properties"]["rounds"]["items"]
+    assert set(round_schema["required"]) <= set(rnd) and set(rnd) <= set(round_schema["properties"])
+    assert isinstance(rnd.get("gate_id"), str) and rnd["gate_id"]
+    assert [row["uat_id"] for row in rnd["uat_progress"]] == ["UAT-001", "UAT-002"]
+    assert all(row["status"] == "FEEDBACK_PASSED" for row in rnd["uat_progress"])
+    # Replaying the exact same gate_id must be idempotent without appending a duplicate round
+    from sdd_workflow.workflows.base import StepContext
+    from sdd_workflow.workflows.step.gate import _execute_record_uat_round
+
+    replay = _execute_record_uat_round(
+        {
+            "path": "specs/001-wrong-char-retry/v1/acceptance.json",
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
+            "product_version": "1.0.0",
+            "uat_path": "specs/001-wrong-char-retry/v1/uat.json",
+        },
+        project,
+        StepContext(project_root=str(project)),
+        "pass-batch UAT-001",
+        {"gate_id": rnd["gate_id"]},
+    )
+    assert replay["idempotent"] is True and replay["round_id"] == 1
+    assert len(json.loads(ledger_path.read_text(encoding="utf-8"))["rounds"]) == 1
     assert (project / "evidence/state/accept-exit.json").is_file()
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
     assert any(d["decision_kind"] == "ACCEPTANCE_SIGNOFF" for d in decs)
@@ -1346,8 +1377,15 @@ def test_unified_sdd_accept_report_deviations_routes_to_bug_triage(project: Path
         result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]},
     )
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "collect-uat-feedback"
-    bug_req = driver.answer("report-deviations")["request"]
+    feedback_text = "report-deviations UAT-001: incorrect result"
+    bug_req = driver.answer(feedback_text)["request"]
     assert bug_req["role"] == "sdd-architect" and bug_req["operation"] == "sdd.bug" and bug_req["mode"] == "TRIAGE"
+    assert feedback_text in bug_req["args"]
+    ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
+    assert ledger_path.is_file()
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    assert all(row["status"] == "DEVIATION" for row in ledger["rounds"][0]["uat_progress"])
+    assert ledger["rounds"][0]["uat_progress"]
     done = driver.reply("bug-triage", result={"outcome": "NO_FIX_REQUIRED", "summary": "No code defect"})
     assert done["type"] == "done" and done["status"] == "completed"
 
