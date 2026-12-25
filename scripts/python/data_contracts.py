@@ -816,13 +816,7 @@ def compute_task_planning_digests(doc: Mapping[str, Any]) -> dict[str, str]:
 
 
 def compute_tasks_planning_digest(doc: Mapping[str, Any]) -> str:
-    """Compute a deterministic SHA-256 over tasks.json planning surface only.
-
-    Explicitly excludes root ``revision``, ``tasks[].status``,
-    ``tasks[].verified_evidence_refs``, ``tasks[].research_conclusion``,
-    ``tasks[].verified_conditions``, and ``research_evidence[].verified_citation``
-    so execution-only status/evidence updates never invalidate a QA TASK_REVIEW.
-    """
+    """Compute deterministic SHA-256 over the tasks.json planning surface only."""
     tasks_proj = sorted(
         (_task_planning_projection(t) for t in (doc.get("tasks") or ()) if isinstance(t, Mapping)),
         key=lambda item: str(item.get("task_id") or ""),

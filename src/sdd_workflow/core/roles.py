@@ -1,10 +1,4 @@
-"""Authoritative Core registry for native Roles, Commands, Modes, and Guides.
-
-Loads ``contracts/roles.json`` through :class:`FileHelper`, validates the
-single-owner Command -> Role mapping and Role permission ceilings, and renders
-Harness-neutral Core Role definitions (``.sdd/roles/<role>.md``) plus the
-deterministic Command -> Role table embedded in ``sdd-workflow``.
-"""
+"""Authoritative Core registry for native Roles, Commands, Modes, and Guides."""
 
 from __future__ import annotations
 
@@ -93,13 +87,7 @@ class RoleRegistry:
     def validate_operation_and_mode(
         self, operation: str, mode: str | None = None
     ) -> tuple[str, str | None]:
-        """Resolve ``(role_id, effective_mode)`` for a built-in operation.
-
-        Non-``sdd.*`` custom operations are allowed to pass through without
-        mode validation only when callers explicitly permit custom commands;
-        built-in ``sdd.*`` operations MUST exist in this registry and declare
-        a valid mode if *mode* is supplied.
-        """
+        """Resolve ``(role_id, effective_mode)`` for a built-in operation."""
         spec = self.commands.get(operation)
         if spec is None:
             raise ValueError(
@@ -300,12 +288,7 @@ def render_role_markdown(
     *,
     version: str | None = None,
 ) -> str:
-    """Render one Harness-neutral Core Role definition (``.sdd/roles/<role>.md``).
-
-    Contains only role identity, responsibilities, permission ceiling,
-    isolation rules, and the operation index pointing to ``.sdd/commands/*.md``
-    (and on-demand guides). Never concatenates Command or Guide bodies.
-    """
+    """Render one Harness-neutral Core Role definition (``.sdd/roles/<role>.md``)."""
     role = registry.roles[role_id]
     lines = [
         "---",

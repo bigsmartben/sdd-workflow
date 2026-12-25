@@ -297,6 +297,7 @@ def _execute_record_uat_round(
             prior = {
                 p["uat_id"]: p["status"]
                 for r in rounds
+                if r.get("product_version") == product_version and r.get("contract_revision") == contract_revision
                 for p in (r.get("uat_progress") or ())
                 if isinstance(p, dict) and isinstance(p.get("uat_id"), str) and isinstance(p.get("status"), str)
             }
@@ -430,17 +431,7 @@ def resolve_choice(
 
 
 class GateStep(StepBase):
-    """Interactive review gate.
-
-    When running in an interactive terminal, prompts the user to choose
-    an option (e.g. approve / reject). JSON and non-terminal invocations
-    return ``PAUSED`` so the run can be resumed with a verdict.
-
-    The user's choice is stored in ``output.choice``.  ``on_reject``
-    controls abort / skip / retry behaviour.  ``verdict_input`` can name a
-    workflow input to use as the choice when resuming non-interactively.
-    A recording gate instead accepts an answer addressed to its occurrence ID.
-    """
+    """Interactive or resumable recording review gate (on_reject: abort, skip, retry)."""
 
     type_key = "gate"
 

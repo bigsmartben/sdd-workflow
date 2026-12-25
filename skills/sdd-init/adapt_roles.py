@@ -1,11 +1,4 @@
-"""Project-level Harness native Role adapter and retirement helper for sdd-init.
-
-Lives exclusively inside ``skills/sdd-init/`` (never in Core) so Core stays
-100% Harness-neutral. Reads the project's ``.sdd/contracts/roles.json`` and
-renders thin native Role configurations containing identity, boundaries, and
-operation indices pointing to ``.sdd/roles/<role>.md`` and
-``.sdd/commands/<cmd>.md`` (never pasting full Command bodies).
-"""
+"""Project-level Harness native Role adapter and retirement helper for sdd-init."""
 
 from __future__ import annotations
 

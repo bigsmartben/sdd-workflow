@@ -386,14 +386,7 @@ def _import_data_contracts():
 
 
 def resolve_template(template_name: str, repo_root: Path) -> Path | None:
-    """Resolve a template name to a file path.
-
-    JSON data-contract templates resolve ``.json`` exclusively and fail closed
-    when an incompatible legacy ``.md`` override is present. Markdown templates
-    continue resolving ``.md``:
-      1. .sdd/templates/overrides/<name>.<ext> (project override)
-      2. .sdd/templates/<name>.<ext> (core)
-    """
+    """Resolve a template name under .sdd/templates/overrides/ then .sdd/templates/."""
     if not _is_safe_component(template_name):
         return None
 

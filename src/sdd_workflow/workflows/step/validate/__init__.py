@@ -1,9 +1,4 @@
-"""Restricted built-in validate step — allowlisted read-only contract checks.
-
-Runs deterministic contract validations directly from the packaged Core
-``contract_check.py`` without spawning a shell, resolving arbitrary script
-paths, or accepting dynamic check names.
-"""
+"""Restricted built-in validate step running packaged contract_check.py checks."""
 
 from __future__ import annotations
 

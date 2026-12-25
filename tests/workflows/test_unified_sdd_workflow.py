@@ -1330,8 +1330,8 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "collect-uat-feedback"
     signoff_gate = driver.answer("pass-batch UAT-001")
     assert signoff_gate["type"] == "gate" and signoff_gate["gate"]["step_id"] == "confirm-signoff"
-    done = driver.answer("signoff-release")
-    assert done["type"] == "done" and done["status"] == "completed"
+    blocked = driver.answer("signoff-release")
+    assert blocked["status"] == "failed" and "UNRESOLVED_ACCEPTANCE_ITEMS" in blocked["error"]
     ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
     assert ledger_path.is_file()
     assert not (project / "specs/wrong-char-retry/acceptance.json").exists()
@@ -1382,9 +1382,67 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
             "pass-batch UAT-999",
             {"gate_id": "gate-unknown-uat"},
         )
-    assert (project / "evidence/state/accept-exit.json").is_file()
+    # Exact partial signoff for UAT-001 excluding pending UAT-002 succeeds.
+    partial = UnifiedDriver(project, "Accept wrong-char-retry@v1 partial item")
+    partial.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]})
+    partial.answer("pass-batch UAT-001")
+    done = partial.answer("signoff-item UAT-001 exclude UAT-002")
+    assert done["type"] == "done" and done["status"] == "completed"
+    acc_exit = json.loads((project / "evidence/state/accept-exit.json").read_text(encoding="utf-8"))
+    assert acc_exit["domain_result"]["outcome"] == "ACCEPTED"
+    assert acc_exit["human_decision_state"] == "PARTIAL_APPROVED"
+    assert acc_exit["domain_result"]["scope"]["signoff_granularity"] == "ITEM"
+    assert acc_exit["domain_result"]["remaining_items"] == ["UAT-002"]
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
     assert any(d["decision_kind"] == "ACCEPTANCE_SIGNOFF" for d in decs)
+
+
+def test_unified_sdd_accept_pause_and_unresolved_ledger_findings(project: Path) -> None:
+    import sys
+
+    if str(REPO_ROOT / "scripts" / "python") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "python"))
+    import contract_check as cc
+
+    deliver_100 = stage_deliver_exit(project, state_name="deliver-100-pause.json")
+    # Case A: pause at confirm-signoff (both workflow E2E and direct check_accept_exit call)
+    driver_a = UnifiedDriver(project, "Accept wrong-char-retry@v1 pause after pass-batch")
+    driver_a.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]})
+    driver_a.answer("pass-batch UAT-001")
+    done_a = driver_a.answer("pause")
+    assert done_a["type"] == "done" and done_a["status"] == "completed"
+    exit_a = json.loads((project / "evidence/state/accept-exit.json").read_text(encoding="utf-8"))
+    assert exit_a["domain_result"]["outcome"] == "PAUSED"
+    assert exit_a["human_decision_state"] == "PENDING"
+    state_a = json.loads(driver_a.state_path.read_text(encoding="utf-8"))
+    persisted_round = state_a["step_results"]["collect-uat-feedback"]["output"]["persisted"]
+    direct = cc.check_accept_exit(project, inputs={"feedback_choice": "pass-batch UAT-001", "signoff_choice": "pause", "record_signoff": persisted_round, "engineering_exit_path": deliver_100["state_path"]})
+    assert direct["valid"] is True and direct["outcome"] == "PAUSED"
+
+    # Case B: direct pause at collect-uat-feedback
+    driver_b = UnifiedDriver(project, "Accept wrong-char-retry@v1 pause immediately")
+    driver_b.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]})
+    done_b = driver_b.answer("pause")
+    assert done_b["type"] == "done" and done_b["status"] == "completed"
+    exit_b = json.loads((project / "evidence/state/accept-exit.json").read_text(encoding="utf-8"))
+    assert exit_b["domain_result"]["outcome"] == "PAUSED"
+
+    # Case C: deferred finding in acceptance ledger blocks signoff-release
+    ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    ledger["rounds"].append({
+        "round_id": len(ledger["rounds"]) + 1,
+        "product_version": "1.0.0",
+        "contract_revision": "v1",
+        "uat_progress": [{"uat_id": "UAT-001", "status": "FEEDBACK_PASSED"}, {"uat_id": "UAT-002", "status": "FEEDBACK_PASSED"}],
+        "findings": [{"finding_id": "F-001", "disposition": "DEFER"}],
+    })
+    ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+    driver_c = UnifiedDriver(project, "Accept wrong-char-retry@v1 with deferred finding")
+    driver_c.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]})
+    driver_c.answer("pass-batch")
+    blocked_c = driver_c.answer("signoff-release")
+    assert blocked_c["status"] == "failed" and "UNRESOLVED_ACCEPTANCE_ITEMS" in blocked_c["error"]
 
 
 def test_unified_sdd_accept_report_deviations_routes_to_bug_triage(project: Path) -> None:

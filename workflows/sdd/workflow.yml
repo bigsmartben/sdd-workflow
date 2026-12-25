@@ -1405,7 +1405,7 @@ steps:
 
   - id: accept-closeout-branch
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' and ((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'pass-batch' or (steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '') }}"
+    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' and (((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) in ['pass-batch', 'pause']) or ((steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '')) }}"
     then:
       - id: confirm-signoff-branch
         type: if
@@ -1434,9 +1434,11 @@ steps:
         type: validate
         check: accept_exit
         inputs:
+          prepare: "{{ steps.validate-accept-entry.output.data | default('{}') }}"
+          round: "{{ steps.collect-uat-feedback.output.persisted | default('{}') }}"
           feedback_choice: "{{ steps.collect-uat-feedback.output.choice | default('') }}"
           signoff_choice: "{{ steps.confirm-signoff.output.choice | default('') }}"
-          record_signoff: "{{ steps.confirm-signoff.output.persisted | default(steps.collect-uat-feedback.output.persisted | default('{}')) }}"
+          record_signoff: "{{ (steps.confirm-signoff.output.persisted | when((steps.confirm-signoff.output.persisted.decision_path | default('')) != '')) | default(steps.collect-uat-feedback.output.persisted | default('{}')) }}"
           engineering_exit_path: "{{ steps.persist-deliver-exit.output.persisted.state_path | default(steps.reclassify-goal.output.result.engineering_exit_path | default(steps.reclassify-version-mismatch.output.result.engineering_exit_path | default(steps.classify-goal.output.result.engineering_exit_path | default('')))) }}"
         persist:
           state_path: "evidence/state/accept-exit.json"
