@@ -16,14 +16,7 @@ try:
     from yaml.resolver import Resolver as _Resolver
 
     class _BoundedCLoader(_Composer, _CParser, _SafeConstructor, _Resolver):
-        """libyaml-backed safe loader with a Python-enforced nesting depth cap.
-
-        PyYAML's stock ``CSafeLoader`` recurses inside Cython's C composer and
-        can overflow the C stack (SIGSEGV) on pathologically nested documents.
-        Placing ``Composer`` ahead of ``CParser`` keeps libyaml's C scanner
-        and parser while enforcing ``_MAX_YAML_DEPTH`` in Python so excessive
-        nesting raises ``RecursionError`` deterministically.
-        """
+        """libyaml-backed safe loader with a Python-enforced nesting depth cap."""
 
         _MAX_DEPTH = _MAX_YAML_DEPTH
 

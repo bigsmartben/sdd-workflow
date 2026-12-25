@@ -1,11 +1,4 @@
-"""Versioned JSON data contract loading, JSON Schema validation, by-ID projection, and controlled updates.
-
-Stdlib-only module so installed project scripts execute cleanly under
-``uv run --no-project --python ">=3.11" python -X utf8`` without third-party
-dependencies. Core wraps these pure validation, projection, and patch functions
-with :class:`sdd_workflow.file_helper.FileHelper` for scoped locking and atomic
-replacement.
-"""
+"""Stdlib-only JSON data contract loading, schema validation, projection, and controlled updates."""
 
 from __future__ import annotations
 
@@ -142,6 +135,7 @@ _OWNERSHIP_ARTIFACT_MAP: dict[str, str] = {
     "refactor": "refactor_packages",
     "bug": "bug_packages",
     "cleanup": "cleanup_plans",
+    "acceptance": "acceptance_ledger",
 }
 _CONTRACT_AUTHOR_ALLOWED_FIELDS = frozenset(
     {
@@ -1927,6 +1921,66 @@ def _apply_contract_patch(
     return candidate, applied_fields, violations
 
 
+def _acceptance_field(actor: str, mode: str, patch: Mapping[str, Any]) -> tuple[str | None, str]:
+    if not isinstance(patch, Mapping) or not patch:
+        return None, "uat_rounds"
+    if actor == "sdd.bug" and mode == "TRIAGE":
+        if set(patch) <= {"round_id", "findings", "triage_findings"} and ({"findings", "triage_findings"} & set(patch)):
+            return "findings", "triage_findings"
+        if set(patch) == {"rounds"}:
+            return "findings", "triage_findings"
+    elif actor == "sdd.implement" and mode == "EXECUTE":
+        if set(patch) <= {"round_id", "repair_verifications"} and "repair_verifications" in patch:
+            return "repair_verifications", "repair_verifications"
+        if set(patch) == {"rounds"}:
+            return "repair_verifications", "repair_verifications"
+    return None, "uat_rounds"
+
+
+def _apply_acceptance_patch(
+    cur_doc: dict[str, Any], *, actor: str, mode: str, patch: Mapping[str, Any],
+) -> tuple[dict[str, Any], list[str], list[dict[str, str]]]:
+    target_key, _ = _acceptance_field(actor, mode, patch)
+    if target_key is None:
+        return cur_doc, [], [_violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"{actor!r} ({mode!r}) cannot modify those acceptance.json fields.")]
+    cand = copy.deepcopy(cur_doc)
+    rounds = cand.get("rounds")
+    if not isinstance(rounds, list) or not rounds:
+        return cur_doc, [], [_violation("INVALID_PATCH", "rounds", "acceptance.json has no existing rounds.")]
+    if "rounds" in patch:
+        nr = patch["rounds"]
+        if not isinstance(nr, list) or len(nr) != len(rounds):
+            return cur_doc, [], [_violation("FIELD_OWNERSHIP_VIOLATION", "rounds", "Only append to existing round entries is permitted.")]
+        changed = False
+        for old_r, new_r in zip(rounds, nr, strict=True):
+            if not isinstance(new_r, dict) or set(old_r) != set(new_r):
+                return cur_doc, [], [_violation("FIELD_OWNERSHIP_VIOLATION", "rounds", "Cannot add, remove, or alter round fields.")]
+            for k, old_v in old_r.items():
+                if k == target_key:
+                    nv = new_r[k]
+                    if not isinstance(nv, list) or nv[: len(old_v)] != old_v or not all(isinstance(x, dict) for x in nv[len(old_v) :]):
+                        return cur_doc, [], [_violation("FIELD_OWNERSHIP_VIOLATION", k, f"{k} is append-only.")]
+                    changed = changed or len(nv) > len(old_v)
+                elif new_r[k] != old_v:
+                    return cur_doc, [], [_violation("FIELD_OWNERSHIP_VIOLATION", k, f"Engine-owned field {k!r} cannot be modified.")]
+        if not changed:
+            return cur_doc, [], [_violation("INVALID_PATCH", target_key, f"No new {target_key} entries to append.")]
+        cand["rounds"] = copy.deepcopy(nr)
+        return cand, [target_key], []
+    raw_items = patch.get(target_key) if target_key in patch else patch.get("triage_findings")
+    if not isinstance(raw_items, list) or not raw_items or not all(isinstance(x, dict) for x in raw_items):
+        return cur_doc, [], [_violation("INVALID_PATCH", target_key, f"{target_key} must be a non-empty list of objects.")]
+    rid = patch.get("round_id")
+    if rid is None:
+        idx = len(rounds) - 1
+    else:
+        idx = next((i for i, r in enumerate(rounds) if isinstance(r, dict) and r.get("round_id") == rid), -1)
+        if idx < 0:
+            return cur_doc, [], [_violation("INVALID_PATCH", "round_id", f"Round {rid!r} not found in acceptance.json.")]
+    rounds[idx].setdefault(target_key, []).extend(copy.deepcopy(raw_items))
+    return cand, [target_key], []
+
+
 def prepare_controlled_update(
     project_root: Path, *, artifact_kind: str, rel_path: str, current_raw: bytes | None,
     actor: str, role: str | None, mode: str | None, patch: Mapping[str, Any],
@@ -1951,8 +2005,10 @@ def prepare_controlled_update(
 
     if artifact_kind not in SCHEMA_FILES:
         return err("INVALID_ARTIFACT_KIND", "artifact_kind", f"Unknown artifact_kind {artifact_kind!r}.")
-    if artifact_kind not in WRITABLE_ARTIFACT_KINDS or artifact_kind == "acceptance":
+    if artifact_kind not in WRITABLE_ARTIFACT_KINDS:
         return err("OWNERSHIP_VIOLATION", str(rel_path), f"Artifact kind {artifact_kind!r} is not agent-writable.")
+    if artifact_kind == "acceptance" and create:
+        return err("OWNERSHIP_VIOLATION", str(rel_path), "Only workflow-engine may create acceptance.json.")
     try:
         norm = validate_rel_path(rel_path)
     except DataContractError as exc:
@@ -2020,9 +2076,11 @@ def prepare_controlled_update(
         if ov:
             return {"valid": False, "path": norm, "violations": ov}
 
+    own_op = "append" if artifact_kind == "acceptance" else "write"
+    own_field = _acceptance_field(actor, str(eff_mode or ""), patch)[1] if artifact_kind == "acceptance" else None
     own = cc.check_ownership(
-        cc.load_ownership_matrix(project_root), actor=actor, path=norm, operation="write",
-        artifact_kind=_OWNERSHIP_ARTIFACT_MAP[artifact_kind], contract_state=owning_state,
+        cc.load_ownership_matrix(project_root), actor=actor, path=norm, operation=own_op,
+        artifact_kind=_OWNERSHIP_ARTIFACT_MAP[artifact_kind], field=own_field, contract_state=owning_state,
         role=role, mode=eff_mode, has_assignment=bool(eff_assigned) if actor == "sdd.implement" else None,
         roles_registry=roles_raw,
     )
@@ -2096,6 +2154,10 @@ def prepare_controlled_update(
                 return {"valid": False, "path": norm, "violations": pv}
         elif artifact_kind == "contract":
             cand, applied, pv = _apply_contract_patch(cur_doc, actor=actor, mode=str(eff_mode or ""), patch=patch, freeze_verified=False)
+            if pv:
+                return {"valid": False, "path": norm, "violations": pv}
+        elif artifact_kind == "acceptance":
+            cand, applied, pv = _apply_acceptance_patch(cur_doc, actor=actor, mode=str(eff_mode or ""), patch=patch)
             if pv:
                 return {"valid": False, "path": norm, "violations": pv}
         else:

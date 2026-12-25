@@ -1,16 +1,4 @@
-"""Core installation operations: ``core install``, ``core status``, ``core uninstall``.
-
-Core materializes ``.sdd/`` (templates, scripts, contracts, rendered Command
-modules and on-demand Guides under ``.sdd/commands/``, Harness-neutral Core
-Role definitions under ``.sdd/roles/``, the single bundled workflow under
-``.sdd/workflows/sdd/``, memory, and the single runtime Skill
-``.sdd/skills/sdd-workflow/SKILL.md``).
-
-Every managed file is hash-tracked in ``.sdd/core.manifest.json`` so an
-in-place upgrade refreshes unmodified files, preserves user edits, and retires
-unmodified pre-upgrade vertical Skills cleanly. The pinned engine source is
-recorded in ``.sdd/core.json``.
-"""
+"""Core installation operations: ``core install``, ``core status``, ``core uninstall``."""
 
 from __future__ import annotations
 

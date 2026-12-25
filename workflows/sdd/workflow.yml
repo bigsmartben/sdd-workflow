@@ -221,7 +221,7 @@ steps:
     type: do-while
     max_iterations: 4
     on_exhausted: fail
-    condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' }}"
+    condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' or (steps.evaluate-cycle.output.data.outcome | default('')) == 'NEEDS_REACCEPTANCE' }}"
     progress_key: "{{ steps.evaluate-cycle.output.data.progress_fingerprint | default(steps.classify-goal.output.result.outcome) }}"
     steps:
       - id: entry-routing
@@ -303,7 +303,7 @@ steps:
 
                       - id: specify-author
                         type: if
-                        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) != 'ARCHITECTURE' or (steps.classify-goal.output.result.requires_engineering | default(false)) }}"
+                        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) != 'ARCHITECTURE' or (steps.reclassify-goal.output.result.requires_engineering | default(steps.reclassify-version-mismatch.output.result.requires_engineering | default(steps.classify-goal.output.result.requires_engineering | default(false)))) }}"
                         then:
                           - id: specify
                             type: command
@@ -375,7 +375,7 @@ steps:
                                       contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.clarify-apply.output.result.contract_path | default(steps.specify.output.result.contract_path))) }}"
                                       uat_path: "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.clarify-apply.output.result.uat_path | default(steps.specify.output.result.uat_path | default('')))) }}"
                                       confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision }}"
-                                      effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) }}"
+                                      effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result))) }}"
                                       user_goal: "{{ inputs.goal }}"
                                       clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) }}"
                                       validate_contract_data: "{{ steps.validate-draft-contract.output.data }}"
@@ -609,7 +609,7 @@ steps:
 
       - id: research-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'RESEARCH' }}"
+        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'RESEARCH' }}"
         then:
           - id: research
             type: command
@@ -619,7 +619,7 @@ steps:
             evidence_optional_for: [NEEDS_DECISION, BLOCKED]
             outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
             input:
-              args: '{"mode":"INVESTIGATE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default("")) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
+              args: '{"mode":"INVESTIGATE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default("")))) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
           - id: research-qa-loop
             type: if
             condition: "{{ steps.research.output.result.outcome == 'NEEDS_EVIDENCE' }}"
@@ -649,7 +649,7 @@ steps:
                         inputs:
                           target_kind: research
                           package_path: "{{ steps.research-revise.output.result.package_path | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default(''))) }}"
-                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) }}"
+                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result))) }}"
                           user_goal: "{{ inputs.goal }}"
                           clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) }}"
                           qa_review_result: "{{ steps.qa-research-review.output.result }}"
@@ -690,7 +690,7 @@ steps:
 
       - id: refactor-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'REFACTOR' }}"
+        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'REFACTOR' }}"
         then:
           - id: refactor
             type: command
@@ -700,7 +700,7 @@ steps:
             evidence_optional_for: [ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
             outcomes: [WORK_PACKAGE_READY, ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
             input:
-              args: '{"mode":"SPECIFY","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default("")) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
+              args: '{"mode":"SPECIFY","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default("")))) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
           - id: refactor-review-and-auth
             type: if
             condition: "{{ steps.refactor.output.result.outcome == 'WORK_PACKAGE_READY' }}"
@@ -730,7 +730,7 @@ steps:
                         inputs:
                           target_kind: refactor
                           package_path: "{{ steps.refactor-revise.output.result.work_package | default(steps.refactor-revise.output.result.package_path | default(steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default('')))) }}"
-                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) }}"
+                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result))) }}"
                           user_goal: "{{ inputs.goal }}"
                           clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) }}"
                           qa_review_result: "{{ steps.qa-refactor-review.output.result }}"
@@ -771,13 +771,13 @@ steps:
 
       - id: accept-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'ACCEPT' }}"
+        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' }}"
         then:
           - id: validate-accept-entry
             type: validate
             check: accept_entry_readiness
             inputs:
-              engineering_exit_path: "{{ steps.classify-goal.output.result.engineering_exit_path | default('') }}"
+              engineering_exit_path: "{{ steps.persist-deliver-exit.output.persisted.state_path | default(steps.reclassify-goal.output.result.engineering_exit_path | default(steps.reclassify-version-mismatch.output.result.engineering_exit_path | default(steps.classify-goal.output.result.engineering_exit_path | default('')))) }}"
           - id: collect-uat-feedback
             type: gate
             record_decisions: true
@@ -806,7 +806,7 @@ steps:
 
       - id: bug-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'BUG' or (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'report-deviations' }}"
+        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'BUG' or (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'report-deviations' }}"
         then:
           - id: bug-triage
             type: command
@@ -816,7 +816,7 @@ steps:
             evidence_optional_for: [NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
             outcomes: [FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
             input:
-              args: '{"mode":"TRIAGE","goal":{{ inputs.goal | to_json }},"feedback":{{ steps.collect-uat-feedback.output.choice | default("") | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default("")) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
+              args: '{"mode":"TRIAGE","goal":{{ inputs.goal | to_json }},"feedback":{{ steps.collect-uat-feedback.output.choice | default("") | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default("")))) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
           - id: bug-review-and-auth
             type: if
             condition: "{{ steps.bug-triage.output.result.outcome == 'FIX_REQUIRED' }}"
@@ -846,7 +846,7 @@ steps:
                         inputs:
                           target_kind: bug
                           package_path: "{{ steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default('')))) }}"
-                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) }}"
+                          effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result))) }}"
                           user_goal: "{{ inputs.goal }}"
                           clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) }}"
                           qa_review_result: "{{ steps.qa-bug-review.output.result }}"
@@ -869,6 +869,8 @@ steps:
                                 decision_kind: FIX_AUTHORIZATION
                                 object_kind: bug_package
                                 object_id: "{{ steps.bug-revise.output.result.bug_id | default(steps.bug-triage.output.result.bug_id | default('BUG-001')) }}"
+                                contract_id: "{{ steps.validate-accept-entry.output.data.contract_id | default('') }}"
+                                contract_revision: "{{ steps.validate-accept-entry.output.data.contract_revision | default('') }}"
                                 version: "v1"
                                 digest_files: ["{{ steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default('')))) }}"]
                                 included: ["ALL"]
@@ -878,6 +880,8 @@ steps:
                                 verdict: PARTIAL_APPROVE
                                 object_kind: bug_package
                                 object_id: "{{ steps.bug-revise.output.result.bug_id | default(steps.bug-triage.output.result.bug_id | default('BUG-001')) }}"
+                                contract_id: "{{ steps.validate-accept-entry.output.data.contract_id | default('') }}"
+                                contract_revision: "{{ steps.validate-accept-entry.output.data.contract_revision | default('') }}"
                                 version: "v1"
                                 digest_files: ["{{ steps.bug-revise.output.result.package_path | default(steps.bug-revise.output.result.bug_package | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default('')))) }}"]
                                 included: "{{ steps.bug-revise.output.result.findings | default(steps.bug-triage.output.result.findings | default(['F-001'])) }}"
@@ -905,7 +909,7 @@ steps:
         steps:
           - id: engineering-loop
             type: if
-            condition: "{{ (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' or (steps.confirm-partial-auth.output.persisted.decision_path | default('')) != '' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'AUTHORIZED' or (steps.authorize-research-delivery.output.choice | default('')) == 'approve' or (steps.review-refactor-plan.output.choice | default('')) == 'approve' or (steps.review-bug-triage.output.choice | default('')) in ['approve-all', 'approve-partial'] }}"
+            condition: "{{ (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' or (steps.confirm-partial-auth.output.persisted.decision_path | default('')) != '' or (steps.verify-deliver-auth.output.data.outcome | default('')) == 'AUTHORIZED' or (steps.authorize-research-delivery.output.choice | default('')) == 'approve' or (steps.review-refactor-plan.output.choice | default('')) == 'approve' or ((steps.bug-phase.output.condition_result | default(false)) == true and (steps.review-bug-triage.output.choice | default('')) in ['approve-all', 'approve-partial']) }}"
             then:
               - id: stage05-govern-apply
                 type: if
@@ -976,7 +980,7 @@ steps:
                         check: stage05_review_snapshot
                         inputs:
                           tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
-                          work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER'))) | default('DELIVER'))) }}"
+                          work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
                           contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                           uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                           package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
@@ -1003,7 +1007,7 @@ steps:
                             check: validate_stage05_review
                             inputs:
                               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
-                              work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER'))) | default('DELIVER'))) }}"
+                              work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
                               contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                               uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                               package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
@@ -1023,7 +1027,7 @@ steps:
                     check: compute_task_assignment
                     inputs:
                       tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
-                      work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER'))) | default('DELIVER'))) }}"
+                      work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
                       contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                       uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                       package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
@@ -1115,7 +1119,7 @@ steps:
                                 check: compute_task_assignment
                                 inputs:
                                   tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
-                                  work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER'))) | default('DELIVER'))) }}"
+                                  work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
                                   contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
                                   uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
                                   package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
@@ -1150,7 +1154,7 @@ steps:
                             check: task_completion
                             inputs:
                               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
-                              work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER'))) | default('DELIVER'))) }}"
+                              work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
                               contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
                               contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')) }}"
                               explore_dir: "{{ steps.research.output.result.explore_dir | default('') }}"
@@ -1176,7 +1180,7 @@ steps:
                       args: '{"mode":"VERIFY","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"product_version":{{ steps.resume-implement.output.result.product_version | default(steps.implement.output.result.product_version | default("")) | to_json }}}'
                   - id: validate-deliver-exit
                     type: if
-                    condition: "{{ ((steps.converge.output.result.outcome | default('')) in ['CONVERGED', 'DELIVERABLE_READY']) and ((steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome | default(''))) not in ['RESEARCH', 'REFACTOR']) }}"
+                    condition: "{{ ((steps.converge.output.result.outcome | default('')) in ['CONVERGED', 'DELIVERABLE_READY']) and ((steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))) not in ['RESEARCH', 'REFACTOR']) }}"
                     then:
                       - id: persist-deliver-exit
                         type: validate
@@ -1219,8 +1223,11 @@ steps:
             type: validate
             check: evaluate_cycle
             inputs:
-              primary_outcome: "{{ steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome) }}"
+              primary_outcome: "{{ steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome)) }}"
               work_kind: "{{ steps.classify-goal.output.result.work_kind | default('') }}"
+              product_version: "{{ steps.persist-deliver-exit.output.data.product_version | default(steps.resume-implement.output.result.product_version | default(steps.implement.output.result.product_version | default(steps.converge.output.result.product_version | default('')))) }}"
+              previous_product_version: "{{ steps.validate-accept-entry.output.data.product_version | default('') }}"
+              new_version_exit_path: "{{ steps.persist-deliver-exit.output.persisted.state_path | default('') }}"
               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
               tasks_result: "{{ steps.tasks-remediate.output.result | default(steps.tasks.output.result | default('{}')) }}"
               qa_task_review_result: "{{ steps.qa-task-review.output.result | default('{}') }}"
@@ -1296,7 +1303,7 @@ steps:
 
   - id: accept-closeout-branch
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.classify-goal.output.result.outcome)) == 'ACCEPT' and ((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'pass-batch' or (steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '') }}"
+    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' and ((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'pass-batch' or (steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '') }}"
     then:
       - id: confirm-signoff-branch
         type: if
@@ -1328,7 +1335,7 @@ steps:
           feedback_choice: "{{ steps.collect-uat-feedback.output.choice | default('') }}"
           signoff_choice: "{{ steps.confirm-signoff.output.choice | default('') }}"
           record_signoff: "{{ steps.confirm-signoff.output.persisted | default(steps.collect-uat-feedback.output.persisted | default('{}')) }}"
-          engineering_exit_path: "{{ steps.classify-goal.output.result.engineering_exit_path | default('') }}"
+          engineering_exit_path: "{{ steps.persist-deliver-exit.output.persisted.state_path | default(steps.reclassify-goal.output.result.engineering_exit_path | default(steps.reclassify-version-mismatch.output.result.engineering_exit_path | default(steps.classify-goal.output.result.engineering_exit_path | default('')))) }}"
         persist:
           state_path: "evidence/state/accept-exit.json"
           scenario: accept

@@ -289,6 +289,18 @@ def _execute_record_uat_round(
             if uat_path:
                 udoc = json.loads(files.read_bytes(uat_path).decode("utf-8"))
                 uat_ids = [s["uat_id"] for s in (udoc.get("scenarios") or ()) if isinstance(s, dict) and isinstance(s.get("uat_id"), str)]
+            inc_ids, exc_ids, _ = _extract_choice_scope(choice, "")
+            sel_uats = [u for u in inc_ids if u.startswith("UAT-")]
+            exc_uats = [u for u in exc_ids if u.startswith("UAT-")]
+            if uat_ids and (bad_uats := [u for u in sel_uats + exc_uats if u not in set(uat_ids)]):
+                raise ValueError(f"Unknown UAT scenario ID(s) {bad_uats!r} in choice {choice!r}.")
+            prior = {
+                p["uat_id"]: p["status"]
+                for r in rounds
+                for p in (r.get("uat_progress") or ())
+                if isinstance(p, dict) and isinstance(p.get("uat_id"), str) and isinstance(p.get("status"), str)
+            }
+            active = (set(sel_uats) if sel_uats else set(uat_ids)) - set(exc_uats)
             if token in {"pass-batch", "confirm-and-signoff"}:
                 u_status = "ACCEPTED" if token == "confirm-and-signoff" else "FEEDBACK_PASSED"
             elif token == "report-deviations":
@@ -304,7 +316,7 @@ def _execute_record_uat_round(
                 "contract_revision": contract_revision,
                 "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "feedback_choice": choice,
-                "uat_progress": [{"uat_id": uid, "status": u_status} for uid in uat_ids],
+                "uat_progress": [{"uat_id": uid, "status": (u_status if uid in active else prior.get(uid, "PENDING"))} for uid in uat_ids],
                 "findings": [],
                 "repair_verifications": [],
                 "signoff_refs": [],
@@ -722,15 +734,7 @@ class GateStep(StepBase):
 
     @classmethod
     def _compose_prompt(cls, message: object, show_file: str | None) -> str:
-        """Build the gate's display text.
-
-        ``message`` may be a non-string (e.g. a YAML numeric literal that
-        ``execute`` does not coerce), so it is rendered through ``str``.
-        When ``show_file`` names a file, its contents (read safely, see
-        ``_read_show_file``) are appended below the message so the operator
-        can review the referenced material before choosing. Always returns a
-        ``str`` — possibly multi-line — for ``_prompt`` to render in the box.
-        """
+        """Build the gate's display text, folding in ``show_file`` when set."""
         text = str(message)
         if not show_file:
             return text
@@ -748,11 +752,7 @@ class GateStep(StepBase):
         allow_text: bool = False,
         strict_choice: bool = False,
     ) -> str:
-        """Display the gate message and prompt for a choice.
-
-        ``message`` may span multiple lines (e.g. when review material has
-        been folded in); each line is rendered inside the gate box.
-        """
+        """Display the gate message and prompt for a choice."""
         print("\n  ┌─ Gate ─────────────────────────────────────")
         for line in message.split("\n"):
             print(f"  │ {line}" if line else "  │")
@@ -800,18 +800,7 @@ class GateStep(StepBase):
 
     @staticmethod
     def _read_show_file(show_file: str) -> list[str]:
-        """Return the lines of ``show_file`` for display.
-
-        Reads at most ``MAX_SHOW_FILE_LINES`` lines so a large file cannot
-        flood the prompt, and returns a short notice instead of raising
-        when the file is missing, undecodable, or names an invalid path,
-        so a misconfigured ``show_file`` never breaks the interactive
-        prompt. ``ValueError`` covers paths the OS rejects outright (e.g.
-        an embedded NUL byte), which ``Path.open`` raises before any I/O.
-
-        Control characters are stripped from each line so file content
-        cannot inject ANSI escape sequences into the terminal.
-        """
+        """Return sanitized lines of ``show_file`` capped at ``MAX_SHOW_FILE_LINES``."""
         lines: list[str] = []
         truncated = False
         try:

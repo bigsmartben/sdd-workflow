@@ -1344,7 +1344,10 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     assert set(round_schema["required"]) <= set(rnd) and set(rnd) <= set(round_schema["properties"])
     assert isinstance(rnd.get("gate_id"), str) and rnd["gate_id"]
     assert [row["uat_id"] for row in rnd["uat_progress"]] == ["UAT-001", "UAT-002"]
-    assert all(row["status"] == "FEEDBACK_PASSED" for row in rnd["uat_progress"])
+    assert {row["uat_id"]: row["status"] for row in rnd["uat_progress"]} == {
+        "UAT-001": "FEEDBACK_PASSED",
+        "UAT-002": "PENDING",
+    }
     # Replaying the exact same gate_id must be idempotent without appending a duplicate round
     from sdd_workflow.workflows.base import StepContext
     from sdd_workflow.workflows.step.gate import _execute_record_uat_round
@@ -1364,6 +1367,21 @@ def test_unified_sdd_accept_full_cycle_repair_reacceptance_and_exact_signoff(pro
     )
     assert replay["idempotent"] is True and replay["round_id"] == 1
     assert len(json.loads(ledger_path.read_text(encoding="utf-8"))["rounds"]) == 1
+    # Unknown UAT scenario IDs must be rejected before mutating the ledger
+    with pytest.raises(ValueError, match="Unknown UAT scenario ID"):
+        _execute_record_uat_round(
+            {
+                "path": "specs/001-wrong-char-retry/v1/acceptance.json",
+                "contract_id": "wrong-char-retry",
+                "contract_revision": "v1",
+                "product_version": "1.0.0",
+                "uat_path": "specs/001-wrong-char-retry/v1/uat.json",
+            },
+            project,
+            StepContext(project_root=str(project)),
+            "pass-batch UAT-999",
+            {"gate_id": "gate-unknown-uat"},
+        )
     assert (project / "evidence/state/accept-exit.json").is_file()
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
     assert any(d["decision_kind"] == "ACCEPTANCE_SIGNOFF" for d in decs)
@@ -1384,10 +1402,123 @@ def test_unified_sdd_accept_report_deviations_routes_to_bug_triage(project: Path
     ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
     assert ledger_path.is_file()
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    assert all(row["status"] == "DEVIATION" for row in ledger["rounds"][0]["uat_progress"])
-    assert ledger["rounds"][0]["uat_progress"]
+    assert {row["uat_id"]: row["status"] for row in ledger["rounds"][0]["uat_progress"]} == {
+        "UAT-001": "DEVIATION",
+        "UAT-002": "PENDING",
+    }
     done = driver.reply("bug-triage", result={"outcome": "NO_FIX_REQUIRED", "summary": "No code defect"})
     assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_accept_post_repair_reacceptance_loop_and_signoff(project: Path) -> None:
+    from tests.workflows._exit_fixtures import _write_junit
+
+    deliver_100 = stage_deliver_exit(project, state_name="deliver-100-repair.json")
+    driver = UnifiedDriver(project, "Accept wrong-char-retry@v1 repair cycle")
+    gate = driver.reply(
+        "classify-goal",
+        result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]},
+    )
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "collect-uat-feedback"
+    bug_req = driver.answer("report-deviations UAT-001: broken")["request"]
+    assert bug_req["operation"] == "sdd.bug" and bug_req["mode"] == "TRIAGE"
+    driver.reply(
+        "bug-triage",
+        result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "findings": [{"finding_id": "F-001", "finding_nature": "DEFECT", "disposition": "FIX", "reproduction_evidence": "REPRODUCED"}]},
+    )
+    driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    tasks_rel = _write_tasks_file(
+        project,
+        "bugs/BUG-001/tasks.json",
+        ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    driver.answer("approve-all")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    _write_tasks_file(
+        project,
+        "bugs/BUG-001/tasks.json",
+        ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"],
+    )
+    j101_dig = _write_junit(
+        project,
+        "junit-1.0.1.xml",
+        [("tests.unit.test_retry", "test_f_001_reg", "PASSED")],
+    )
+    evd = json.loads(json.dumps(deliver_100["converge"]["evidence_records"][0]))
+    evd["evidence_id"] = "EVD-101"
+    evd["evidence_kind"] = "REGRESSION_CHECK"
+    evd["subject"] = {"object_kind": "finding", "object_id": "F-001", "target_refs": ["F-001", "T001"]}
+    evd["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    evd["method"] = {"kind": "automated_test", "command_or_steps": "pytest tests.unit.test_retry::test_f_001_reg", "reproducible": True}
+    evd["actual_result"]["before_after"] = {
+        "before_status": "FAILED",
+        "after_status": "PASSED",
+        "before_product_version": "1.0.0",
+        "after_product_version": "1.0.1",
+        "finding_refs": ["F-001"],
+        "comparable_conditions": True,
+    }
+    evd_rel = "evidence/implement/EVD-101.json"
+    (project / evd_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / evd_rel).write_text(json.dumps(evd), encoding="utf-8")
+    driver.reply(
+        "implement",
+        result={
+            "outcome": "COMPLETE",
+            "completed_tasks": ["T001"],
+            "product_version": "1.0.1",
+            "evidence_records": [evd],
+        },
+        evidence=[tasks_rel, evd_rel],
+    )
+    uat_evd = json.loads(json.dumps(deliver_100["converge"]["evidence_records"][0]))
+    uat_evd["evidence_id"] = "EVD-102"
+    uat_evd["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    conv_101 = {
+        "outcome": "CONVERGED",
+        "product_version": "1.0.1",
+        "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}],
+        "required_verifications": [
+            {"condition_ref": "F-001", "layer": "UNIT", "tests": ["tests.unit.test_retry::test_f_001_reg"]},
+            {"condition_ref": "UAT-001", "layer": "DELIVERABLE", "evidence_refs": ["EVD-102"]},
+        ],
+        "test_reports": [
+            {
+                "report_id": "RUN-101",
+                "path": "test-results/junit-1.0.1.xml",
+                "format": "junit-xml",
+                "digest": j101_dig,
+                "product_version": "1.0.1",
+                "contract_revision": "v1",
+                "entrypoint": "python -m pytest tests -q --junitxml=test-results/junit-1.0.1.xml",
+            }
+        ],
+        "evidence_records": [evd, uat_evd],
+    }
+    reaccept = driver.reply("converge", result=conv_101, evidence=[evd_rel])
+    assert reaccept["type"] == "gate" and reaccept["gate"]["step_id"] == "collect-uat-feedback"
+    assert "1.0.1" in reaccept["gate"]["message"]
+    signoff_gate = driver.answer("pass-batch")
+    assert signoff_gate["type"] == "gate" and signoff_gate["gate"]["step_id"] == "confirm-signoff"
+    done = driver.answer("signoff-release")
+    assert done["type"] == "done" and done["status"] == "completed"
+    acc_exit = json.loads((project / "evidence/state/accept-exit.json").read_text(encoding="utf-8"))
+    assert acc_exit["product_version"] == "1.0.1"
+
+
+def test_unified_sdd_version_mismatch_reclassified_to_accept_enters_uat(project: Path) -> None:
+    deliver_100 = stage_deliver_exit(project, state_name="deliver-100-vm.json")
+    driver = UnifiedDriver(project, "Accept wrong-char-retry after version check")
+    vm_gate = driver.reply("classify-goal", result={"outcome": "VERSION_MISMATCH", "summary": "Confirm baseline version"})
+    assert vm_gate["type"] == "gate" and vm_gate["gate"]["step_id"] == "resolve-version-mismatch"
+    reclass_req = driver.answer("provide-matching-baseline")["request"]
+    assert reclass_req["step_id"] == "reclassify-version-mismatch"
+    uat_gate = driver.reply(
+        "reclassify-version-mismatch",
+        result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]},
+    )
+    assert uat_gate["type"] == "gate" and uat_gate["gate"]["step_id"] == "collect-uat-feedback"
 
 
 def test_unified_sdd_research_dual_research_and_demo_blocks_report_only(project: Path) -> None:

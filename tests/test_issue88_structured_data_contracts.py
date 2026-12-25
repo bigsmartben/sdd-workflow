@@ -1775,3 +1775,129 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
     frozen = json.loads(cpath.read_text(encoding="utf-8"))
     assert frozen["lifecycle_state"] == "APPROVED"
     assert frozen["content_digests"] == {}
+
+
+def test_acceptance_ledger_field_scoped_append_only_controlled_updates(tmp_path: Path) -> None:
+    proj = _copy_ref(tmp_path)
+    arel = "specs/001-wrong-char-retry/v1/acceptance.json"
+    apath = proj / arel
+    initial = {
+        "schema_version": "1.0",
+        "artifact": "acceptance-ledger",
+        "contract_id": "wrong-char-retry",
+        "rounds": [
+            {
+                "round_id": 1,
+                "gate_id": "gate-acc-1",
+                "product_version": "1.0.0",
+                "contract_revision": "v1",
+                "recorded_at": "2026-12-25T00:00:00Z",
+                "feedback_choice": "report-deviations UAT-001",
+                "uat_progress": [{"uat_id": "UAT-001", "status": "DEVIATION"}, {"uat_id": "UAT-002", "status": "PENDING"}],
+                "findings": [],
+                "repair_verifications": [],
+                "signoff_refs": [],
+            }
+        ],
+    }
+    apath.write_bytes(dc.canonical_json_bytes(initial))
+    d0 = _sha256_file(apath)
+
+    # Negative: agents cannot create acceptance.json
+    c_res = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path="specs/001-wrong-char-retry/v1/new-acceptance.json",
+        actor="sdd.bug",
+        role="sdd-architect",
+        mode="TRIAGE",
+        patch=initial,
+        create=True,
+    )
+    assert c_res["valid"] is False and "OWNERSHIP_VIOLATION" in {v["code"] for v in c_res["violations"]}
+
+    # Positive: sdd.bug (TRIAGE) appends findings
+    r_bug = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path=arel,
+        actor="sdd.bug",
+        role="sdd-architect",
+        mode="TRIAGE",
+        patch={"findings": [{"finding_id": "F-001", "summary": "broken retry"}]},
+        expected_digest=d0,
+    )
+    assert r_bug["valid"] is True and r_bug["applied_fields"] == ["findings"]
+    d1 = r_bug["digest"]
+
+    # Negative: sdd.bug cannot write repair_verifications or modify uat_progress/signoff_refs
+    bad_bug = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path=arel,
+        actor="sdd.bug",
+        role="sdd-architect",
+        mode="TRIAGE",
+        patch={"repair_verifications": [{"finding_id": "F-001", "status": "PASSED"}]},
+        expected_digest=d1,
+    )
+    assert bad_bug["valid"] is False and "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in bad_bug["violations"]}
+
+    bad_uat = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path=arel,
+        actor="sdd.bug",
+        role="sdd-architect",
+        mode="TRIAGE",
+        patch={"uat_progress": [{"uat_id": "UAT-001", "status": "ACCEPTED"}]},
+        expected_digest=d1,
+    )
+    assert bad_uat["valid"] is False and "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in bad_uat["violations"]}
+
+    # Negative: sdd.specify and sdd.qa cannot update acceptance.json
+    for actor, role, mode in (("sdd.specify", "sdd-analyst", "AUTHOR"), ("sdd.converge", "sdd-qa", "VERIFY")):
+        denied = update_artifact(
+            proj,
+            artifact_kind="acceptance",
+            rel_path=arel,
+            actor=actor,
+            role=role,
+            mode=mode,
+            patch={"findings": [{"finding_id": "F-002"}]},
+            expected_digest=d1,
+        )
+        assert denied["valid"] is False
+
+    # Positive: sdd.implement (EXECUTE) appends repair_verifications while preserving findings and uat_progress
+    r_imp = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path=arel,
+        actor="sdd.implement",
+        role="sdd-implementer",
+        mode="EXECUTE",
+        assigned_tasks=["T001"],
+        patch={"repair_verifications": [{"finding_id": "F-001", "evidence_id": "EVD-101"}]},
+        expected_digest=d1,
+    )
+    assert r_imp["valid"] is True and r_imp["applied_fields"] == ["repair_verifications"]
+    after = json.loads(apath.read_text(encoding="utf-8"))
+    assert len(after["rounds"][0]["findings"]) == 1
+    assert len(after["rounds"][0]["repair_verifications"]) == 1
+    assert after["rounds"][0]["uat_progress"] == initial["rounds"][0]["uat_progress"]
+
+    # Negative: full rounds patch overwriting existing findings fails
+    overwrite_rounds = json.loads(apath.read_text(encoding="utf-8"))["rounds"]
+    overwrite_rounds[0]["findings"] = []
+    bad_overwrite = update_artifact(
+        proj,
+        artifact_kind="acceptance",
+        rel_path=arel,
+        actor="sdd.bug",
+        role="sdd-architect",
+        mode="TRIAGE",
+        patch={"rounds": overwrite_rounds},
+        expected_digest=r_imp["digest"],
+    )
+    assert bad_overwrite["valid"] is False and "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in bad_overwrite["violations"]}

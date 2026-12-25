@@ -1,11 +1,4 @@
-"""Resolve the pinned package source used to invoke the Core engine.
-
-The engine is invoked as ``uvx --from <pinned source> sdd``. The pinned
-source is derived from the installed distribution's PEP 610
-``direct_url.json``: a Git URL plus its resolved commit, or a remote archive
-URL. Anything else (a local wheel, a local directory, or a registry install)
-cannot be reproduced on another machine and must be passed explicitly.
-"""
+"""Resolve the pinned package source from PEP 610 ``direct_url.json``."""
 
 from __future__ import annotations
 

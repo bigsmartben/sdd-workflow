@@ -207,14 +207,7 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
 
 
 def _status_marker(ok: bool) -> str:
-    """Return the status glyph, downgraded to ASCII when stdout cannot encode it.
-
-    On Windows sys.stdout falls back to the ANSI code page whenever it is not a
-    console - a pipe or a file redirect, which is how agents and workflow steps
-    invoke these scripts - and U+2713 is unencodable in cp1252, so printing it
-    raised UnicodeEncodeError and aborted the report right after
-    "AVAILABLE_DOCS:". Fall back to "[OK]"/"[FAIL]" for those streams.
-    """
+    """Return the status glyph, downgraded to ASCII when stdout cannot encode it."""
     glyph = "✓" if ok else "✗"
     try:
         glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
