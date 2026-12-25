@@ -338,7 +338,11 @@ def test_crash_before_execution_checkpoint_recovers_once(tmp_path: Path) -> None
     res2 = json.loads(_sdd_cmd(project, "resume", run_id, "--json").stdout)
     assert res2["request"]["request_id"] == req_id
 
-    done = _sdd_cmd(project, "complete", run_id, "--request", req_id, "--status", "completed", "--json")
+    done = _sdd_cmd(
+        project, "complete", run_id, "--request", req_id,
+        "--role", paused["request"]["role"], "--mode", paused["request"]["mode"],
+        "--status", "completed", "--json",
+    )
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert json.loads(done.stdout)["status"] == "completed"
     assert _step_completed_count(project, run_id, "step1") == 1
@@ -376,7 +380,11 @@ def test_crash_after_completed_step_does_not_redo_step(tmp_path: Path) -> None:
     req_id = paused["request"]["request_id"]
     assert _step_completed_count(project, run_id, "step1") == 0
 
-    done = _sdd_cmd(project, "complete", run_id, "--request", req_id, "--status", "completed", "--json")
+    done = _sdd_cmd(
+        project, "complete", run_id, "--request", req_id,
+        "--role", paused["request"]["role"], "--mode", paused["request"]["mode"],
+        "--status", "completed", "--json",
+    )
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert json.loads(done.stdout)["status"] == "completed"
     assert _step_completed_count(project, run_id, "step1") == 0
@@ -435,7 +443,11 @@ def test_crash_after_pending_request_saved_reconciles_inputs(
         else:
             assert request_id == saved_req_id
 
-    done = _sdd_cmd(project, "complete", run_id, "--request", request_id, "--status", "completed", "--json")
+    done = _sdd_cmd(
+        project, "complete", run_id, "--request", request_id,
+        "--role", nxt["request"]["role"], "--mode", nxt["request"]["mode"],
+        "--status", "completed", "--json",
+    )
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert json.loads(done.stdout)["status"] == "completed"
     assert _step_completed_count(project, run_id, "step1") == 1

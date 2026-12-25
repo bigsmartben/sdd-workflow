@@ -36,7 +36,7 @@ def _parse_json_option(raw: str | None, file_rel: str | None, root: Path, label:
 
 @core_app.command("read")
 def core_read(
-    kind: str = typer.Option(..., "--kind", help="Artifact kind: tasks, uat, contract, or domain-rules."),
+    kind: str = typer.Option(..., "--kind", help="Artifact kind: governance, tasks, uat, contract, domain-rules, acceptance, research, explore, refactor, bug, or cleanup."),
     artifact_path: str = typer.Option("", "--path", help="Project-relative path to JSON artifact (optional for domain-rules)."),
     item_id: list[str] | None = typer.Option(None, "--id", help="Target task_id or uat_id (repeatable)."),
     story_id: list[str] | None = typer.Option(None, "--story-id", help="Target story_id for contract."),
@@ -79,7 +79,7 @@ def core_read(
 
 @core_app.command("update")
 def core_update(
-    kind: str = typer.Option(..., "--kind", help="Artifact kind: tasks, uat, or contract."),
+    kind: str = typer.Option(..., "--kind", help="Artifact kind: governance, tasks, uat, contract, research, explore, refactor, bug, or cleanup."),
     artifact_path: str = typer.Option(..., "--path", help="Project-relative path to JSON artifact."),
     actor: str = typer.Option(..., "--actor", help="Canonical operation ID (e.g. sdd.tasks, sdd.implement)."),
     role: str | None = typer.Option(None, "--role", help="Native Role name (e.g. sdd-planner, sdd-implementer)."),
@@ -93,7 +93,7 @@ def core_update(
     run_id: str | None = typer.Option(None, "--run-id", help="Active workflow run ID for request binding."),
     request_id: str | None = typer.Option(None, "--request-id", help="Active pending request ID."),
     authorization_path: str | None = typer.Option(None, "--authorization", help="Project-relative DEC JSON path."),
-    gate_id: str | None = typer.Option(None, "--gate-id", help="Verified signed Gate 2 gate_id authorizing APPROVED contract freeze."),
+    gate_id: str | None = typer.Option(None, "--gate-id", help="Deprecated no-op; APPROVED contract freezes are executed exclusively by the Workflow Engine Gate."),
     project_path: Path | None = typer.Option(None, "--project-root", help="Explicit project root."),
     json_output: bool = typer.Option(True, "--json/--no-json", help="Emit JSON result."),
 ) -> None:

@@ -114,19 +114,19 @@ def test_negative_cases_are_stderr_only(repo, filename, flags, expected):
 def test_template_selection_and_missing_template(repo, json_mode):
     templates = repo / ".sdd" / "templates" / "overrides"
     templates.mkdir(parents=True)
-    custom = templates / "checklist-template.md"
-    custom.write_bytes("# 审查\r\n".encode("utf-8"))
-    args = ("--template", "checklist-template") + (("--json",) if json_mode else ())
+    custom = templates / "research-template.json"
+    custom.write_bytes('{"schema_version":"1.0","artifact":"research-snapshot"}\r\n'.encode("utf-8"))
+    args = ("--template", "research-template") + (("--json",) if json_mode else ())
     result = invoke(repo, *args)
 
     assert result.returncode == 0, result.stderr
     if json_mode:
-        assert json_stdout(result)["TEMPLATE_CONTENT"] == "# 审查\r\n"
+        assert json_stdout(result)["TEMPLATE_CONTENT"] == '{"schema_version":"1.0","artifact":"research-snapshot"}\r\n'
     custom.unlink()
     missing = invoke(repo, *args)
     assert missing.returncode == 1
     assert not missing.stdout
-    assert "checklist-template" in missing.stderr
+    assert "research-template" in missing.stderr
 
 
 @pytest.mark.parametrize("paths_only", [True, False])

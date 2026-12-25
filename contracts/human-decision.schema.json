@@ -29,7 +29,8 @@
         "FIX_AUTHORIZATION",
         "ACCEPTANCE_SIGNOFF",
         "REFACTOR_AUTHORIZATION",
-        "GOVERNANCE_DECISION"
+        "GOVERNANCE_DECISION",
+        "CLEANUP_CONFIRMATION"
       ]
     },
     "verdict": {
@@ -80,14 +81,6 @@
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
-        "verification_method": {
-          "enum": ["sshsig_allowed_signers"]
-        },
-        "signer": {"type": "string", "minLength": 1},
-        "attestation_sha256": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
         "harness": {"type": "string", "minLength": 1},
         "interaction_id": {"type": "string", "minLength": 1}
       },
@@ -100,10 +93,15 @@
         "object_kind": {
           "enum": [
             "requirement_contract",
+            "requirement_summary",
             "product_release",
             "acceptance_batch",
             "refactor_proposal",
-            "constitution"
+            "constitution",
+            "governance",
+            "work_package",
+            "bug_package",
+            "cleanup_plan"
           ]
         },
         "object_id": {"type": "string", "minLength": 1},

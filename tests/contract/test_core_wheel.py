@@ -16,11 +16,11 @@ REPO = Path(__file__).resolve().parents[2]
 PREFIX = "sdd_workflow/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 COMMANDS = {
-    "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
-    "constitution", "converge", "implement", "refactor", "research", "specify", "tasks",
+    "analyze", "bug", "converge", "govern", "implement",
+    "refactor", "research", "specify", "tasks",
 }
 ROLES = {
-    "sdd-analyst", "sdd-architect", "sdd-cleanup", "sdd-implementer", "sdd-planner", "sdd-qa",
+    "sdd-analyst", "sdd-architect", "sdd-implementer", "sdd-planner", "sdd-qa",
 }
 
 pytestmark = pytest.mark.skipif(
@@ -69,10 +69,11 @@ def test_wheel_contains_only_core(wheel):
         "commands", "contracts", "scripts", "skills", "templates", "workflows",
     }
     assert {p for p in assets if p.startswith("contracts/")} == {
-        "contracts/asset-ownership.json",
+        "contracts/acceptance-ledger.schema.json",
         "contracts/domain-rules.json",
         "contracts/domain-rules.schema.json",
         "contracts/evidence-record.schema.json",
+        "contracts/governance.schema.json",
         "contracts/human-decision.schema.json",
         "contracts/requirement-contract.schema.json",
         "contracts/roles.json",
@@ -81,6 +82,7 @@ def test_wheel_contains_only_core(wheel):
         "contracts/step-request.schema.json",
         "contracts/tasks.schema.json",
         "contracts/uat-expectation.schema.json",
+        "contracts/work-package.schema.json",
     }
     assert {p for p in assets if p.startswith("workflows/")} == {
         "workflows/entry.md", "workflows/sdd/workflow.yml",
@@ -88,7 +90,7 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature",
-            "data_contracts", "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "research_evidence", "resolve_template", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
@@ -104,23 +106,34 @@ def test_wheel_contains_only_core(wheel):
         "skills/sdd-init/verify.py",
     }
     assert "templates/agents-template.md" in assets
-    assert "templates/acceptance-template.md" in assets
-    assert "templates/refactor-template.md" in assets
-    assert "templates/spec-template.json" in assets
-    assert "templates/tasks-template.json" in assets
-    assert "templates/uat-template.json" in assets
-    assert "templates/spec-template.md" not in assets
-    assert "templates/tasks-template.md" not in assets
-    assert "templates/uat-template.md" not in assets
-    assert "templates/quickstart-template.md" not in assets
-    for research_template in (
-        "templates/research-system-template.md",
-        "templates/research-subsystem-template.md",
-        "templates/research-component-template.md",
-        "templates/research-module-template.md",
-        "templates/research-tech-template.md",
+    for json_tpl in (
+        "acceptance-template.json",
+        "bug-template.json",
+        "explore-template.json",
+        "governance-template.json",
+        "refactor-template.json",
+        "research-template.json",
+        "spec-template.json",
+        "tasks-template.json",
+        "uat-template.json",
     ):
-        assert research_template in assets
+        assert f"templates/{json_tpl}" in assets, json_tpl
+    for retired_tpl in (
+        "acceptance-template.md",
+        "checklist-template.md",
+        "constitution-template.md",
+        "refactor-template.md",
+        "research-system-template.md",
+        "research-subsystem-template.md",
+        "research-component-template.md",
+        "research-module-template.md",
+        "research-tech-template.md",
+        "spec-template.md",
+        "tasks-template.md",
+        "uat-template.md",
+        "quickstart-template.md",
+    ):
+        assert f"templates/{retired_tpl}" not in assets, retired_tpl
     for package in ("catalog", "function", "overlay", "step/catalog", "step/github", "step/init", "step/slot"):
         assert not any(p.startswith(f"{PREFIX}workflows/{package}/") for p in paths)
 
@@ -167,20 +180,21 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert "__SDD_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-architect" in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-tasks" not in agents_result["TEMPLATE_CONTENT"]
-    constitution = (project / ".sdd" / "commands" / "constitution.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+constitution-template --json)`", constitution)
+    assert "sdd-cleanup" not in agents_result["TEMPLATE_CONTENT"]
+    govern = (project / ".sdd" / "commands" / "govern.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+governance-template --json)`", govern)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
-    assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "constitution-template.md").read_text(encoding="utf-8")
+    assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "governance-template.json").read_text(encoding="utf-8")
     research = (project / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
-    research_cmd, = re.findall(r"`([^`\n]+research-system-template --json)`", research)
-    for template_name in ("research-system-template", "research-module-template", "research-tech-template"):
-        cmd = research_cmd.replace("research-system-template", template_name)
+    research_cmd, = re.findall(r"`([^`\n]+research-template --json)`", research)
+    for template_name in ("research-template", "explore-template"):
+        cmd = research_cmd.replace("research-template", template_name)
         resolved = json.loads(run(*shlex.split(cmd), cwd=project, env=env))
         assert resolved["TEMPLATE_CONTENT"] == (
-            project / ".sdd" / "templates" / f"{template_name}.md"
+            project / ".sdd" / "templates" / f"{template_name}.json"
         ).read_text(encoding="utf-8")
     assert (project / ".sdd" / "contracts" / "roles.json").is_file()
-    assert (project / ".sdd" / "contracts" / "asset-ownership.json").is_file()
+    assert not (project / ".sdd" / "contracts" / "asset-ownership.json").exists()
     assert "validate-contract" in run(
         "uv", "run", "--no-project", "--python", ">=3.11", "python", "-X", "utf8",
         ".sdd/scripts/python/contract_check.py", "--help", cwd=project, env=env,
@@ -207,11 +221,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         assert re.sub(r":\d+$", "", request["step_id"]).split(":")[-1] == expected_step
         role_flags = []
         if request["kind"] == "command":
-            role_flags = [
-                "--role", request["role"],
-                "--mode", request["mode"],
-                "--role-evidence", f"native:{request['role']}:{request['request_id']}",
-            ]
+            role_flags = ["--role", request["role"], "--mode", request["mode"]]
         return engine(
             "workflow", "complete", run_id,
             "--request", request["request_id"],
@@ -344,9 +354,16 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "product_version": "1.0.0",
         "evidence_records": [evd_json_rel],
     }))
-    complete_req("converge", "--evidence", evidence.name, "--result", json.dumps(exit_fx["converge"]))
-    done = complete_req("handoff-acceptance", "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]))
+    exit_state = json.loads((project / exit_fx["state_path"]).read_text(encoding="utf-8"))
+    done = complete_req("converge", "--evidence", exit_fx["state_path"], "--result", json.dumps({
+        **exit_fx["converge"],
+        "product_version": "1.0.0",
+        "test_reports": exit_state["test_reports"],
+        "evidence_records": exit_state["evidence_records"],
+        "required_verifications": exit_state["domain_result"]["required_verifications"],
+    }))
     assert done["status"] == "completed"
+    assert (project / "evidence/state/deliver-exit.json").is_file()
     assert next_action()["type"] == "done"
     assert engine("workflow", "definition", run_id)["definition"]["workflow"]["id"] == "sdd"
 
@@ -380,13 +397,13 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
 
 
 def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
-    """Cross-process built-wheel test of Issue #87 fail-closed provenance boundaries and cryptographic attestation."""
-    from tests.workflows._exit_fixtures import bind_decision_to_gate, create_gate_test_authority, stage_deliver_exit
+    """Cross-process built-wheel test of Engine-native three-gate strict-choice persistence and stripped security theater."""
+    import hashlib as _hashlib
+
+    from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
 
     project = tmp_path / "project87"
     project.mkdir()
-    authority = create_gate_test_authority(tmp_path / "external-human-authority")
-    attacker = create_gate_test_authority(tmp_path / "attacker-authority", signer="attacker@example.test")
 
     env = os.environ.copy()
     for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT"):
@@ -397,34 +414,15 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         PYTHONUTF8="1",
     )
 
-    def engine(*args, expected=0, run_env=None):
+    def engine(*args, expected=0):
         return json.loads(
             run(
                 "uvx", "--from", str(wheel), "sdd", *args, "--json",
-                cwd=project, env=run_env or env, expected=expected,
+                cwd=project, env=env, expected=expected,
             )
         )
 
-    def wheel_resume_with_authority(run_id: str, gate_id: str, choice: str, att_rel: str, *, expect_ok: bool = True):
-        """Invoke the built wheel's WorkflowEngine in a separate process with the external test trust anchor."""
-        script = (
-            "import json, sys; from pathlib import Path; "
-            "from sdd_workflow.workflows.engine import WorkflowEngine; "
-            "from sdd_workflow.workflows._commands import _workflow_run_payload; "
-            "from sdd_workflow.workflows.step.gate import GateResponse; "
-            "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
-            "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
-            "print(json.dumps(_workflow_run_payload(st)))"
-        )
-        out = run(
-            "uv", "run", "--no-project", "--with", str(wheel), "python", "-c", script,
-            str(authority.trust_anchor), run_id, gate_id, choice, att_rel,
-            cwd=project, env=env, expected=0 if expect_ok else 1,
-        )
-        return json.loads(out) if expect_ok else out
-
     engine("core", "install", "--source", PIN)
-    fx = stage_deliver_exit(project)
     evd = project / "step-evd.txt"
     evd.write_text("ok\n", encoding="utf-8")
 
@@ -437,13 +435,7 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         assert act["type"] == "request", act
         req = act["request"]
         assert re.sub(r":\d+$", "", req["step_id"]).split(":")[-1] == expected_step
-        flags = []
-        if req["kind"] == "command":
-            flags = [
-                "--role", req["role"],
-                "--mode", req["mode"],
-                "--role-evidence", f"native:{req['role']}:{req['request_id']}",
-            ]
+        flags = ["--role", req["role"], "--mode", req["mode"]] if req["kind"] == "command" else []
         return engine(
             "workflow", "complete", run_id,
             "--request", req["request_id"],
@@ -453,13 +445,16 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             *flags,
         )
 
-    # Gate 1: confirm-requirements
+    # Gate 1: confirm-requirements (Engine persists DEC-###.json directly on resume)
     g1 = complete_req(
         "classify-goal",
         {
             "outcome": "SPECIFY",
             "context_kind": "feature",
             "requires_engineering": True,
+            "scope_included": ["Retry queue"],
+            "scope_excluded": ["Cloud sync"],
+            "summary": "Retry wrong characters offline",
             "requirement_summary": {
                 "goal": "Retry wrong characters",
                 "scope_included": ["Retry queue"],
@@ -473,156 +468,63 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     )
     assert g1["status"] == "paused" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
     assert engine("workflow", "next", run_id)["type"] == "gate"
-    assert g1["gate"]["strict_choice"] is True and g1["gate"]["require_provenance"] is True
-    assert g1["gate"]["attestation_namespace"] == "sdd-workflow-gate-v1"
-    assert g1["gate"]["binding_digest"].startswith("sha256:")
+    assert g1["gate"]["strict_choice"] is True
+    assert "require_provenance" not in g1["gate"]
+    assert "attestation_namespace" not in g1["gate"]
     g1_id = g1["gate"]["gate_id"]
     before_bytes = state_file.read_bytes()
 
-    # Negative 1: self-asserted inline token rejected by built wheel without mutating state.json
+    # Negative 1: retired --gate-source flag is rejected by built wheel
     run(
         "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
         "--gate-response", f"{g1_id}=confirm-requirements",
-        "--gate-source", f"harness:wheel:native_select:{g1_id}:turn-1",
+        "--gate-source", "harness:wheel:native_select:g1:turn-1",
+        "--json",
+        cwd=project, env=env, expected=2,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 2: retired `sdd workflow attest` command is rejected by built wheel
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "attest", run_id,
+        "--gate", g1_id, "--choice", "confirm-requirements",
+        cwd=project, env=env, expected=2,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 3: natural language choice rejected on strict_choice gate without mutating state
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g1_id}=没问题，直接开始开发",
         "--json",
         cwd=project, env=env, expected=1,
     )
     assert state_file.read_bytes() == before_bytes
 
-    # Negative 2: missing --gate-source rejected without mutating state.json
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=confirm-requirements",
-        "--json",
-        cwd=project, env=env, expected=1,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 3: unsigned workspace JSON receipt rejected without mutating state.json
-    unsigned_rel = "unsigned-receipt-g1.json"
-    (project / unsigned_rel).write_text(
-        json.dumps({
-            "run_id": run_id,
-            "gate_id": g1_id,
-            "step_id": g1["gate"]["step_id"],
-            "choice": "confirm-requirements",
-            "channel": "native_select",
-            "harness": "wheel-cli",
-            "interaction_id": "turn-001",
-            "prompt_digest": g1["gate"]["prompt_digest"],
-            "binding_digest": g1["gate"]["binding_digest"],
-        }),
-        encoding="utf-8",
-    )
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=confirm-requirements",
-        "--gate-source", unsigned_rel,
-        "--json",
-        cwd=project, env=env, expected=1,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 4: Agent-generated untrusted SSH key signed via real `sdd workflow attest` is rejected on resume
-    untrusted_rel = ".sdd/attestations/untrusted-g1.json"
-    engine(
-        "workflow", "attest", run_id,
-        "--gate", g1_id,
-        "--choice", "confirm-requirements",
-        "--signer", attacker.signer,
-        "--key", str(attacker.private_key),
-        "--output", untrusted_rel,
-    )
-    assert state_file.read_bytes() == before_bytes
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=confirm-requirements",
-        "--gate-source", untrusted_rel,
-        "--json",
-        cwd=project, env=env, expected=1,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 5 (POSIX): HOME env spoofing cannot redirect default_gate_trust_anchor()
-    if os.name != "nt":
-        spoof_home = tmp_path / "spoofed-home"
-        spoof_anchor = spoof_home / ".config" / "sdd-workflow" / "gate-allowed-signers"
-        spoof_anchor.parent.mkdir(parents=True, exist_ok=True)
-        spoof_anchor.write_text(attacker.trust_anchor.read_text(encoding="utf-8"), encoding="utf-8")
-        os.chmod(spoof_anchor, 0o600)
-        spoof_env = dict(env, HOME=str(spoof_home), XDG_CONFIG_HOME=str(spoof_home / ".config"))
-        run(
-            "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-            "--gate-response", f"{g1_id}=confirm-requirements",
-            "--gate-source", untrusted_rel,
-            "--json",
-            cwd=project, env=spoof_env, expected=1,
-        )
-        assert state_file.read_bytes() == before_bytes
-
-        # Negative 6 (POSIX): Driving built-wheel `workflow resume` via real PTY stdin stays PAUSED
-        import pty
-        import subprocess as sp
-
-        master_fd, slave_fd = pty.openpty()
-        try:
-            proc = sp.Popen(
-                ["uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id],
-                cwd=project,
-                env=env,
-                stdin=slave_fd,
-                stdout=sp.PIPE,
-                stderr=sp.PIPE,
-            )
-            os.close(slave_fd)
-            slave_fd = -1
-            os.write(master_fd, b"confirm-requirements\n")
-            proc.communicate(timeout=30)
-        finally:
-            os.close(master_fd)
-            if slave_fd != -1:
-                os.close(slave_fd)
-        assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
-
-    # Pause & recovery: bare resume keeps the exact same pending gate
+    # Negative 4: bare resume keeps the exact same pending gate
     paused = engine("workflow", "resume", run_id)
     assert paused["status"] == "paused"
     assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
-    before_nl = state_file.read_bytes()
 
-    # Gate 1 attested via real built-wheel `sdd workflow attest` and verified against external trust anchor
-    att1_rel = ".sdd/attestations/g1.json"
-    att1 = engine(
-        "workflow", "attest", run_id,
-        "--gate", g1_id,
-        "--choice", "confirm-requirements",
-        "--signer", authority.signer,
-        "--key", str(authority.private_key),
-        "--output", att1_rel,
-        "--channel", "human_cli",
-        "--harness", "human-cli",
-    )
-    assert att1["prompt_digest"] == g1["gate"]["prompt_digest"]
-    assert att1["binding_digest"] == g1["gate"]["binding_digest"]
-    assert state_file.read_bytes() == before_nl
-    # Natural language choice rejected even with a real signed attestation file
-    wheel_resume_with_authority(run_id, g1_id, "没问题，直接开始开发", att1_rel, expect_ok=False)
-    assert state_file.read_bytes() == before_nl
+    # Settle Gate 1 -> Engine records REQUIREMENT_CONFIRMATION DEC and routes to sdd-architect govern-propose
+    after_g1 = engine("workflow", "resume", run_id, "--gate-response", f"{g1_id}=confirm-requirements")
+    assert after_g1["request"]["role"] == "sdd-architect" and after_g1["request"]["operation"] == "sdd.govern"
+    assert after_g1["request"]["mode"] == "PROPOSE"
+    dec_files = sorted((project / "decisions").glob("DEC-*.json"))
+    assert len(dec_files) == 1
+    d1 = json.loads(dec_files[0].read_text(encoding="utf-8"))
+    assert d1["decision_kind"] == "REQUIREMENT_CONFIRMATION" and d1["source"]["gate_id"] == g1_id
 
-    after_g1 = wheel_resume_with_authority(run_id, g1_id, "confirm-requirements", att1_rel)
-    assert after_g1["request"]["role"] == "sdd-analyst" and after_g1["request"]["mode"] == "AUTHOR"
+    after_gov = complete_req("govern-propose", {"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    assert after_gov["request"]["role"] == "sdd-analyst" and after_gov["request"]["mode"] == "AUTHOR"
 
-    # Author + QA -> Gate 2: review-prototype (freeze only)
-    import hashlib as _hashlib
-
-    from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
-    from tests.workflows._exit_fixtures import stage_human_decision
-
+    # Author + QA -> Gate 2: review-prototype (Engine freezes contract.json -> APPROVED & writes REVIEW_APPROVAL DEC)
     cat = _catalog()
     web_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-WEB-UI")
     c_rel = "specs/001-wrong-char-retry/v1/contract.json"
     u_rel = "specs/001-wrong-char-retry/v1/uat.json"
     p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    (project / p_rel).parent.mkdir(parents=True, exist_ok=True)
     (project / p_rel).write_text(
         '<!doctype html><html><body><button data-spec-ref="retry-entry">Retry</button></body></html>\n',
         encoding="utf-8",
@@ -746,9 +648,13 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         {
             "outcome": "DRAFT_READY",
             "contract_path": c_rel,
+            "contract_id": "wrong-char-retry",
+            "contract_revision": "v1",
             "uat_path": u_rel,
             "prototype_applicability": "REQUIRED",
             "prototype_path": p_rel,
+            "scope_included": ["Retry queue"],
+            "scope_excluded": ["Cloud sync"],
         },
     )
     g2 = complete_req(
@@ -773,83 +679,25 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
 
-    # Freeze contract and refresh DEC records to live digests of the Stage 03 contract.
-    draft_contract["lifecycle_state"] = "APPROVED"
-    (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
-    scope = fx["auth"]["scope"]
-    rev_rel = stage_human_decision(
-        project,
-        decision_id="DEC-001",
-        decision_kind="REVIEW_APPROVAL",
-        object_kind="requirement_contract",
-        object_id=scope["object_id"],
-        version="v1",
-        contract_id=scope["object_id"],
-        contract_revision="v1",
-        target_files=[c_rel, p_rel, u_rel],
-        included=scope["included"],
-        excluded=scope["excluded"],
-        rel_path=fx["review_approval_path"],
-    )
-    auth_rel = stage_human_decision(
-        project,
-        decision_id="DEC-002",
-        decision_kind="DELIVERY_AUTHORIZATION",
-        object_kind="requirement_contract",
-        object_id=scope["object_id"],
-        version="v1",
-        contract_id=scope["object_id"],
-        contract_revision="v1",
-        target_files=[c_rel, p_rel, u_rel],
-        included=scope["included"],
-        excluded=scope["excluded"],
-        prerequisites=["DEC-001"],
-        rel_path=fx["authorization_path"],
-    )
-    fx["review_approval_path"] = rev_rel
-    fx["authorization_path"] = auth_rel
-
-    att2_rel = ".sdd/attestations/g2.json"
-    engine(
-        "workflow", "attest", run_id,
-        "--gate", g2_id,
-        "--choice", "confirm-prototype",
-        "--signer", authority.signer,
-        "--key", str(authority.private_key),
-        "--output", att2_rel,
-    )
-    wheel_resume_with_authority(run_id, g2_id, "confirm-prototype", att2_rel)
-    bind_decision_to_gate(project, fx["review_approval_path"], g2["gate"], "confirm-prototype", run_id=run_id)
-    g3 = complete_req(
-        "finalize-review",
-        {
-            "outcome": "CONTRACT_APPROVED",
-            "human_decision_state": "APPROVED",
-            "contract_path": fx["contract_path"],
-            "review_approval_path": fx["review_approval_path"],
-        },
-    )
-    # Gate 3: independent post-freeze delivery authorization
-    assert g3["status"] == "paused" and g3["gate"]["step_id"].split(":")[-1] == "authorize-post-freeze-delivery"
+    # Settle Gate 2 -> Engine freezes contract.json to APPROVED and writes REVIEW_APPROVAL DEC, then opens Gate 3
+    g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g2_id}=confirm-prototype")
+    assert json.loads((project / c_rel).read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+    assert g3["status"] == "paused" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
     g3_id = g3["gate"]["gate_id"]
     assert g3_id != g2_id != g1_id
 
-    # Stale Gate 2 ID + Gate 2 attestation rejected at Gate 3 without mutating state.json
+    # Negative 5: stale Gate 2 ID rejected at Gate 3 without mutating state.json
     before_g3 = state_file.read_bytes()
-    wheel_resume_with_authority(run_id, g2_id, "authorize-delivery", att2_rel, expect_ok=False)
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g2_id}=authorize-delivery",
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
     assert state_file.read_bytes() == before_g3
 
-    # Independent explicit delivery authorization attested via built-wheel `sdd workflow attest`
-    att3_rel = ".sdd/attestations/g3.json"
-    engine(
-        "workflow", "attest", run_id,
-        "--gate", g3_id,
-        "--choice", "authorize-delivery",
-        "--signer", authority.signer,
-        "--key", str(authority.private_key),
-        "--output", att3_rel,
-    )
-    wheel_resume_with_authority(run_id, g3_id, "authorize-delivery", att3_rel)
-    bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
-    after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
+    # Settle Gate 3 -> Engine writes DELIVERY_AUTHORIZATION DEC and dispatches sdd-planner sdd.tasks
+    after_g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g3_id}=authorize-delivery")
     assert after_g3["request"]["role"] == "sdd-planner" and after_g3["request"]["operation"] == "sdd.tasks"
+    decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
+    assert {d["decision_kind"] for d in decs} == {"REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}

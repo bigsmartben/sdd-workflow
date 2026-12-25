@@ -22,14 +22,11 @@ def test_specify_grounds_prototype_and_anchors_to_architecture_boundaries():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
     template = PROTOTYPE_TEMPLATE.read_text(encoding="utf-8")
 
-    assert text.index("Inspect the current repository") < text.index("Make informed defaults")
-    assert "never invent existing screens, fields, or workflows" in text
+    assert "Exhaust observable repo facts first" in text
     assert "SYS/SUB/CMP" in text
-    assert "REVISE" in text and "in-place contract evolution" in text
-    assert 'prototype.applicability: "REQUIRED"' in text
+    assert "REVISE" in text and "CREATE" in text
+    assert 'prototype.applicability == "REQUIRED"' in text
     assert '"NOT_APPLICABLE"' in text
-    for token in ("`Greenfield`", "`Brownfield`", "`with`", "`without`"):
-        assert token in text
     assert "The sample styles and layout are fallbacks" in template
 
 
@@ -37,20 +34,19 @@ def test_specify_keeps_traceability_nonvisual():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
 
     for clause in (
-        "Keep visible content strictly limited to real product UI and user-facing copy",
-        "put all traceability (`data-spec-ref`, state markers) in nonvisual attributes",
-        "omit internal IDs, workflow/UAT step navigators, demo/debug/state switchers, or backend/vendor implementation controls",
-        "starting from the primary user task screen with clear hierarchy, realistic end-user copy, progressive disclosure",
-        "bidirectional `FR`/`SC` ↔ `prototype.html` `data-spec-ref` ↔ `UAT-###` traceability",
+        "zero external deps",
+        "`data-spec-ref` in nonvisual attributes",
+        "realistic states",
+        "bidirectional `FR`/`SC` ↔ `data-spec-ref` ↔ `UAT-###` traceability",
     ):
         assert clause in text, f"Missing user-facing prototype boundary: {clause}"
 
 
 def test_specify_domain_result_report_stays_concise_and_user_focused():
     text = SPECIFY_COMMAND.read_text(encoding="utf-8")
-    domain_contract = text.split("## Domain Result Contract", 1)[1]
+    verify_section = text.split("## How to Verify", 1)[1]
 
-    assert "Cross-artifact mapping summary" not in domain_contract
-    assert "Checklist results summary" not in domain_contract
-    assert "`prototype_path`" in domain_contract
-    assert "detail validation errors only on failure" in domain_contract
+    assert "Cross-artifact mapping summary" not in verify_section
+    assert "Checklist results summary" not in verify_section
+    assert "DRAFT_READY" in verify_section
+    assert "CLARIFIED" in verify_section

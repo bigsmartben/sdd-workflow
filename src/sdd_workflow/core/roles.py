@@ -24,9 +24,8 @@ REQUIRED_ROLES = (
     "sdd-planner",
     "sdd-implementer",
     "sdd-qa",
-    "sdd-cleanup",
 )
-FORBIDDEN_ROLE_NAMES = frozenset({"sdd-tasks", "sdd-triage", "sdd-implement"})
+FORBIDDEN_ROLE_NAMES = frozenset({"sdd-tasks", "sdd-triage", "sdd-implement", "sdd-cleanup"})
 _DOMAIN_OUTCOME_RE = re.compile(r"^(?!(?:CALL|INVOKE|GOTO|RUN)_)[A-Z][A-Z0-9_]*$")
 
 
@@ -81,6 +80,11 @@ class RoleRegistry:
     retired_vertical_skills: frozenset[str]
     roles: dict[str, RoleSpec]
     commands: dict[str, CommandSpec]
+    retired_commands: frozenset[str] = frozenset()
+    actors: dict[str, object] = None  # type: ignore[assignment]
+    asset_categories: dict[str, object] = None  # type: ignore[assignment]
+    isolation_rules: dict[str, object] = None  # type: ignore[assignment]
+    field_ownership: dict[str, object] = None  # type: ignore[assignment]
 
     def role_for_operation(self, operation: str) -> str | None:
         spec = self.commands.get(operation)
@@ -164,7 +168,7 @@ def _parse_role_registry(raw_text: str) -> RoleRegistry:
         raise ValueError(f"Forbidden legacy Role name(s) in roles.json: {', '.join(forbidden_found)}")
     if set(raw_roles.keys()) != set(REQUIRED_ROLES):
         raise ValueError(
-            f"roles.json must declare exactly the 6 native Roles {list(REQUIRED_ROLES)}, "
+            f"roles.json must declare exactly the 5 native Roles {list(REQUIRED_ROLES)}, "
             f"got {sorted(raw_roles.keys())}"
         )
 
@@ -282,6 +286,11 @@ def _parse_role_registry(raw_text: str) -> RoleRegistry:
         retired_vertical_skills=retired,
         roles=roles,
         commands=commands,
+        retired_commands=frozenset(raw.get("retired_commands") or ()),
+        actors=dict(raw.get("actors") or {}),
+        asset_categories=dict(raw.get("asset_categories") or {}),
+        isolation_rules=dict(raw.get("isolation_rules") or {}),
+        field_ownership=dict(raw.get("field_ownership") or {}),
     )
 
 
@@ -358,7 +367,7 @@ def render_role_markdown(
             "## Strict Boundaries (What NOT)",
             "",
             f"- **Isolation**: `{role.isolation}`",
-            "- **Normative Contracts**: `.sdd/contracts/roles.json` and `.sdd/contracts/asset-ownership.json`",
+            "- **Normative Contract**: `.sdd/contracts/roles.json`",
         ]
     )
     for boundary in role.boundaries:
@@ -407,8 +416,8 @@ def render_role_summary_bullets(registry: RoleRegistry) -> str:
                 suffix += " (loads only matching `.sdd/commands/implement/guides/<type>.md` on demand)"
             cmd_parts.append(f"`{op}`{suffix}")
         qualifiers: list[str] = [role.display_name]
-        if role.isolation == "isolated_from_analyst_and_implementer":
-            qualifiers.append("context-isolated from Analyst and Implementer")
+        if role.isolation in ("isolated_from_build_roles", "isolated_from_analyst_and_implementer"):
+            qualifiers.append("context-isolated from build roles")
         elif role.explicit_only:
             qualifiers.append("explicit-only")
         lines.append(

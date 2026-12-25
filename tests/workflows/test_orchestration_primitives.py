@@ -129,7 +129,10 @@ steps:
         req = pending_request(state)
         failed = engine.resume(
             state.run_id,
-            outcome=build_outcome(req["request_id"], "completed", result={"outcome": "PARTIAL"}),
+            outcome=build_outcome(
+                req["request_id"], "completed", result={"outcome": "PARTIAL"},
+                invoked_role=req["role"], invoked_mode=req["mode"],
+            ),
         )
         assert failed.status is RunStatus.FAILED
         assert "PARTIAL" in (failed.error or "")
@@ -191,42 +194,48 @@ steps:
 
     def test_loop_converges_across_distinct_gaps(self, tmp_path: Path):
         engine, state = _run_yaml(tmp_path, self.LOOP_WORKFLOW)
-        # Initial assess -> gap-1
         r0 = pending_request(state)
         state = engine.resume(
             state.run_id,
             outcome=build_outcome(
-                r0["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-1"}
+                r0["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-1"},
+                invoked_role=r0["role"], invoked_mode=r0["mode"],
             ),
         )
-        # Iteration 0: research -> FEASIBLE, reassess -> gap-2 (distinct progress!)
         req_res_0 = pending_request(state)
         assert req_res_0["operation"] == "sdd.research"
-        assert req_res_0["role"] == "sdd-analyst"
+        assert req_res_0["role"] == "sdd-architect"
         assert req_res_0["args"] == "gap-1"
         state = engine.resume(
             state.run_id,
-            outcome=build_outcome(req_res_0["request_id"], "completed", result={"outcome": "FEASIBLE"}),
+            outcome=build_outcome(
+                req_res_0["request_id"], "completed", result={"outcome": "FEASIBLE"},
+                invoked_role=req_res_0["role"], invoked_mode=req_res_0["mode"],
+            ),
         )
         req_imp_0 = pending_request(state)
         state = engine.resume(
             state.run_id,
             outcome=build_outcome(
-                req_imp_0["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-2"}
+                req_imp_0["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-2"},
+                invoked_role=req_imp_0["role"], invoked_mode=req_imp_0["mode"],
             ),
         )
-        # Iteration 1: research -> FEASIBLE, reassess -> COMPLETE
         req_res_1 = pending_request(state)
         assert req_res_1["args"] == "gap-2"
         state = engine.resume(
             state.run_id,
-            outcome=build_outcome(req_res_1["request_id"], "completed", result={"outcome": "FEASIBLE"}),
+            outcome=build_outcome(
+                req_res_1["request_id"], "completed", result={"outcome": "FEASIBLE"},
+                invoked_role=req_res_1["role"], invoked_mode=req_res_1["mode"],
+            ),
         )
         req_imp_1 = pending_request(state)
         state = engine.resume(
             state.run_id,
             outcome=build_outcome(
-                req_imp_1["request_id"], "completed", result={"outcome": "COMPLETE"}
+                req_imp_1["request_id"], "completed", result={"outcome": "COMPLETE"},
+                invoked_role=req_imp_1["role"], invoked_mode=req_imp_1["mode"],
             ),
         )
         assert state.status is RunStatus.COMPLETED
@@ -234,30 +243,30 @@ steps:
     def test_no_progress_detected_across_process_restart_and_oscillation(self, tmp_path: Path):
         engine, state = _run_yaml(tmp_path, self.LOOP_WORKFLOW)
         run_id = state.run_id
+        r0 = pending_request(state)
         state = engine.resume(
             run_id,
             outcome=build_outcome(
-                pending_request(state)["request_id"],
-                "completed",
-                result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-A"},
+                r0["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-A"},
+                invoked_role=r0["role"], invoked_mode=r0["mode"],
             ),
         )
-        # Iteration 0 advances from gap-A -> gap-B
+        r1 = pending_request(state)
         state = engine.resume(
             run_id,
             outcome=build_outcome(
-                pending_request(state)["request_id"], "completed", result={"outcome": "FEASIBLE"}
+                r1["request_id"], "completed", result={"outcome": "FEASIBLE"},
+                invoked_role=r1["role"], invoked_mode=r1["mode"],
             ),
         )
+        r2 = pending_request(state)
         state = engine.resume(
             run_id,
             outcome=build_outcome(
-                pending_request(state)["request_id"],
-                "completed",
-                result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-B"},
+                r2["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-B"},
+                invoked_role=r2["role"], invoked_mode=r2["mode"],
             ),
         )
-        # Simulate process interruption and reload from disk in a fresh WorkflowEngine
         reloaded_state = RunState.load(run_id, tmp_path)
         pending_before_restart = pending_request(reloaded_state)
         assert pending_before_restart["args"] == "gap-B"
@@ -266,16 +275,16 @@ steps:
         reloaded_state = fresh_engine.resume(
             run_id,
             outcome=build_outcome(
-                pending_before_restart["request_id"], "completed", result={"outcome": "UNRESOLVED"}
+                pending_before_restart["request_id"], "completed", result={"outcome": "UNRESOLVED"},
+                invoked_role=pending_before_restart["role"], invoked_mode=pending_before_restart["mode"],
             ),
         )
-        # Iteration 1 oscillates back to gap-A (or repeats gap-B) -> loop fails immediately!
+        r3 = pending_request(reloaded_state)
         stalled = fresh_engine.resume(
             run_id,
             outcome=build_outcome(
-                pending_request(reloaded_state)["request_id"],
-                "completed",
-                result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-A"},
+                r3["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "gap": "gap-A"},
+                invoked_role=r3["role"], invoked_mode=r3["mode"],
             ),
         )
         assert stalled.status is RunStatus.FAILED
@@ -304,23 +313,21 @@ steps:
           args: "probe"
 """
         engine, state = _run_yaml(tmp_path, yaml_text)
-        # Iteration 1: distinct progress step=1, still NEEDS_EVIDENCE
+        r1 = pending_request(state)
         state = engine.resume(
             state.run_id,
             outcome=build_outcome(
-                pending_request(state)["request_id"],
-                "completed",
-                result={"outcome": "NEEDS_EVIDENCE", "step": 1},
+                r1["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "step": 1},
+                invoked_role=r1["role"], invoked_mode=r1["mode"],
             ),
         )
         assert state.status is RunStatus.PAUSED
-        # Iteration 2 (reaches max_iterations=2): distinct progress step=2, STILL NEEDS_EVIDENCE -> exhausted!
+        r2 = pending_request(state)
         exhausted = engine.resume(
             state.run_id,
             outcome=build_outcome(
-                pending_request(state)["request_id"],
-                "completed",
-                result={"outcome": "NEEDS_EVIDENCE", "step": 2},
+                r2["request_id"], "completed", result={"outcome": "NEEDS_EVIDENCE", "step": 2},
+                invoked_role=r2["role"], invoked_mode=r2["mode"],
             ),
         )
         assert exhausted.status is RunStatus.FAILED

@@ -1,9 +1,4 @@
-"""Public evaluation API for workflow expression templates.
-
-The API layer owns namespace construction and nothing else: the whole
-single-expression-vs-interpolation decision lives in the engine contract
-(``_evaluate_template``), reached only through ``engine.py``.
-"""
+"""Public evaluation API for workflow expression templates."""
 
 from __future__ import annotations
 
@@ -14,25 +9,7 @@ from .namespace import _build_namespace
 
 
 def evaluate_expression(template: str, context: Any) -> Any:
-    """Evaluate a template string with ``{{ ... }}`` expressions.
-
-    If the entire string is a single expression, returns the raw value
-    (preserving type).  Otherwise, substitutes each expression inline
-    and returns a string.
-
-    Parameters
-    ----------
-    template:
-        The template string (e.g., ``"{{ steps.plan.output.task_count }}"``
-        or ``"Processed {{ inputs.spec }}"``.
-    context:
-        A ``StepContext`` or compatible object.
-
-    Returns
-    -------
-    The resolved value (any type for single-expression templates,
-    string for multi-expression or mixed templates).
-    """
+    """Evaluate a template string with ``{{ ... }}`` expressions."""
     if not isinstance(template, str):
         return template
 
@@ -41,19 +18,8 @@ def evaluate_expression(template: str, context: Any) -> Any:
 
 
 def evaluate_condition(condition: str, context: Any) -> bool:
-    """Evaluate a condition expression and return a boolean.
-
-    Convenience wrapper around ``evaluate_expression`` that coerces
-    the result to bool.
-    """
+    """Evaluate a condition expression and return a boolean."""
     result = evaluate_expression(condition, context)
-    # Treat plain "false"/"true" strings as booleans so that
-    # condition: "false" (without {{ }}) behaves as expected.
-    #
-    # Strip before matching so captured text carrying a trailing newline (for
-    # example ``"false\n"``) resolves identically to ``"false"`` rather than
-    # falling through to ``bool("false\n")`` -> True. No registered filter
-    # trims whitespace (there is no ``trim``).
     if isinstance(result, str):
         lower = result.strip().lower()
         if lower == "false":

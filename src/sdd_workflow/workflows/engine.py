@@ -1,12 +1,4 @@
-"""Workflow engine — loads, validates, and executes workflow YAML definitions.
-
-The engine is the orchestrator that:
-- Parses workflow YAML definitions
-- Validates step configurations and requirements
-- Executes steps sequentially, dispatching to the correct step type
-- Manages state persistence for resume capability
-- Handles control flow (branching, loops, fan-out/fan-in)
-"""
+"""Workflow engine — loads, validates, and executes workflow YAML definitions."""
 
 from __future__ import annotations
 
@@ -28,18 +20,11 @@ import yaml
 from ._yaml import fast_safe_dump, fast_safe_load, load_cached_yaml
 from .base import RunStatus, StepContext
 from .handoff import REMOVED_DEFAULTS
-from .step.gate import GateResponse, resolve_choice, validate_gate_source
-
-
-# -- Safe parsing ---------------------------------------------------------
+from .step.gate import GateResponse, resolve_choice
 
 
 def _safe_yaml_load(source: Any, label: str) -> Any:
-    """``fast_safe_load`` that reports every parse failure as ``ValueError``.
-
-    Pathologically nested documents raise ``RecursionError``, which callers
-    relying on the documented ``ValueError`` contract would not expect.
-    """
+    """``fast_safe_load`` that reports every parse failure as ``ValueError``."""
     try:
         return fast_safe_load(source)
     except yaml.YAMLError as exc:
@@ -49,11 +34,7 @@ def _safe_yaml_load(source: Any, label: str) -> Any:
 
 
 def _safe_cached_yaml_load(source: str, label: str) -> Any:
-    """``load_cached_yaml`` that reports every parse failure as ``ValueError``.
-
-    Returns the cached read-only object graph; callers returning mutable
-    structures MUST ``deepcopy`` it first.
-    """
+    """``load_cached_yaml`` that reports every parse failure as ``ValueError``."""
     try:
         return load_cached_yaml(source)
     except yaml.YAMLError as exc:
@@ -63,17 +44,11 @@ def _safe_cached_yaml_load(source: str, label: str) -> Any:
 
 
 def _safe_json_load(stream: Any, label: str) -> Any:
-    """``json.load`` that reports excessive nesting as ``ValueError``.
-
-    ``json.JSONDecodeError`` is already a ``ValueError`` and is left as is.
-    """
+    """``json.load`` that reports excessive nesting as ``ValueError``."""
     try:
         return json.load(stream)
     except RecursionError:
         raise ValueError(f"Invalid {label}: nested too deeply") from None
-
-
-# -- Workflow Definition --------------------------------------------------
 
 
 class WorkflowDefinition:
@@ -84,15 +59,6 @@ class WorkflowDefinition:
         self.source_path = source_path
 
         workflow = data.get("workflow", {})
-        # A present-but-non-mapping ``workflow:`` block (bare ``workflow:`` ->
-        # None, or ``workflow: <str/list>``) would crash the following
-        # ``workflow.get(...)`` calls with AttributeError, so construction fails
-        # before any validation can run. Normalize the local to {} instead: the
-        # header fields fall back to their defaults and ``validate_workflow``
-        # (which reads those parsed attributes) reports the missing
-        # ``workflow.id``/``workflow.name``. ``self.data`` is deliberately left
-        # holding the raw value, since it is what gets written back out when a
-        # definition is serialized.
         if not isinstance(workflow, dict):
             workflow = {}
         self.id: str = workflow.get("id", "")
@@ -103,14 +69,11 @@ class WorkflowDefinition:
         self.max_steps: Any = workflow.get("max_steps")
         self.schema_version: str = data.get("schema_version", "1.0")
 
-        # Advisory SDD Workflow version requirement.
         self.requires: Any = data.get("requires", {})
 
-        # Inputs
         self.inputs: dict[str, Any] = data.get("inputs", {})
         self.outputs: Any = data.get("outputs", {})
 
-        # Steps
         self.steps: list[dict[str, Any]] = data.get("steps", [])
 
     @classmethod
@@ -160,9 +123,6 @@ def load_workflow_id(project_root: Path, workflow_id: str) -> WorkflowDefinition
     return definition
 
 
-# -- Workflow Validation --------------------------------------------------
-
-# ID format: lowercase alphanumeric with hyphens
 _ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$")
 _WORKFLOW_VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+")
 
@@ -175,7 +135,6 @@ def _is_valid_workflow_version(value: object) -> bool:
 
 _RECOGNIZED_REQUIRES_KEYS = frozenset({"sdd_version"})
 
-# Valid step types (matching STEP_REGISTRY keys)
 def _get_valid_step_types() -> set[str]:
     """Return the explicitly registered step types."""
     from . import STEP_REGISTRY
@@ -193,29 +152,17 @@ def _removed_workflow_fields(definition: WorkflowDefinition) -> list[str]:
 
 
 def validate_workflow(definition: WorkflowDefinition) -> list[str]:
-    """Validate a workflow definition and return a list of error messages.
-
-    An empty list means the workflow is valid.
-    """
+    """Validate a workflow definition and return a list of error messages."""
     from .composition import validate_outputs
 
     errors: list[str] = validate_outputs(definition.outputs)
 
-    # -- Schema version ---------------------------------------------------
-    # str() so an unquoted ``schema_version: 1.0`` (YAML float) is accepted —
-    # rejecting it would print "Unsupported schema_version 1.0. Expected '1.0'."
     if str(definition.schema_version) != "1.0":
         errors.append(
             f"Unsupported schema_version {definition.schema_version!r}. "
             f"Expected '1.0'."
         )
 
-    # -- Top-level fields -------------------------------------------------
-    # YAML parses unquoted scalars like ``id: 123`` or ``version: 1.0`` as
-    # int/float; check types before regex/string operations so authoring
-    # mistakes surface as validation errors instead of tracebacks. Only
-    # ``None``/empty-string count as missing so falsey non-strings
-    # (``id: 0``, ``name: false``) still get the typed error.
     if definition.id is None or definition.id == "":
         errors.append("Workflow is missing 'workflow.id'.")
     elif not isinstance(definition.id, str):
@@ -261,7 +208,6 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
             f"'workflow.max_steps' must be a positive integer, got {definition.max_steps!r}."
         )
 
-    # -- Inputs -----------------------------------------------------------
     if not isinstance(definition.inputs, dict):
         errors.append("'inputs' must be a mapping (or omitted).")
     else:
@@ -276,7 +222,6 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                     f"Must be 'string', 'number', or 'boolean'."
                 )
 
-            # Report an invalid enum separately from a wrong-typed default.
             enum_values = input_def.get("enum")
             if enum_values is not None and not isinstance(enum_values, list):
                 errors.append(
@@ -298,8 +243,6 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                         f"Input {input_name!r} has invalid default: {exc}"
                     )
 
-    # -- Requires ---------------------------------------------------------
-    # Requirements are advisory, not a permission boundary.
     if not isinstance(definition.requires, dict):
         errors.append("'requires' must be a mapping (or omitted).")
     else:
@@ -316,7 +259,6 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
                     f"{', '.join(sorted(_RECOGNIZED_REQUIRES_KEYS))}."
                 )
 
-    # -- Steps ------------------------------------------------------------
     if not isinstance(definition.steps, list):
         errors.append("'steps' must be a list.")
         return errors
@@ -324,12 +266,6 @@ def validate_workflow(definition: WorkflowDefinition) -> list[str]:
         errors.append("Workflow has no steps defined.")
 
     seen_ids: set[str] = set()
-    # ``input_defs`` maps declared workflow input names to their definitions —
-    # used by ``_validate_steps`` to cross-reference gate ``verdict_input``
-    # bindings (both that the name exists and that its ``enum`` permits the
-    # reset sentinel). ``None`` means the inputs block itself is malformed
-    # (already reported above); the cross-check is then disabled so one
-    # authoring mistake does not cascade into N spurious "undeclared" errors.
     input_defs: dict[str, Any] | None = (
         dict(definition.inputs) if isinstance(definition.inputs, dict) else None
     )
@@ -345,13 +281,7 @@ def _validate_steps(
     input_defs: dict[str, Any] | None = None,
     inside_fan_out: bool = False,
 ) -> None:
-    """Recursively validate a list of steps.
-
-    ``input_defs`` maps declared workflow input names to their definitions (or
-    is ``None`` when the inputs block is malformed). ``inside_fan_out`` is
-    threaded through nested control-flow steps so gate verdict bindings can be
-    rejected anywhere inside a fan-out template.
-    """
+    """Recursively validate a list of steps."""
     from . import STEP_REGISTRY
 
     for step_config in steps:
@@ -380,14 +310,8 @@ def _validate_steps(
             errors.append(f"Duplicate step ID {step_id!r}.")
         seen_ids.add(step_id)
 
-        # Determine step type
         step_type = step_config.get("type", "command")
         if not isinstance(step_type, str):
-            # Registry keys are strings. Checking an unhashable YAML value
-            # (for example ``type: [shell]`` or a mapping) against the set
-            # below raises a raw TypeError before validation can report the
-            # authoring mistake. Guard every non-string shape first, matching
-            # the typed validation already applied to workflow and step IDs.
             errors.append(
                 f"Step {step_id!r}: 'type' must be a string, got "
                 f"{type(step_type).__name__} ({step_type!r})."
@@ -406,21 +330,12 @@ def _validate_steps(
             )
             continue
 
-        # Delegate to step-specific validation
         step_impl = STEP_REGISTRY.get(step_type)
         if step_impl:
             step_errors = step_impl.validate(step_config)
             errors.extend(step_errors)
 
 
-        # Validate optional `continue_on_error` field. The engine honours
-        # this on any step that returns StepStatus.FAILED so the pipeline can route
-        # around the failure via a downstream `if` or `switch` (or a
-        # `gate` that surfaces the failure to the operator via message
-        # interpolation). The field must be a literal boolean —
-        # coercion from truthy strings is deliberately not supported so
-        # authoring mistakes surface at validation time rather than
-        # silently changing run semantics.
         if "continue_on_error" in step_config:
             coe = step_config["continue_on_error"]
             if not isinstance(coe, bool):
@@ -429,30 +344,17 @@ def _validate_steps(
                     f"boolean, got {type(coe).__name__}."
                 )
 
-        # Fan-in: every wait_for id must reference a step declared at or before
-        # this point. An id not yet seen is either a typo (unknown step) or a
-        # forward reference (the target runs after this fan-in, so its results
-        # cannot exist yet) — both are wiring errors that previously surfaced as
-        # a silent empty result + COMPLETED. A step that is declared but only
-        # conditionally executed (e.g. inside an if/switch branch) is still
-        # "seen" here, so a legitimately-empty result at runtime stays valid.
         if step_type == "fan-in":
             wait_for = step_config.get("wait_for")
             if isinstance(wait_for, list):
                 for wid in wait_for:
                     if not isinstance(wid, str):
-                        # A non-string entry (e.g. YAML `wait_for: [123]`) can
-                        # never match a real step id, so the join is silently
-                        # empty at runtime — surface it as a wiring error.
                         errors.append(
                             f"Fan-in step {step_id!r}: 'wait_for' entries must "
                             f"be step-id strings, got {type(wid).__name__} "
                             f"({wid!r})."
                         )
                     elif wid == step_id:
-                        # The fan-in's own id is already in seen_ids by now, so
-                        # a self-reference would pass the membership check below
-                        # while still producing an empty join at runtime.
                         errors.append(
                             f"Fan-in step {step_id!r}: 'wait_for' references "
                             f"itself; a fan-in cannot wait for its own results."
@@ -463,11 +365,6 @@ def _validate_steps(
                             f"unknown or not-yet-declared step id {wid!r}."
                         )
 
-        # Gate verdict_input: fan-out items cannot bind shared workflow inputs
-        # as per-item verdicts. Outside fan-out, the binding must reference a
-        # declared workflow input because ``_resolve_inputs`` drops undeclared
-        # names at both initial run and resume. Only check a non-empty string;
-        # malformed shapes are already reported by ``GateStep.validate()``.
         if step_type == "gate":
             if inside_fan_out and step_config.get("record_decisions") is True:
                 errors.append(
@@ -476,10 +373,6 @@ def _validate_steps(
             if inside_fan_out and step_config.get("strict_choice") is True:
                 errors.append(
                     f"Gate step {step_id!r}: 'strict_choice' is not supported inside fan-out templates."
-                )
-            if inside_fan_out and step_config.get("require_provenance") is True:
-                errors.append(
-                    f"Gate step {step_id!r}: 'require_provenance' is not supported inside fan-out templates."
                 )
             verdict_input = step_config.get("verdict_input")
             if isinstance(verdict_input, str) and verdict_input:
@@ -494,15 +387,6 @@ def _validate_steps(
                         f"undeclared input {verdict_input!r}."
                     )
                 elif input_defs is not None:
-                    # ``on_reject: retry`` resets the bound input to "" before
-                    # pausing, and every later resume re-resolves the persisted
-                    # inputs through ``_coerce_input``. If the input declares an
-                    # ``enum`` that omits "", that reset value is instantly
-                    # illegal: the run pauses fine, but the next resume that
-                    # supplies any input raises "value '' not in allowed
-                    # values", and no verdict can be routed through the gate
-                    # again. Require the enum to admit the sentinel so the
-                    # retry cycle the field advertises is actually reachable.
                     verdict_def = input_defs.get(verdict_input)
                     enum_values = (
                         verdict_def.get("enum")
@@ -522,7 +406,6 @@ def _validate_steps(
                             f"on_reject='abort'/'skip'."
                         )
 
-        # Recursively validate nested steps
         for nested_key in ("then", "else", "steps"):
             nested = step_config.get(nested_key)
             if isinstance(nested, list):
@@ -534,7 +417,6 @@ def _validate_steps(
                     inside_fan_out=inside_fan_out,
                 )
 
-        # Validate switch cases
         cases = step_config.get("cases")
         if isinstance(cases, dict):
             for _case_key, case_steps in cases.items():
@@ -547,7 +429,6 @@ def _validate_steps(
                         inside_fan_out=inside_fan_out,
                     )
 
-        # Validate switch default
         default = step_config.get("default")
         if isinstance(default, list):
             _validate_steps(
@@ -558,8 +439,6 @@ def _validate_steps(
                 inside_fan_out=inside_fan_out,
             )
 
-        # Validate fan-out nested step (template — not added to seen_ids
-        # since the engine generates parentId:templateId:index at runtime)
         fan_step = step_config.get("step")
         if isinstance(fan_step, dict):
             fan_errors: list[str] = []
@@ -573,12 +452,10 @@ def _validate_steps(
             errors.extend(fan_errors)
 
 
-# -- Run State Persistence ------------------------------------------------
-
-CHECKPOINT_SCHEMA = 3
-DATA_CONTRACT_VERSION = 2
+CHECKPOINT_SCHEMA = 4
+DATA_CONTRACT_VERSION = 3
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
-_LEGACY_DATA_CONTRACT_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md"})
+_LEGACY_DATA_CONTRACT_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md", "acceptance.md", "bug.md"})
 _DATA_CONTRACT_REF_KEYS = frozenset({"tasks_path", "uat_path", "contract_path", "previous_contract_path", "spec_path"})
 
 
@@ -636,12 +513,7 @@ def _execution_contains_step_type(execution: Any, target_type: str) -> bool:
 
 
 def checkpoint_uses_retired_shell(state: RunState) -> bool:
-    """Return True if *state* references retired ``type: shell`` steps (read-only).
-
-    Inspects ``state.execution`` (including bound child workflow definitions and
-    fan-out templates) and the persisted root ``workflow.yml`` without invoking
-    full execution-tree validation.
-    """
+    """Return True if *state* references retired ``type: shell`` steps (read-only)."""
     if _execution_contains_step_type(state.execution, "shell"):
         return True
     from ..file_helper import FileHelper, FileHelperError
@@ -778,26 +650,11 @@ def assert_resumable_checkpoint(state: RunState) -> None:
 class RunState:
     """Manages workflow run state for persistence and resume."""
 
-    # ``run_id`` is interpolated into a filesystem path (``runs/<run_id>``)
-    # by both ``save()`` and ``load()``. Constrain it to a charset that
-    # cannot contain path separators (``/`` ``\``), parent-directory
-    # segments (``..``), or NULs — anything that could escape the
-    # ``.sdd/workflows/runs/`` directory or be mis-interpreted by the
-    # filesystem. The first-character anchor blocks IDs that start with
-    # ``-`` (which would be mistaken for a CLI flag in error messages
-    # and shell completions).
     _RUN_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
     @classmethod
     def _validate_run_id(cls, run_id: str) -> None:
-        """Raise ``ValueError`` if ``run_id`` is not a safe path component.
-
-        This is the single source of truth for what counts as a valid
-        ``run_id``. ``__init__`` calls it to reject malformed IDs at
-        construction time; ``load`` calls it *before* interpolating the
-        ID into a path so a malicious value cannot probe or read files
-        outside ``.sdd/workflows/runs/<run_id>/``.
-        """
+        """Raise ``ValueError`` if ``run_id`` is not a safe path component."""
         if not isinstance(run_id, str) or not cls._RUN_ID_PATTERN.fullmatch(run_id):
             raise ValueError(
                 f"Invalid run_id {run_id!r}: must be alphanumeric with "
@@ -850,11 +707,6 @@ class RunState:
         installed_registry_root: str | None = None,
         installed_origin_tracked: bool = True,
     ) -> None:
-        # ``run_id is None`` (omitted) → auto-generate. An explicit empty
-        # string is *not* the same as "omitted" and must be validated like
-        # any other caller-provided value — otherwise ``__init__("")``
-        # would silently substitute a UUID while ``load("")`` rejects, and
-        # the two entry points would diverge on the empty-string vector.
         if run_id is None:
             self.run_id = str(uuid.uuid4())[:8]
         else:
@@ -865,14 +717,6 @@ class RunState:
         )
         self.workflow_id = workflow_id
         self.project_root = project_root or Path(".")
-        # Identifies the installed workflow (if any) this run was started
-        # from, and the project root that owns its registry — set by
-        # execute() when the source was resolved to an installed ID (see
-        # workflow_run's ownership mapping). None for a direct/non-installed
-        # YAML source. ``installed_origin_tracked`` distinguishes those
-        # explicit None values from legacy state files that predate both
-        # fields, allowing the CLI to conservatively infer same-project
-        # registry ownership before resuming.
         self.installed_workflow_id = installed_workflow_id
         self.installed_registry_root = installed_registry_root
         self.installed_origin_tracked = installed_origin_tracked
@@ -886,19 +730,8 @@ class RunState:
         self.recovery: dict[str, Any] | None = None
         self.budget: dict[str, Any] = {"steps_executed": 0, "max_steps": None}
         self._checkpoint_failed = False
-        # The exception this process just recorded as the run's failure (never
-        # persisted), so the CLI can tell it apart from an older failure.
         self._recorded_exception: BaseException | None = None
-        # Guards step_results mutation and save() so a concurrent fan-out cannot
-        # mutate the dict while save() is serializing it (which would raise
-        # "dictionary changed size during iteration").
         self._lock = threading.RLock()
-        # Reentrant so an execution transition can update views and call save()
-        # under the same lock. Step implementations run outside that lock.
-        # Serializes append_log's list append + log.jsonl write so concurrent
-        # fan-out workers cannot interleave or corrupt log lines. append_log
-        # takes _lock first to observe a checkpoint failure atomically, so the
-        # order is always _lock -> _log_lock and the two cannot deadlock.
         self._log_lock = threading.Lock()
         self._persisted_inputs_json: str | None = None
         self.inputs: dict[str, Any] = {}
@@ -914,33 +747,17 @@ class RunState:
 
     @property
     def definition_path(self) -> Path:
-        """Snapshot of the workflow definition the run was started with.
-
-        Storage contract: ``resume`` and ``sdd workflow definition`` both
-        read this file, so its location and persisted shape must not change.
-        """
+        """Snapshot of the workflow definition the run was started with."""
         return self.runs_dir / "workflow.yml"
 
     def load_definition(self) -> WorkflowDefinition:
-        """Load the definition persisted when this run started.
-
-        Raises ``FileNotFoundError`` if no snapshot exists and ``ValueError``
-        for invalid YAML or a non-mapping document. Never consults the
-        installed workflow.
-        """
+        """Load the definition persisted when this run started."""
         return WorkflowDefinition.from_yaml(self.definition_path)
 
     def load_workflow_scopes(
         self,
     ) -> list[tuple[list[str], str, WorkflowDefinition]]:
-        """Bound workflow calls as ``(scope_path, workflow_id, definition)``.
-
-        Returned in execution order, with the same ``scope_path`` and
-        ``workflow_id`` that ``status`` reports. Empty when the run has no
-        execution tree. Read-only: the tree is structurally validated but never
-        cross-checked against the root workflow snapshot.
-        Raises ``ValueError`` if the tree or a frozen definition is unusable.
-        """
+        """Bound workflow calls as ``(scope_path, workflow_id, definition)``."""
         tree = self.execution
         if tree is None:
             return []
@@ -959,13 +776,7 @@ class RunState:
         return scopes
 
     def save(self) -> None:
-        """Persist current state to disk.
-
-        Held under the run lock and written atomically (temp file + ``os.replace``)
-        so a concurrent fan-out can neither mutate ``step_results`` mid-serialization
-        nor leave a reader observing a half-written file. Racing writers only
-        contend to be last; they never corrupt.
-        """
+        """Persist current state to disk."""
         runs_dir = self.runs_dir
         runs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -974,8 +785,6 @@ class RunState:
                 from ._execution import CheckpointError
 
                 raise CheckpointError("A previous checkpoint failed; reload the run")
-            # Stamp updated_at inside the lock so the timestamp matches the
-            # snapshot this thread serializes (concurrent savers don't race it).
             self.updated_at = datetime.now(timezone.utc).isoformat()
             state_data = {
                 "run_id": self.run_id,
@@ -1009,12 +818,6 @@ class RunState:
                     self._atomic_write_json(runs_dir / "inputs.json", inputs_payload)
                     self._persisted_inputs_json = inputs_key
             except Exception as exc:
-                # Only write failures poison the instance. A graceful interrupt
-                # (KeyboardInterrupt) propagates unchanged: during step
-                # execution, execute()/resume() pause the run and re-save from
-                # memory. The setup save before execution is outside that
-                # handler; an interrupt after it replaces state.json leaves the
-                # run `running`.
                 from ._execution import CheckpointError
 
                 self._checkpoint_failed = True
@@ -1027,8 +830,6 @@ class RunState:
             dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
         )
         try:
-            # Keep non-ASCII text readable in these human-auditable records;
-            # backslashreplace writes a lone surrogate as its JSON \u escape.
             with os.fdopen(
                 fd, "w", encoding="utf-8", errors="backslashreplace"
             ) as f:
@@ -1043,19 +844,7 @@ class RunState:
 
     @classmethod
     def load(cls, run_id: str, project_root: Path) -> RunState:
-        """Load a run state from disk.
-
-        Validates ``run_id`` against ``_RUN_ID_PATTERN`` *before* building
-        the lookup path. Without this guard, a caller passing a value like
-        ``../escape`` (e.g. via ``sdd workflow resume`` CLI argument)
-        would interpolate path-traversal segments into
-        ``runs_dir`` below, letting ``state_path.exists()`` probe arbitrary
-        paths and ``json.load`` read attacker-planted JSON from outside
-        the project's ``runs/`` directory. ``__init__`` already runs this
-        check on the stored ``state_data["run_id"]``, but that fires
-        *after* the file lookup — too late to prevent the disclosure.
-        Mirrors the precedent in ``agents._ensure_within_directory``.
-        """
+        """Load a run state from disk."""
         return cls._load(run_id, project_root, validate_execution=True)
 
     @classmethod
@@ -1148,10 +937,6 @@ class RunState:
         )
         state.status = RunStatus(state_data["status"])
 
-        # Validate the index shape before restoring it. The upper bound cannot
-        # be checked until resume() loads the workflow definition and is handled
-        # there. Reject bool explicitly because it subclasses int; otherwise a
-        # malformed value could fail during slicing or resume from the wrong step.
         current_step_index = state_data.get("current_step_index", 0)
         if (
             isinstance(current_step_index, bool)
@@ -1226,13 +1011,7 @@ class RunState:
         return state
 
     def append_log(self, entry: dict[str, Any]) -> None:
-        """Append a log entry to the run log.
-
-        Held under ``_log_lock`` so concurrent fan-out workers serialize their
-        list append and ``log.jsonl`` write rather than interleaving lines.
-        The checkpoint-failure check shares ``_lock`` with ``save()``, so no
-        worker can log once any checkpoint of this run has failed.
-        """
+        """Append a log entry to the run log."""
         entry["timestamp"] = datetime.now(timezone.utc).isoformat()
         runs_dir = self.runs_dir
         runs_dir.mkdir(parents=True, exist_ok=True)
@@ -1252,9 +1031,6 @@ class RunState:
                     f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-# -- Workflow Engine ------------------------------------------------------
-
-
 class WorkflowEngine:
     """Orchestrator that loads, validates, and executes workflow definitions."""
 
@@ -1263,44 +1039,19 @@ class WorkflowEngine:
         project_root: Path | None = None,
         *,
         allow_gate_prompt: bool = True,
-        gate_trust_anchor: Path | None = None,
     ) -> None:
         self.project_root = project_root or Path(".")
         self.allow_gate_prompt = allow_gate_prompt
-        self.gate_trust_anchor = gate_trust_anchor
         self.on_step_start: Any = None  # Callable[[str, str], None] | None
-        # Serializes on_step_start so a concurrent fan-out can't interleave the
-        # callback's output (the CLI sets it to a console.print lambda). Uncontended
-        # for sequential runs.
         self._callback_lock = threading.Lock()
         self._execution_state: ContextVar[RunState | None] = ContextVar(
             "workflow_execution_state", default=None
         )
 
     def load_workflow(self, source: str | Path) -> WorkflowDefinition:
-        """Load a workflow from an installed ID or a local YAML path.
-
-        Parameters
-        ----------
-        source:
-            Either a workflow ID (looked up in the installed workflows
-            directory) or a path to a YAML file.
-
-        Returns
-        -------
-        A parsed ``WorkflowDefinition`` (not yet validated; call
-        ``validate_workflow()`` or ``engine.validate()`` separately).
-
-        Raises
-        ------
-        FileNotFoundError:
-            If the workflow file cannot be found.
-        ValueError:
-            If the workflow YAML is invalid.
-        """
+        """Load a workflow from an installed ID or a local YAML path."""
         path = Path(source).expanduser()
 
-        # Try as a direct file path first
         if path.suffix.lower() in (".yml", ".yaml") and path.is_file():
             return WorkflowDefinition.from_yaml(path)
 
@@ -1318,27 +1069,7 @@ class WorkflowEngine:
         installed_workflow_id: str | None = None,
         installed_registry_root: Path | None = None,
     ) -> RunState:
-        """Execute a workflow definition.
-
-        Parameters
-        ----------
-        definition:
-            The validated workflow definition.
-        inputs:
-            User-provided input values.
-        run_id:
-            Optional run ID (uses SDD_WORKFLOW_RUN_ID when set, otherwise auto-generated).
-        installed_workflow_id, installed_registry_root:
-            When the run was started from an installed workflow (as opposed
-            to a direct/non-installed YAML source), identifies it and its
-            owning registry root so a later ``resume`` can re-check the
-            registry's current disabled state before continuing — see
-            ``workflow_resume``.
-
-        Returns
-        -------
-        The final ``RunState`` after execution completes (or pauses).
-        """
+        """Execute a workflow definition."""
         self._execution_state.set(None)
         unsupported_fields = _removed_workflow_fields(definition)
         if unsupported_fields:
@@ -1366,7 +1097,6 @@ class WorkflowEngine:
             installed_workflow_id, installed_registry_root_str
         )
 
-        # Validate inputs before creating or claiming any run artifacts.
         resolved_inputs = self._resolve_inputs(definition, inputs or {})
         definition_yaml = fast_safe_dump(
             definition.data, sort_keys=False, allow_unicode=True
@@ -1411,9 +1141,6 @@ class WorkflowEngine:
                                 f"Use 'sdd workflow resume {attempt_id}' to continue it or choose a different run ID."
                             ) from None
                         continue
-                    # Persist the definition the run was started with. Storage contract
-                    # (see RunState.definition_path): read by resume and by
-                    # `sdd workflow definition`; do not change location or content.
                     files.create_text(
                         runs_root / attempt_id / "workflow.yml", definition_yaml
                     )
@@ -1445,7 +1172,6 @@ class WorkflowEngine:
                     allow_gate_prompt=self.allow_gate_prompt,
                 )
 
-                # Execute steps
                 try:
                     self._execute_steps(definition.steps, context, state, STEP_REGISTRY)
                 except KeyboardInterrupt:
@@ -1477,31 +1203,14 @@ class WorkflowEngine:
         outcome: dict[str, Any] | None = None,
         gate_response: GateResponse | None = None,
     ) -> RunState:
-        """Resume a paused or failed workflow run.
-
-        When ``inputs`` is provided, the values are merged over the run's
-        persisted inputs and re-resolved through the same typed validation
-        path used by :meth:`execute`, so the resumed step sees updated
-        workflow inputs. Keys not supplied keep their persisted values; an
-        empty/``None`` ``inputs`` leaves the run's inputs unchanged.
-
-        ``outcome`` is a Harness result built by
-        :func:`~sdd_workflow.workflows.handoff.build_outcome`. It must settle
-        the run's pending step request; otherwise ``HandoffError`` is raised
-        before the run state changes. A gate response must name the current
-        gate occurrence and is validated before it can settle that occurrence.
-        """
+        """Resume a paused or failed workflow run."""
         from ..file_helper import FileHelper
 
         self._execution_state.set(None)
         RunState._validate_run_id(run_id)
-        # Reject pre-upgrade runs strictly read-only BEFORE creating any lock
-        # file or touching checkpoint artifacts on disk.
         assert_resumable_checkpoint(
             RunState._load(run_id, self.project_root, validate_execution=False)
         )
-        # Keep locks outside checkpoint directories. A rejected resume must
-        # leave every run artifact untouched, including on older installs.
         storage = Path(".sdd", "workflows")
         with FileHelper(self.project_root) as files:
             files.stat(storage / "runs" / run_id / "state.json")
@@ -1605,13 +1314,8 @@ class WorkflowEngine:
                 raise ValueError(
                     f"Run {run_id!r} has no pending gate matching the response."
                 )
-            gate_response = self._validate_gate_response(
-                state, gate_response, trust_anchor=self.gate_trust_anchor
-            )
+            gate_response = self._validate_gate_response(state, gate_response)
 
-        # Load the workflow definition — try the persisted copy in the
-        # run directory first so resume works even if the original
-        # source (e.g. a local YAML path) is no longer available.
         try:
             definition = state.load_definition()
         except FileNotFoundError:
@@ -1622,12 +1326,6 @@ class WorkflowEngine:
                 f"Run {run_id!r} cannot be resumed (retired step type 'shell' is no longer supported)."
             )
 
-        # RunState.load() rejects a non-int/negative current_step_index but
-        # can't check the upper bound — the step count isn't known until the
-        # workflow definition is loaded, above. An out-of-range positive
-        # index (e.g. a hand-edited state.json) would otherwise slice
-        # definition.steps[state.current_step_index:] into an empty list
-        # below, silently completing the run without executing any step.
         if state.current_step_index >= len(definition.steps):
             msg = (
                 "Invalid run state: 'current_step_index' "
@@ -1656,8 +1354,6 @@ class WorkflowEngine:
                 "verification before supplying inputs."
             )
 
-        # Merge any newly-supplied inputs over the persisted ones and
-        # re-validate through the same typing path as the initial run.
         merged_inputs = (
             self._merge_inputs(definition, state.inputs, inputs)
             if inputs
@@ -1684,8 +1380,6 @@ class WorkflowEngine:
                     }
                 )
                 return state
-            # Preserve the pending request only when its inputs are unchanged.
-            # Otherwise the normal resume path rebinds and re-evaluates it.
             if (
                 assessment.kind == "pending_request"
                 and outcome is None
@@ -1751,7 +1445,6 @@ class WorkflowEngine:
         if inputs:
             state.inputs = merged_inputs
 
-        # Restore context
         context = StepContext(
             inputs=state.inputs,
             steps=state.step_results,
@@ -1780,8 +1473,6 @@ class WorkflowEngine:
                 }
             )
 
-        # Resume from the current step — re-execute it so gates
-        # can prompt interactively again.
         remaining_steps = definition.steps[state.current_step_index :]
         step_offset = state.current_step_index
 
@@ -1853,8 +1544,6 @@ class WorkflowEngine:
     def _validate_gate_response(
         state: RunState,
         response: GateResponse,
-        *,
-        trust_anchor: Path | None = None,
     ) -> GateResponse:
         recovery = getattr(state, "recovery", None)
         if (
@@ -1891,7 +1580,6 @@ class WorkflowEngine:
         if not isinstance(response.choice, str):
             raise ValueError("A gate response must be text.")
         strict_choice = bool(output.get("strict_choice", False))
-        require_provenance = bool(output.get("require_provenance", False))
         allow_text = False if strict_choice else bool(output.get("allow_text", False))
         choice = resolve_choice(
             response.choice,
@@ -1906,38 +1594,7 @@ class WorkflowEngine:
                     "without extra text, case changes, numeric indices, or multiple values."
                 )
             raise ValueError("Invalid gate response. Submit a displayed option or the requested text.")
-        provenance: dict[str, Any] | None = None
-        if require_provenance and not response.source:
-            raise ValueError(
-                "This gate requires a cryptographically signed human-selection attestation via "
-                "--gate-source <attestation.json> verified against the external trust anchor. "
-                "The run remains PAUSED until an out-of-band attested choice is supplied."
-            )
-        if response.source is not None:
-            provenance = validate_gate_source(
-                response.source,
-                run_id=state.run_id,
-                gate_id=response.gate_id,
-                step_id=active[2],
-                choice=choice,
-                expected_prompt_digest=output.get("prompt_digest"),
-                expected_binding=(
-                    output.get("binding") if isinstance(output.get("binding"), dict) else None
-                ),
-                expected_binding_digest=(
-                    output.get("binding_digest")
-                    if isinstance(output.get("binding_digest"), str)
-                    else None
-                ),
-                project_root=state.project_root,
-                trust_anchor=trust_anchor,
-            )
-        return GateResponse(
-            response.gate_id,
-            choice,
-            source=response.source,
-            provenance=provenance,
-        )
+        return GateResponse(response.gate_id, choice)
 
     def _resolve_inputs(
         self,
@@ -1946,12 +1603,6 @@ class WorkflowEngine:
     ) -> dict[str, Any]:
         """Resolve workflow inputs against definitions and provided values."""
         resolved: dict[str, Any] = {}
-        # execute()/resume() accept UNVALIDATED definitions (load_workflow does
-        # not validate). A non-mapping ``inputs:`` block (bare ``inputs:`` ->
-        # None, or ``inputs: []``) is stored raw, so iterating ``.items()`` here
-        # would crash the run with AttributeError. Treat a non-mapping inputs
-        # block as "no inputs"; validate_workflow reports the malformed shape
-        # via its own isinstance check.
         if not isinstance(definition.inputs, dict):
             return {}
         for name, input_def in definition.inputs.items():
@@ -1987,15 +1638,6 @@ class WorkflowEngine:
         input_type = input_def.get("type", "string")
         enum_values = input_def.get("enum")
 
-        # ``enum`` must be a list. A scalar (``enum: 5``, ``enum: true``) makes
-        # the ``value not in enum_values`` membership test below raise a raw
-        # ``TypeError`` ("argument of type 'int' is not ... iterable"), which
-        # escapes ``validate_workflow``'s ``except ValueError`` and breaks its
-        # "return errors, never raise" contract — and crashes ``_resolve_inputs``
-        # outright at run time. A bare string is just as wrong: ``value in "abc"``
-        # is a silent substring/character test, not enum membership. Require a
-        # list so both forms fail fast with a clear message. ``None`` means "no
-        # enum" and is left alone.
         if enum_values is not None and not isinstance(enum_values, list):
             msg = (
                 f"Input {name!r} has invalid 'enum': must be a list, got "
@@ -2004,16 +1646,10 @@ class WorkflowEngine:
             raise ValueError(msg)
 
         if input_type == "number":
-            # Reject bools explicitly: ``bool`` is a subclass of ``int`` so
-            # ``float(True)`` succeeds and would silently coerce a YAML
-            # authoring mistake like ``type: number`` + ``default: true``
-            # into ``1``. Fail fast instead.
             if isinstance(value, bool):
                 msg = f"Input {name!r} expected a number, got {value!r}."
                 raise ValueError(msg)
             try:
-                # Preserve integers (including CLI strings) before float can
-                # round identifiers or timestamps above 2**53.
                 if isinstance(value, (str, int)):
                     try:
                         value = int(value)
@@ -2024,11 +1660,6 @@ class WorkflowEngine:
                 if value == int(value):
                     value = int(value)
             except (ValueError, TypeError, OverflowError):
-                # OverflowError: `int(value)` raises it for an infinite float
-                # (e.g. a `default: .inf` authoring mistake), which would
-                # otherwise escape validate_workflow's `except ValueError` and
-                # break its "return errors, never raise" contract. Surface it as
-                # the same clean "expected a number" error as NaN does.
                 msg = f"Input {name!r} expected a number, got {value!r}."
                 raise ValueError(msg) from None
         elif input_type == "boolean":
@@ -2044,10 +1675,6 @@ class WorkflowEngine:
                 msg = f"Input {name!r} expected a boolean, got {value!r}."
                 raise ValueError(msg)
         elif input_type == "string":
-            # Without this, ``type: string`` accepts any Python value
-            # (numbers, lists, dicts) because nothing else rejects it —
-            # YAML ``default: 5`` would slip through. Require an actual
-            # string so authoring mistakes fail at resolve time.
             if not isinstance(value, str):
                 msg = f"Input {name!r} expected a string, got {value!r}."
                 raise ValueError(msg)

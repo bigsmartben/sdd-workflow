@@ -13,15 +13,14 @@ def _normalized_template() -> str:
 def test_converge_scaffold_is_strictly_read_only_upstream():
     text = _normalized_template()
     for required in (
-        "**STRICTLY READ-ONLY**",
-        "create, modify, append to, renumber, or delete `tasks.json`",
+        "Never write any file in `AUDIT`",
+        "never write outside `evidence/qa/` in `VERIFY`",
+        "Never edit `tasks.json`",
         "`REMEDIATION_SPEC_READY`",
-        "`recommended_task_type`",
         "`CONVERGED`",
         "`gap_fingerprint`",
         "`remediation_items`",
-        "completion claims are not evidence",
-        "regardless of `status`",
+        'never trust `status: "COMPLETED"` without live evidence',
     ):
         assert required in text, f"converge.md is missing read-only guidance: {required!r}"
 
@@ -45,11 +44,12 @@ def test_converge_scaffold_supports_all_target_profiles():
 def test_converge_scaffold_consumes_constitution_boundaries_only():
     text = _normalized_template()
     for clause in (
-        "`Repository Architecture`",
-        "`SYS-*`",
-        "`SUB-*`",
-        "`CMP-*`",
-        "Do not infer product contracts, interfaces, or invariants from the Constitution",
+        "`.sdd/governance.json`",
+        "`SYS/SUB/CMP`",
+        "`boundaries`",
+        "`allowed_dependencies`",
+        "`delivery_phase`",
+        "`verification_obligations`",
     ):
         assert clause in text, f"converge.md is missing boundary authority: {clause!r}"
 
@@ -57,14 +57,13 @@ def test_converge_scaffold_consumes_constitution_boundaries_only():
 def test_converge_audits_layered_verification_results():
     text = _normalized_template()
     for clause in (
-        "**Verification map**",
-        "an objective condition with no test case at its required layer",
-        "a required test that depends on an Agent",
-        "filtered, skipped, or executed zero times",
-        "bound to another build, contract revision, or changed source (stale)",
-        "a test double or direct driver that bypasses the boundary",
-        "without real rendered verification",
-        "Reuse results that are still valid",
-        "never rewrite the UAT baseline",
+        "`verification_coverage[]`",
+        "missing layers",
+        "boundary-bypassing doubles",
+        "agent-dependent tests",
+        "stale/conflicting reports",
+        "unverified rendered UI",
+        "reuse only when",
+        "uat.json",
     ):
         assert clause in text, f"converge.md is missing verification audit rule: {clause!r}"

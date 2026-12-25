@@ -86,7 +86,7 @@ def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
         f"You are the SDD native Role `{role.role_id}` ({role.display_name} — {role.title}).",
         "",
         f"Core Role definition: `.sdd/roles/{role.role_id}.md`",
-        "Repository governance entrypoint: `AGENTS.md` and `.sdd/memory/constitution.md`",
+        "Repository governance entrypoint: `AGENTS.md` and `.sdd/governance.json`",
         "",
         "## Responsibilities",
         role.summary,

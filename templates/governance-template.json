@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "artifact": "governance",
+  "version": "1.0.0",
+  "ratified_at": null,
+  "updated_at": null,
+  "delivery_phase": {
+    "phase": "ONLINE_MAINTENANCE",
+    "compatibility_baseline": "v0.1.0",
+    "decided_by_decision_id": null
+  },
+  "verification_obligations": {
+    "require_test_first": true,
+    "require_agent_independent_tests": true,
+    "layers": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN"],
+    "standard_test_entry": null,
+    "notes": [
+      "Deterministic checks run via the project standard test entry without an Agent session.",
+      "Passing automated checks never replace human signoff; objective checks are never delegated to human UAT."
+    ]
+  },
+  "principles": [],
+  "boundaries": [],
+  "invariants": [],
+  "approved_decisions": [],
+  "deferred_intents": []
+}

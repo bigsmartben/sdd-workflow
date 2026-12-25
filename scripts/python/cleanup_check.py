@@ -46,33 +46,30 @@ def dirty_paths(status):
     for entry in entries:
         if len(entry) < 4:
             continue
-        found.add(entry[3:])
+        rel = entry[3:]
         if entry[0] in "RC" or entry[1] in "RC":
             source = next(entries, "")
             if source:
                 found.add(source)
+        # Ignore untracked cleanup plan JSONs and workflow runtime state.
+        if entry[:2] == "??" and rel.startswith((".sdd/cleanup/", ".sdd/workflows/runs/")):
+            continue
+        found.add(rel)
     return sorted(found)
 
 
 def read_phase(root):
-    path = root / ".sdd" / "memory" / "constitution.md"
-    require(path.is_file(), "Missing .sdd/memory/constitution.md")
-    text = COMMENT.sub("", path.read_text(encoding="utf-8"))
-    sections = re.findall(r"^## Delivery Phase[ \t]*$", text, flags=re.MULTILINE)
-    require(len(sections) <= 1, "Duplicate Delivery Phase section")
-    fields = {}
-    if sections:
-        body = re.split(r"^## Delivery Phase[ \t]*$", text, flags=re.MULTILINE)[1]
-        body = re.split(r"^#{1,2} ", body, maxsplit=1, flags=re.MULTILINE)[0]
-        for line in body.splitlines():
-            match = FIELD.match(line)
-            if not match:
-                continue
-            name = match["name"].strip().lower()
-            require(name not in fields, f"Duplicate Delivery Phase field: {match['name'].strip()}")
-            fields[name] = match["value"].strip().strip("`")
-    phase = fields.get("phase", "")
-    baseline = fields.get("compatibility baseline", "")
+    gov_path = root / ".sdd" / "governance.json"
+    require(gov_path.is_file(), "Missing .sdd/governance.json")
+    try:
+        doc = json.loads(gov_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid .sdd/governance.json: {exc}") from exc
+    require(isinstance(doc, dict), ".sdd/governance.json must be a JSON object")
+    dp = doc.get("delivery_phase") or {}
+    require(isinstance(dp, dict), "governance.json delivery_phase must be an object")
+    phase = str(dp.get("phase") or "").strip()
+    baseline = str(dp.get("compatibility_baseline") or "").strip()
     if unfilled(phase):
         return {"phase": DEFAULT_PHASE, "phase_source": "default", "compatibility_baseline": None}
     require(phase in PHASES, f"Unknown delivery phase: {phase}")
@@ -90,7 +87,7 @@ def tracked_files(root):
     names = [name for name in out.decode("utf-8").split("\0") if name]
     return sorted(
         name for name in names
-        if not name.startswith(".sdd/") or name.startswith(".sdd/memory/")
+        if not name.startswith(".sdd/") or name == ".sdd/governance.json"
     )
 
 

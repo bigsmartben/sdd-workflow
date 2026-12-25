@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "artifact": "research-snapshot",
+  "package_id": "res-example",
+  "title": "Replace with research title",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "level": "SYS",
+  "summary": "Replace with grounded finding summary",
+  "scope": {
+    "included": [],
+    "excluded": []
+  },
+  "sources": [],
+  "findings": [],
+  "content_digests": {}
+}

@@ -356,7 +356,17 @@ def _is_safe_component(value: object) -> bool:
     )
 
 
-JSON_DATA_TEMPLATES = frozenset({"spec-template", "uat-template", "tasks-template"})
+JSON_DATA_TEMPLATES = frozenset({
+    "governance-template",
+    "spec-template",
+    "uat-template",
+    "tasks-template",
+    "research-template",
+    "explore-template",
+    "refactor-template",
+    "bug-template",
+    "acceptance-template",
+})
 
 
 class TemplateResolutionError(RuntimeError):
@@ -440,6 +450,193 @@ def format_sdd_command(command_name: str, repo_root: Path | None = None) -> str:
     name = command_name.lstrip("/")
     if name.startswith(("sdd.", "sdd-")):
         name = name[len("sdd.") :]
-    elif name.startswith("sdd-"):
-        name = name[len("sdd-") :]
     return f"sdd.{name.replace('-', '.')}"
+
+
+def resolve_work_package_context(
+    root: Path,
+    *,
+    refactor_package: str | None = None,
+    explore_dir: str | None = None,
+    bug_package: str | None = None,
+    require_tasks: bool = False,
+    in_progress: bool = False,
+) -> dict[str, object]:
+    """Unified non-Feature context resolver for refactor, explore, and bug packages."""
+    from pathlib import PurePosixPath
+    from contract_check import (
+        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json,
+        sha256_digest, validate_contract as cc_validate_contract, verify_authorization,
+        _is_symlink_or_reparse, validate_rel_path,
+    )
+
+    def _doc(ref: str) -> dict:
+        d = load_strict_json(checked_regular_file(root, ref))
+        if not isinstance(d, dict):
+            raise ValueError(f"{ref} must contain a JSON object")
+        return d
+
+    def _ok(res: dict) -> None:
+        if not res["valid"]:
+            v = res["violations"][0]
+            raise ValueError(f"{v['code']}: {v['message']}")
+
+    def _refs(val: object, field: str) -> list[str]:
+        if not isinstance(val, list) or not all(isinstance(i, str) and i for i in val) or len(set(val)) != len(val):
+            raise ValueError(f"{field} must be a list of distinct project-relative references")
+        return val
+
+    def _tasks_info(directory: PurePosixPath, must_exist: bool) -> tuple[Path, list[str]]:
+        tref = (directory / "tasks.json").as_posix()
+        leg = root / (directory / "tasks.md").as_posix()
+        try:
+            tp = checked_regular_file(root, tref)
+            if leg.exists() or leg.is_symlink():
+                raise ValueError(f"MIXED_LEGACY_ARTIFACTS: both {tref} and tasks.md exist")
+            return tp, ["tasks.json"]
+        except FileNotFoundError:
+            if must_exist:
+                if leg.exists() or leg.is_symlink():
+                    raise ValueError(f"LEGACY_DATA_PROTOCOL: legacy tasks.md found in {directory.as_posix()}; tasks.json is required") from None
+                raise ValueError(f"Run sdd.tasks (sdd-planner) to create {tref} before proceeding") from None
+            return root / tref, []
+
+    if explore_dir is not None:
+        norm = explore_dir.rstrip("/")
+        m = re.fullmatch(r"tests/explore/(EXP-[0-9]{3,})-[a-z0-9-]+", norm)
+        if not m:
+            raise ValueError("Expected tests/explore/<EXP-###>-<slug>")
+        validate_rel_path(norm)
+        cur = root
+        if _is_symlink_or_reparse(cur):
+            raise ValueError(f"Project root is a symlink: {cur}")
+        for part in norm.split("/"):
+            cur = cur / part
+            if not cur.exists() and not cur.is_symlink():
+                raise ValueError(f"Directory not found: {norm}")
+            if _is_symlink_or_reparse(cur) or not cur.is_dir():
+                raise ValueError(f"Expected non-symlink directory: {norm}")
+        cur.resolve().relative_to(root.resolve())
+        tp, avail = _tasks_info(PurePosixPath(norm), require_tasks)
+        return {"CONTEXT_KIND": "explore", "EXPERIMENT_ID": m.group(1), "EXPLORE_DIR": str(cur), "TASKS": str(tp), "AVAILABLE_DOCS": avail}
+
+    if refactor_package is not None:
+        m = re.fullmatch(r"refactors/(REF-[0-9]{3,})/(v[1-9][0-9]*)/work-package\.json", refactor_package)
+        if not m:
+            raise ValueError("Expected refactors/<REF-###>/<vN>/work-package.json")
+        rid, rev = m.groups()
+        pkg = _doc(refactor_package)
+        pkg_id = pkg.get("package_id") or pkg.get("refactor_id")
+        if pkg_id != rid or pkg.get("revision") != rev:
+            raise ValueError("Work package identity must match its refactor and revision directory")
+        bver = pkg.get("baseline_product_version")
+        if not isinstance(bver, str) or not bver.strip():
+            raise ValueError("baseline_product_version must be a non-empty version ID")
+        scope_obj = pkg.get("scope") if isinstance(pkg.get("scope"), dict) else pkg
+        incl = _refs(scope_obj.get("included"), "included")
+        excl = _refs(scope_obj.get("excluded"), "excluded")
+        baselines = _refs(pkg.get("baseline_records"), "baseline_records")
+        contracts = _refs(pkg.get("contracts"), "contracts")
+        if len(baselines) != 2:
+            raise ValueError("Work package requires one record for each of its two baselines")
+        d = PurePosixPath(refactor_package).parent
+        auth_ref = (d / "authorization.json").as_posix()
+        auth = _doc(auth_ref)
+        _ok(verify_authorization(root, auth, required_kind="REFACTOR_AUTHORIZATION", object_id=rid, version=rev))
+        if set(auth["scope"]["included"]) != set(incl) or set(auth["scope"]["excluded"]) != set(excl):
+            raise ValueError("REFACTOR_AUTHORIZATION scope must match the reviewed work package scope")
+        if auth["target"].get("object_kind") not in ("refactor_proposal", "work_package"):
+            raise ValueError("REFACTOR_AUTHORIZATION must target the refactor proposal")
+        if not {refactor_package, *baselines, *contracts} <= auth["target"]["content_digests"].keys():
+            raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
+        recs = [_doc(b) for b in baselines]
+        smaps = [r["version_binding"]["source_digests"] if isinstance(r.get("version_binding"), dict) and isinstance(r["version_binding"].get("source_digests"), dict) else {} for r in recs]
+        confirmed: dict[str, str] = {}
+        mw_ref = (d / "migration-writes.json").as_posix()
+        try:
+            mw = _doc(mw_ref)
+            if mw.get("authorization_digest") != sha256_digest(checked_regular_file(root, auth_ref)):
+                raise ValueError(f"STALE_EVIDENCE: {mw_ref} does not bind the current authorization")
+            writes = mw.get("writes")
+            if not isinstance(writes, dict) or not writes:
+                raise ValueError(f"INVALID_MIGRATION_WRITES: {mw_ref} requires a non-empty writes map")
+            for wp, tr in writes.items():
+                if not isinstance(tr, dict) or tr.keys() != {"before", "after"}:
+                    raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} requires before and after digests")
+                bef, aft = tr["before"], tr["after"]
+                if not isinstance(bef, str) or not DIGEST_RE.fullmatch(bef) or (aft is not None and (not isinstance(aft, str) or not DIGEST_RE.fullmatch(aft))) or bef == aft:
+                    raise ValueError(f"INVALID_MIGRATION_WRITES: invalid digest transition for {wp!r}")
+                if not any(sm.get(wp) == bef for sm in smaps):
+                    raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} does not match an approved source baseline")
+                norm_w = wp.casefold() if sys.platform == "win32" else wp
+                def _match(sc: list[str]) -> bool:
+                    return any(e == "ALL" or norm_w == (e.casefold() if sys.platform == "win32" else e).rstrip("/") or norm_w.startswith((e.casefold() if sys.platform == "win32" else e).rstrip("/") + "/") for e in sc)
+                if not _match(incl) or _match(excl):
+                    raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {wp!r}")
+                try:
+                    live = sha256_digest(checked_regular_file(root, wp))
+                except FileNotFoundError:
+                    live = None
+                if aft != live:
+                    raise ValueError(f"STALE_EVIDENCE: {wp!r} does not match its recorded migration write")
+                confirmed[wp] = bef
+        except FileNotFoundError:
+            pass
+        kinds, eids = set(), set()
+        for b, r, sm in zip(baselines, recs, smaps, strict=True):
+            if confirmed and sm:
+                r = {**r, "version_binding": {**r["version_binding"], "source_digests": {k: v for k, v in sm.items() if k not in confirmed or confirmed[k] != v}}}
+            _ok(check_evidence(root, r, product_version=bver, expected_target_refs=(rid,)))
+            if r["execution_status"] != "PASSED" or r["subject"].get("object_kind") != "refactor_scope" or r["subject"]["object_id"] != rid:
+                raise ValueError(f"{b} must be passing baseline evidence for {rid}")
+            kinds.add(r["evidence_kind"])
+            eids.add(r["evidence_id"])
+        if kinds != {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} or len(eids) != 2:
+            raise ValueError("Expected distinct BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK evidence")
+        for c in contracts:
+            cd = _doc(c)
+            _ok(cc_validate_contract(root, cd, contract_path=c))
+            if cd.get("lifecycle_state") != "APPROVED":
+                raise ValueError(f"{c} must describe an approved requirement contract")
+        tp, avail = _tasks_info(d, require_tasks or in_progress)
+        return {"REFACTOR_ID": rid, "REFACTOR_PACKAGE": str(root / refactor_package), "AUTHORIZATION": str(root / auth_ref), "BASELINES": [str(root / p) for p in baselines], "CONTRACTS": [str(root / p) for p in contracts], "TASKS": str(tp), "AVAILABLE_DOCS": avail}
+
+    assert bug_package is not None
+    m = re.fullmatch(r"(?:bugs/([A-Za-z0-9][A-Za-z0-9_-]*)|specs/[a-z0-9][a-z0-9-]*(?:/v[1-9][0-9]*)?)/bug-package\.json", bug_package)
+    if not m:
+        raise ValueError("Expected bugs/<BUG-or-batch-id>/bug-package.json or specs/<feature>/[vN/]bug-package.json")
+    pkg = _doc(bug_package)
+    bid = pkg.get("package_id") or pkg.get("bug_id") or pkg.get("batch_id")
+    if not isinstance(bid, str) or not bid.strip() or (m.group(1) is not None and bid != m.group(1)):
+        raise ValueError("bug-package.json identity must be non-empty and match its bugs/<id> directory")
+    raw_findings = pkg.get("findings")
+    findings = [f["finding_id"] if isinstance(f, dict) and isinstance(f.get("finding_id"), str) else f for f in raw_findings] if isinstance(raw_findings, list) else []
+    if not findings or not all(isinstance(f, str) and re.fullmatch(r"F-[0-9]{3,}", f) for f in findings) or len(set(findings)) != len(findings):
+        raise ValueError("bug-package.json requires a non-empty distinct list of F-### findings")
+    pver = pkg.get("product_version")
+    if not isinstance(pver, str) or not pver.strip():
+        raise ValueError("bug-package.json requires a non-empty product_version")
+    scope_obj = pkg.get("scope") if isinstance(pkg.get("scope"), dict) else pkg
+    incl = _refs(scope_obj.get("included"), "included")
+    excl = _refs(scope_obj.get("excluded"), "excluded")
+    if set(incl) & set(excl):
+        raise ValueError("CONFLICTING_AUTHORIZATION_SCOPE: included and excluded overlap")
+    auth_ref = pkg.get("authorization")
+    if not isinstance(auth_ref, str) or not auth_ref.strip():
+        raise ValueError("bug-package.json requires an authorization JSON path (FIX_AUTHORIZATION)")
+    auth = _doc(auth_ref)
+    _ok(verify_authorization(root, auth, required_kind="FIX_AUTHORIZATION", requested_scope=tuple(findings)))
+    if any(i in auth["scope"]["excluded"] for i in findings):
+        raise ValueError("OUT_OF_AUTHORIZED_SCOPE: finding is excluded by FIX_AUTHORIZATION")
+    contracts_out = []
+    if pkg.get("contract") is not None:
+        rc = pkg["contract"]
+        if not isinstance(rc, str) or not rc.strip():
+            raise ValueError("bug-package.json 'contract' must be a project-relative JSON path or null")
+        cd = _doc(rc)
+        _ok(cc_validate_contract(root, cd, contract_path=rc))
+        if cd.get("lifecycle_state") != "APPROVED":
+            raise ValueError(f"{rc} must describe an approved requirement contract")
+        contracts_out.append(str(root / rc))
+    tp, avail = _tasks_info(PurePosixPath(bug_package).parent, require_tasks)
+    return {"CONTEXT_KIND": "bug", "BUG_ID": bid, "FINDINGS": findings, "PRODUCT_VERSION": pver, "BUG_PACKAGE": str(root / bug_package), "AUTHORIZATION": str(root / auth_ref), "CONTRACTS": contracts_out, "TASKS": str(tp), "AVAILABLE_DOCS": avail}

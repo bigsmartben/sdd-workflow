@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "artifact": "refactor-package",
+  "package_id": "REF-001",
+  "title": "Replace with refactor title",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "summary": "Replace with bounded refactor objective",
+  "refactor_type": "RESPONSIBILITY_ALIGNMENT",
+  "composite_types": [],
+  "baseline_product_version": "v0.1.0",
+  "baseline_records": [],
+  "contracts": [],
+  "scope": {
+    "included": [],
+    "excluded": []
+  },
+  "domain_rules_version": "1.0.0",
+  "domain_assessments": [],
+  "cross_domain_conditions": [],
+  "open_decisions": [],
+  "obligation_types": ["REFACTOR"],
+  "targets": {},
+  "migration_stages": [],
+  "stop_conditions": [],
+  "recovery_plan": null,
+  "content_digests": {}
+}

@@ -69,23 +69,20 @@ def consumed_tasks(files, facts, output):
         return digest(current)
     original = files.read_bytes(facts["tasks_snapshot"])
     require(original.strip() and original.decode("utf-8").replace("\r\n", "\n") == output["output"])
-    if tasks_path.lower().endswith(".json"):
-        orig_doc = json.loads(original.decode("utf-8"))
-        curr_doc = json.loads(current.decode("utf-8"))
-        require(isinstance(orig_doc, dict) and isinstance(curr_doc, dict))
-        orig_tasks = {t["task_id"]: t for t in orig_doc.get("tasks") or ()}
-        curr_tasks = {t["task_id"]: t for t in curr_doc.get("tasks") or ()}
-        require(set(orig_tasks.keys()) == set(curr_tasks.keys()))
-        for tid, ot in orig_tasks.items():
-            ct = curr_tasks[tid]
-            for field in ("task_id", "task_type", "description", "mode", "refs", "depends", "done_when"):
-                require(ot.get(field) == ct.get(field))
-            require(ct.get("status") in {"PENDING", "COMPLETED"})
-        return digest(original)
-    for before, after in zip(original.splitlines(keepends=True), current.splitlines(keepends=True), strict=True):
-        if before != after:
-            require(re.match(rb"^- \[ \] T\d+ ", before)
-                    and after[3:4] in (b"x", b"X") and after[:3] + b" " + after[4:] == before)
+    require(tasks_path.lower().endswith(".json"))
+    orig_doc = json.loads(original.decode("utf-8"))
+    curr_doc = json.loads(current.decode("utf-8"))
+    require(isinstance(orig_doc, dict) and isinstance(curr_doc, dict))
+    orig_tasks = {t["task_id"]: t for t in orig_doc.get("tasks") or ()}
+    curr_tasks = {t["task_id"]: t for t in curr_doc.get("tasks") or ()}
+    require(set(orig_tasks.keys()) == set(curr_tasks.keys()))
+    for tid, ot in orig_tasks.items():
+        ct = curr_tasks[tid]
+        for field in ("task_id", "task_type", "description", "mode", "refs", "depends", "done_when"):
+            require(ot.get(field) == ct.get(field))
+        require(ct.get("status") in {"PENDING", "COMPLETED"})
+        if ot.get("status") == "COMPLETED":
+            require(ct.get("status") == "COMPLETED")
     return digest(original)
 
 

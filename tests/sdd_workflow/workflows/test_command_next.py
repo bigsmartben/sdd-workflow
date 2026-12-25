@@ -32,14 +32,10 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         outcome = "SPECIFY"
     elif base.startswith("specify"):
         outcome = "DRAFT_READY"
-    elif base.startswith("qa-checklist-design"):
-        outcome = "CHECKLIST_READY"
+    elif base.startswith("govern-propose"):
+        outcome = "NO_ARCHITECTURAL_CHANGE"
     elif base.startswith("qa-spec-review"):
         outcome = "PASS"
-    elif base.startswith("qa-checklist-record"):
-        outcome = "REVIEW_RECORDED"
-    elif base.startswith("finalize-review"):
-        outcome = "CONTRACT_APPROVED"
     else:
         outcome = "PASS"
     from tests.workflows.test_unified_sdd_workflow import (
@@ -63,7 +59,6 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         role_args.extend(["--role", request["role"]])
         if request.get("mode"):
             role_args.extend(["--mode", request["mode"]])
-        role_args.extend(["--role-evidence", f"harness:codex:{request['role']}:{request['request_id']}:sess-1"])
     result = _invoke(
         project_dir,
         [
@@ -76,14 +71,9 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
     return json.loads(result.stdout)
 
 
-def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
+def test_interrupted_harness_continues_from_next(project_dir):
     """After every pause a fresh Harness session recovers the action from ``next``."""
     from sdd_workflow.core.install import core_install
-    from sdd_workflow.workflows.step.gate import attestation as att_mod
-    from tests.workflows._exit_fixtures import get_test_gate_authority
-
-    authority = get_test_gate_authority()
-    monkeypatch.setattr(att_mod, "default_gate_trust_anchor", lambda: authority.trust_anchor)
 
     core_install(project_dir, source="test-pin")
     run = json.loads(
@@ -106,9 +96,6 @@ def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
             step_base = gate["step_id"].split(":")[-1]
             gates_seen.append(step_base)
             assert gate["strict_choice"] is True
-            assert gate["require_provenance"] is True
-            assert gate["trust_anchor_configured"] is True
-            assert gate["attestation_namespace"] == "sdd-workflow-gate-v1"
             assert gate.get("prompt_digest", "").startswith("sha256:")
             assert gate.get("binding_digest", "").startswith("sha256:")
             if step_base == "confirm-requirements":
@@ -124,7 +111,7 @@ def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
                     "reject",
                 ]
                 choice = "confirm-prototype"
-            elif step_base == "authorize-post-freeze-delivery":
+            elif step_base in {"authorize-delivery", "authorize-post-freeze-delivery"}:
                 assert gate["options"] == [
                     "authorize-delivery",
                     "select-partial-scope",
@@ -135,23 +122,20 @@ def test_interrupted_harness_continues_from_next(project_dir, monkeypatch):
             else:
                 raise AssertionError(f"Unexpected gate step: {step_base}")
             gate_id = gate["gate_id"]
-            att = authority.attest(project_dir, run_id, gate, choice)
             run = json.loads(
                 _invoke(
                     project_dir,
                     [
                         "workflow", "resume", run_id,
                         "--gate-response", f"{gate_id}={choice}",
-                        "--gate-source", att["attestation_path"],
                         "--json",
                     ],
                 ).stdout
             )
         else:
             break
-    # classify-goal -> confirm-requirements gate -> specify -> qa-spec-review -> review-prototype gate -> finalize-review -> authorize-post-freeze-delivery gate (defer-delivery) -> done
-    assert gates_seen == ["confirm-requirements", "review-prototype", "authorize-post-freeze-delivery"]
-    assert seen == ["request", "gate", "request", "request", "gate", "request", "gate", "done"]
+    assert gates_seen == ["confirm-requirements", "review-prototype", "authorize-delivery"]
+    assert seen == ["request", "gate", "request", "request", "request", "gate", "gate", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

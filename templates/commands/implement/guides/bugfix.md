@@ -1,22 +1,22 @@
 # Implement Guide: `BUGFIX` Tasks
 
-Load on demand only when `assigned_tasks` includes `[BUGFIX]` tasks.
+Load only when `assigned_tasks` includes `BUGFIX` tasks.
 
 ## Goal
 
-Eliminate authorized `F-###` root causes cleanly inside their owning `SYS/SUB/CMP` modules with reproducible before-fix failing / after-fix passing automated regression proof.
+Fix authorized `F-###` root causes inside owning `SYS/SUB/CMP` modules with reproducible before-fix failing / after-fix passing automated regression proof.
 
 ## What
 
-1. **Confirm triage baseline & authorization**: Verify the task cites `F-###` in `refs`, and read `acceptance.md` / `bugs/<id>/bug.md` (+ `bug-package.json`), human `FIX_AUTHORIZATION`, target `product_version`, and any applicable approved contract (0 or 1).
-2. **Reproduce & write failing regression test first**: Reproduce the defect safely, wire an agent-independent automated regression test into the standard test entry at the lowest applicable layer, and record it failing on the unfixed state (`BEFORE_FIX` / `before_status: "FAILED"`).
-3. **Fix root cause in owning module**: Apply the minimal root-cause repair strictly inside the authorized owning boundary, then run the regression test (`AFTER_FIX` / `after_status: "PASSED"`), affected collaboration/UI checks, and deliverable checks on the fixed build. Append repair verification links to `acceptance.md` (when Feature-backed) without altering prior rounds.
+1. Read `F-###` refs in `acceptance.json` or `bugs/<id>/bug-package.json`, human `FIX_AUTHORIZATION`, target `product_version`, and any approved contract.
+2. Reproduce safely, add an agent-independent standard-entry regression test at the lowest layer, and record it failing (`BEFORE_FIX` / `FAILED`).
+3. Apply minimal root-cause repair inside the authorized owning boundary, re-run regression (`AFTER_FIX` / `PASSED`) and impacted checks on the fixed build, and append verification links to `acceptance.json` (when Feature-backed).
 
 ## What NOT
 
-- Never patch symptoms via caller-side special-case workarounds that erode module boundaries, and never expand beyond authorized `F-###` items/files (`SCOPE_EXCEEDED`).
-- Never fabricate a Feature contract or touch `.sdd/feature.json` for standalone bugs, and never modify `contract.json`, `prototype.html`, `uat.json`, `decisions/`, or `evidence/qa/`.
+- Never apply caller-side workaround patches or expand beyond authorized `F-###` scope (`SCOPE_EXCEEDED`).
+- Never fabricate a Feature contract, touch `.sdd/feature.json` for standalone bugs, or edit contracts, `DEC-###.json`, or `evidence/qa/`.
 
 ## How to Verify
 
-- Mark `status: "COMPLETED"` with `verified_evidence_refs` only when backed by comparable, version-bound before-fix `FAILED` / after-fix `PASSED` automated regression proof (`REGRESSION_CHECK` `EVD-###` with `before_product_version != after_product_version` matching target build, or bound `BEFORE_FIX` + `AFTER_FIX` JUnit XML reports via `target_tests`/`target_refs`) and zero regressions across affected boundaries.
+- Set `status: "COMPLETED"` with `verified_evidence_refs` only with comparable version-bound `BEFORE_FIX` `FAILED` and `AFTER_FIX` `PASSED` regression proof (`REGRESSION_CHECK` `EVD-###.json` or JUnit XML reports) and zero regressions.

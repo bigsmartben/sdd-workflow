@@ -27,11 +27,6 @@ def workflow_complete(
         "--mode",
         help="Controlled operation mode executed (validated against pending request.mode).",
     ),
-    role_evidence: str | None = cli.typer.Option(
-        None,
-        "--role-evidence",
-        help="Harness-produced invocation provenance reference for the native Role call.",
-    ),
     output_file: Path | None = cli.typer.Option(
         None,
         "--output-file",
@@ -79,7 +74,6 @@ def workflow_complete(
             error=error,
             invoked_role=role,
             invoked_mode=mode,
-            role_evidence=role_evidence,
         )
     except HandoffError as exc:
         err.print(f"[red]Error:[/red] {cli._escape_markup(str(exc))}")

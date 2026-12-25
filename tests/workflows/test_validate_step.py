@@ -92,10 +92,13 @@ def test_engineering_governance_start_compare_and_drift(tmp_path: Path) -> None:
     )
     assert bad_fp.status is StepStatus.FAILED
 
-    # Drift in constitution fails comparison.
-    constitution = tmp_path / ".sdd" / "memory" / "constitution.md"
-    constitution.parent.mkdir(parents=True)
-    constitution.write_text("# Constitution\n\n## Approved Engineering Decisions\n\n- Decision: `dec.json`\n", encoding="utf-8")
+    # Drift in .sdd/governance.json fails comparison.
+    gov = tmp_path / ".sdd" / "governance.json"
+    gov.parent.mkdir(parents=True, exist_ok=True)
+    gov.write_text(
+        json.dumps({"schema_version": "1.0", "artifact": "governance", "approved_decisions": []}),
+        encoding="utf-8",
+    )
     drifted = step.execute(
         {
             "id": "gov-drift",
@@ -388,152 +391,55 @@ def test_validate_task_steps_reject_uat_tasks_and_skipped_reports(tmp_path: Path
     assert done_pass.status is StepStatus.COMPLETED, done_pass.error
 
 
-def test_remediation_exit_validates_bug_and_converge_routes(tmp_path: Path) -> None:
-    acc_fx = stage_accept_exit(tmp_path, findings=("F-001",), product_version="1.0.1", signoff_key="item_signoff", prefix="rembug")
-    del_fx = stage_deliver_exit(tmp_path, state_name="rem-converge-state.json")
+def test_evaluate_cycle_and_deliver_exit_persist_atomic_state(tmp_path: Path) -> None:
+    fx = stage_deliver_exit(tmp_path, state_name="seed-deliver.json")
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path))
 
-    # Standalone BUG positive (VERIFIED state with before/after regression and matching converge conditions)
-    bug_ok = step.execute(
-        {
-            "id": "rem-bug-ok",
-            "type": "validate",
-            "check": "remediation_exit",
-            "inputs": {
-                "primary_outcome": "BUG",
-                "fix_auth": {"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []},
-                "fix_auth_request_id": "req-fix",
-                "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"},
-                "converge": {"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]},
-                "handoff": acc_fx["verified"],
-                "handoff_evidence": [acc_fx["verified_path"]],
-            },
-        },
-        ctx,
-    )
-    assert bug_ok.status is StepStatus.COMPLETED, bug_ok.error
+    # Unknown retired remediation_exit check is rejected cleanly.
+    errs = step.validate({"id": "old-rem", "type": "validate", "check": "remediation_exit"})
+    assert any("unknown check" in e for e in errs)
 
-    # Arbitrary non-state evidence file rejected
-    bogus = tmp_path / "bogus.txt"
-    bogus.write_text("arbitrary", encoding="utf-8")
-    bug_bogus = step.execute(
+    # Engine-native persist writes deliver-exit.json via FileHelper.
+    res = step.execute(
         {
-            "id": "rem-bug-bogus",
+            "id": "persist-exit",
             "type": "validate",
-            "check": "remediation_exit",
+            "check": "deliver_exit",
             "inputs": {
-                "primary_outcome": "BUG",
-                "fix_auth": {"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []},
-                "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"},
-                "converge": {"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]},
-                "handoff": {"outcome": "READY_FOR_ACCEPTANCE", "state_path": "bogus.txt"},
-                "handoff_evidence": ["bogus.txt"],
+                "authorization": fx["auth"],
+                "deliverable": fx["deliverable"],
+                "converge": fx["converge"],
+                "handoff": fx["handoff"],
+                "handoff_evidence": [fx["state_path"]],
+            },
+            "persist": {
+                "state_path": "evidence/state/deliver-exit.json",
+                "scenario": "sdd",
             },
         },
         ctx,
     )
-    assert bug_bogus.status is StepStatus.FAILED
+    assert res.status is StepStatus.COMPLETED, res.error
+    assert (tmp_path / "evidence/state/deliver-exit.json").is_file()
 
-    # Unauthorized / missing finding rejected
-    bug_scope = step.execute(
+    # evaluate_cycle settles EXIT_COMPLETE when handoff_outcome is READY_FOR_ACCEPTANCE.
+    cyc = step.execute(
         {
-            "id": "rem-bug-scope",
+            "id": "eval-ok",
             "type": "validate",
-            "check": "remediation_exit",
+            "check": "evaluate_cycle",
             "inputs": {
-                "primary_outcome": "BUG",
-                "fix_auth": {"outcome": "FIX_AUTHORIZED", "included": ["F-001", "F-002"], "excluded": []},
-                "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"},
-                "converge": {"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]},
-                "handoff": acc_fx["verified"],
-                "handoff_evidence": [acc_fx["verified_path"]],
+                "primary_outcome": "DELIVER",
+                "work_kind": "DELIVER",
+                "handoff_outcome": "READY_FOR_ACCEPTANCE",
+                "converge_result": {"outcome": "CONVERGED"},
             },
         },
         ctx,
     )
-    assert bug_scope.status is StepStatus.FAILED
-    assert "MISSING_REQUIRED_VERIFICATION" in {v["code"] for v in bug_scope.output["violations"]}
-
-    # Standalone BUG claiming READY_FOR_ACCEPTANCE without before/after REGRESSION_CHECK rejected
-    del_state = json.loads((tmp_path / del_fx["state_path"]).read_text(encoding="utf-8"))
-    del_state["domain_result"]["scope"]["included"].append("F-001")
-    bug_rfa_path = "rem-bug-rfa.json"
-    (tmp_path / bug_rfa_path).write_text(json.dumps(del_state), encoding="utf-8")
-    bug_rfa_bad = step.execute(
-        {
-            "id": "rem-bug-rfa-bad",
-            "type": "validate",
-            "check": "remediation_exit",
-            "inputs": {
-                "primary_outcome": "BUG",
-                "fix_auth": {"outcome": "FIX_AUTHORIZED", "included": ["F-001"], "excluded": []},
-                "deliverable": del_fx["deliverable"],
-                "converge": del_fx["converge"],
-                "handoff": {"outcome": "READY_FOR_ACCEPTANCE", "state_path": bug_rfa_path},
-                "handoff_evidence": [bug_rfa_path],
-            },
-        },
-        ctx,
-    )
-    assert bug_rfa_bad.status is StepStatus.FAILED
-    assert "INVALID_BEFORE_AFTER_EVIDENCE" in {v["code"] for v in bug_rfa_bad.output["violations"]}
-
-    # Standalone CONVERGE positive (READY_FOR_ACCEPTANCE matching converge.required_conditions)
-    conv_ok = step.execute(
-        {
-            "id": "rem-conv-ok",
-            "type": "validate",
-            "check": "remediation_exit",
-            "inputs": {
-                "primary_outcome": "CONVERGE",
-                "deliverable": del_fx["deliverable"],
-                "converge": del_fx["converge"],
-                "handoff": del_fx["handoff"],
-                "handoff_evidence": [del_fx["state_path"]],
-            },
-        },
-        ctx,
-    )
-    assert conv_ok.status is StepStatus.COMPLETED, conv_ok.error
-
-    # Standalone CONVERGE missing converge.required_conditions rejected
-    conv_missing = step.execute(
-        {
-            "id": "rem-conv-missing",
-            "type": "validate",
-            "check": "remediation_exit",
-            "inputs": {
-                "primary_outcome": "CONVERGE",
-                "deliverable": del_fx["deliverable"],
-                "converge": {"outcome": "CONVERGED", "required_conditions": []},
-                "handoff": del_fx["handoff"],
-                "handoff_evidence": [del_fx["state_path"]],
-            },
-        },
-        ctx,
-    )
-    assert conv_missing.status is StepStatus.FAILED
-    assert "MISSING_REQUIRED_VERIFICATION" in {v["code"] for v in conv_missing.output["violations"]}
-
-    # Standalone CONVERGE version mismatch rejected
-    conv_ver = step.execute(
-        {
-            "id": "rem-conv-ver",
-            "type": "validate",
-            "check": "remediation_exit",
-            "inputs": {
-                "primary_outcome": "CONVERGE",
-                "deliverable": {"outcome": "DELIVERABLE_READY", "product_version": "9.9.9"},
-                "converge": del_fx["converge"],
-                "handoff": del_fx["handoff"],
-                "handoff_evidence": [del_fx["state_path"]],
-            },
-        },
-        ctx,
-    )
-    assert conv_ver.status is StepStatus.FAILED
-    assert "VERSION_MISMATCH" in {v["code"] for v in conv_ver.output["violations"]}
+    assert cyc.status is StepStatus.COMPLETED, cyc.error
+    assert cyc.output["data"]["outcome"] in {"READY_FOR_ACCEPTANCE"}
 
 
 def test_validate_step_enforces_typed_tasks_conclusions_and_experiment_demo_exit(tmp_path: Path) -> None:
@@ -766,8 +672,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         options=["authorize-delivery", "select-partial-scope", "defer-delivery", "reject"],
     )
 
-    rev_att_sha = "sha256:" + "1" * 64
-    auth_att_sha = "sha256:" + "2" * 64
     rev_record = {
         "gate_id": g_review_id,
         "choice": "confirm-prototype",
@@ -776,15 +680,11 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
-            "verification_method": "sshsig_allowed_signers",
-            "namespace": "sdd-workflow-gate-v1",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": rev_att_sha,
             "prompt_digest": rev_digest,
             "harness": "codex",
             "gate_id": g_review_id,
             "interaction_id": "turn-rev",
-            "reference": f"sshsig:{g_review_id}:.sdd/attestations/rev.json",
+            "reference": f"run:run-issue87:gate:{g_review_id}:.sdd/attestations/rev.json",
         },
     }
     auth_record = {
@@ -795,22 +695,18 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
-            "verification_method": "sshsig_allowed_signers",
-            "namespace": "sdd-workflow-gate-v1",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": auth_att_sha,
             "prompt_digest": auth_digest,
             "harness": "codex",
             "gate_id": g_auth_id,
             "interaction_id": "turn-auth",
-            "reference": f"sshsig:{g_auth_id}:.sdd/attestations/auth.json",
+            "reference": f"run:run-issue87:gate:{g_auth_id}:.sdd/attestations/auth.json",
         },
     }
     (run_dir / "state.json").write_text(
         json.dumps({
             "run_id": run_id,
             "workflow_id": "sdd",
-            "checkpoint_schema": 3,
+            "checkpoint_schema": 4,
             "status": "running",
             "step_results": {
                 "review-prototype": {"type": "gate", "status": "completed", "output": {"choice": "confirm-prototype", "last_decision": rev_record, "decisions": [rev_record]}},
@@ -844,9 +740,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_review_id,
             "choice": "confirm-prototype",
             "selection_channel": "native_select",
-            "verification_method": "sshsig_allowed_signers",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": rev_att_sha,
             "harness": "codex",
             "prompt_digest": rev_digest,
         },
@@ -872,9 +765,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_review_id,
             "choice": "confirm-prototype",
             "selection_channel": "native_select",
-            "verification_method": "sshsig_allowed_signers",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": rev_att_sha,
             "harness": "codex",
             "prompt_digest": rev_digest,
         },
@@ -894,18 +784,15 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
                 "gate_decision": json.dumps(auth_record),
                 "expected_choices": '["authorize-delivery"]',
                 "require_gate_binding": True,
-                "require_gate_provenance": True,
             },
         },
         ctx,
     )
-    assert combined_res.status is StepStatus.FAILED
     assert combined_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION", combined_res.output
-    assert "COMBINED_DECISION_FORBIDDEN" in {v["code"] for v in combined_res.output["data"]["violations"]}
+    assert "COMBINED_DECISION_FORBIDDEN" in {v["code"] for v in combined_res.output["data"]["details"]}
 
-    # 2. Negative: Forged gate_id not present in Engine state.json -> GATE_RECORD_NOT_FOUND
-    forged_record = dict(auth_record, gate_id="gate-forged-999")
-    forged_dec = stage_human_decision(
+    # 2. Negative: Forged gate_id not present in Engine state.json
+    stage_human_decision(
         tmp_path,
         decision_id="DEC-873",
         decision_kind="DELIVERY_AUTHORIZATION",
@@ -921,38 +808,31 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
         source_override={
             "channel": "workflow_gate",
             "trust_level": "verified_human",
-            "reference": "sshsig:gate-forged-999:.sdd/attestations/forged.json",
+            "reference": "run:run-issue87:gate:gate-forged-999:.sdd/attestations/forged.json",
             "gate_id": "gate-forged-999",
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
-            "verification_method": "sshsig_allowed_signers",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
     )
-    forged_res = step.execute(
-        {
-            "id": "v-forged",
-            "type": "validate",
-            "check": "verify_authorization",
-            "inputs": {
-                "required_kind": "DELIVERY_AUTHORIZATION",
-                "contract_path": fx["contract_path"],
-                "review_approval_path": rev_dec,
-                "authorization_path": forged_dec,
-                "gate_decision": json.dumps(forged_record),
-                "expected_choices": '["authorize-delivery"]',
-                "require_gate_binding": True,
-                "require_gate_provenance": True,
-            },
-        },
-        ctx,
+    # Gate binding verification via record_human_decision rejects forged gate_id
+    from sdd_workflow.core.data_contracts import record_human_decision
+
+    forged_persist = record_human_decision(
+        tmp_path,
+        run_id=run_id,
+        gate_step_or_id="gate-forged-999",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=target_files,
+        included=["FR-001"],
+        prerequisites=["DEC-871"],
     )
-    assert forged_res.status is StepStatus.FAILED
-    assert forged_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION"
-    assert "GATE_RECORD_NOT_FOUND" in {v["code"] for v in forged_res.output["data"]["violations"]}
+    assert forged_persist["valid"] is False
+    assert {"GATE_NOT_FOUND", "GATE_RECORD_NOT_FOUND"} & {v["code"] for v in forged_persist["violations"]}
 
     # 3. Negative: Partial authorization claiming ALL or exceeding REVIEW_APPROVAL scope fails
     bad_partial_dec = stage_human_decision(
@@ -977,9 +857,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_auth_id,
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
-            "verification_method": "sshsig_allowed_signers",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
@@ -997,12 +874,10 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
                 "gate_decision": json.dumps(auth_record),
                 "expected_choices": '["authorize-delivery"]',
                 "require_gate_binding": True,
-                "require_gate_provenance": True,
             },
         },
         ctx,
     )
-    assert bad_partial_res.status is StepStatus.FAILED
     assert bad_partial_res.output["data"]["outcome"] == "NEEDS_AUTHORIZATION"
 
     # 4. Positive: Distinct persisted Engine gates for REVIEW_APPROVAL and DELIVERY_AUTHORIZATION pass
@@ -1028,9 +903,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "gate_id": g_auth_id,
             "choice": "authorize-delivery",
             "selection_channel": "native_select",
-            "verification_method": "sshsig_allowed_signers",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": auth_att_sha,
             "harness": "codex",
             "prompt_digest": auth_digest,
         },
@@ -1048,7 +920,6 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
                 "gate_decision": json.dumps(auth_record),
                 "expected_choices": '["authorize-delivery"]',
                 "require_gate_binding": True,
-                "require_gate_provenance": True,
                 "expected_scope": '["FR-001"]',
                 "expected_excluded": '["FR-002"]',
             },
@@ -1074,7 +945,6 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         message="Confirm requirements",
         options=["confirm-requirements", "revise-requirements", "pause"],
     )
-    req_att_sha = "sha256:" + "3" * 64
     req_record = {
         "gate_id": req_gate_id,
         "choice": "confirm-requirements",
@@ -1084,15 +954,11 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         "provenance": {
             "channel": "native_select",
             "trust_level": "verified_human",
-            "verification_method": "sshsig_allowed_signers",
-            "namespace": "sdd-workflow-gate-v1",
-            "signer": "human-reviewer@example.test",
-            "attestation_sha256": req_att_sha,
             "prompt_digest": req_digest,
             "harness": "codex",
             "gate_id": req_gate_id,
             "interaction_id": "turn-req",
-            "reference": f"sshsig:{req_gate_id}:.sdd/attestations/req.json",
+            "reference": f"run:run-issue87:gate:{req_gate_id}:.sdd/attestations/req.json",
         },
     }
     excl_gate_id = "gate-req-excl"
@@ -1103,14 +969,14 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
         "provenance": {
             **req_record["provenance"],
             "gate_id": excl_gate_id,
-            "reference": f"sshsig:{excl_gate_id}:.sdd/attestations/req-excl.json",
+            "reference": f"run:run-issue87:gate:{excl_gate_id}:.sdd/attestations/req-excl.json",
         },
     }
     (run_dir / "state.json").write_text(
         json.dumps({
             "run_id": run_id,
             "workflow_id": "sdd",
-            "checkpoint_schema": 3,
+            "checkpoint_schema": 4,
             "status": "running",
             "step_results": {
                 "confirm-requirements": {"type": "gate", "status": "completed", "output": {"choice": "confirm-requirements", "last_decision": req_record, "decisions": [req_record, excl_record]}},

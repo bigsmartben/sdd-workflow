@@ -1,28 +1,10 @@
-"""Quote- and bracket-aware string scanners used by the expression evaluator.
-
-Leaf module: pure string/token scanning only, no evaluation. The evaluator and
-the condition diagnostics share these so a validator cannot disagree with the
-substitution it is predicting.
-"""
+"""Quote- and bracket-aware string scanners used by the expression evaluator."""
 
 from __future__ import annotations
 
 
-
 def _is_single_expression(stripped: str) -> bool:
-    """True when *stripped* is exactly one top-level ``{{ ... }}`` block.
-
-    Scans the block body for a ``}}`` that would close it early, ignoring any
-    braces inside string literals. This keeps a lone expression whose string
-    argument contains a literal ``{{`` or ``}}`` (e.g.
-    ``{{ inputs.text | contains('}}') }}``) on the typed fast path, while
-    ``{{ a }} {{ b }}`` and ``{{ a }}{{ b }}`` are correctly seen as
-    multi-expression.
-
-    A regex span check cannot decide this: the pattern's non-greedy body stops
-    at the first ``}}``, so a literal ``}}`` inside a string argument would be
-    mistaken for the closing delimiter (issue #3208, follow-up review).
-    """
+    """True when *stripped* is exactly one top-level ``{{ ... }}`` block."""
     if not (stripped.startswith("{{") and stripped.endswith("}}")):
         return False
     inner = stripped[2:-2]
@@ -39,21 +21,13 @@ def _is_single_expression(stripped: str) -> bool:
         elif ch in ("'", '"'):
             quote = ch
         elif ch == "}" and i + 1 < n and inner[i + 1] == "}":
-            # A ``}}`` outside quotes closes the first block early.
             return False
         i += 1
     return True
 
 
 def _find_block_close(text: str, start: int) -> int:
-    """Index of the ``}}`` closing the block opened by the ``{{`` at *start*, or -1.
-
-    Quote-aware, so a literal ``}}`` inside a string argument
-    (``{{ inputs.text | default('}}') }}``) does not close the block early --
-    the same rule ``_is_single_expression`` applies. Shared with
-    ``condition_is_never_evaluated`` so the validator cannot disagree with the
-    substitution it is predicting.
-    """
+    """Index of the ``}}`` closing the block opened by the ``{{`` at *start*, or -1."""
     quote: str | None = None
     i = start + 2
     n = len(text)
@@ -71,22 +45,7 @@ def _find_block_close(text: str, start: int) -> int:
 
 
 def _first_unclosable_block(text: str) -> str | None:
-    """How ``_interpolate_expressions`` will fail on the first block it cannot
-    close with the quote-aware scan, or ``None`` when every block closes.
-
-    Returns ``"evaluated"`` when a raw ``}}`` still follows the opener -- the
-    interpolator falls back to it and evaluates the truncated body, which reaches
-    the filter parser and raises ``ValueError``. Returns ``"verbatim"`` when no
-    ``}}`` follows at all -- the tail is emitted unchanged, so it survives into the
-    result as truthy text.
-
-    Walks blocks exactly the way ``_interpolate_expressions`` does, continuing past
-    each block that *does* close. Checking only the first opener let a later
-    unterminated block through both validators: ``{{ true }} and {{ inputs.ready``
-    closes its first block, so the scan stopped and reported no fault, while
-    interpolation leaves ``and {{ inputs.ready`` in the result and ``bool()`` makes
-    the condition always true.
-    """
+    """How ``_interpolate_expressions`` will fail on the first block it cannot"""
     i = 0
     while True:
         start = text.find("{{", i)
@@ -99,14 +58,7 @@ def _first_unclosable_block(text: str) -> str | None:
 
 
 def _split_top_level(text: str, sep: str) -> list[str]:
-    """Split *text* on each occurrence of *sep* that lies outside any quoted
-    string or nested brackets.
-
-    Used to break a filter chain (``a | map('x') | join(',')``) into its
-    individual filter segments without splitting on a ``|`` that appears inside
-    a quoted argument. Each returned segment is a slice at a top-level
-    boundary, so the quote/bracket scan restarts cleanly on the remainder.
-    """
+    """Split *text* on each occurrence of *sep* that lies outside any quoted"""
     parts: list[str] = []
     start = 0
     while True:
@@ -119,13 +71,7 @@ def _split_top_level(text: str, sep: str) -> list[str]:
 
 
 def _find_top_level(text: str, token: str) -> int:
-    """Return the index of the first occurrence of *token* in *text* that lies
-    outside any quoted string or nested bracket, or ``-1`` if there is none.
-
-    Used so operator/keyword splitting (``and``/``or``/``in``/comparisons) does
-    not match a separator that appears *inside* a quoted operand -- e.g. the
-    ``and`` in ``mode == 'read and write'`` or the ``or`` in ``'approve or reject'``.
-    """
+    """Return the index of the first occurrence of *token* in *text* that lies"""
     quote: str | None = None
     depth = 0
     i = 0
@@ -148,19 +94,7 @@ def _find_top_level(text: str, token: str) -> int:
 
 
 def _collapse_whitespace(text: str) -> str:
-    """Strip *text* and turn each run of whitespace outside a quoted string into
-    one space.
-
-    The operator scans below match word operators by their surrounding spaces
-    (``" or "``, ``" not in "``, ``expr.startswith("not ")``), so an operator
-    next to a newline or tab was never found. A condition wrapped across lines
-    in YAML keeps those newlines -- a ``|`` block scalar keeps every one, and a
-    ``>`` folded scalar keeps the break before a more-indented continuation
-    line -- so ``{{ inputs.a or\\n   inputs.b }}`` was resolved as one dot path,
-    came back ``None``, and read false with no error. Jinja2 treats any
-    whitespace between tokens alike; so does this, while quoted operands keep
-    their text exactly.
-    """
+    """Strip *text* and turn each run of whitespace outside a quoted string into"""
     out: list[str] = []
     quote: str | None = None
     pending_space = False
@@ -182,17 +116,7 @@ def _collapse_whitespace(text: str) -> str:
 
 
 def _strip_stray_delimiters(text: str) -> str:
-    """Remove every ``{{``/``}}`` that lies outside a quoted operand.
-
-    Quote-aware for the same reason the rest of this module is: ``inputs.x == '}}'``
-    holds a delimiter as *data*, and a blanket ``re.sub`` would eat it and change
-    what the corrected condition compares against. Whitespace orphaned by a removed
-    delimiter collapses to one separator so the suggestion still reads as an
-    expression; whitespace inside a quoted operand is never touched.
-
-    ``_find_top_level`` cannot serve here: it counts ``{`` and ``}`` as bracket
-    depth, so it never reports a ``{{`` as a top-level token at all.
-    """
+    """Remove every ``{{``/``}}`` that lies outside a quoted operand."""
     out: list[str] = []
     quote: str | None = None
     i = 0

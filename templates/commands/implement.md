@@ -1,5 +1,5 @@
 ---
-description: Execute explicitly assigned typed tasks in place within verified authorization and ratified architectural boundaries, loading matching guides on demand.
+description: Execute explicitly assigned typed tasks in place with matching on-demand guides (EXECUTE) or delete human-confirmed retired tracked assets (CLEANUP_APPLY).
 script: scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks
 ---
 
@@ -9,45 +9,31 @@ script: scripts/python/check_prerequisites.py --json --require-contract --requir
 $ARGUMENTS
 ```
 
-Select the invocation scope from `$ARGUMENTS` before executing any task (and on resume keep the Engine's original selection of assigned tasks); empty task selection never defaults to all unchecked tasks (`EMPTY_TASK_SELECTION` → `BLOCKED`).
+Treat `$ARGUMENTS` strictly as Engine task assignment scope or confirmed cleanup plan bindings.
 
 ## Goal
 
-Owned exclusively by Role `sdd-implementer` (mode `EXECUTE`).
-Deliver deterministic, verified code and automated tests strictly for the Engine's non-empty `assigned_tasks`—working in place within the repository's established tech stack, `SYS-*` / `SUB-*` / `CMP-*` module boundaries, and planned evolution targets so iterations stay coherent without architectural drift or additive bloat.
+Owned exclusively by `sdd-implementer` (`EXECUTE` | `CLEANUP_APPLY`; defaults to `EXECUTE`).
+Deliver verified, test-first code and automated tests strictly for non-empty `assigned_tasks` inside ratified `SYS/SUB/CMP` boundaries (`EXECUTE`), or delete human-confirmed wholly retired tracked paths after verifying clean Git `HEAD == base_commit` (`CLEANUP_APPLY`).
 
 ## What
 
-1. **Load scoped context & matching on-demand guides only**:
-   - Run `{SCRIPT}` from repository root (passing `--refactor-package <path>`, `--explore-dir <tests/explore/EXP-###-slug>`, or `--bug-package <path>` for non-Feature packages without touching `.sdd/feature.json`).
-   - Read only the assigned tasks and direct prerequisites via `sdd core read --kind tasks` (recording `digest`/`revision`), plus referenced items from `contract.json`, `uat.json`, and applicable `prototype.html` (`REQUIRED`; skip HTML for justified `NOT_APPLICABLE`, or stop and report the contract conflict for `__SDD_COMMAND_SPECIFY__` if an exemption contradicts a UI change).
-   - Read `.sdd/memory/constitution.md` (`## Verification Obligations`, `## Delivery Phase`, and `contract_check.py check-engineering-governance` fingerprint) and `blueprint.md`.
-   - Load **ONLY** the `guides/<type>.md` files required by `assigned_tasks` under `.sdd/commands/implement/guides/` (`feature.md`, `bugfix.md`, `research.md`, `demo.md`, `refactor.md`). Reject missing/unknown task types (`MISSING_TASK_TYPE`, `INVALID_TASK_TYPE`, `RETIRED_TASK_TYPE`), duplicate IDs, cycles (higher-numbered prerequisites are valid), or missing guides as `BLOCKED`.
-2. **Choose the technical approach within architectural boundaries**:
-   - **Choose the technical approach** strictly inside the repository's established tech stack, `constitution.md` / `blueprint.md` `SYS/SUB/CMP` module boundaries, and `tasks.json` module landing targets: reuse existing abstractions and conventions first, and replace superseded local logic in place (under `OFFLINE_ITERATION`, leave zero dead compatibility shims; under `ONLINE_MAINTENANCE`, preserve the `Compatibility Baseline`).
-   - Whenever realizing a task would require an irreversible architectural shift, cross-layer boundary change, or unapproved external dependency, stop affected work and return `NEEDS_DECISION` or `SCOPE_EXCEEDED` rather than inventing ad-hoc architecture.
-3. **Execute assigned tasks in dependency order with mandatory test-first verification**:
-   - A task is ready only after every task ID in its `depends` array is `COMPLETED` and no direct `RESEARCH` prerequisite concluded `INFEASIBLE` / `UNRESOLVED`.
-   - **Clear `[RESEARCH]` execution split**:
-     - *Isolated empirical experiments (`tests/explore/<EXP-###>-<slug>/`)*: implement and run reproducible benchmark/experiment scripts strictly inside `explore_dir` per `guides/research.md`. A credible negative (`INFEASIBLE` / `FALSIFIED`) result completes the `RESEARCH` task while leaving feasibility-dependent delivery `PENDING` (allows dependent `TECH` evaluation of compliant alternatives via `NEEDS_PREREQUISITES`, or `BLOCKED` if none exist).
-     - *Read-only codebase/tech snapshots (`tests/research/`)*: verify and cite existing valid snapshots via `research_evidence[].verified_citation`; if a ready `RESEARCH` task lacks a valid snapshot, leave it `PENDING` and return `NEEDS_EVIDENCE` for `__SDD_COMMAND_RESEARCH__` (`sdd-analyst`). Only Task (`__SDD_COMMAND_TASKS__`) may add tasks or change edges (`NEEDS_PREREQUISITES`).
-   - **Tests before code (mandatory)** & **Cover real collaboration boundaries**: develop automated checks first wired into the project's standard test entry without an Agent session (no test doubles bypassing real boundaries under test; build-bound valid evidence is reused rather than re-run).
-   - **Failure isolation**: when a task fails or blocks, leave its `status` `"PENDING"`, skip any selected tasks that directly or transitively depend on it, and continue executing remaining selected tasks whose dependencies are satisfied.
-4. **Record controlled field-level completion**:
-   - Update `tasks.json` atomically via `sdd core update --kind tasks --actor sdd.implement --role sdd-implementer --mode EXECUTE` (mutating **only** `status`, `verified_evidence_refs`, `research_conclusion`, and `research_evidence[].verified_citation` for assigned tasks), and write self-check records strictly under `evidence/implement/`.
+- **`EXECUTE`**:
+  1. Empty `assigned_tasks` fails immediately (`EMPTY_TASK_SELECTION` → `BLOCKED`). Run `{SCRIPT}` (passing `--refactor-package`, `--explore-dir`, or `--bug-package` when non-Feature). Read assigned tasks (`sdd core read --kind tasks`), referenced frozen contract/package items, and `.sdd/governance.json`.
+  2. Load **only** the `guides/<type>.md` files under `.sdd/commands/implement/guides/` matching `assigned_tasks` (`feature.md`, `bugfix.md`, `research.md`, `demo.md`, `refactor.md`).
+  3. Work in place reusing existing abstractions within `SYS/SUB/CMP` boundaries and `delivery_phase`. Stop and report `NEEDS_DECISION` / `SCOPE_EXCEEDED` before irreversible architectural shifts or new external dependencies.
+  4. Execute ready tasks in dependency order (skip dependents of failed/blocked tasks; continue independent work). Write agent-independent standard-entry tests before code. Update only `status`, `verified_evidence_refs`, `research_conclusion`, `verified_conditions`, and `research_evidence[].verified_citation` via `sdd core update --kind tasks --actor sdd.implement --role sdd-implementer --mode EXECUTE`, writing self-check records under `evidence/implement/` and repair verification links in `acceptance.json`.
+- **`CLEANUP_APPLY`**:
+  1. Run `cleanup_check.py --json`; verify `CLEANUP_CONFIRMATION`, clean working tree, `HEAD == base_commit`, and zero protected `.sdd/`/`.git/` paths inside `planned_paths[]`; return `PLAN_DRIFTED` without edits on any drift.
+  2. Delete strictly inside `planned_paths[]`, update affected surviving references, re-run `cleanup_check.py --json --retired <token>...`, and run surviving regression tests.
 
 ## What NOT
 
-- Never self-select tasks outside `assigned_tasks`, override `excluded_tasks` / `excluded_refs`, or edit task-graph planning fields (`description`, `refs`, `depends`, `done_when`, `task_type`, `phases`, `verification_coverage`).
-- Never stack parallel duplicate abstractions, bypass owning `SYS/SUB/CMP` boundaries, or pull in unapproved third-party dependencies.
-- Never modify `contract.json`, `uat.json`, `prototype.html`, `checklists/`, `decisions/`, `evidence/qa/`, `evidence/analyst/`, `.sdd/memory/constitution.md`, or `.sdd/workflows/runs/`, and never leak `tests/explore/` experiments into product code or routine CI.
-- Never invoke other Roles/Commands, ask humans for in-loop business decisions, or emit routing directives.
+- Never self-select tasks, edit task planning fields, modify frozen contracts, `.sdd/governance.json`, work packages, `DEC-###.json`, `evidence/qa/`, `evidence/architect/`, or checkpoints.
+- Never leak `tests/explore/` experiments into product code or routine CI. Never run `git commit` or `push`. Never dispatch other Roles.
 
 ## How to Verify
 
-- Confirm `contract.json`, `uat.json`, and applicable `prototype.html` are byte-for-byte unchanged, `contract_check.py check-tasks --mode completion` passes for completed tasks, all required tests pass from the standard entry without an Agent session, and edited files respect `SYS/SUB/CMP` boundaries with zero leftover dead shims.
-- If any assigned work remains incomplete or blocked, report `PARTIAL`, `BLOCKED`, `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `CONTRACT_CONFLICT`, or `SCOPE_EXCEEDED`—never `COMPLETE`.
-
-## Domain Result Contract
-
-Always include `completed_tasks`, `product_version`, `evidence_records`, `test_reports`, `written_paths`, and `research_conclusions` (when `RESEARCH` tasks were evaluated), with `outcome` in: `COMPLETE`, `PHASE_COMPLETED`, `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `CONTRACT_CONFLICT`, `SCOPE_EXCEEDED`, `PARTIAL`, or `BLOCKED`.
+- `EXECUTE`: `contract_check.py check-tasks --mode completion` passes, contracts/governance remain byte-identical, standard-entry automated tests pass on current `product_version`, and edits honor `SYS/SUB/CMP` boundaries. Return `COMPLETE` (or `PHASE_COMPLETED` when completing a phase) only when every assigned task satisfies `done_when`; otherwise emit `PARTIAL`, `NEEDS_PREREQUISITES`, `NEEDS_EVIDENCE`, `NEEDS_DECISION`, `SCOPE_EXCEEDED`, `CONTRACT_CONFLICT`, or `BLOCKED`.
+- `CLEANUP_APPLY`: `cleanup_check.py --retired ...` reports clean residue, zero broken links, and passing surviving tests (`CLEAN`).
+- Emit only declared mode outcomes with `completed_tasks` / `deleted_paths`, `product_version`, `evidence_records`, `test_reports`, `written_paths`, and `summary`.

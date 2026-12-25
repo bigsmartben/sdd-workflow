@@ -229,10 +229,12 @@ class TestEngineHandoff:
         assert pending_request(resumed) == request
 
     def test_outcome_output_visible_to_expressions(self, project_dir):
+        (Path(project_dir) / "spec.md").write_text("spec fixture\n", encoding="utf-8")
         state = _start(project_dir)
         request = pending_request(state)
         outcome = build_outcome(
-            request["request_id"], "completed", output="spec.md", evidence=["spec.md"]
+            request["request_id"], "completed", output="spec.md", evidence=["spec.md"],
+            invoked_role="sdd-analyst", invoked_mode="AUTHOR",
         )
         resumed = _engine(project_dir).resume(state.run_id, outcome=outcome)
         follow = pending_request(resumed)
@@ -247,7 +249,10 @@ class TestEngineHandoff:
     def test_failed_outcome_fails_run_and_retry_increments_attempt(self, project_dir):
         state = _start(project_dir)
         request = pending_request(state)
-        outcome = build_outcome(request["request_id"], "failed", error="boom")
+        outcome = build_outcome(
+            request["request_id"], "failed", error="boom",
+            invoked_role="sdd-analyst", invoked_mode="AUTHOR",
+        )
         failed = _engine(project_dir).resume(state.run_id, outcome=outcome)
         assert failed.status.value == "failed"
         assert "boom" in (failed.error or "")
@@ -264,11 +269,17 @@ class TestEngineHandoff:
         if case == "mismatched":
             request_id = "not-the-request"
         elif case == "duplicate":
-            outcome = build_outcome(request["request_id"], "completed", output="x")
+            outcome = build_outcome(
+                request["request_id"], "completed", output="x",
+                invoked_role="sdd-analyst", invoked_mode="AUTHOR",
+            )
             engine.resume(state.run_id, outcome=outcome)
             request_id = request["request_id"]
         else:
-            failed = build_outcome(request["request_id"], "failed")
+            failed = build_outcome(
+                request["request_id"], "failed",
+                invoked_role="sdd-analyst", invoked_mode="AUTHOR",
+            )
             engine.resume(state.run_id, outcome=failed)
             engine.resume(state.run_id)
             request_id = request["request_id"]
@@ -462,7 +473,27 @@ def test_input_versions_change_mints_new_request_id():
     assert changed.output["request"]["request_id"] != req1["request_id"]
 
 
-def test_structured_role_evidence_token_and_json_receipt_validation(tmp_path: Path):
+def test_removed_require_role_evidence_is_rejected_and_role_mode_enforced(tmp_path: Path):
+    from sdd_workflow.workflows.engine import WorkflowDefinition, validate_workflow
+
+    removed_wf = WorkflowDefinition.from_string(
+        """
+schema_version: "1.0"
+workflow:
+  id: "removed-role-ev"
+  name: "Removed Role Evidence"
+  version: "1.0.0"
+steps:
+  - id: cls
+    command: sdd.specify
+    mode: CLASSIFY
+    require_role_evidence: true
+    outcomes: [SPECIFY, BLOCKED]
+"""
+    )
+    errs = validate_workflow(removed_wf)
+    assert any("require_role_evidence" in e for e in errs)
+
     wf = tmp_path / "strict-role.yml"
     wf.write_text(
         """
@@ -475,92 +506,6 @@ steps:
   - id: cls
     command: sdd.specify
     mode: CLASSIFY
-    require_role_evidence: true
-    outcomes: [SPECIFY, BLOCKED]
-""",
-        encoding="utf-8",
-    )
-    engine = _engine(tmp_path)
-    state = engine.execute(engine.load_workflow(str(wf)), {})
-    req = pending_request(state)
-    assert req is not None
-
-    # Rejected tokens: free text, wrong role, wrong request_id
-    for bad_token in (
-        "trust me",
-        f"harness:codex:sdd-qa:{req['request_id']}:s1",
-        "harness:codex:sdd-analyst:other-req:s1",
-    ):
-        with pytest.raises(HandoffError):
-            check_outcome(
-                state,
-                build_outcome(
-                    req["request_id"],
-                    "completed",
-                    result={"outcome": "SPECIFY"},
-                    invoked_role="sdd-analyst",
-                    invoked_mode="CLASSIFY",
-                    role_evidence=bad_token,
-                ),
-                project_root=tmp_path,
-            )
-
-    # Valid JSON receipt accepted; tampered JSON receipt rejected
-    receipt_path = tmp_path / "receipt.json"
-    receipt = {
-        "run_id": state.run_id,
-        "request_id": req["request_id"],
-        "role": "sdd-analyst",
-        "mode": "CLASSIFY",
-        "harness": "codex",
-        "session_id": "sess-42",
-    }
-    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
-    matched = check_outcome(
-        state,
-        build_outcome(
-            req["request_id"],
-            "completed",
-            result={"outcome": "SPECIFY"},
-            invoked_role="sdd-analyst",
-            invoked_mode="CLASSIFY",
-            role_evidence="receipt.json",
-        ),
-        project_root=tmp_path,
-    )
-    assert matched["request_id"] == req["request_id"]
-
-    tampered = dict(receipt, request_id="forged-id")
-    receipt_path.write_text(json.dumps(tampered), encoding="utf-8")
-    with pytest.raises(HandoffError, match="request_id"):
-        check_outcome(
-            state,
-            build_outcome(
-                req["request_id"],
-                "completed",
-                result={"outcome": "SPECIFY"},
-                invoked_role="sdd-analyst",
-                invoked_mode="CLASSIFY",
-                role_evidence="receipt.json",
-            ),
-            project_root=tmp_path,
-        )
-
-
-def test_failed_receipt_requires_role_and_mode_when_role_evidence_required(tmp_path: Path):
-    wf = tmp_path / "fail-role.yml"
-    wf.write_text(
-        """
-schema_version: "1.0"
-workflow:
-  id: "fail-role"
-  name: "Fail Role"
-  version: "1.0.0"
-steps:
-  - id: cls
-    command: sdd.specify
-    mode: CLASSIFY
-    require_role_evidence: true
     outcomes: [SPECIFY, BLOCKED]
 """,
         encoding="utf-8",
@@ -573,30 +518,33 @@ steps:
     with pytest.raises(HandoffError, match="--role"):
         check_outcome(
             state,
-            build_outcome(req["request_id"], "failed", error="boom"),
+            build_outcome(req["request_id"], "completed", result={"outcome": "SPECIFY"}),
             project_root=tmp_path,
         )
     with pytest.raises(HandoffError, match="--mode"):
         check_outcome(
             state,
             build_outcome(
-                req["request_id"],
-                "failed",
-                error="boom",
-                invoked_role="sdd-analyst",
-                invoked_mode="AUTHOR",
+                req["request_id"], "failed", error="boom",
+                invoked_role="sdd-analyst", invoked_mode="AUTHOR",
             ),
             project_root=tmp_path,
         )
     matched = check_outcome(
         state,
         build_outcome(
-            req["request_id"],
-            "failed",
-            error="boom",
-            invoked_role="sdd-analyst",
-            invoked_mode="CLASSIFY",
+            req["request_id"], "completed", result={"outcome": "SPECIFY"},
+            invoked_role="sdd-analyst", invoked_mode="CLASSIFY",
         ),
         project_root=tmp_path,
     )
     assert matched["request_id"] == req["request_id"]
+    matched_fail = check_outcome(
+        state,
+        build_outcome(
+            req["request_id"], "failed", error="boom",
+            invoked_role="sdd-analyst", invoked_mode="CLASSIFY",
+        ),
+        project_root=tmp_path,
+    )
+    assert matched_fail["request_id"] == req["request_id"]

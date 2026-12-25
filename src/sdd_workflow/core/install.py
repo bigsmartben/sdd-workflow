@@ -44,7 +44,7 @@ from .source import engine_command, validate_source
 
 CORE_STATE_FILE = ".sdd/core.json"
 CORE_STATE_SCHEMA = 1
-DATA_CONTRACT_VERSION = 2
+DATA_CONTRACT_VERSION = 3
 CORE_SCRIPT = "py"
 LOCK_FILE = ".sdd/core.lock"
 SDD_GITIGNORE = """\
@@ -64,15 +64,35 @@ workflows/.*.lock
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
 _JSON_DATA_TEMPLATES = {
+    "governance-template": ("governance", "1.0"),
     "spec-template": ("requirement-contract", "2.0"),
     "uat-template": ("uat-expectation", "1.0"),
     "tasks-template": ("tasks", "1.0"),
+    "research-template": ("research-snapshot", "1.0"),
+    "explore-template": ("explore-package", "1.0"),
+    "refactor-template": ("refactor-package", "1.0"),
+    "bug-template": ("bug-package", "1.0"),
+    "acceptance-template": ("acceptance-ledger", "1.0"),
 }
-_LEGACY_DATA_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md"})
+_RETIRED_MD_OVERRIDES = frozenset({
+    "acceptance-template.md",
+    "checklist-template.md",
+    "constitution-template.md",
+    "refactor-template.md",
+    "research-component-template.md",
+    "research-module-template.md",
+    "research-subsystem-template.md",
+    "research-system-template.md",
+    "research-tech-template.md",
+    "spec-template.md",
+    "uat-template.md",
+    "tasks-template.md",
+})
+_LEGACY_DATA_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md", "acceptance.md", "bug.md"})
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
-_CURRENT_CHECKPOINT_SCHEMA = 3
+_CURRENT_CHECKPOINT_SCHEMA = 4
 
 
 class CoreInstallError(Exception):
@@ -109,6 +129,7 @@ class CoreInstallResult:
     removed: list[str] = field(default_factory=list)
     stale_preserved: list[str] = field(default_factory=list)
     legacy_runs: list[dict[str, str]] = field(default_factory=list)
+    governance_created: bool = False
     constitution_created: bool = False
 
 
@@ -358,11 +379,11 @@ def _prune_empty_parents(files: FileHelper, directory: Path, stop: Path) -> None
         directory = directory.parent
 
 
-def _ensure_constitution(files: FileHelper) -> bool:
-    memory = Path(".sdd/memory/constitution.md")
-    template = Path(".sdd/templates/constitution-template.md")
+def _ensure_governance(files: FileHelper) -> bool:
+    gov = Path(".sdd/governance.json")
+    template = Path(".sdd/templates/governance-template.json")
     try:
-        files.stat(memory)
+        files.stat(gov)
     except FileNotFoundError:
         pass
     except FileHelperError:
@@ -375,9 +396,9 @@ def _ensure_constitution(files: FileHelper) -> bool:
         content = files.read_bytes(template)
     except (FileNotFoundError, FileHelperError):
         return False
-    files.mkdir(memory.parent, exist_ok=True)
+    files.mkdir(gov.parent, exist_ok=True)
     try:
-        files.create_bytes(memory, content)
+        files.create_bytes(gov, content)
     except FileExistsError:
         return False
     return True
@@ -548,6 +569,30 @@ def _scan_mixed_contract_dirs(files: FileHelper) -> list[dict[str, str]]:
                         "message": "Directory mixes legacy uat.md and structured uat.json.",
                     }
                 )
+            if "spec.md" in names and "work-package.json" in names:
+                issues.append(
+                    {
+                        "code": "MIXED_LEGACY_ARTIFACTS",
+                        "path": cur_posix,
+                        "message": "Directory mixes legacy spec.md and structured work-package.json.",
+                    }
+                )
+            if "acceptance.md" in names and "acceptance.json" in names:
+                issues.append(
+                    {
+                        "code": "MIXED_LEGACY_ARTIFACTS",
+                        "path": cur_posix,
+                        "message": "Directory mixes legacy acceptance.md and structured acceptance.json.",
+                    }
+                )
+            if "bug.md" in names and "bug-package.json" in names:
+                issues.append(
+                    {
+                        "code": "MIXED_LEGACY_ARTIFACTS",
+                        "path": cur_posix,
+                        "message": "Directory mixes legacy bug.md and structured bug-package.json.",
+                    }
+                )
             if "spec.md" in names and "contract.json" in names:
                 try:
                     cdoc = json.loads(files.read_bytes(cur / "contract.json").decode("utf-8"))
@@ -578,6 +623,15 @@ def _check_template_overrides(files: FileHelper) -> list[dict[str, str]]:
         rel_str = entry.as_posix()
         stem = entry.stem
         suffix = entry.suffix.lower()
+        if entry.name in _RETIRED_MD_OVERRIDES:
+            issues.append(
+                {
+                    "code": "INCOMPATIBLE_TEMPLATE_OVERRIDE",
+                    "path": rel_str,
+                    "message": f"Legacy Markdown override '{entry.name}' is incompatible with pure-JSON v3 templates.",
+                }
+            )
+            continue
         if stem in _JSON_DATA_TEMPLATES:
             if suffix == ".md":
                 issues.append(
@@ -699,13 +753,13 @@ def _install_files(
             elif not force and _current_hash(files, path) != prior[rel]:
                 result.stale_preserved.append(rel)
             else:
-                if rel.startswith((".sdd/skills/", ".sdd/roles/")):
+                if rel.startswith((".sdd/skills/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
                     manifest.record_retired_hash(rel, prior[rel])
                 files.delete(path, directory=False)
                 result.removed.append(rel)
                 _prune_empty_parents(files, path.parent, Path(".sdd"))
         except FileNotFoundError:
-            if rel.startswith((".sdd/skills/", ".sdd/roles/")):
+            if rel.startswith((".sdd/skills/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
                 manifest.record_retired_hash(rel, prior[rel])
         except (OSError, FileHelperError):
             result.stale_preserved.append(rel)
@@ -713,7 +767,8 @@ def _install_files(
 
     manifest.save()
     result.legacy_runs = _find_legacy_runs(files)
-    result.constitution_created = _ensure_constitution(files)
+    result.governance_created = _ensure_governance(files)
+    result.constitution_created = result.governance_created
     _write_core_state(
         files,
         {

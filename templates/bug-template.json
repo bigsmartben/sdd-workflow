@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "artifact": "bug-package",
+  "package_id": "BUG-001",
+  "title": "Replace with bug batch title",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "product_version": "v0.1.0",
+  "contract": null,
+  "summary": "Replace with triage summary",
+  "scope": {
+    "included": [],
+    "excluded": []
+  },
+  "domain_rules_version": "1.0.0",
+  "domain_assessments": [],
+  "cross_domain_conditions": [],
+  "open_decisions": [],
+  "obligation_types": ["BUGFIX"],
+  "findings": [],
+  "content_digests": {}
+}

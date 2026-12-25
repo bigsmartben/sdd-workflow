@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/roles.json",
-  "schema_version": "1.0",
-  "title": "SDD Workflow Authoritative Role, Command, Mode, and Guide Registry",
-  "description": "Single normative source of truth for the six native Roles, thirteen Command modules, controlled operation modes, on-demand Guides, isolation rules, and permission ceilings. Core renders .sdd/roles/*.md, .sdd/commands/*.md, and the Command->Role mapping in sdd-workflow directly from this registry; sdd-init adapts native Harness Role configurations from it.",
+  "schema_version": "2.0",
+  "title": "SDD Workflow Unified Role, Command, Asset Ownership, and Isolation Registry",
+  "description": "Single authoritative source of truth for the five native Roles, nine Command modules, controlled modes, on-demand Guides, non-command actors, six asset categories, isolation rules, and field-level write ownership.",
   "retired_vertical_skills": [
     "sdd-align",
     "sdd-analyze",
@@ -25,119 +25,96 @@
     "sdd-wf-refactor",
     "sdd-wf-specify"
   ],
+  "retired_commands": [
+    "sdd.align",
+    "sdd.architect",
+    "sdd.checklist",
+    "sdd.clarify",
+    "sdd.cleanup",
+    "sdd.constitution"
+  ],
   "roles": {
     "sdd-analyst": {
       "display_name": "Analyst",
-      "title": "Requirements and Contract Analyst",
-      "summary": "Translates user intent into unambiguous, testable requirement contracts or specialist work packages (research, bug, refactor) anchored to existing SYS/SUB/CMP architectural boundaries—prioritizing in-place contract evolution (REVISE) over parallel additive feature sprawl.",
+      "title": "Problem-Space and Acceptance Analyst",
+      "summary": "Owns problem-space intent classification, requirement clarification, business requirement contracts, interactive UI prototypes, and expectation-only UAT baselines anchored to ratified SYS/SUB/CMP boundaries.",
       "isolation": "standard",
       "explicit_only": false,
-      "commands": [
-        "sdd.specify",
-        "sdd.clarify",
-        "sdd.research",
-        "sdd.bug",
-        "sdd.refactor"
-      ],
+      "commands": ["sdd.specify"],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
+          "governance",
           "requirement_contract",
           "product_implementation",
           "test_assets",
           "delivery_acceptance_records.tasks",
           "delivery_acceptance_records.refactor_packages",
           "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.acceptance_findings",
+          "delivery_acceptance_records.acceptance_ledger",
           "delivery_acceptance_records.evidence_records",
           "delivery_acceptance_records.human_decision"
         ],
         "writes": [
           "requirement_contract.spec",
           "requirement_contract.prototype",
-          "requirement_contract.uat_expectation",
-          "requirement_contract.checklists.author_self_check",
-          "test_assets.research_evidence",
-          "test_assets.explore_notes",
-          "delivery_acceptance_records.refactor_packages",
-          "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.acceptance_findings",
-          "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
+          "requirement_contract.uat_expectation"
         ]
       },
       "boundaries": [
-        "Anchors every specification and work package to existing SYS/SUB/CMP boundaries and contracts (favoring REVISE evolution over parallel additive features; cross-boundary structural shifts escalate to sdd-architect).",
-        "Never approves, freezes, or authorizes requirements or delivery on behalf of a human.",
-        "Never authors upper-tier repository governance or authoritative architecture blueprints.",
-        "Never creates or edits tasks.json, product source code, formal test code, or runtime checkpoints.",
-        "Never substitutes author checks for independent QA review or delivery verdicts.",
-        "Never dispatches other Roles or starts/advances workflow runs."
+        "Anchors specs to existing SYS/SUB/CMP boundaries (favoring REVISE over parallel features; cross-boundary changes escalate to sdd-architect).",
+        "Never sets APPROVED/SUPERSEDED/ABANDONED or writes DEC-### records.",
+        "Never writes governance, work packages, tasks.json, product code, formal tests, or checkpoints.",
+        "Never dispatches other Roles or advances workflow runs."
       ]
     },
     "sdd-architect": {
       "display_name": "Architect",
-      "title": "Product and System Architect",
-      "summary": "Guards long-term architectural coherence, SYS/SUB/CMP module boundaries, dependency directions, and system invariants before spec freeze via candidate constraints (PROPOSE), and synchronizes ratified governance in constitution.md, AGENTS.md, user-case.md, and blueprint.md after human approval (APPLY).",
+      "title": "System Architecture and Technical Diagnosis Architect",
+      "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json, AGENTS.md governance section), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
       "isolation": "standard",
       "explicit_only": false,
-      "commands": [
-        "sdd.constitution",
-        "sdd.architect"
-      ],
+      "commands": ["sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor"],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
+          "governance",
           "requirement_contract",
           "product_implementation",
           "test_assets",
-          "delivery_acceptance_records.refactor_packages",
-          "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.evidence_records",
-          "delivery_acceptance_records.human_decision"
+          "delivery_acceptance_records"
         ],
         "writes": [
-          "governance.constitution",
+          "governance.policy",
           "governance.agents_entrypoint.governance_content",
-          "governance.architecture_assets"
+          "test_assets.research_evidence",
+          "test_assets.explore_notes",
+          "delivery_acceptance_records.refactor_packages",
+          "delivery_acceptance_records.cleanup_plans",
+          "delivery_acceptance_records.bug_packages",
+          "delivery_acceptance_records.acceptance_ledger.triage_findings",
+          "delivery_acceptance_records.evidence_records.architect_repro_baseline"
         ]
       },
       "boundaries": [
-        "Candidate proposals (PROPOSE) are strictly read-only; even when top-tier governance is unchanged, architectural boundary and dependency constraints penetrate downstream into specs, task planning, implementation, and QA verification.",
-        "Never replaces Analyst in authoring per-feature requirement specs or business expectations.",
-        "Never modifies constitution.md, AGENTS.md governance content, user-case.md, or blueprint.md without matching human approval / GOVERNANCE_DECISION.",
-        "Never writes tasks.json, product code, tests, or runtime checkpoints.",
-        "Never dispatches other Roles or starts/advances workflow runs."
+        "PROPOSE and CLEANUP_PLAN modes never modify tracked governance, source, or contract files.",
+        "Never writes .sdd/governance.json or AGENTS.md governance content without matching human GOVERNANCE_DECISION.",
+        "Never writes requirement contracts (contract.json/prototype.html/uat.json), tasks.json, product source code, or formal tests.",
+        "Never dispatches other Roles or advances workflow runs."
       ]
     },
     "sdd-planner": {
       "display_name": "Planner",
       "title": "Engineering Evolution Planner",
-      "summary": "Sole owner of typed engineering task graphs (tasks.json): inspects frozen contracts, architecture boundaries, and existing source/test baselines read-only to decompose authorized obligations into FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR tasks anchored to target modules with explicit in-place consolidation/replacement of superseded paths.",
+      "summary": "Sole owner of typed engineering task graphs (tasks.json planning fields and planning-stage research citations), decomposing authorized obligations into module-anchored FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR DAGs with layered verification coverage.",
       "isolation": "standard",
       "explicit_only": false,
-      "commands": [
-        "sdd.tasks"
-      ],
+      "commands": ["sdd.tasks"],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
+          "governance",
           "requirement_contract",
           "product_implementation",
           "test_assets",
-          "delivery_acceptance_records.tasks",
-          "delivery_acceptance_records.refactor_packages",
-          "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.evidence_records",
-          "delivery_acceptance_records.human_decision"
+          "delivery_acceptance_records"
         ],
         "writes": [
           "delivery_acceptance_records.tasks.task_graph",
@@ -145,130 +122,118 @@
         ]
       },
       "boundaries": [
-        "Maps tasks onto ratified SYS/SUB/CMP architectural boundaries and plans in-place evolution and call-chain consolidation rather than bolted-on parallel additions.",
-        "Never expands authorization scope or selects the current execution batch (Engine computes deterministic task assignment).",
-        "Never edits requirement contracts, governance assets, product code, or test code.",
-        "Never toggles task completion status or verified_evidence_refs or overwrites Implementer-verified evidence entries.",
-        "Never writes runtime continuation pointers or checkpoints, and never dispatches other Roles or starts/advances workflow runs."
+        "Plans in-place evolution and consolidation inside ratified SYS/SUB/CMP boundaries without expanding authorization scope.",
+        "Never edits contracts, governance, work packages, product code, or test code.",
+        "Never modifies task status, verified_evidence_refs, research_conclusion, or runtime continuation pointers.",
+        "Never dispatches other Roles or advances workflow runs."
       ]
     },
     "sdd-implementer": {
       "display_name": "Implementer",
       "title": "Software Engineer",
-      "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion status/verified evidence refs strictly within an explicit non-empty Engine task assignment, verified authorization, and established architectural module boundaries.",
+      "summary": "Sole writer of product code, formal automated tests, isolated experiment/demo code, confirmed retired-asset deletions, task execution status/evidence fields, and implement self-check evidence strictly within non-empty Engine task assignments or confirmed cleanup plans.",
       "isolation": "standard",
       "explicit_only": false,
-      "commands": [
-        "sdd.implement"
-      ],
+      "commands": ["sdd.implement"],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
+          "governance",
           "requirement_contract",
-          "delivery_acceptance_records.tasks",
-          "delivery_acceptance_records.human_decision",
-          "delivery_acceptance_records.refactor_packages",
-          "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.evidence_records",
+          "delivery_acceptance_records",
           "product_implementation",
           "test_assets"
         ],
         "writes": [
           "product_implementation",
+          "requirement_contract.retired_deletion",
           "test_assets.formal_tests",
           "test_assets.explore_experiments",
-          "delivery_acceptance_records.tasks.checkboxes",
+          "test_assets.retired_deletion",
+          "delivery_acceptance_records.tasks.execution_status",
           "delivery_acceptance_records.tasks.research_evidence_verified",
           "delivery_acceptance_records.evidence_records.implement_self_check",
-          "delivery_acceptance_records.acceptance_findings.repair_verification_links"
+          "delivery_acceptance_records.acceptance_ledger.repair_verifications"
         ]
       },
       "boundaries": [
-        "Never self-selects tasks, never executes on an empty assignment, and never runs outside verified authorization scope.",
-        "Executes strictly within established repository stack, SYS/SUB/CMP module boundaries, and planned evolution targets—reusing existing abstractions, replacing superseded local logic in place, and escalating irreversible architectural, cross-boundary, or new external dependency choices via NEEDS_DECISION.",
-        "Never edits the task graph (IDs, types, descriptions, Refs, Depends, Done when) or rewrites frozen requirement contracts/expectations.",
-        "Loads ONLY the on-demand Guide(s) under .sdd/commands/implement/guides/ matching the explicitly assigned Task Types; exploratory RESEARCH and DEMO tasks write exclusively inside tests/explore/<EXP-###>-<slug>/.",
-        "Self-test completion and checkbox marks never constitute independent QA verification or engineering exit.",
-        "Never dispatches other Roles, asks humans for in-loop business decisions, or starts/advances workflow runs."
+        "Never self-selects tasks, executes an empty assignment, or exceeds verified authorization scope.",
+        "Loads ONLY matching on-demand guide(s) under .sdd/commands/implement/guides/; exploratory RESEARCH/DEMO write strictly inside tests/explore/<EXP-###>-<slug>/.",
+        "CLEANUP_APPLY deletes strictly confirmed planned_paths after verifying clean tree and HEAD == base_commit; never commits.",
+        "Never modifies task planning fields, frozen contracts, governance, DEC-### records, evidence/qa/, or checkpoints.",
+        "Never dispatches other Roles or advances workflow runs."
       ]
     },
     "sdd-qa": {
       "display_name": "QA",
       "title": "Independent Quality and Architecture Compliance Engineer",
-      "summary": "Context-isolated quality and architectural compliance engineer responsible for requirement quality checklists, pre-freeze spec & architectural fit review, post-planning task coverage & module-evolution audits, and independent deliverable/convergence verification.",
-      "isolation": "isolated_from_analyst_and_implementer",
+      "summary": "Context-isolated independent verifier auditing pre-freeze specs and domain coverage (SPEC_REVIEW), post-planning task DAGs (TASK_REVIEW), read-only gaps (AUDIT), and current-build deliverables and architectural compliance (VERIFY).",
+      "isolation": "isolated_from_build_roles",
       "explicit_only": false,
-      "commands": [
-        "sdd.checklist",
-        "sdd.analyze",
-        "sdd.converge"
-      ],
+      "commands": ["sdd.analyze", "sdd.converge"],
       "permission_ceiling": {
         "reads": [
-          "governance.constitution",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
+          "governance",
           "requirement_contract",
-          "delivery_acceptance_records.tasks",
-          "delivery_acceptance_records.acceptance_findings",
-          "delivery_acceptance_records.refactor_packages",
-          "delivery_acceptance_records.bug_packages",
-          "delivery_acceptance_records.evidence_records",
-          "delivery_acceptance_records.human_decision",
+          "delivery_acceptance_records",
           "product_implementation",
           "test_assets"
         ],
         "writes": [
-          "requirement_contract.checklists.qa_review",
           "delivery_acceptance_records.evidence_records.qa_verification"
         ]
       },
       "boundaries": [
-        "Must stay context-isolated from Analyst and Implementer private conversations; collaborates solely via authoritative artifacts and verifiable evidence.",
-        "Audits both functional/test truth AND architectural boundary compliance (blocking cross-layer dependency violations, unapproved parallel duplicate implementations, and uncleaned obsolete dual-track residue).",
-        "Never modifies specs, prototypes, UAT expectations, product source code, formal tests, task graphs, checkboxes, acceptance history, or human decisions.",
-        "sdd.analyze (SPEC_REVIEW / TASK_REVIEW) and sdd.converge(AUDIT) are strictly read-only with zero file writes; sdd.converge(VERIFY) writes ONLY isolated QA verification evidence records under evidence/qa/.",
-        "Environmental blocks are reported as BLOCKED, never as PASS, CONVERGED, or INFEASIBLE.",
-        "Never dispatches other Roles, signs off on behalf of humans, or decides workflow exit."
+        "Stays context-isolated from sdd-analyst, sdd-architect, sdd-planner, and sdd-implementer private sessions.",
+        "sdd.analyze (SPEC_REVIEW/TASK_REVIEW) and sdd.converge (AUDIT) are strictly zero-write; VERIFY writes ONLY evidence/qa/EVD-###.json.",
+        "Reports environment blocks as BLOCKED (never PASS, CONVERGED, or INFEASIBLE).",
+        "Never modifies contracts, governance, work packages, tasks.json, product code, tests, acceptance history, or DEC-### records.",
+        "Never dispatches other Roles or decides workflow exit."
+      ]
+    }
+  },
+  "actors": {
+    "workflow-engine": {
+      "kind": "orchestration_engine",
+      "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "engine_runtime_state"],
+      "writes": [
+        "engine_runtime_state.run_checkpoints",
+        "delivery_acceptance_records.human_decision",
+        "delivery_acceptance_records.scenario_state",
+        "delivery_acceptance_records.acceptance_ledger.uat_rounds",
+        "requirement_contract.lifecycle_transition"
+      ],
+      "restrictions": [
+        "Persists run checkpoints, DEC-### records, APPROVED/ABANDONED freezes, acceptance UAT rounds, and scenario state atomically via FileHelper."
       ]
     },
-    "sdd-cleanup": {
-      "display_name": "Cleanup",
-      "title": "Retired Asset Cleanup Executor",
-      "summary": "Explicit-only retired asset cleanup executor: audits clean Git baseline, delivery phase, and protected paths to build a deletion plan (PLAN), and deletes only human-confirmed wholly retired items after re-verification (APPLY).",
-      "isolation": "explicit_only",
-      "explicit_only": true,
-      "commands": [
-        "sdd.cleanup"
+    "human": {
+      "kind": "human_authority",
+      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+      "writes": [
+        "delivery_acceptance_records.human_decision",
+        "delivery_acceptance_records.acceptance_ledger.uat_rounds",
+        "governance.policy",
+        "governance.agents_entrypoint"
       ],
-      "permission_ceiling": {
-        "reads": [
-          "governance.constitution.delivery_phase",
-          "governance.agents_entrypoint",
-          "governance.architecture_assets",
-          "governance.core_contracts",
-          "product_implementation",
-          "requirement_contract",
-          "test_assets",
-          "delivery_acceptance_records"
-        ],
-        "writes": [
-          "product_implementation",
-          "requirement_contract",
-          "test_assets"
-        ]
-      },
-      "boundaries": [
-        "Runs ONLY on explicit user cleanup requests; never triggered automatically.",
-        "sdd.cleanup(PLAN) is strictly read-only.",
-        "sdd.cleanup(APPLY) requires clean committed Git HEAD, matching base_commit, explicit human plan confirmation, and adherence to protected paths; any plan drift invalidates confirmation and returns to PLAN.",
-        "Never alters active surviving behavior/contracts/governance, and never commits.",
-        "Never dispatches other Roles or starts/advances workflow runs."
-      ]
+      "restrictions": ["Required authority for requirement confirmation, spec/prototype freeze, delivery/specialist authorization, cleanup, and signoff."]
+    },
+    "sdd-init": {
+      "kind": "onboarding_skill",
+      "reads": ["governance", "product_implementation"],
+      "writes": ["governance.agents_entrypoint.managed_index"],
+      "restrictions": ["Maintains mechanical AGENTS.md index and Harness Role configs only."]
+    },
+    "explore-experiment": {
+      "kind": "isolated_experiment_actor",
+      "reads": ["governance", "product_implementation", "test_assets", "requirement_contract"],
+      "writes": ["test_assets.explore_experiments", "delivery_acceptance_records.evidence_records.implement_self_check"],
+      "restrictions": ["Writes strictly inside tests/explore/; never imported by production or routine CI."]
+    },
+    "external-producer": {
+      "kind": "external_verified_producer",
+      "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+      "writes": ["requirement_contract", "test_assets", "delivery_acceptance_records.evidence_records"],
+      "restrictions": ["Consumers verify artifact structure and digests regardless of producer identity."]
     }
   },
   "commands": {
@@ -280,314 +245,101 @@
       "default_mode": "AUTHOR",
       "modes": {
         "CLASSIFY": {
-          "description": "Read-only intent classification, existing SYS/SUB/CMP boundary and contract anchoring (REVISE vs CREATE), requirement type and vertical domain matching, and delivery obligation identification without modifying repository files.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.evidence_records",
-            "delivery_acceptance_records.human_decision"
-          ],
+          "description": "Read-only intent classification, SYS/SUB/CMP anchoring (REVISE vs CREATE), requirement types, and domain-rule matching.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.acceptance_ledger", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.human_decision"],
           "writes": [],
-          "outcomes": [
-            "SPECIFY",
-            "ARCHITECTURE",
-            "RESEARCH",
-            "REFACTOR",
-            "DELIVER",
-            "ACCEPT",
-            "BUG",
-            "AUDIT",
-            "CLEANUP",
-            "NEEDS_CLARIFICATION",
-            "VERSION_MISMATCH",
-            "DEFERRED",
-            "PAUSED",
-            "BLOCKED"
-          ]
+          "outcomes": ["SPECIFY", "ARCHITECTURE", "RESEARCH", "REFACTOR", "DELIVER", "ACCEPT", "BUG", "AUDIT", "CLEANUP", "NEEDS_CLARIFICATION", "VERSION_MISMATCH", "DEFERRED", "PAUSED", "BLOCKED"]
+        },
+        "CLARIFY": {
+          "description": "Emit up to 5 high-impact clarification questions read-only or integrate confirmed answers atomically across editable contract.json, prototype.html, and uat.json.",
+          "reads": ["governance", "requirement_contract", "product_implementation"],
+          "writes": ["requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation"],
+          "outcomes": ["CLARIFIED", "NEEDS_CLARIFICATION", "BLOCKED"]
         },
         "AUTHOR": {
-          "description": "Create, revise in place (REVISE), or baseline unified requirement specification drafts anchored to SYS/SUB/CMP boundaries, applicable interactive prototypes, and expectation-only UAT.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.evidence_records"
-          ],
-          "writes": [
-            "requirement_contract.spec",
-            "requirement_contract.prototype",
-            "requirement_contract.uat_expectation",
-            "requirement_contract.checklists.author_self_check"
-          ],
-          "outcomes": [
-            "DRAFT_READY",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "description": "Create or revise editable contract.json (v2.0), applicable prototype.html, and expectation-only uat.json (v1.0) with external SHA-256 digests.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.acceptance_ledger", "delivery_acceptance_records.evidence_records"],
+          "writes": ["requirement_contract.spec", "requirement_contract.prototype", "requirement_contract.uat_expectation"],
+          "outcomes": ["DRAFT_READY", "NEEDS_CLARIFICATION", "BLOCKED"]
         }
       }
     },
-    "sdd.clarify": {
-      "name": "clarify",
-      "role": "sdd-analyst",
-      "command_path": ".sdd/commands/clarify.md",
+    "sdd.govern": {
+      "name": "govern",
+      "role": "sdd-architect",
+      "command_path": ".sdd/commands/govern.md",
       "explicit_only": false,
-      "default_mode": "CLARIFY",
+      "default_mode": "PROPOSE",
       "modes": {
-        "CLARIFY": {
-          "description": "Emit up to 5 high-impact clarification questions read-only for Engine Gate presentation, or atomically integrate confirmed answers into editable draft contract fields (scheduling Engine Specify AUTHOR sync when downstream artifacts are affected).",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract.spec",
-            "requirement_contract.prototype",
-            "requirement_contract.uat_expectation",
-            "requirement_contract.checklists"
-          ],
-          "writes": [
-            "requirement_contract.spec",
-            "requirement_contract.checklists.author_self_check"
-          ],
-          "outcomes": [
-            "CLARIFIED",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+        "PROPOSE": {
+          "description": "Read-only governance, delivery-phase, and SYS/SUB/CMP architecture boundary proposal grounded in primary source code.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages"],
+          "writes": [],
+          "outcomes": ["PROPOSAL_READY", "NO_ARCHITECTURAL_CHANGE", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_CLARIFICATION", "NEEDS_DECISION", "BLOCKED"]
+        },
+        "APPLY": {
+          "description": "Apply human-approved governance, delivery phase, verification obligations, and SYS/SUB/CMP boundaries to .sdd/governance.json and AGENTS.md governance content.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets.research_evidence", "delivery_acceptance_records.human_decision"],
+          "writes": ["governance.policy", "governance.agents_entrypoint.governance_content"],
+          "requires_human_decision": "GOVERNANCE_DECISION",
+          "outcomes": ["RATIFIED", "APPLIED", "UNCHANGED", "NEEDS_DECISION", "BLOCKED"]
         }
       }
     },
     "sdd.research": {
       "name": "research",
-      "role": "sdd-analyst",
+      "role": "sdd-architect",
       "command_path": ".sdd/commands/research.md",
       "explicit_only": false,
       "default_mode": "INVESTIGATE",
       "modes": {
         "INVESTIGATE": {
-          "description": "Targeted codebase/technical grounding snapshots in tests/research/ and isolated hypothesis/experiment/demo specifications in tests/explore/<EXP-###>-<slug>/.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "test_assets.research_evidence",
-            "product_implementation",
-            "test_assets",
-            "requirement_contract"
-          ],
-          "writes": [
-            "test_assets.research_evidence",
-            "test_assets.explore_notes"
-          ],
-          "outcomes": [
-            "FEASIBLE",
-            "CONDITIONALLY_FEASIBLE",
-            "INFEASIBLE",
-            "INCONCLUSIVE",
-            "NEEDS_EVIDENCE",
-            "NEEDS_DECISION",
-            "UNRESOLVED",
-            "BLOCKED"
-          ]
+          "description": "Produce parameterized JSON grounding snapshots in tests/research/<slug>.json or isolated experiment/demo specs in tests/explore/<EXP-###>-<slug>/package.json.",
+          "reads": ["governance", "test_assets", "product_implementation", "requirement_contract"],
+          "writes": ["test_assets.research_evidence", "test_assets.explore_notes"],
+          "outcomes": ["FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE", "NEEDS_EVIDENCE", "NEEDS_DECISION", "UNRESOLVED", "BLOCKED"]
         },
         "EVALUATE": {
-          "description": "Evaluate QA-verified experiment/demo evidence, establish FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, or INCONCLUSIVE conclusions, and archive findings under tests/explore/<EXP-###>-<slug>/README.md.",
-          "reads": [
-            "governance.constitution",
-            "test_assets.research_evidence",
-            "test_assets.explore_experiments",
-            "test_assets.explore_notes",
-            "delivery_acceptance_records.evidence_records",
-            "delivery_acceptance_records.human_decision",
-            "requirement_contract"
-          ],
-          "writes": [
-            "test_assets.explore_notes"
-          ],
-          "outcomes": [
-            "FEASIBLE",
-            "CONDITIONALLY_FEASIBLE",
-            "INFEASIBLE",
-            "INCONCLUSIVE",
-            "NEEDS_EVIDENCE",
-            "NEEDS_DECISION",
-            "BLOCKED"
-          ]
+          "description": "Evaluate QA-verified experiment/demo evidence and archive feasibility conclusions directly into tests/explore/<EXP-###>-<slug>/package.json.",
+          "reads": ["governance", "test_assets", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.human_decision", "requirement_contract"],
+          "writes": ["test_assets.explore_notes"],
+          "outcomes": ["FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE", "NEEDS_EVIDENCE", "NEEDS_DECISION", "BLOCKED"]
         }
       }
     },
     "sdd.bug": {
       "name": "bug",
-      "role": "sdd-analyst",
+      "role": "sdd-architect",
       "command_path": ".sdd/commands/bug.md",
       "explicit_only": false,
       "default_mode": "TRIAGE",
       "modes": {
         "TRIAGE": {
-          "description": "Append F-### findings with reproduction evidence, version binding, root/escape cause, architecture-respecting fix boundary, and regression criteria without touching product code or tasks.json.",
-          "reads": [
-            "governance.constitution",
-            "requirement_contract",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records",
-            "product_implementation",
-            "test_assets"
-          ],
-          "writes": [
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
-          ],
-          "outcomes": [
-            "FIX_REQUIRED",
-            "NO_FIX_REQUIRED",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "description": "Record version-bound 3D F-### findings, reproduction baseline evidence, and owning-module fix boundaries in bug-package.json or acceptance.json.",
+          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "product_implementation", "test_assets"],
+          "writes": ["delivery_acceptance_records.bug_packages", "delivery_acceptance_records.acceptance_ledger.triage_findings", "delivery_acceptance_records.evidence_records.architect_repro_baseline"],
+          "outcomes": ["FIX_REQUIRED", "NO_FIX_REQUIRED", "NEEDS_CLARIFICATION", "BLOCKED"]
         }
       }
     },
     "sdd.refactor": {
       "name": "refactor",
-      "role": "sdd-analyst",
+      "role": "sdd-architect",
       "command_path": ".sdd/commands/refactor.md",
       "explicit_only": false,
       "default_mode": "SPECIFY",
       "modes": {
         "SPECIFY": {
-          "description": "Define behavior-invariance and target-property dual baselines, included/excluded scope, and migration constraints in refactors/<REF-###>/<vN>/ without fabricating a Feature.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.evidence_records"
-          ],
-          "writes": [
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.evidence_records.analyst_repro_baseline"
-          ],
-          "outcomes": [
-            "WORK_PACKAGE_READY",
-            "ALREADY_SATISFIED",
-            "NEEDS_CLARIFICATION",
-            "BASELINE_INSUFFICIENT",
-            "BLOCKED"
-          ]
-        }
-      }
-    },
-    "sdd.constitution": {
-      "name": "constitution",
-      "role": "sdd-architect",
-      "command_path": ".sdd/commands/constitution.md",
-      "explicit_only": false,
-      "default_mode": "PROPOSE",
-      "modes": {
-        "PROPOSE": {
-          "description": "Read-only governance impact analysis and candidate principle/SYS-SUB-CMP boundary/delivery-phase amendment grounded in primary source code without writing constitution.md.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "product_implementation",
-            "test_assets.research_evidence",
-            "requirement_contract"
-          ],
-          "writes": [],
-          "outcomes": [
-            "PROPOSAL_READY",
-            "UNCHANGED",
-            "NEEDS_EVIDENCE",
-            "NEEDS_CLARIFICATION",
-            "NEEDS_DECISION",
-            "BLOCKED"
-          ]
+          "description": "Capture dual pre-change baselines and write refactors/<REF-###>/<vN>/work-package.json without creating a Feature or editing code/tasks.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records"],
+          "writes": ["delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.evidence_records.architect_repro_baseline"],
+          "outcomes": ["WORK_PACKAGE_READY", "ALREADY_SATISFIED", "NEEDS_CLARIFICATION", "BASELINE_INSUFFICIENT", "BLOCKED"]
         },
-        "APPLY": {
-          "description": "Apply ratified principles, SYS/SUB/CMP system boundaries, delivery phase, and verification obligations to .sdd/memory/constitution.md bound to human GOVERNANCE_DECISION.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "product_implementation",
-            "test_assets.research_evidence",
-            "delivery_acceptance_records.human_decision"
-          ],
-          "writes": [
-            "governance.constitution"
-          ],
-          "requires_human_decision": "GOVERNANCE_DECISION",
-          "outcomes": [
-            "RATIFIED",
-            "UNCHANGED",
-            "NEEDS_DECISION",
-            "BLOCKED"
-          ]
-        }
-      }
-    },
-    "sdd.architect": {
-      "name": "architect",
-      "role": "sdd-architect",
-      "command_path": ".sdd/commands/architect.md",
-      "explicit_only": false,
-      "default_mode": "PROPOSE",
-      "modes": {
-        "PROPOSE": {
-          "description": "Read-only pre-freeze architecture boundary, dependency direction, interface compatibility, and invariant impact analysis supplying binding structural constraints for downstream specs and tasks.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.refactor_packages"
-          ],
-          "writes": [],
-          "outcomes": [
-            "PROPOSAL_READY",
-            "NO_ARCHITECTURAL_CHANGE",
-            "NEEDS_EVIDENCE",
-            "NEEDS_CLARIFICATION",
-            "NEEDS_DECISION",
-            "BLOCKED"
-          ]
-        },
-        "APPLY": {
-          "description": "Post-approval synchronization of authoritative governance content in AGENTS.md, user-case.md, blueprint.md, and linked models.",
-          "reads": [
-            "governance.constitution",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "delivery_acceptance_records.human_decision"
-          ],
-          "writes": [
-            "governance.agents_entrypoint.governance_content",
-            "governance.architecture_assets"
-          ],
-          "requires_human_decision": "GOVERNANCE_DECISION",
-          "outcomes": [
-            "APPLIED",
-            "UNCHANGED",
-            "NEEDS_DECISION",
-            "BLOCKED"
-          ]
+        "CLEANUP_PLAN": {
+          "description": "Audit clean Git HEAD, delivery phase, and protected paths read-only and emit a structured cleanup plan JSON under .sdd/cleanup/.",
+          "reads": ["governance", "product_implementation", "requirement_contract", "test_assets", "delivery_acceptance_records"],
+          "writes": ["delivery_acceptance_records.cleanup_plans"],
+          "outcomes": ["PLAN_READY", "NOTHING_TO_CLEAN", "BLOCKED"]
         }
       }
     },
@@ -599,80 +351,22 @@
       "default_mode": "PLAN",
       "modes": {
         "PLAN": {
-          "description": "Inspect frozen contracts, architectural boundaries, and existing source/test baselines read-only to decompose authorized obligations into a typed task DAG (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR) anchored to module boundaries with in-place evolution and verification coverage.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records"
-          ],
-          "writes": [
-            "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_planning"
-          ],
-          "outcomes": [
-            "TASKS_READY",
-            "ALREADY_SATISFIED",
-            "EVIDENCE_REUSED",
-            "EXISTING_TASKS_PENDING",
-            "CONTRACT_CONFLICT",
-            "SCOPE_EXPANSION_REQUIRED",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "description": "Decompose authorized obligations into a typed tasks.json DAG anchored to SYS/SUB/CMP boundaries with layered verification coverage.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+          "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_planning"],
+          "outcomes": ["TASKS_READY", "ALREADY_SATISFIED", "EVIDENCE_REUSED", "EXISTING_TASKS_PENDING", "CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED", "NEEDS_CLARIFICATION", "BLOCKED"]
         },
         "REMEDIATE": {
-          "description": "Deduplicated incremental task planning from QA REMEDIATION_SPEC_READY strictly within frozen scope and architectural module boundaries.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records"
-          ],
-          "writes": [
-            "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_planning"
-          ],
-          "outcomes": [
-            "TASKS_READY",
-            "EVIDENCE_REUSED",
-            "EXISTING_TASKS_PENDING",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "description": "Deduplicated incremental task updates from QA REMEDIATION_SPEC_READY within frozen scope.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+          "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_planning"],
+          "outcomes": ["TASKS_READY", "EVIDENCE_REUSED", "EXISTING_TASKS_PENDING", "NEEDS_CLARIFICATION", "BLOCKED"]
         },
         "PREREQUISITES": {
-          "description": "Incremental prerequisite task derivation when Implementer reports NEEDS_PREREQUISITES.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "test_assets",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.evidence_records"
-          ],
-          "writes": [
-            "delivery_acceptance_records.tasks.task_graph",
-            "delivery_acceptance_records.tasks.research_evidence_planning"
-          ],
-          "outcomes": [
-            "TASKS_READY",
-            "EVIDENCE_REUSED",
-            "EXISTING_TASKS_PENDING",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "description": "Incremental prerequisite task planning on NEEDS_PREREQUISITES.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records"],
+          "writes": ["delivery_acceptance_records.tasks.task_graph", "delivery_acceptance_records.tasks.research_evidence_planning"],
+          "outcomes": ["TASKS_READY", "EVIDENCE_REUSED", "EXISTING_TASKS_PENDING", "NEEDS_CLARIFICATION", "BLOCKED"]
         }
       }
     },
@@ -691,68 +385,18 @@
       },
       "modes": {
         "EXECUTE": {
-          "description": "Execute explicitly assigned non-empty typed tasks in place within verified authorization and ratified architectural module boundaries, loading only matching on-demand guides/<type>.md.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.human_decision",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "product_implementation",
-            "test_assets"
-          ],
-          "writes": [
-            "product_implementation",
-            "test_assets.formal_tests",
-            "test_assets.explore_experiments",
-            "delivery_acceptance_records.tasks.checkboxes",
-            "delivery_acceptance_records.tasks.research_evidence_verified",
-            "delivery_acceptance_records.evidence_records.implement_self_check",
-            "delivery_acceptance_records.acceptance_findings.repair_verification_links"
-          ],
+          "description": "Execute non-empty Engine-assigned typed tasks in place loading only matching guides/<type>.md.",
+          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "product_implementation", "test_assets"],
+          "writes": ["product_implementation", "test_assets.formal_tests", "test_assets.explore_experiments", "delivery_acceptance_records.tasks.execution_status", "delivery_acceptance_records.tasks.research_evidence_verified", "delivery_acceptance_records.evidence_records.implement_self_check", "delivery_acceptance_records.acceptance_ledger.repair_verifications"],
           "requires_non_empty_assignment": true,
-          "outcomes": [
-            "COMPLETE",
-            "PHASE_COMPLETED",
-            "NEEDS_PREREQUISITES",
-            "NEEDS_EVIDENCE",
-            "NEEDS_DECISION",
-            "SCOPE_EXCEEDED",
-            "CONTRACT_CONFLICT",
-            "PARTIAL",
-            "BLOCKED"
-          ]
-        }
-      }
-    },
-    "sdd.checklist": {
-      "name": "checklist",
-      "role": "sdd-qa",
-      "command_path": ".sdd/commands/checklist.md",
-      "explicit_only": true,
-      "default_mode": "DESIGN",
-      "modes": {
-        "DESIGN": {
-          "description": "Generate unchecked QA requirements-quality checklist items, independent domain/cross-domain coverage criteria, and verification scenarios separating objective assertions from human judgment.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "governance.core_contracts",
-            "requirement_contract",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "test_assets.research_evidence",
-            "test_assets.explore_notes"
-          ],
-          "writes": [
-            "requirement_contract.checklists.qa_review"
-          ],
-          "outcomes": [
-            "CHECKLIST_READY",
-            "BLOCKED"
-          ]
+          "outcomes": ["COMPLETE", "PHASE_COMPLETED", "NEEDS_PREREQUISITES", "NEEDS_EVIDENCE", "NEEDS_DECISION", "SCOPE_EXCEEDED", "CONTRACT_CONFLICT", "PARTIAL", "BLOCKED"]
+        },
+        "CLEANUP_APPLY": {
+          "description": "Delete human-confirmed wholly retired tracked paths after verifying clean Git tree and HEAD == base_commit.",
+          "reads": ["governance", "product_implementation", "requirement_contract", "test_assets", "delivery_acceptance_records"],
+          "writes": ["product_implementation", "requirement_contract.retired_deletion", "test_assets.retired_deletion"],
+          "requires_human_decision": "CLEANUP_CONFIRMATION",
+          "outcomes": ["CLEAN", "PLAN_DRIFTED", "BLOCKED"]
         }
       }
     },
@@ -764,46 +408,16 @@
       "default_mode": "TASK_REVIEW",
       "modes": {
         "SPEC_REVIEW": {
-          "description": "Strictly read-only pre-freeze review for ambiguity, completeness, testability, independent domain coverage, and existing architectural fit (blocking parallel duplicate features) without requiring tasks.json.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "product_implementation",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "test_assets.research_evidence"
-          ],
+          "description": "Zero-write pre-freeze review of spec/work-package clarity, independent 12-domain QA coverage, and SYS/SUB/CMP architectural fit.",
+          "reads": ["governance", "requirement_contract", "product_implementation", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "test_assets.research_evidence"],
           "writes": [],
-          "outcomes": [
-            "PASS",
-            "ISSUES_FOUND",
-            "CRITICAL_ISSUES",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "outcomes": ["PASS", "ISSUES_FOUND", "CRITICAL_ISSUES", "NEEDS_CLARIFICATION", "BLOCKED"]
         },
         "TASK_REVIEW": {
-          "description": "Strictly read-only post-planning audit of obligation traceability, task dependencies, verification layers, and architectural module landing / in-place consolidation completeness.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "test_assets.research_evidence",
-            "test_assets",
-            "product_implementation"
-          ],
+          "description": "Zero-write post-planning audit of obligation traceability, DAG validity, layered verification, and module landing.",
+          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "test_assets", "product_implementation"],
           "writes": [],
-          "outcomes": [
-            "PASS",
-            "ISSUES_FOUND",
-            "CRITICAL_ISSUES",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
+          "outcomes": ["PASS", "ISSUES_FOUND", "CRITICAL_ISSUES", "NEEDS_CLARIFICATION", "BLOCKED"]
         }
       }
     },
@@ -815,114 +429,141 @@
       "default_mode": "AUDIT",
       "modes": {
         "VERIFY": {
-          "description": "Unified independent QA deliverable/baseline/experiment verification, architectural boundary & clean-evolution audit, and convergence judgment: run or re-verify current-build tests, write isolated QA evidence under evidence/qa/, and emit CONVERGED/DELIVERABLE_READY/REFACTOR_VERIFIED or REMEDIATION_SPEC_READY.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records",
-            "product_implementation",
-            "test_assets"
-          ],
-          "writes": [
-            "delivery_acceptance_records.evidence_records.qa_verification"
-          ],
-          "outcomes": [
-            "CONVERGED",
-            "DELIVERABLE_READY",
-            "REFACTOR_VERIFIED",
-            "PHASE_COMPLETED",
-            "REMEDIATION_SPEC_READY",
-            "DEVIATIONS_FOUND",
-            "REGRESSION_DETECTED",
-            "TARGET_NOT_MET",
-            "CONTRACT_CONFLICT",
-            "SCOPE_EXPANSION_REQUIRED",
-            "NEEDS_EVIDENCE",
-            "BLOCKED"
-          ]
+          "description": "Independent current-build verification, architectural compliance audit, and convergence verdict writing ONLY evidence/qa/EVD-###.json.",
+          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "product_implementation", "test_assets"],
+          "writes": ["delivery_acceptance_records.evidence_records.qa_verification"],
+          "outcomes": ["CONVERGED", "DELIVERABLE_READY", "REFACTOR_VERIFIED", "PHASE_COMPLETED", "REMEDIATION_SPEC_READY", "DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET", "CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED", "NEEDS_EVIDENCE", "BLOCKED"]
         },
         "AUDIT": {
-          "description": "Strictly read-only convergence audit and gap inventory (supports pre-delivery audit without tasks.json); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
-          "reads": [
-            "governance.constitution",
-            "governance.architecture_assets",
-            "requirement_contract",
-            "delivery_acceptance_records.tasks",
-            "delivery_acceptance_records.acceptance_findings",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "delivery_acceptance_records.evidence_records",
-            "product_implementation",
-            "test_assets"
-          ],
+          "description": "Zero-write convergence audit and gap inventory (tasks.json optional).",
+          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "product_implementation", "test_assets"],
           "writes": [],
-          "outcomes": [
-            "CONVERGED",
-            "ALREADY_SATISFIED",
-            "GAPS_INVENTORIED",
-            "REMEDIATION_SPEC_READY",
-            "CONTRACT_CONFLICT",
-            "SCOPE_EXPANSION_REQUIRED",
-            "BLOCKED"
-          ]
+          "outcomes": ["CONVERGED", "ALREADY_SATISFIED", "GAPS_INVENTORIED", "REMEDIATION_SPEC_READY", "CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED", "BLOCKED"]
+        }
+      }
+    }
+  },
+  "asset_categories": {
+    "governance": {
+      "description": "Repository principles, delivery phase, verification obligations, SYS/SUB/CMP boundaries, AGENTS.md entrypoint, and read-only Core schemas.",
+      "artifacts": {
+        "policy": {"paths": [".sdd/governance.json"], "writers": ["sdd.govern", "human"]},
+        "agents_entrypoint": {"paths": ["AGENTS.md"], "writers": ["human", "sdd.govern", "sdd-init"]},
+        "core_contracts": {"paths": [".sdd/contracts/"], "writers": []}
+      }
+    },
+    "requirement_contract": {
+      "description": "Feature requirement contract (contract.json v2.0), applicable prototype.html, and expectation-only uat.json (v1.0).",
+      "artifacts": {
+        "spec": {"paths": ["specs/<feature>/contract.json"], "writers": ["sdd.specify"]},
+        "prototype": {"paths": ["specs/<feature>/prototype.html"], "writers": ["sdd.specify"]},
+        "uat_expectation": {"paths": ["specs/<feature>/uat.json"], "writers": ["sdd.specify"]},
+        "lifecycle_transition": {"paths": ["specs/<feature>/contract.json"], "writers": ["workflow-engine"]}
+      }
+    },
+    "product_implementation": {
+      "description": "Deliverable product source code, configuration, migrations, and packaging.",
+      "artifacts": {
+        "source_and_config": {"paths": ["project-layout"], "writers": ["sdd.implement"]}
+      }
+    },
+    "test_assets": {
+      "description": "Formal test suites, JSON research snapshots, and isolated explore packages (excluded from routine CI).",
+      "artifacts": {
+        "research_evidence": {"paths": ["tests/research/"], "writers": ["sdd.research"]},
+        "formal_tests": {"paths": ["project-test-layout"], "writers": ["sdd.implement"]},
+        "explore_experiments": {"paths": ["tests/explore/"], "writers": ["sdd.implement", "explore-experiment"], "ci_discovery": "excluded"},
+        "explore_notes": {"paths": ["tests/explore/"], "writers": ["sdd.research"], "ci_discovery": "excluded"}
+      }
+    },
+    "delivery_acceptance_records": {
+      "description": "Tasks, work packages, cleanup plans, acceptance ledgers, human decisions, scenario states, and evidence records.",
+      "artifacts": {
+        "tasks": {"paths": ["specs/<feature>/tasks.json", "refactors/<refactor>/<revision>/tasks.json", "bugs/<bug>/tasks.json", "tests/explore/<experiment>/tasks.json"], "writers": ["sdd.tasks", "sdd.implement"]},
+        "refactor_packages": {"paths": ["refactors/"], "writers": ["sdd.refactor"]},
+        "cleanup_plans": {"paths": [".sdd/cleanup/"], "writers": ["sdd.refactor"]},
+        "bug_packages": {"paths": ["bugs/"], "writers": ["sdd.bug"]},
+        "acceptance_ledger": {"paths": ["specs/<feature>/acceptance.json"], "writers": ["sdd.bug", "sdd.implement", "workflow-engine", "human"], "history_policy": "append_only"},
+        "human_decision": {"paths": ["decisions/"], "writers": ["workflow-engine", "human"]},
+        "scenario_state": {"paths": ["state.json", "specs/<feature>/state.json", "refactors/<refactor>/<revision>/state.json", "evidence/state/"], "writers": ["workflow-engine"]},
+        "evidence_records": {"paths": ["evidence/"], "writers": ["sdd.implement", "sdd.bug", "sdd.refactor", "sdd.converge", "explore-experiment", "external-producer"]},
+        "qa_verification": {"paths": ["evidence/qa/"], "writers": ["sdd.converge"], "isolated": true},
+        "implement_self_check": {"paths": ["evidence/implement/"], "writers": ["sdd.implement", "explore-experiment"]},
+        "architect_repro_baseline": {"paths": ["evidence/architect/"], "writers": ["sdd.bug", "sdd.refactor"]}
+      }
+    },
+    "engine_runtime_state": {
+      "description": "Workflow run checkpoints, budgets, loop fingerprints, and locks.",
+      "artifacts": {
+        "run_checkpoints": {"paths": [".sdd/workflows/runs/"], "writers": ["workflow-engine"], "isolated": true}
+      }
+    }
+  },
+  "isolation_rules": {
+    "engine_runtime_state": {
+      "path_prefixes": [".sdd/workflows/runs/"],
+      "lock_pattern": ".sdd/workflows/.*.lock",
+      "allowed_writers": ["workflow-engine"],
+      "forbidden_actors": [
+        "sdd.specify", "sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor",
+        "sdd.tasks", "sdd.implement", "sdd.analyze", "sdd.converge",
+        "sdd-analyst", "sdd-architect", "sdd-planner", "sdd-implementer", "sdd-qa",
+        "explore-experiment"
+      ]
+    },
+    "explore_experiment": {
+      "allowed_write_prefixes": ["tests/explore/"],
+      "forbidden_categories": ["product_implementation", "requirement_contract", "governance", "engine_runtime_state"],
+      "forbidden_routine_ci_discovery": true,
+      "reverse_dependency_forbidden": true
+    }
+  },
+  "field_ownership": {
+    "requirement_contract": {
+      "editable_states": ["DRAFT", "IN_REVIEW"],
+      "immutable_states": ["APPROVED", "SUPERSEDED", "ABANDONED"],
+      "fields": {
+        "spec_content": {"write": ["sdd.specify"]},
+        "prototype_html": {"write": ["sdd.specify"]},
+        "uat_expectations": {"write": ["sdd.specify"]},
+        "lifecycle_state_freeze": {"write": ["workflow-engine"]},
+        "uat_execution_fields": {
+          "write": [],
+          "forbidden_fields": ["status", "execution_status", "actual_result", "actual_results", "evidence", "evidence_refs", "deviation", "signoff", "signoff_decision", "verdict", "executed_at", "baseline_status"]
         }
       }
     },
-    "sdd.cleanup": {
-      "name": "cleanup",
-      "role": "sdd-cleanup",
-      "command_path": ".sdd/commands/cleanup.md",
-      "explicit_only": true,
-      "default_mode": "PLAN",
-      "modes": {
-        "PLAN": {
-          "description": "Strictly read-only audit of clean Git state, committed HEAD, delivery phase, retired scope, and protected paths to produce a concrete deletion plan.",
-          "reads": [
-            "governance.constitution.delivery_phase",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "governance.core_contracts",
-            "product_implementation",
-            "requirement_contract",
-            "test_assets",
-            "delivery_acceptance_records"
-          ],
-          "writes": [],
-          "outcomes": [
-            "PLAN_READY",
-            "NOTHING_TO_CLEAN",
-            "BLOCKED"
-          ]
-        },
-        "APPLY": {
-          "description": "Re-verify base_commit, clean tree, and human-confirmed deletion plan, delete only approved wholly retired items, and verify residue/references/regressions; returns CLEAN, PLAN_DRIFTED, or BLOCKED.",
-          "reads": [
-            "governance.constitution.delivery_phase",
-            "governance.agents_entrypoint",
-            "governance.architecture_assets",
-            "governance.core_contracts",
-            "product_implementation",
-            "requirement_contract",
-            "test_assets",
-            "delivery_acceptance_records"
-          ],
-          "writes": [
-            "product_implementation",
-            "requirement_contract",
-            "test_assets"
-          ],
-          "requires_human_decision": "CLEANUP_CONFIRMATION",
-          "outcomes": [
-            "CLEAN",
-            "PLAN_DRIFTED",
-            "BLOCKED"
-          ]
-        }
+    "tasks.json": {
+      "fields": {
+        "planning_fields": {"write": ["sdd.tasks"]},
+        "research_evidence_planning": {"write": ["sdd.tasks"]},
+        "execution_status": {"write": ["sdd.implement"]},
+        "research_evidence_verified": {"write": ["sdd.implement"]},
+        "runtime_continuation_pointers": {"write": []}
+      }
+    },
+    "governance.json": {
+      "fields": {
+        "policy": {"write": ["sdd.govern"], "requires_human_decision": "GOVERNANCE_DECISION"},
+        "agents_governance_content": {"write": ["sdd.govern", "human"], "requires_human_decision": "GOVERNANCE_DECISION"},
+        "agents_managed_index": {"write": ["sdd-init", "human"]}
+      }
+    },
+    "acceptance.json": {
+      "history_policy": "append_only",
+      "fields": {
+        "uat_rounds": {"append": ["workflow-engine", "human"]},
+        "triage_findings": {"append": ["sdd.bug"]},
+        "repair_verifications": {"append": ["sdd.implement"]},
+        "runtime_continuation_pointers": {"write": []}
+      }
+    },
+    "human_decision": {"fields": {"decision_record": {"write": ["workflow-engine", "human"]}}},
+    "evidence_records": {
+      "fields": {
+        "qa_verification": {"write": ["sdd.converge"], "paths": ["evidence/qa/"]},
+        "implement_self_check": {"write": ["sdd.implement", "explore-experiment"], "paths": ["evidence/implement/"]},
+        "architect_repro_baseline": {"write": ["sdd.bug", "sdd.refactor"], "paths": ["evidence/architect/"]}
       }
     }
   }

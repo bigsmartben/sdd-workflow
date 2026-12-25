@@ -22,13 +22,9 @@ from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_COMMANDS = {
     "analyze",
-    "architect",
     "bug",
-    "checklist",
-    "clarify",
-    "cleanup",
-    "constitution",
     "converge",
+    "govern",
     "implement",
     "refactor",
     "research",
@@ -129,20 +125,16 @@ def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> No
     assert yaml.safe_load(yaml.safe_dump(meta)) == meta
 
 
-def test_research_command_renders_granularity_templates_and_neutral_refs() -> None:
+def test_research_command_renders_parameterized_json_template_and_neutral_refs() -> None:
     rendered = render_command(COMMANDS_DIR / "research.md", version="1.0.0", role_registry=load_role_registry())
     assert rendered.operation == "sdd.research"
-    assert ".sdd/scripts/python/resolve_template.py research-system-template --json" in rendered.content
-    for template_name in (
-        "research-system-template",
-        "research-subsystem-template",
-        "research-component-template",
-        "research-module-template",
-        "research-tech-template",
-    ):
-        assert template_name in rendered.content
-    for target_op in ("sdd.constitution", "sdd.tasks", "sdd.implement", "sdd.research"):
-        assert target_op in rendered.content
+    assert ".sdd/scripts/python/resolve_template.py research-template --json" in rendered.content
+    for level in ("SYS", "SUB", "CMP", "MOD", "TECH"):
+        assert level in rendered.content
+    assert "work-package.schema.json" in rendered.content
+    assert "explore-template" in rendered.content
+    assert "package.json" in rendered.content
+    assert "research-*.md" in rendered.content
     assert "__SDD_COMMAND_" not in rendered.content
     assert "/sdd." not in rendered.content
 
@@ -155,17 +147,14 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
 
     tasks = cmd("tasks")
     assert "tests/research/" in tasks and "tests/explore/" in tasks
-    assert "reuse the existing ID" in tasks
-    assert "`TASKS_READY`" in tasks and "`EVIDENCE_REUSED`" in tasks
+    assert "TASKS_READY" in tasks and "EVIDENCE_REUSED" in tasks
+    assert "ALREADY_SATISFIED" in tasks
     implement = cmd("implement")
-    assert "sdd.tasks" in implement and "sdd.research" in implement
-    assert "explicit" in implement.lower() and "EMPTY_TASK_SELECTION" in implement
-    assert "original selection" in implement and "resume" in implement
-    assert "`NEEDS_PREREQUISITES`" in implement and "`NEEDS_EVIDENCE`" in implement
+    assert "assigned_tasks" in implement and "tests/explore/" in implement
+    assert "EMPTY_TASK_SELECTION" in implement
     research = cmd("research")
-    assert "Mode takes precedence over the task ID" in research
-    assert "`FEASIBLE`" in research and "`UNRESOLVED`" in research
-    assert "STRICTLY READ-ONLY elsewhere" in research
+    assert "FEASIBLE" in research and "INFEASIBLE" in research
+    assert "BLOCKED" in research
     for rendered_text in (tasks, implement, research):
         for forbidden in (
             "ask the Harness to invoke",
@@ -179,27 +168,29 @@ def test_bug_command_is_read_only_and_classifies_against_the_contract() -> None:
     rendered = render_command(COMMANDS_DIR / "bug.md", version="1.0.0", role_registry=load_role_registry())
     text = " ".join(rendered.content.split())
     assert rendered.operation == "sdd.bug"
-    assert "resolve_template.py acceptance-template --json" in text
+    assert "resolve_template.py bug-template --json" in text
+    assert "acceptance-template" in text
     for label in (
-        "`MISSING`",
-        "`DEFECT`",
-        "`SPEC_CONFORMING`",
-        "`UNSPECIFIED`",
-        "`CONTRACT_CONFLICT`",
-        "`ENVIRONMENT`",
-        "`REPRODUCED`",
-        "`NOT_REPRODUCED`",
-        "`FIX`",
-        "`CHANGE_REQUEST`",
-        "`CLARIFY`",
-        "`ENVIRONMENT_ACTION`",
-        "`DEFER`",
-        "`NO_CHANGE`",
+        "MISSING",
+        "DEFECT",
+        "SPEC_CONFORMING",
+        "UNSPECIFIED",
+        "CONTRACT_CONFLICT",
+        "ENVIRONMENT",
+        "REPRODUCED",
+        "NOT_REPRODUCED",
+        "FIX",
+        "CHANGE_REQUEST",
+        "CLARIFY",
+        "ENVIRONMENT_ACTION",
+        "DEFER",
+        "NO_CHANGE",
     ):
         assert label in text
     assert "| `SUSPENDED` |" not in rendered.content
     assert "bug-package.json" in text
-    assert "`FIX_REQUIRED`" in text and "`NO_FIX_REQUIRED`" in text
+    assert "acceptance.json" in text
+    assert "FIX_REQUIRED" in text and "NO_FIX_REQUIRED" in text
     assert "## Handoffs" not in rendered.content
     assert "__SDD_COMMAND_" not in rendered.content
 
@@ -226,7 +217,8 @@ def test_entry_uses_metadata_embeds_role_table_and_rejects_retired_names():
     assert metadata["description"] == raw["workflow"]["description"]
     assert 'workflow run sdd --input "goal=<goal>"' in body
     assert "| `sdd.tasks` | `sdd-planner` |" in body
-    assert "| `sdd.architect` | `sdd-architect` |" in body
+    assert "| `sdd.govern` | `sdd-architect` |" in body
+    assert "sdd-cleanup" not in body and "sdd.architect" not in body
     assert "authorize-delivery" not in body and "sdd-tasks" not in body
     raw["steps"] = raw["steps"][:1]
     assert render_workflow_entry("sdd", yaml.safe_dump(raw), template, "1") == entry

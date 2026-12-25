@@ -64,10 +64,11 @@ def _violation_codes(result: dict) -> set[str]:
 
 def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> None:
     expected = {
-        "asset-ownership.json",
+        "acceptance-ledger.schema.json",
         "domain-rules.json",
         "domain-rules.schema.json",
         "evidence-record.schema.json",
+        "governance.schema.json",
         "human-decision.schema.json",
         "requirement-contract.schema.json",
         "roles.json",
@@ -76,13 +77,14 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "step-request.schema.json",
         "tasks.schema.json",
         "uat-expectation.schema.json",
+        "work-package.schema.json",
     }
     assert {p.name for p in CONTRACTS_DIR.glob("*.json")} == expected
     for path in CONTRACTS_DIR.glob("*.json"):
         data = json.loads(path.read_text(encoding="utf-8"))
         assert isinstance(data, dict)
 
-    ownership = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    ownership = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
     assert ownership["schema_version"] == "2.0"
     assert set(ownership["asset_categories"]) == {
         "governance",
@@ -98,28 +100,23 @@ def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> Non
         "sdd-planner",
         "sdd-implementer",
         "sdd-qa",
-        "sdd-cleanup",
     }
     expected_commands = {
-        "sdd.constitution",
-        "sdd.architect",
+        "sdd.govern",
         "sdd.research",
         "sdd.specify",
-        "sdd.clarify",
-        "sdd.checklist",
         "sdd.tasks",
         "sdd.analyze",
         "sdd.implement",
         "sdd.converge",
         "sdd.bug",
         "sdd.refactor",
-        "sdd.cleanup",
     }
-    assert expected_commands <= set(ownership["capabilities"])
-    for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge", "sdd.align"):
-        assert retired not in ownership["capabilities"]
-    assert ownership["capabilities"]["sdd.converge"]["modes"]["AUDIT"]["writes"] == []
-    assert ownership["capabilities"]["sdd.converge"]["modes"]["VERIFY"]["writes"] == [
+    assert expected_commands == set(ownership["commands"])
+    for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge", "sdd.align", "sdd-cleanup", "sdd.clarify", "sdd.constitution", "sdd.architect", "sdd.checklist", "sdd.cleanup"):
+        assert retired not in ownership["commands"]
+    assert ownership["commands"]["sdd.converge"]["modes"]["AUDIT"]["writes"] == []
+    assert ownership["commands"]["sdd.converge"]["modes"]["VERIFY"]["writes"] == [
         "delivery_acceptance_records.evidence_records.qa_verification"
     ]
     assert "align_corpus" not in ownership["isolation_rules"]
@@ -956,9 +953,10 @@ def test_historical_source_evidence_still_checks_live_contract_digests(tmp_path:
 
 def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
     root = tmp_path
-    constitution = root / ".sdd/memory/constitution.md"
-    constitution.parent.mkdir(parents=True)
-    constitution.write_text("# Constitution\n", encoding="utf-8")
+    gov_path = root / ".sdd/governance.json"
+    gov_path.parent.mkdir(parents=True)
+    gov = json.loads((Path(__file__).resolve().parents[1] / "templates" / "governance-template.json").read_text(encoding="utf-8"))
+    gov_path.write_text(json.dumps(gov), encoding="utf-8")
     old = contract_check.check_engineering_governance(root)
     assert old["valid"] and not old["decisions"]
 
@@ -971,14 +969,15 @@ def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
         "verdict": "APPROVE",
         "actor": {"actor_id": "owner", "actor_kind": "human", "role": "owner"},
         "source": {"channel": "interactive_session", "trust_level": "verified_human", "reference": "owner-choice"},
-        "target": {"object_kind": "constitution", "object_id": "terminal-engine", "version": "1",
+        "target": {"object_kind": "governance", "object_id": "terminal-engine", "version": "1",
                    "content_digests": {"engineering-baseline.md": contract_check.sha256_digest(baseline)}},
         "scope": {"included": ["terminal"], "excluded": []},
         "decided_at": "2026-01-01T00:00:00Z",
     }
     record = root / "DEC-001.json"
     record.write_text(json.dumps(locked), encoding="utf-8")
-    constitution.write_text("# Constitution\n## Approved Engineering Decisions\n- Decision: `DEC-001.json`\n", encoding="utf-8")
+    gov["approved_decisions"] = ["DEC-001.json"]
+    gov_path.write_text(json.dumps(gov), encoding="utf-8")
     current = contract_check.check_engineering_governance(root)
     assert current["valid"] and current["decisions"][0]["decision"] == "DEC-001"
     assert not contract_check.check_engineering_governance(root, expected=old["fingerprint"])["valid"]
@@ -994,7 +993,8 @@ def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
     record.write_text(json.dumps(locked), encoding="utf-8")
     assert contract_check.check_engineering_governance(root)["valid"]
     assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
-    constitution.write_text("# Constitution\n", encoding="utf-8")
+    gov["approved_decisions"] = []
+    gov_path.write_text(json.dumps(gov), encoding="utf-8")
     assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
 
 
@@ -1039,14 +1039,14 @@ def test_explore_reuse_matches_refs_and_revalidates_live_sources(tmp_path: Path)
 
 
 def test_research_asset_owner_and_retired_locations():
-    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
     def check(actor, path):
         return contract_check.check_ownership(matrix, actor=actor, path=path, operation="write")
-    assert check("sdd.research", "tests/research/tech-terminal.md")["valid"]
-    assert not check("sdd.implement", "tests/research/tech-terminal.md")["valid"]
-    assert not check("sdd.research", ".sdd/memory/research/tech-terminal.md")["valid"]
-    assert not check("sdd.research", "specs/001/research/a.md")["valid"]
-    assert check("sdd.research", "tests/explore/EXP-001-demo/README.md")["valid"]
+    assert check("sdd.research", "tests/research/tech-terminal.json")["valid"]
+    assert not check("sdd.implement", "tests/research/tech-terminal.json")["valid"]
+    assert not check("sdd.research", ".sdd/memory/research/tech-terminal.json")["valid"]
+    assert not check("sdd.research", "specs/001/research/a.json")["valid"]
+    assert check("sdd.research", "tests/explore/EXP-001-demo/package.json")["valid"]
 
 
 @pytest.mark.parametrize("bad_digests", [["pretend"], "pretend", {}, {"missing.py": "sha256:" + "a" * 64}, {"missing.py": "bad"}])
@@ -1894,29 +1894,29 @@ def test_verify_authorization_cli_binds_contract_and_revision(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("actor", "operation", "field", "valid", "code"),
     [
-        ("sdd.bug", "append", "scenario_progress", True, None),
-        ("human", "append", "scenario_progress", True, None),
-        ("sdd.bug", "append", "repair_verification_links", True, None),
-        ("sdd.implement", "append", "repair_verification_links", True, None),
-        ("sdd.implement", "append", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd.bug", "write", "scenario_progress", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd.converge", "append", "repair_verification_links", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("workflow-engine", "append", "uat_rounds", True, None),
+        ("human", "append", "uat_rounds", True, None),
+        ("sdd.bug", "append", "triage_findings", True, None),
+        ("sdd.implement", "append", "repair_verifications", True, None),
+        ("sdd.implement", "append", "uat_rounds", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.bug", "write", "uat_rounds", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd.converge", "append", "repair_verifications", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd.bug", "append", "runtime_continuation_pointers", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd.bug", "delete", None, False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd.implement", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
         ("sdd.bug", "append", "acceptance_signoff", False, "FIELD_OWNERSHIP_VIOLATION"),
-        ("sdd.implement", "append", "finding_registration", False, "OWNERSHIP_VIOLATION"),
-        ("sdd-triage", "append", "scenario_progress", False, "UNKNOWN_ACTOR"),
+        ("sdd.implement", "append", "findings", False, "FIELD_OWNERSHIP_VIOLATION"),
+        ("sdd-triage", "append", "uat_rounds", False, "UNKNOWN_ACTOR"),
         ("sdd-tasks", "write", "task_graph", False, "UNKNOWN_ACTOR"),
     ],
 )
 def test_acceptance_record_is_append_only_with_field_level_owners(
     actor: str, operation: str, field: str | None, valid: bool, code: str | None,
 ) -> None:
-    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
     result = contract_check.check_ownership(
-        matrix, actor=actor, path="specs/001/acceptance.md", operation=operation, field=field,
-        asset_category="delivery_acceptance_records", artifact_kind="acceptance_findings",
+        matrix, actor=actor, path="specs/001/acceptance.json", operation=operation, field=field,
+        asset_category="delivery_acceptance_records", artifact_kind="acceptance_ledger",
         has_assignment=(actor == "sdd.implement"),
     )
     assert result["valid"] is valid, result
@@ -1929,7 +1929,7 @@ def test_acceptance_record_is_append_only_with_field_level_owners(
 
 
 def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
-    matrix = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
     for actor in ("sdd.specify", "sdd.research", "sdd.refactor", "sdd.bug", "sdd.converge"):
         for op in ("write", "append", "delete"):
             res_tasks = contract_check.check_ownership(
@@ -1957,10 +1957,10 @@ def test_five_upstream_skills_cannot_edit_tasks_or_product_code() -> None:
         field="task_graph", asset_category="delivery_acceptance_records", artifact_kind="tasks",
     )["valid"]
     assert contract_check.check_ownership(
-        matrix, actor="sdd.bug", role="sdd-analyst", path="bugs/BUG-001/bug-package.json", operation="write",
+        matrix, actor="sdd.bug", role="sdd-architect", path="bugs/BUG-001/bug-package.json", operation="write",
     )["valid"]
     assert contract_check.check_ownership(
-        matrix, actor="sdd.refactor", role="sdd-analyst", path="refactors/REF-001/v1/work-package.json", operation="write",
+        matrix, actor="sdd.refactor", role="sdd-architect", path="refactors/REF-001/v1/work-package.json", operation="write",
     )["valid"]
 
 

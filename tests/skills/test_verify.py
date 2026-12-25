@@ -176,21 +176,31 @@ def test_changed_configuration_and_missing_artifacts(lab):
 def test_consumed_tasks_match_frozen_handoff_and_later_progress(lab, change):
     trace = fixture(lab, "HC-006")
     facts = trace["observed"]
-    original = "- [X] T001 First\n- [ ] T002 Second\n"
-    current = original.replace("[ ]", "[x]")
+    orig_doc = {
+        "tasks": [
+            {"task_id": "T001", "task_type": "FEATURE", "description": "First", "mode": None, "refs": ["FR-001"], "depends": [], "done_when": "ok", "status": "COMPLETED"},
+            {"task_id": "T002", "task_type": "FEATURE", "description": "Second", "mode": None, "refs": ["FR-002"], "depends": ["T001"], "done_when": "ok", "status": "PENDING"},
+        ]
+    }
+    curr_doc = json.loads(json.dumps(orig_doc))
+    curr_doc["tasks"][1]["status"] = "COMPLETED"
     if change == "text":
-        current = current.replace("Second", "Different")
+        curr_doc["tasks"][1]["description"] = "Different"
     if change == "undo":
-        current = current.replace("[X]", "[ ]")
-    lab.write_bytes("tasks.md", current.encode())
+        curr_doc["tasks"][0]["status"] = "PENDING"
+    original = json.dumps(orig_doc)
+    current = json.dumps(curr_doc)
+    lab.write_bytes("tasks.json", current.encode())
+    facts["artifacts"]["tasks"] = "tasks.json"
     state_path = ".sdd/workflows/runs/r1/state.json"
     state = json.loads(lab.read_bytes(state_path))
     state["step_results"]["tasks"]["output"]["output"] = None if change == "checkpoint" else original
+    state["step_results"]["tasks"]["output"]["evidence"] = ["tasks.json"]
     lab.write_text(state_path, json.dumps(state))
     snapshot = (current if change == "snapshot" else original).encode()
     if change != "missing":
-        lab.write_bytes("original.md", snapshot)
-    facts.update(tasks_snapshot="original.md", consumed=[verify.digest(b"spec"), verify.digest(snapshot)])
+        lab.write_bytes("original.json", snapshot)
+    facts.update(tasks_snapshot="original.json", consumed=[verify.digest(b"spec"), verify.digest(snapshot)])
     result = evaluate(lab, trace)
     assert result["enabled"] == (["HC-006"] if change == "marks" else [])
 

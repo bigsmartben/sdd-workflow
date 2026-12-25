@@ -75,23 +75,45 @@ class FakeHarness:
             role_args.extend(["--role", request["role"]])
             if request.get("mode"):
                 role_args.extend(["--mode", request["mode"]])
-            role_args.extend(["--role-evidence", f"harness:codex:{request['role']}:{request['request_id']}:sess-1"])
         if status == "completed":
-            if step_base in exit_steps:
+            if step_base == "classify-goal":
                 exit_fx = self._deliver_exit_fx()
-                if step_base == "record-authorization" and self._last_gate is not None:
-                    from tests.workflows._exit_fixtures import bind_decision_to_gate
-
-                    bind_decision_to_gate(
-                        self.project_dir,
-                        exit_fx["authorization_path"],
-                        self._last_gate,
-                        self.verdict,
-                        run_id=payload["run_id"],
-                    )
-                result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
-                if step_base == "handoff-acceptance":
+                cls_payload = {
+                    "outcome": "DELIVER",
+                    "context_kind": "feature",
+                    "work_kind": "DELIVER",
+                    "contract_path": exit_fx["contract_path"],
+                }
+                if self.verdict != "reject":
+                    cls_payload["review_approval_path"] = exit_fx["review_approval_path"]
+                    cls_payload["authorization_path"] = exit_fx["authorization_path"]
+                result_args = ["--result", json.dumps(cls_payload)]
+            elif step_base in exit_steps:
+                exit_fx = self._deliver_exit_fx()
+                if step_base == "converge":
+                    exit_state = json.loads((self.project_dir / exit_fx["state_path"]).read_text(encoding="utf-8"))
+                    result_args = ["--result", json.dumps({
+                        **exit_fx["converge"],
+                        "product_version": "1.0.0",
+                        "test_reports": exit_state["test_reports"],
+                        "evidence_records": exit_state["evidence_records"],
+                        "required_verifications": exit_state["domain_result"]["required_verifications"],
+                    })]
                     evidence = exit_fx["state_path"]
+                else:
+                    if step_base == "record-authorization" and self._last_gate is not None:
+                        from tests.workflows._exit_fixtures import bind_decision_to_gate
+
+                        bind_decision_to_gate(
+                            self.project_dir,
+                            exit_fx["authorization_path"],
+                            self._last_gate,
+                            self.verdict,
+                            run_id=payload["run_id"],
+                        )
+                    result_args = ["--result", json.dumps(exit_fx[exit_steps[step_base]])]
+                    if step_base == "handoff-acceptance":
+                        evidence = exit_fx["state_path"]
             elif step_base == "tasks":
                 from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
@@ -150,29 +172,20 @@ class FakeHarness:
         return _json(result)
 
     def drive(self, payload: dict) -> dict:
-        from unittest.mock import patch
-        from sdd_workflow.workflows.step.gate import attestation as att_mod
-        from tests.workflows._exit_fixtures import get_test_gate_authority
-
-        authority = get_test_gate_authority()
-        with patch.object(att_mod, "default_gate_trust_anchor", return_value=authority.trust_anchor):
-            while payload["status"] == "paused":
-                if "request" in payload:
-                    payload = self.complete(payload)
-                else:
-                    gate = payload["gate"]
-                    assert gate["step_id"].endswith("authorize-delivery")
-                    self._last_gate = gate
-                    cmd = [
-                        "workflow", "resume", payload["run_id"],
-                        "--gate-response", f"{gate['gate_id']}={self.verdict}",
-                    ]
-                    if gate.get("require_provenance"):
-                        att = authority.attest(self.project_dir, payload["run_id"], gate, self.verdict)
-                        cmd.extend(["--gate-source", att["attestation_path"]])
-                    cmd.append("--json")
-                    result = _invoke(self.project_dir, cmd)
-                    payload = _json(result)
+        while payload["status"] == "paused":
+            if "request" in payload:
+                payload = self.complete(payload)
+            else:
+                gate = payload["gate"]
+                assert gate["step_id"].endswith("authorize-delivery")
+                self._last_gate = gate
+                cmd = [
+                    "workflow", "resume", payload["run_id"],
+                    "--gate-response", f"{gate['gate_id']}={self.verdict}",
+                    "--json",
+                ]
+                result = _invoke(self.project_dir, cmd)
+                payload = _json(result)
         return payload
 
 
@@ -204,18 +217,16 @@ def test_deliver_workflow_completes_without_integration(project_dir):
     # Deterministic verify-authorization, assign-tasks, and evaluate-cycle run in Engine without prompts!
     assert harness.executed == [
         "sdd-analyst",         # classify-goal
-        "record-authorization",
         "sdd-planner",         # tasks
         "sdd-qa",              # qa-task-review
         "sdd-implementer",     # implement
         "sdd-qa",              # converge (VERIFY)
-        "handoff-acceptance",
     ]
     state = json.loads(_state_file(project_dir, first["run_id"]).read_text("utf-8"))
-    tasks_key = next(k for k in state["step_results"] if k.split(":")[-1].startswith("tasks"))
+    tasks_key = next(k for k in state["step_results"] if k.split(":")[-1] == "tasks")
     tasks = state["step_results"][tasks_key]["output"]
     assert tasks["output"] == "sdd-planner done"
-    assert any(k.split(":")[-1].startswith("validate-deliver-exit") and v["output"]["data"]["valid"] is True for k, v in state["step_results"].items())
+    assert any(k.split(":")[-1] == "persist-deliver-exit" and v["output"]["valid"] is True for k, v in state["step_results"].items())
 
 
 def test_gate_reject_aborts(project_dir):
@@ -316,7 +327,6 @@ def test_racing_completions_settle_only_once(project_dir, monkeypatch):
         result={"outcome": "DELIVER", "context_kind": "feature"},
         invoked_role="sdd-analyst",
         invoked_mode="CLASSIFY",
-        role_evidence=f"harness:codex:sdd-analyst:{first['request']['request_id']}:race",
     )
     rendezvous = Barrier(2)
     original = RunState.load
@@ -383,6 +393,10 @@ steps:
             started["request"]["request_id"],
             "--status",
             "completed",
+            "--role",
+            "sdd-planner",
+            "--mode",
+            "PLAN",
             "--output-file",
             str(raw_tasks),
             "--result-file",

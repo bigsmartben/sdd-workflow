@@ -22,13 +22,9 @@ BUNDLED_WORKFLOWS = ("sdd",)
 
 CORE_COMMANDS = (
     "analyze",
-    "architect",
     "bug",
-    "checklist",
-    "clarify",
-    "cleanup",
-    "constitution",
     "converge",
+    "govern",
     "implement",
     "refactor",
     "research",
@@ -38,32 +34,25 @@ CORE_COMMANDS = (
 
 EXPECTED_SCRIPTS = {
     "analyze": "check-prerequisites --json --require-spec --include-tasks",
-    "architect": "contract-check check-engineering-governance --json",
-    "bug": "resolve-template acceptance-template --json",
-    "checklist": "check-prerequisites --json --template checklist-template",
-    "clarify": "check-prerequisites --json --require-contract",
-    "cleanup": "cleanup-check --json",
-    "constitution": "resolve-template constitution-template --json",
+    "bug": "resolve-template bug-template --json",
     "converge": "check-prerequisites --json --include-tasks",
+    "govern": "resolve-template governance-template --json",
     "implement": "check-prerequisites --json --require-contract --require-tasks --include-tasks",
     "refactor": "resolve-template refactor-template --json",
-    "research": "resolve-template research-system-template --json",
+    "research": "resolve-template research-template --json",
     "specify": "resolve-template spec-template --json",
     "tasks": "setup-tasks --json",
 }
 
 ARTIFACT_TEMPLATES = (
-    "acceptance-template.md",
+    "acceptance-template.json",
     "agents-template.md",
-    "checklist-template.md",
-    "constitution-template.md",
+    "bug-template.json",
+    "explore-template.json",
+    "governance-template.json",
     "prototype-template.md",
-    "refactor-template.md",
-    "research-component-template.md",
-    "research-module-template.md",
-    "research-subsystem-template.md",
-    "research-system-template.md",
-    "research-tech-template.md",
+    "refactor-template.json",
+    "research-template.json",
     "spec-template.json",
     "tasks-template.json",
     "uat-template.json",
@@ -325,6 +314,6 @@ def test_core_script_sources_only_ship_python() -> None:
     assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
         f"python/{name}.py" for name in (
             "common", "check_prerequisites", "cleanup_check", "contract_check", "create_new_feature",
-            "data_contracts", "refactor_package", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "research_evidence", "resolve_template", "setup_tasks"
         )
     }

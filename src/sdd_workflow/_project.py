@@ -83,27 +83,7 @@ def preflight_project_policy(project_root: Path) -> bool:
 
 
 def _resolve_init_dir_override() -> Path | None:
-    """Resolve the ``SDD_INIT_DIR`` project override for the Python CLI.
-
-    Applies the same validation rules as the Python project scripts: the value names
-    the project root — the directory *containing* ``.sdd/`` — and is strict.
-    Relative paths resolve against the current directory; the path must exist and
-    contain ``.sdd/``, otherwise this hard-errors with no fallback to cwd
-    (which would silently operate on the wrong project's files). The error
-    messages mirror the shell resolver's wording (rendered here as a Rich
-    ``Error:`` line, plain ``ERROR:`` in the shell) so the two surfaces read
-    consistently.
-
-    Returns the validated absolute project root, or ``None`` when the variable is
-    unset/empty, in which case callers keep their existing cwd-based behavior.
-
-    Note: this canonicalizes symlinks via :meth:`Path.resolve` (physical path),
-    whereas the shell ``cd -- "$X" && pwd`` keeps the logical path. The two agree
-    for non-symlinked paths; a symlinked ``SDD_INIT_DIR`` can resolve to
-    different strings across the surfaces. The canonical form is the safer choice
-    here (a stable project identity), so this is a deliberate, documented variance,
-    not a parity guarantee on the resolved string.
-    """
+    """Resolve the ``SDD_INIT_DIR`` project override for the Python CLI."""
     try:
         return _resolve_init_dir_override_unrendered()
     except ProjectResolutionError as error:
@@ -111,10 +91,7 @@ def _resolve_init_dir_override() -> Path | None:
 
 
 def resolve_sdd_project_root() -> Path:
-    """Return the active project root without rendering errors.
-
-    The calling adapter selects its output format for any resolution error.
-    """
+    """Return the active project root without rendering errors."""
     override = _resolve_init_dir_override_unrendered()
     if override is not None:
         return override

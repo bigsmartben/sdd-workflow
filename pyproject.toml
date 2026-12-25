@@ -28,20 +28,17 @@ packages = ["src/sdd_workflow"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # Core project templates
-"templates/acceptance-template.md" = "sdd_workflow/core_pack/templates/acceptance-template.md"
+"templates/acceptance-template.json" = "sdd_workflow/core_pack/templates/acceptance-template.json"
 "templates/agents-template.md" = "sdd_workflow/core_pack/templates/agents-template.md"
-"templates/checklist-template.md" = "sdd_workflow/core_pack/templates/checklist-template.md"
-"templates/constitution-template.md" = "sdd_workflow/core_pack/templates/constitution-template.md"
+"templates/bug-template.json" = "sdd_workflow/core_pack/templates/bug-template.json"
+"templates/explore-template.json" = "sdd_workflow/core_pack/templates/explore-template.json"
+"templates/governance-template.json" = "sdd_workflow/core_pack/templates/governance-template.json"
 "templates/prototype-template.md" = "sdd_workflow/core_pack/templates/prototype-template.md"
-"templates/refactor-template.md" = "sdd_workflow/core_pack/templates/refactor-template.md"
-"templates/uat-template.json" = "sdd_workflow/core_pack/templates/uat-template.json"
-"templates/research-component-template.md" = "sdd_workflow/core_pack/templates/research-component-template.md"
-"templates/research-module-template.md" = "sdd_workflow/core_pack/templates/research-module-template.md"
-"templates/research-subsystem-template.md" = "sdd_workflow/core_pack/templates/research-subsystem-template.md"
-"templates/research-system-template.md" = "sdd_workflow/core_pack/templates/research-system-template.md"
-"templates/research-tech-template.md" = "sdd_workflow/core_pack/templates/research-tech-template.md"
+"templates/refactor-template.json" = "sdd_workflow/core_pack/templates/refactor-template.json"
+"templates/research-template.json" = "sdd_workflow/core_pack/templates/research-template.json"
 "templates/spec-template.json" = "sdd_workflow/core_pack/templates/spec-template.json"
 "templates/tasks-template.json" = "sdd_workflow/core_pack/templates/tasks-template.json"
+"templates/uat-template.json" = "sdd_workflow/core_pack/templates/uat-template.json"
 # Command templates
 "templates/commands" = "sdd_workflow/core_pack/commands"
 "scripts/python" = "sdd_workflow/core_pack/scripts/python"

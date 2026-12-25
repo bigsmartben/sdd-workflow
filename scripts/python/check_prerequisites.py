@@ -249,19 +249,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.refactor_package is not None or args.explore_dir is not None or args.bug_package is not None:
-        from refactor_package import bug_context, explore_context, refactor_context
+        from common import resolve_work_package_context
 
         root = get_repo_root(script_file=Path(__file__))
         try:
-            if args.refactor_package is not None:
-                payload = refactor_context(
-                    root, args.refactor_package, require_tasks=args.require_tasks,
-                    in_progress=args.refactor_in_progress,
-                )
-            elif args.explore_dir is not None:
-                payload = explore_context(root, args.explore_dir, require_tasks=args.require_tasks)
-            else:
-                payload = bug_context(root, args.bug_package, require_tasks=args.require_tasks)
+            payload = resolve_work_package_context(
+                root,
+                refactor_package=args.refactor_package,
+                explore_dir=args.explore_dir,
+                bug_package=args.bug_package,
+                require_tasks=args.require_tasks,
+                in_progress=args.refactor_in_progress,
+            )
             if not args.include_tasks:
                 payload["AVAILABLE_DOCS"] = []
             if args.template_name:

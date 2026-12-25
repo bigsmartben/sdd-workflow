@@ -77,6 +77,7 @@ def _seed_legacy_run(
         ("refactor", 1),     # non-Shell, checkpoint_schema=1
         ("deliver", None),   # Shell, missing checkpoint_schema
         ("specify", 2),      # retired bundled workflow ID even with schema=2
+        ("sdd", 3),          # pre-v4 checkpoint_schema=3 run rejected read-only
     ],
 )
 def test_legacy_runs_rejected_read_only_with_zero_locks_and_identical_bytes(
@@ -113,7 +114,7 @@ def test_legacy_runs_rejected_read_only_with_zero_locks_and_identical_bytes(
     assert not list((tmp_path / ".sdd" / "workflows").glob(".*.lock"))
 
 
-def test_custom_yaml_run_resumes_on_checkpoint_schema_three(tmp_path: Path) -> None:
+def test_custom_yaml_run_resumes_on_checkpoint_schema_four(tmp_path: Path) -> None:
     core_install(tmp_path, source="test-pin")
     wf_yaml = """
 schema_version: "1.0"
@@ -132,9 +133,9 @@ steps:
     engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
     state = engine.execute(definition, {"msg": "hello"})
     assert state.status is RunStatus.PAUSED
-    assert state.checkpoint_schema == CHECKPOINT_SCHEMA == 3
+    assert state.checkpoint_schema == CHECKPOINT_SCHEMA == 4
     persisted = json.loads((state.runs_dir / "state.json").read_text(encoding="utf-8"))
-    assert persisted["checkpoint_schema"] == 3
+    assert persisted["checkpoint_schema"] == 4
     assert is_resumable_checkpoint(RunState.load(state.run_id, tmp_path))
 
     from sdd_workflow.workflows.handoff import build_outcome

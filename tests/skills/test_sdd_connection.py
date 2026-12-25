@@ -52,7 +52,6 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
             role_args.extend(["--role", request["role"]])
             if request.get("mode"):
                 role_args.extend(["--mode", request["mode"]])
-            role_args.extend(["--role-evidence", f"native:{request['role']}:{request['request_id']}:{host}"])
         return workflow(
             "complete", run, "--request", request["request_id"],
             "--status", "completed", *role_args, "--evidence", "evd.txt", *args,
@@ -66,32 +65,12 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import get_test_gate_authority, make_deliver_exit_tasks_json, stage_deliver_exit
-
-    authority = get_test_gate_authority()
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, stage_deliver_exit
 
     def resume_gate(run_id: str, gate: dict, choice: str, *, code: int = 0) -> dict:
-        att_rel = f".sdd/attestations/gate-{gate['gate_id']}.json"
-        workflow(
-            "attest", run_id,
-            "--gate", gate["gate_id"],
-            "--choice", choice,
-            "--signer", authority.signer,
-            "--key", str(authority.private_key),
-            "--output", att_rel,
-        )
-        script = (
-            "import json, sys; from pathlib import Path; "
-            "from sdd_workflow.workflows.engine import WorkflowEngine; "
-            "from sdd_workflow.workflows._commands import _workflow_run_payload, _run_outcome_exit_code; "
-            "from sdd_workflow.workflows.step.gate import GateResponse; "
-            "eng = WorkflowEngine(Path.cwd(), allow_gate_prompt=False, gate_trust_anchor=Path(sys.argv[1])); "
-            "st = eng.resume(sys.argv[2], gate_response=GateResponse(sys.argv[3], sys.argv[4], source=sys.argv[5])); "
-            "print(json.dumps(_workflow_run_payload(st))); "
-            "raise SystemExit(_run_outcome_exit_code(st.status.value))"
-        )
-        return invoke(
-            "-c", script, str(authority.trust_anchor), run_id, gate["gate_id"], choice, att_rel,
+        return workflow(
+            "resume", run_id,
+            "--gate-response", f"{gate['gate_id']}={choice}",
             code=code,
         )
 
@@ -154,14 +133,21 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     }))["request"]
     assert converge["step_id"].split(":")[-1] == "converge"
     assert converge["operation"] == "sdd.converge" and converge["role"] == "sdd-qa" and converge["mode"] == "VERIFY"
-    handoff = complete(converge, "--result", json.dumps(exit_fx["converge"]))["request"]
-    assert handoff["step_id"].split(":")[-1] == "handoff-acceptance"
-    # Deterministic validate-deliver-exit and evaluate-cycle settle the run automatically!
+    # Engine-native persist-deliver-exit settles directly after converge without any prompt step!
+    exit_state = json.loads((tmp_path / exit_fx["state_path"]).read_text(encoding="utf-8"))
     done = workflow(
-        "complete", run, "--request", handoff["request_id"], "--status", "completed",
-        "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]),
+        "complete", run, "--request", converge["request_id"], "--status", "completed",
+        "--role", converge["role"], "--mode", converge["mode"],
+        "--evidence", exit_fx["state_path"], "--result", json.dumps({
+            **exit_fx["converge"],
+            "product_version": "1.0.0",
+            "test_reports": exit_state["test_reports"],
+            "evidence_records": exit_state["evidence_records"],
+            "required_verifications": exit_state["domain_result"]["required_verifications"],
+        }),
     )
     assert done["status"] == "completed"
+    assert (tmp_path / "evidence/state/deliver-exit.json").is_file()
     assert guard("check", token) == {}
     assert workflow("next", run)["type"] == "done"
 
@@ -174,7 +160,8 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     run = rejected["run_id"]
     req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
     assert req_gate["step_id"].endswith("confirm-requirements")
-    spec_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
+    gov_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
+    spec_req = complete(gov_req, "--result", '{"outcome":"NO_ARCHITECTURAL_CHANGE"}')["request"]
     spec_res = _legacy_materialize_stage_artifact(
         tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}
     )

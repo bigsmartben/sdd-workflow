@@ -93,18 +93,17 @@ declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 
 | Native Role | Responsibility | Owned Command modules (`sdd.*`) |
 | --- | --- | --- |
-| `sdd-analyst` | Unified cross-domain requirement alignment, classification, clarification, specification/prototype/UAT authoring, research/bug/refactor packages, explicit Align | `specify`, `align`, `clarify`, `research`, `bug`, `refactor` |
-| `sdd-architect` | Pre-freeze candidate architecture & governance proposals (`PROPOSE`); post-approval upper-tier governance (`AGENTS.md`, `.sdd/memory/constitution.md`, `user-case.md`, `blueprint.md`) (`APPLY`) | `constitution`, `architect` |
-| `sdd-planner` | Sole owner of the typed `tasks.md` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation (replaces retired `sdd-tasks` vertical Skill) | `tasks` |
-| `sdd-implementer` | Sole writer of product code, automated tests, isolated experiments/demos, and task checkboxes strictly on non-empty Engine task assignments, loading only matching task-type guides | `implement` |
-| `sdd-qa` | Context-isolated independent QA: verification checklists, pre-freeze `SPEC_REVIEW` (zero `tasks.md` required), post-planning `TASK_REVIEW`, independent `VERIFY`, and strictly read-only `AUDIT` | `checklist`, `analyze`, `converge` |
-| `sdd-cleanup` | Explicit-only retired asset deletion (`PLAN` → human confirmation → `base_commit` recheck → `APPLY`); never auto-triggered | `cleanup` |
+| `sdd-analyst` | Unified cross-domain requirement alignment, classification, targeted clarification (atomic draft update), and specification/prototype/UAT authoring | `specify` |
+| `sdd-architect` | Governance proposals/updates (`.sdd/governance.json`, `AGENTS.md` governance section), research/experiment JSON packages, bug triage (`bug-package.json`), refactor work packages, and read-only cleanup plans (`CLEANUP_PLAN`) | `govern`, `research`, `bug`, `refactor` |
+| `sdd-planner` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation | `tasks` |
+| `sdd-implementer` | Sole writer of product code, automated tests, isolated experiments/demos, confirmed retired-asset deletion (`CLEANUP_APPLY`), and task execution status/evidence fields strictly on non-empty Engine task assignments | `implement` |
+| `sdd-qa` | Context-isolated independent QA: pre-freeze `SPEC_REVIEW` (emitting `qa_coverage_report`), post-planning `TASK_REVIEW`, independent `VERIFY` (`evidence/qa/EVD-###.json`), and strictly zero-write `AUDIT` | `analyze`, `converge` |
 
 Effective per-request permissions are the intersection of the Role permission
 ceiling, Command and controlled mode read/write scope, verified human
 authorization, request scope (plus non-empty Engine assignment for
-`sdd.implement`), and Harness permissions (`contracts/asset-ownership.json`
-v2.0).
+`sdd.implement`), and Harness permissions (sole `contracts/roles.json` v2.0
+registry; `asset-ownership.json` is merged and deleted).
 
 The unified workflow executes eight logical stages (`01` Intent & Context →
 `02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
@@ -139,10 +138,11 @@ three independent mandatory human gates:
   `.sdd/memory/domain.md` or introducing project-dynamic executable steps.
 - **Clarification & write-boundary integrity**: latest clarified requirement
   snapshots propagate across all applicable branches (`SPECIFY`, `ARCHITECTURE`,
-  `RESEARCH`, `REFACTOR`, `BUG`, `ACCEPT`, `AUDIT`, `ALIGN`, `CLEANUP`, and
-  upstream re-entry). `sdd.clarify` stays strictly within its field ownership
-  boundary while the Engine schedules `sdd.specify(AUTHOR)` synchronization
-  (`sync-after-clarify`) whenever clarifications impact dependent artifacts.
+  `RESEARCH`, `REFACTOR`, `BUG`, `ACCEPT`, `AUDIT`, `CLEANUP`, and upstream
+  re-entry). `sdd.specify(CLARIFY)` atomically updates editable draft
+  `contract.json`, `prototype.html`, `uat.json`, and external `content_digests`
+  in one pass (eliminating the retired `sdd.clarify` command and
+  `sync-after-clarify` step).
 - **Independent QA admission (`validate_qa_coverage`)**: before Gate 2 freeze or
   specialist work-package authorization, deterministic Engine checks verify
   Layer 1/2 structural and bidirectional confirmed-scope coverage, checklist
@@ -175,13 +175,13 @@ with zero dual JSON+Markdown writes:
   `expected_revision`), active workflow `run_id`+`request_id` binding checks,
   and strict role/field ownership enforcement (`sdd-planner` planning fields vs
   `sdd-implementer` execution status/evidence on `assigned_tasks` vs `sdd-qa` read-only).
-- **Upgrade preflight & read-only legacy run rejection**: `data_contract_version: 2`
+- **Upgrade preflight & read-only legacy run rejection**: `data_contract_version: 3`
   blocks `core install` preflight before writes on legacy `.md` template overrides,
-  unfinished legacy/pre-JSON runs, or mixed `.md`+`.json` directories, while
-  preserving completed historical projects and runs untouched. Pre-JSON runs are
+  unfinished legacy/pre-v4 runs, or mixed `.md`+`.json` directories, while
+  preserving completed historical projects and runs untouched. Pre-v4 runs are
   rejected read-only on `workflow next` / `resume` / `complete`.
 
-Pre-v3 checkpoints (`checkpoint_schema < 3`, including v1 and v2 runs) are
+Pre-v4 checkpoints (`checkpoint_schema < 4`, including v1–v3 runs) are
 rejected read-only without conversion or continuation. User-authored custom
 YAML workflows, custom Skills, and custom Roles remain preserved independently.
 
@@ -403,9 +403,9 @@ expectation. Bug triage handles a batch of them against the applicable approved
 contract (or records direct observations without a contract). It never changes
 `spec.md`, `prototype.html`, `uat.md`, `tasks.md`, or product code.
 
-`sdd-bug` (replacing `sdd-triage`) records every observation as an `F-###`
-finding in `<FEATURE_DIR>/acceptance.md` (Feature-backed acceptance) or
-`bugs/<BUG-or-batch-id>/bug.md` + `bug-package.json` (non-Feature bugs, without
+`sdd.bug` records every observation as an `F-###` finding in
+`<FEATURE_DIR>/acceptance.json` (Feature-backed acceptance) or
+`bugs/<BUG-or-batch-id>/bug-package.json` (non-Feature bugs, without
 touching `.sdd/feature.json`). It reproduces each finding, classifies it across
 three independent dimensions (`finding_nature`, `reproduction_evidence`,
 `disposition`), and analyzes root cause and escape cause for fixable findings.
@@ -445,7 +445,7 @@ matching `READY_FOR_ACCEPTANCE`.
   expected results, highlighted human judgment prompts and the reliable results
   already available. The human can run one, a batch, all, or a self-selected
   re-test.
-- Progress is appended to `acceptance.md` by product version, contract revision,
+- Progress is appended to `acceptance.json` by product version, contract revision,
   round and `UAT-###` (`PENDING`, `FEEDBACK_PASSED`, `DEVIATION`, `DEFERRED`,
   `BLOCKED`, `PENDING_REACCEPTANCE`, `ACCEPTED`). A session can pause and resume
   from the unfinished items. The engine owns the run cursor and `uat.md` stays
@@ -555,13 +555,12 @@ independent scenario workflows (`explore`, `specify`, `deliver`, `accept`,
 `.sdd/scripts/python/contract_check.py`:
 
 - **Capability inventory & six asset categories**
-  (`contracts/asset-ownership.json`): separates `governance`,
-  `requirement_contract`, `product_implementation`, `test_assets`,
-  `delivery_acceptance_records`, and `engine_runtime_state` with field-level
-  ownership, project-layout neutrality, strict `.sdd/memory/domain.md`
-  isolation for explicit `sdd-align`, strict `.sdd/workflows/runs/` isolation
-  for the Workflow Engine, and isolated `tests/explore/` storage excluded from
-  routine CI.
+  (`contracts/roles.json` v2.0; merged retired `asset-ownership.json`):
+  separates `governance`, `requirement_contract`, `product_implementation`,
+  `test_assets`, `delivery_acceptance_records`, and `engine_runtime_state` with
+  field-level ownership, project-layout neutrality, strict
+  `.sdd/workflows/runs/` isolation for the Workflow Engine, and isolated
+  `tests/explore/` storage excluded from routine CI.
 - **Expectation vs. fact & versioned contracts**
   (`contracts/requirement-contract.schema.json`,
   `contracts/uat-expectation.schema.json`): freezes `uat.md` as the single
@@ -732,13 +731,14 @@ workflow packages.
 The engine executes logical commands such as:
 
 ```text
-sdd.constitution
 sdd.specify
-sdd.clarify
-sdd.checklist
+sdd.govern
+sdd.research
+sdd.bug
+sdd.refactor
 sdd.tasks
-sdd.analyze
 sdd.implement
+sdd.analyze
 sdd.converge
 ```
 
@@ -785,11 +785,10 @@ pinned engine invocation `uvx --from <source> sdd` defined in
 [Distribution and Invocation](#distribution-and-invocation).
 
 1. `<engine> workflow run sdd --input "goal=..." --json` starts a run. The
-   engine executes until a step needs a Harness Role, Main Agent prompt, or
-   human gate, checkpoints the run (`checkpoint_schema: 3`), and returns
+   engine executes until a step needs a Harness Role or human gate, checkpoints
+   the run (`checkpoint_schema: 4`, `data_contract_version: 3`), and returns
    `status: paused` with one pending request.
-2. A `command` or `prompt` step produces a **step request** instead of
-   dispatching:
+2. A `command` step produces a **step request** instead of dispatching:
 
    ```json
    {
@@ -814,15 +813,16 @@ pinned engine invocation `uvx --from <source> sdd` defined in
    ```text
    <engine> workflow complete <run_id> --request <request_id> \
      --status completed|failed \
-     --role <invoked_role> --mode <invoked_mode> --role-evidence <harness-ref> \
+     --role <invoked_role> --mode <invoked_mode> \
      [--output-file <file>] [--result <json>|--result-file <file>] \
      [--evidence <path>]...
    ```
 
    The engine validates that the request is the run's current pending request,
-   verifies `invoked_role == request.role`, `invoked_mode == request.mode`, and
-   non-empty Harness `role_evidence` for built-in `sdd.*` command steps,
-   preserves raw `--output-file` text in `output`, stores any validated
+   verifies `invoked_role == request.role` and `invoked_mode == request.mode`
+   for built-in `sdd.*` command steps, verifies every explicit `--evidence`
+   path exists on disk, preserves raw `--output-file` text in `output`, stores
+   any validated
    structured domain result (`{"outcome": "<CODE>", ...}`) in `result`
    (including auto-projecting JSON `--output-file` objects that declare
    `outcome` without altering raw `output`), stores `status`, `evidence`, and
@@ -855,13 +855,13 @@ Protocol rules:
 Core renders three deterministic, Harness-neutral artifact sets directly from
 `contracts/roles.json`, `templates/commands/`, and `workflows/sdd/workflow.yml`:
 
-- **Core Role definitions** (`.sdd/roles/<role>.md`): six native Roles
-  (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`,
-  `sdd-cleanup`) with responsibility, permission ceilings, isolation rules, and
-  owned Command index.
+- **Core Role definitions** (`.sdd/roles/<role>.md`): five native Roles
+  (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`)
+  with responsibility, permission ceilings, isolation rules, and owned Command
+  index.
 - **On-demand Command modules & Guides** (`.sdd/commands/<name>.md` and
-  `.sdd/commands/implement/guides/<type>.md`): fourteen Command modules plus
-  five `implement` guides. `{SCRIPT}` resolves to
+  `.sdd/commands/implement/guides/<type>.md`): nine Command modules plus five
+  `implement` guides. `{SCRIPT}` resolves to
   `uv run --no-project --python ">=3.11" python -X utf8 <script>`; `scripts/`,
   `memory/`, and `templates/` rewrite to `.sdd/`; `$ARGUMENTS` stays generic;
   `__SDD_COMMAND_<NAME>__` resolves to stable operation IDs
@@ -1042,7 +1042,7 @@ They map to repository paths as follows:
 | `workflows/sdd/` | `workflows/sdd/` (single built-in workflow, rendered as `sdd-workflow`) |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
 | `skills/sdd-init/` | `skills/sdd-init/SKILL.md`, `guard.py`, `verify.py` |
-| `templates/` | `templates/*-template.md` (including `refactor-template.md`) |
+| `templates/` | Versioned JSON templates (`spec-template.json`, `uat-template.json`, `tasks-template.json`, `governance-template.json`, `research-template.json`, `explore-template.json`, `refactor-template.json`, `bug-template.json`, `acceptance-template.json`) plus `agents-template.md` and `prototype-template.md` |
 | `scripts/` | `scripts/python/` |
 | `contracts/` | Step request/outcome schemas, six-category asset ownership matrix, requirement/UAT/decision/evidence/state schemas, Core manifest format |
 
@@ -1151,7 +1151,7 @@ The restructuring is complete only when:
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
 | D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the 11 explicit built-in step types listed above, including the allowlisted read-only `validate` step. `ShellStep` (`type: shell`) is retired (#78) and explicitly rejected for definitions and unfinished runs; completed history remains readable. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |
-| D7 | The constitution declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Skills apply; only the explicitly invoked `sdd-cleanup` deletes retired content. | *confirmed* |
+| D7 | `.sdd/governance.json` declares an `OFFLINE_ITERATION` or `ONLINE_MAINTENANCE` delivery phase that downstream Roles apply; explicit cleanup splits `sdd.refactor(CLEANUP_PLAN)` (read-only) and confirmed `sdd.implement(CLEANUP_APPLY)`. | *confirmed (updated #97)* |
 | D8 | Vertical Skills remain independent in control flow and caller identity and collaborate only through artifact, input, and domain-result contracts; cross-Skill sequencing, conditional routing, bounded evidence loops, no-progress termination, and human gates belong exclusively to Workflow Definitions and the Engine. | *confirmed* |
 | D9 | The unified architecture shares normative `.sdd/contracts/` schemas, six-category field-level asset ownership (`sdd-tasks` solely writes `tasks.md` task graph; `sdd-converge` is strictly read-only; `sdd-bug` replaces `sdd-triage`; `sdd-refactor` owns refactor specs), expectation-only `uat.md`, digest-bound verified human authorization records, 3D state separation, producer-agnostic evidence checks, and deterministic validation via `.sdd/scripts/python/contract_check.py` (invoked directly by Skills or via the allowlisted `validate` step). | *confirmed* |
 | D10 | Cut over in-place to the unified SDD architecture (#81): five upstream spec-producer Skills (`sdd-specify`, `sdd-research`, `sdd-refactor`, `sdd-bug`, `sdd-converge`), one midstream planner (`sdd-tasks`), one downstream executor (`sdd-implementer`, empty selection forbidden, `DIRECT_FIX` removed), six independent auxiliary Skills, and one built-in workflow (`workflows/sdd/workflow.yml`, entry `sdd-workflow`, `entry_input: goal`). Remove the five old bundled definitions (`explore`, `specify`, `deliver`, `accept`, `refactor`), their `sdd-wf-*` entries, and `sdd-triage`. Require current-version, scope-matched `READY_FOR_ACCEPTANCE` before formal UAT and post-repair formal re-acceptance, bind raw human gate choice / `DEC-###` / closeout state identically for single-pass and standalone signoff, support non-Feature task directories (`tests/explore/<EXP-###>-<slug>/tasks.md`, `bugs/<BUG-or-batch-id>/tasks.md`, `refactors/<REF-###>/<vN>/tasks.md`) without touching `.sdd/feature.json`, and reject pre-upgrade run checkpoints read-only without conversion or continuation. | *confirmed* |

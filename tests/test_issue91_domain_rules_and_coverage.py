@@ -247,7 +247,7 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
         assert wres["valid"] is False
         assert "OWNERSHIP_VIOLATION" in {v["code"] for v in wres["violations"]}
 
-    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "roles.json").read_text(encoding="utf-8"))
     own_res = cc.check_ownership(
         matrix, actor="sdd.specify", path=".sdd/contracts/domain-rules.json", operation="write"
     )
@@ -308,7 +308,7 @@ def test_align_domain_corpus_never_read_by_regular_domain_flows(tmp_path: Path) 
     assert align_file.read_bytes() == sentinel_bytes
 
     # Ownership check rejects retired sdd.align actor deterministically
-    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "roles.json").read_text(encoding="utf-8"))
     chk = cc.check_ownership(matrix, actor="sdd.align", path=".sdd/memory/domain.md", operation="read")
     assert chk["valid"] is False
     assert "UNKNOWN_ACTOR" in {v["code"] for v in chk["violations"]}
@@ -786,15 +786,12 @@ def test_independent_qa_catches_omitted_domain_and_cross_domain_masking_and_dedu
                 },
             },
             "qa_review_evidence": ["evidence/qa/empty.md"],
-            "qa_checklist_record_result": {"outcome": "REVIEW_RECORDED", "review_outcome": "ISSUES_FOUND"},
-            "qa_checklist_record_evidence": [ev_rel],
         },
     )
     assert neg_res["outcome"] == "GAPS_FOUND"
     codes = {d["code"] for d in neg_res["details"]}
     for expected_code in (
         "STRUCTURAL_TEST",
-        "QA_OUTCOME_MISMATCH",
         "EMPTY_QA_EVIDENCE",
         "STALE_QA_REVIEW",
         "STALE_DOMAIN_RULES_VERSION",
@@ -910,7 +907,6 @@ def test_specialist_packages_validation_and_legacy_contract_compatibility(tmp_pa
             str(tmp_path),
             "--contract",
             legacy_contract,
-            "--no-require-checklist",
             "--json",
         ],
         capture_output=True,
@@ -1016,14 +1012,10 @@ def test_confirmed_obligation_kind_alias_normalizes_without_weakening_distinct_k
         "provenance": {
             "trust_level": "verified_human",
             "channel": "native_select",
-            "verification_method": cc.GATE_ATTESTATION_METHOD,
-            "namespace": cc.GATE_ATTESTATION_NAMESPACE,
             "gate_id": "gate-alias-001",
-            "signer": "tester@local",
             "reference": "gate:gate-alias-001",
             "harness": "codex",
             "interaction_id": "int-001",
-            "attestation_sha256": "sha256:" + "a" * 64,
         },
         "binding": {
             "scope_included": ["JSON health CLI output"],
@@ -1165,12 +1157,10 @@ def test_p1_1_legacy_shaped_draft_and_specialist_cannot_bypass_coverage_while_fr
             "contract_path": frozen_rel,
             "qa_review_result": {"outcome": "PASS"},
             "qa_review_evidence": [ev_rel],
-            "require_checklist": False,
             "require_coverage_report": False,
-            "allow_legacy_readonly": True,
         },
     )
-    assert res_frozen_ro["outcome"] == "VALID_LEGACY_UNVERIFIED"
+    assert res_frozen_ro["outcome"] == "GAPS_FOUND"
     assert res_frozen_ro["domain_coverage_status"] == "UNVERIFIED_LEGACY"
     assert (tmp_path / frozen_rel).read_bytes() == frozen_before
 

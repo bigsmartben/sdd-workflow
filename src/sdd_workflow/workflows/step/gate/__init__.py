@@ -11,54 +11,41 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from sdd_workflow.file_helper import FileHelper, FileHelperError
 from sdd_workflow.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from sdd_workflow.workflows.expressions import evaluate_expression
-from sdd_workflow.workflows.step.gate.attestation import (
-    ATTESTATION_KIND,
-    ATTESTATION_NAMESPACE,
-    ATTESTATION_SCHEMA_VERSION,
-    DIGEST_RE,
-    VERIFICATION_METHOD,
-    VERIFIED_HARNESS_GATE_CHANNELS,
-    GateAttestationError,
-    GateTrustAnchorError,
-    compute_gate_binding_digest,
-    create_gate_attestation,
-    default_gate_trust_anchor,
-    is_gate_trust_anchor_configured,
-    resolve_verified_trust_anchor,
-    verify_gate_attestation,
-)
 
-#: Control characters except tab: C0 (incl. LF, so an embedded newline cannot
-#: break the boxed layout), DEL, and C1 (incl. ``\x9b`` CSI). Stripped from
-#: anything derived from a ``show_file`` before it is printed — the file's
-#: contents and the path itself — so neither can inject ANSI/terminal escapes.
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_ALLOWED_PERSIST_KINDS = frozenset(
+    {"freeze_contract", "parse_scope_selection", "record_decision", "record_uat_round"}
+)
+_SCOPE_ID_RE = re.compile(r"\b(?:ALL|(?:SCOPE|OBL|FR|SC|UAT|F|EXP|REF)-[0-9]+|US[0-9]+)\b")
+
+
+def canonical_json_bytes(value: Any) -> bytes:
+    """Serialize *value* into canonical UTF-8 JSON bytes."""
+    return json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def compute_gate_binding_digest(binding: dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 digest over a gate binding object."""
+    return "sha256:" + hashlib.sha256(canonical_json_bytes(binding)).hexdigest()
+
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
 _REJECT_CHOICES = {"reject", "abort"}
 GATE_STATE_KEY = "__gate_state__"
 
 __all__ = [
-    "ATTESTATION_KIND",
-    "ATTESTATION_NAMESPACE",
-    "ATTESTATION_SCHEMA_VERSION",
     "DIGEST_RE",
     "GATE_STATE_KEY",
-    "GateAttestationError",
     "GateResponse",
     "GateStep",
-    "GateTrustAnchorError",
-    "VERIFICATION_METHOD",
-    "VERIFIED_HARNESS_GATE_CHANNELS",
+    "canonical_json_bytes",
     "compute_gate_binding_digest",
     "compute_gate_prompt_digest",
-    "create_gate_attestation",
-    "default_gate_trust_anchor",
-    "is_gate_trust_anchor_configured",
     "resolve_choice",
-    "resolve_verified_trust_anchor",
-    "validate_gate_source",
-    "verify_gate_attestation",
 ]
 
 
@@ -66,8 +53,6 @@ __all__ = [
 class GateResponse:
     gate_id: str
     choice: str
-    source: str | None = None
-    provenance: dict[str, Any] | None = None
 
 
 def _json_safe(value: Any) -> Any:
@@ -112,38 +97,299 @@ def compute_gate_prompt_digest(
         payload["show_file"] = show_file
     if binding is not None:
         payload["binding"] = binding
-    encoded = json.dumps(
-        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
+    encoded = canonical_json_bytes(payload)
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
-def validate_gate_source(
-    source: str,
-    *,
-    run_id: str,
-    gate_id: str,
-    step_id: str,
-    choice: str,
-    expected_prompt_digest: str | None = None,
-    expected_binding: dict[str, Any] | None = None,
-    expected_binding_digest: str | None = None,
-    project_root: Path | None = None,
-    trust_anchor: Path | None = None,
+_LEADING_TOKEN_RE = re.compile(r"[\s:,;]+")
+_GRANULARITY_RE = re.compile(
+    r"(?:\[\s*(item|batch|release)\s*\]|\bgranularity\s*=\s*(item|batch|release)\b|\b(item|batch|release)\b)",
+    re.IGNORECASE,
+)
+_EXCL_CLAUSE_RE = re.compile(r"\b(?:exclud(?:e|ing)|defer(?:red)?)\b", re.IGNORECASE)
+_SIGNOFF_GRAN_MAP = {"signoff-item": "ITEM", "signoff-batch": "BATCH", "signoff-release": "RELEASE"}
+
+
+def _choice_matches(choice: str, patterns: Any) -> bool:
+    if patterns is None:
+        return True
+    if not isinstance(patterns, list) or not patterns:
+        return False
+    low = choice.strip().lower()
+    token = _LEADING_TOKEN_RE.split(low, maxsplit=1)[0] if low else ""
+    for raw in patterns:
+        pat = str(raw).strip().lower()
+        if low == pat or token == pat:
+            return True
+    return False
+
+
+def _extract_choice_scope(choice: str, decision_kind: str) -> tuple[list[str], list[str], str | None]:
+    stripped = choice.strip()
+    token = _LEADING_TOKEN_RE.split(stripped, maxsplit=1)[0].lower() if stripped else ""
+    remainder = stripped[len(token):].strip() if token else ""
+    parts = _EXCL_CLAUSE_RE.split(remainder, maxsplit=1)
+    inc_text, exc_text = parts[0], parts[1] if len(parts) > 1 else ""
+    included = list(dict.fromkeys(_SCOPE_ID_RE.findall(inc_text)))
+    excluded = list(dict.fromkeys(_SCOPE_ID_RE.findall(exc_text)))
+    gran: str | None = None
+    if decision_kind == "ACCEPTANCE_SIGNOFF":
+        if token in _SIGNOFF_GRAN_MAP:
+            gran = _SIGNOFF_GRAN_MAP[token]
+        elif token == "confirm-and-signoff":
+            m = _GRANULARITY_RE.search(inc_text)
+            gran = next((g.upper() for g in m.groups() if g), None) if m else ("BATCH" if included else "RELEASE")
+    return included, excluded, gran
+
+
+def _eval_value(value: Any, context: StepContext) -> Any:
+    if isinstance(value, str) and "{{" in value:
+        return _json_safe(evaluate_expression(value, context))
+    if isinstance(value, dict):
+        return {str(k): _eval_value(v, context) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_eval_value(item, context) for item in value]
+    return value
+
+
+def _collect_target_ids(files: FileHelper, doc: dict[str, Any]) -> set[str]:
+    known: set[str] = {"ALL"}
+    for item in doc.get("scope_items") or ():
+        if isinstance(item, dict) and isinstance(item.get("scope_id"), str):
+            known.add(item["scope_id"])
+    for item in doc.get("delivery_obligations") or ():
+        if isinstance(item, dict) and isinstance(item.get("obligation_id"), str):
+            known.add(item["obligation_id"])
+    for item in doc.get("requirements") or ():
+        if isinstance(item, dict) and isinstance(item.get("req_id"), str):
+            known.add(item["req_id"])
+    for item in doc.get("success_criteria") or ():
+        if isinstance(item, dict) and isinstance(item.get("sc_id"), str):
+            known.add(item["sc_id"])
+    for item in doc.get("stories") or ():
+        if isinstance(item, dict) and isinstance(item.get("story_id"), str):
+            known.add(item["story_id"])
+    for item in doc.get("findings") or ():
+        if isinstance(item, dict) and isinstance(item.get("finding_id"), str):
+            known.add(item["finding_id"])
+    uat = doc.get("uat")
+    if isinstance(uat, dict) and isinstance(uat.get("path"), str) and uat["path"].endswith(".json"):
+        try:
+            udoc = json.loads(files.read_bytes(uat["path"]).decode("utf-8"))
+        except (FileNotFoundError, FileHelperError, OSError, ValueError):
+            udoc = None
+        if isinstance(udoc, dict):
+            for sc in udoc.get("scenarios") or ():
+                if isinstance(sc, dict) and isinstance(sc.get("uat_id"), str):
+                    known.add(sc["uat_id"])
+    return known
+
+
+def _execute_freeze_contract(
+    action: dict[str, Any], project_root: Path, context: StepContext, decision_entry: dict[str, Any],
 ) -> dict[str, Any]:
-    """Cryptographically validate human-selection provenance for a gate response."""
-    return verify_gate_attestation(
-        source,
-        run_id=run_id,
-        gate_id=gate_id,
-        step_id=step_id,
-        choice=choice,
-        expected_prompt_digest=expected_prompt_digest,
-        expected_binding=expected_binding,
-        expected_binding_digest=expected_binding_digest,
-        project_root=project_root,
-        trust_anchor=trust_anchor,
-    )
+    raw_path = str(_eval_value(action.get("path") or "", context) or "").strip()
+    target_state = str(_eval_value(action.get("target_state") or "APPROVED", context) or "APPROVED").strip()
+    if not raw_path or target_state not in ("APPROVED", "ABANDONED"):
+        raise ValueError(f"Invalid freeze_contract action: path={raw_path!r}, target_state={target_state!r}")
+    norm = Path(raw_path).as_posix()
+    lock_rel = ".sdd/locks/artifact-" + hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24] + ".lock"
+    with FileHelper(project_root) as files:
+        files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
+        with files.exclusive_lock(lock_rel):
+            raw_bytes = files.read_bytes(norm)
+            doc = json.loads(raw_bytes.decode("utf-8"))
+            if not isinstance(doc, dict):
+                raise ValueError(f"Contract {norm!r} must be a JSON object.")
+            digests = doc.get("content_digests") or {}
+            if not isinstance(digests, dict):
+                raise ValueError(f"Contract {norm!r} content_digests must be an object.")
+            if target_state == "APPROVED":
+                for ext_path, expected_sha in digests.items():
+                    if ext_path == norm:
+                        raise ValueError(f"Self-referential digest forbidden in {norm!r}.")
+                    live_sha = "sha256:" + hashlib.sha256(files.read_bytes(ext_path)).hexdigest()
+                    if live_sha != expected_sha:
+                        raise ValueError(
+                            f"External artifact digest drift for {ext_path!r}: expected {expected_sha}, got {live_sha}."
+                        )
+            cur_state = doc.get("lifecycle_state")
+            if cur_state == target_state:
+                digest = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+                return {"contract_path": norm, "lifecycle_state": target_state, "contract_digest": digest, "idempotent": True}
+            if cur_state not in ("DRAFT", "IN_REVIEW"):
+                raise ValueError(f"Cannot transition {norm!r} from {cur_state!r} to {target_state!r}.")
+            doc["lifecycle_state"] = target_state
+            encoded = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            files.write_bytes(norm, encoded, mode=0o644)
+            digest = "sha256:" + hashlib.sha256(encoded).hexdigest()
+            return {"contract_path": norm, "lifecycle_state": target_state, "contract_digest": digest, "gate_id": decision_entry.get("gate_id")}
+
+
+def _execute_parse_scope(
+    action: dict[str, Any], project_root: Path, context: StepContext, choice: str,
+) -> dict[str, Any]:
+    raw_path = str(_eval_value(action.get("contract_path") or action.get("package_path") or "", context) or "").strip()
+    if not raw_path:
+        raise ValueError("parse_scope_selection requires contract_path or package_path.")
+    with FileHelper(project_root) as files:
+        doc = json.loads(files.read_bytes(raw_path).decode("utf-8"))
+        if not isinstance(doc, dict):
+            raise ValueError(f"Target artifact {raw_path!r} must be a JSON object.")
+        known = _collect_target_ids(files, doc)
+    text = choice.strip()
+    excl_part = ""
+    incl_part = text
+    m_excl = re.search(r"\b(?:exclud(?:e|ing)|exclude)\b\s*[:=]?\s*(.*)$", text, re.IGNORECASE)
+    if m_excl:
+        incl_part = text[: m_excl.start()]
+        excl_part = m_excl.group(1)
+    included = list(dict.fromkeys(_SCOPE_ID_RE.findall(incl_part)))
+    excluded = list(dict.fromkeys(_SCOPE_ID_RE.findall(excl_part)))
+    if not included:
+        raise ValueError(f"No valid scope IDs found in choice {choice!r}.")
+    unknown = [tok for tok in included + excluded if tok not in known]
+    if unknown:
+        raise ValueError(f"Unknown scope ID(s) {unknown!r} not present in {raw_path!r}.")
+    overlap = sorted(set(included) & set(excluded))
+    if overlap:
+        raise ValueError(f"Conflicting scope ID(s) in both included and excluded: {overlap!r}.")
+    return {"included": included, "excluded": excluded, "summary": f"included={included}, excluded={excluded}"}
+
+
+def _execute_record_uat_round(
+    action: dict[str, Any], project_root: Path, context: StepContext, choice: str, decision_entry: dict[str, Any],
+) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    raw_path = str(_eval_value(action.get("path") or "", context) or "").strip()
+    contract_id = str(_eval_value(action.get("contract_id") or "", context) or "").strip()
+    contract_revision = str(_eval_value(action.get("contract_revision") or "v1", context) or "v1").strip()
+    product_version = str(_eval_value(action.get("product_version") or "v0.1.0", context) or "v0.1.0").strip()
+    uat_path = str(_eval_value(action.get("uat_path") or "", context) or "").strip()
+    if not raw_path or not contract_id:
+        raise ValueError("record_uat_round requires path and contract_id.")
+    norm = Path(raw_path).as_posix()
+    lock_rel = ".sdd/locks/artifact-" + hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24] + ".lock"
+    with FileHelper(project_root) as files:
+        files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
+        with files.exclusive_lock(lock_rel):
+            try:
+                ledger = json.loads(files.read_bytes(norm).decode("utf-8"))
+            except FileNotFoundError:
+                ledger = {"schema_version": "1.0", "artifact": "acceptance-ledger", "contract_id": contract_id, "rounds": []}
+            rounds = list(ledger.get("rounds") or [])
+            gid = str(decision_entry.get("gate_id") or "")
+            for existing in rounds:
+                if existing.get("gate_id") == gid and gid:
+                    return {"acceptance_path": norm, "round_id": existing["round_id"], "feedback_choice": choice, "idempotent": True}
+            uat_ids: list[str] = []
+            if uat_path:
+                try:
+                    udoc = json.loads(files.read_bytes(uat_path).decode("utf-8"))
+                    uat_ids = [s["uat_id"] for s in (udoc.get("scenarios") or ()) if isinstance(s, dict) and isinstance(s.get("uat_id"), str)]
+                except (FileNotFoundError, FileHelperError, OSError, ValueError):
+                    uat_ids = []
+            low = choice.strip().lower()
+            if low.startswith(("pass-batch", "confirm-and-signoff")):
+                u_status = "ACCEPTED" if low.startswith("confirm-and-signoff") else "FEEDBACK_PASSED"
+            elif low.startswith("report-deviations"):
+                u_status = "DEVIATION"
+            elif low.startswith("pause"):
+                u_status = "PENDING"
+            else:
+                u_status = "FEEDBACK_PASSED"
+            round_id = (max((int(r.get("round_id", 0)) for r in rounds), default=0)) + 1
+            entry = {
+                "round_id": round_id,
+                "product_version": product_version,
+                "contract_revision": contract_revision,
+                "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "feedback_choice": choice,
+                "uat_progress": [{"uat_id": uid, "status": u_status} for uid in uat_ids],
+                "findings": [],
+                "repair_verifications": [],
+                "signoff_refs": [],
+            }
+            rounds.append(entry)
+            ledger["rounds"] = rounds
+            files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
+            files.write_bytes(norm, (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), mode=0o644)
+            return {"acceptance_path": norm, "round_id": round_id, "feedback_choice": choice}
+
+
+def _execute_persist_actions(
+    actions: list[dict[str, Any]],
+    *,
+    context: StepContext,
+    choice: str,
+    decision_entry: dict[str, Any],
+) -> dict[str, Any]:
+    from sdd_workflow.core.data_contracts import record_human_decision
+
+    project_root = Path(context.project_root or ".")
+    persisted: dict[str, Any] = {}
+    for action in actions:
+        kind = action.get("kind")
+        if "when_choices" in action and not _choice_matches(choice, action["when_choices"]):
+            continue
+        if kind == "freeze_contract":
+            res = _execute_freeze_contract(action, project_root, context, decision_entry)
+            persisted.update(res)
+        elif kind == "parse_scope_selection":
+            res = _execute_parse_scope(action, project_root, context, choice)
+            persisted.update(res)
+        elif kind == "record_uat_round":
+            res = _execute_record_uat_round(action, project_root, context, choice, decision_entry)
+            persisted.update(res)
+        elif kind == "record_decision":
+            resolved = _eval_value(action, context)
+            digest_files = resolved.get("digest_files") or []
+            if isinstance(digest_files, str):
+                digest_files = [digest_files]
+            c_inc, c_exc, c_gran = _extract_choice_scope(choice, str(resolved["decision_kind"]))
+            included = c_inc or resolved.get("included") or persisted.get("included") or ["ALL"]
+            if isinstance(included, str):
+                included = [included]
+            excluded = c_exc or resolved.get("excluded") or persisted.get("excluded") or []
+            if isinstance(excluded, str):
+                excluded = [excluded]
+            granularity = resolved.get("signoff_granularity") or c_gran
+            prereqs = resolved.get("prerequisites") or None
+            if isinstance(prereqs, str):
+                prereqs = [prereqs] if prereqs.strip() else None
+            dec_res = record_human_decision(
+                project_root,
+                rel_path=str(resolved.get("path") or ""),
+                decision_id=str(resolved.get("decision_id") or ""),
+                decision_kind=str(resolved["decision_kind"]),
+                verdict=resolved.get("verdict") or None,
+                object_kind=str(resolved["object_kind"]),
+                object_id=str(resolved["object_id"]),
+                version=str(resolved["version"]),
+                digest_paths=[str(x) for x in digest_files if x],
+                included=[str(x) for x in included if x],
+                excluded=[str(x) for x in excluded if x],
+                run_id=context.run_id or None,
+                gate_step_or_id=str(decision_entry.get("gate_id") or ""),
+                gate_decision=decision_entry,
+                contract_id=resolved.get("contract_id") or None,
+                contract_revision=resolved.get("contract_revision") or None,
+                signoff_granularity=granularity,
+                prerequisites=prereqs,
+                rationale=resolved.get("rationale") or None,
+            )
+            if not dec_res.get("valid"):
+                viols = dec_res.get("violations") or []
+                msg = f"{viols[0].get('code')}: {viols[0].get('message')}" if viols else "record_decision failed"
+                raise ValueError(msg)
+            persisted["decision_id"] = dec_res["decision_id"]
+            persisted["decision_path"] = dec_res["path"]
+            persisted["decision_digest"] = dec_res["digest"]
+            persisted["verdict"] = dec_res["verdict"]
+        else:
+            raise ValueError(f"Unknown gate persist action kind: {kind!r}")
+    return persisted
 
 
 def resolve_choice(
@@ -180,8 +426,6 @@ class GateStep(StepBase):
 
     type_key = "gate"
 
-    #: Maximum number of ``show_file`` lines rendered at the prompt, so a
-    #: large file cannot flood the terminal before the choice.
     MAX_SHOW_FILE_LINES = 200
 
     def execute(self, config: dict[str, Any], context: StepContext) -> StepResult:
@@ -196,13 +440,10 @@ class GateStep(StepBase):
         strict_choice = config.get("strict_choice", False)
         if not isinstance(strict_choice, bool):
             return StepResult(StepStatus.FAILED, error="Gate 'strict_choice' must be a boolean.")
-        require_provenance = config.get("require_provenance", False)
-        if not isinstance(require_provenance, bool):
-            return StepResult(StepStatus.FAILED, error="Gate 'require_provenance' must be a boolean.")
-        if require_provenance and not record_decisions:
+        if "require_provenance" in config:
             return StepResult(
                 StepStatus.FAILED,
-                error="Gate 'require_provenance' requires 'record_decisions: true'.",
+                error="Gate 'require_provenance' is retired in protocol v4; remove it from step config.",
             )
         if strict_choice and ("verdict_input" in config or context.inside_fan_out):
             return StepResult(
@@ -222,8 +463,6 @@ class GateStep(StepBase):
         message = previous["message"] if pending else config.get("message", "Review required.")
         if not pending and isinstance(message, str) and "{{" in message:
             message = evaluate_expression(message, context)
-        # Keep JSON values typed; only values the JSON checkpoint cannot
-        # persist (e.g. native YAML dates) are stored as text.
         try:
             json.dumps(message)
         except (TypeError, ValueError):
@@ -238,16 +477,6 @@ class GateStep(StepBase):
         has_verdict_input = "verdict_input" in config
         verdict_input = config.get("verdict_input")
 
-        # ``validate`` rejects a non-list (or empty) ``options``, and requires
-        # every option to be a string, but the engine does not auto-validate
-        # before ``execute``. An unvalidated run with a scalar/dict/None
-        # ``options`` would otherwise reach ``_prompt`` and crash the whole run
-        # with a raw ``TypeError`` (``enumerate``/``len`` on a non-iterable) or
-        # ``KeyError`` (indexing a dict); a non-string option would crash at the
-        # ``choice.lower()`` reject check with ``AttributeError``. Fail this step
-        # loudly instead — mirroring the switch 'cases' and command 'input'
-        # guards. Checked before the non-TTY short-circuit so the error surfaces
-        # in CI too, rather than PAUSING and crashing later on interactive resume.
         if (
             not isinstance(options, list)
             or not options
@@ -267,16 +496,6 @@ class GateStep(StepBase):
                 },
             )
 
-        # ``validate`` rejects an ``on_reject`` outside abort/skip/retry, but the
-        # engine does not auto-validate before ``execute``. The reject branch
-        # below handles only "abort" and "retry" and then falls through to its
-        # ``on_reject == "skip"`` case, so on an unvalidated run any other value
-        # makes a REJECTED gate report COMPLETED and the run walks straight past
-        # the review the gate exists to enforce. Reachable by a capitalisation
-        # slip ("Abort"), a guessed verb ("fail", "stop"), a non-string, or the
-        # ``None`` that a bare ``on_reject:`` yields -- note ``config.get(k,
-        # default)`` does NOT substitute the default for an explicit null. Fail
-        # loudly instead, mirroring the ``options``/``verdict_input`` guards here.
         if on_reject not in ("abort", "skip", "retry"):
             return StepResult(
                 status=StepStatus.FAILED,
@@ -348,10 +567,6 @@ class GateStep(StepBase):
         show_file = previous["show_file"] if pending else config.get("show_file")
         if not pending and isinstance(show_file, str) and "{{" in show_file:
             show_file = evaluate_expression(show_file, context)
-        # ``evaluate_expression`` can return a non-string for a single
-        # expression (e.g. a number from a prior step), and a literal
-        # non-string is also possible; coerce so it is rendered rather
-        # than silently skipped at the prompt.
         if show_file is not None:
             show_file = str(show_file)
 
@@ -373,8 +588,6 @@ class GateStep(StepBase):
             output["allow_text"] = True
         if strict_choice:
             output["strict_choice"] = True
-        if require_provenance:
-            output["require_provenance"] = True
         if binding is not None:
             output["binding"] = binding
             binding_digest = (
@@ -384,7 +597,7 @@ class GateStep(StepBase):
             )
             output["binding_digest"] = binding_digest
 
-        use_enhanced_record = strict_choice or require_provenance or binding is not None
+        use_enhanced_record = strict_choice or binding is not None
         if record_decisions and use_enhanced_record:
             prompt_digest = (
                 previous["prompt_digest"]
@@ -400,7 +613,6 @@ class GateStep(StepBase):
             output["prompt_digest"] = prompt_digest
 
         choice: str | None = None
-        provenance: dict[str, Any] | None = None
         if record_decisions:
             if pending:
                 output.update(gate_id=previous["gate_id"], decisions=previous["decisions"])
@@ -408,7 +620,6 @@ class GateStep(StepBase):
                 history = context.steps.get(config["id"], {}).get("output", {}).get("decisions", [])
                 output.update(gate_id=uuid4().hex, decisions=history)
             choice = state.get("choice")
-            provenance = state.get("provenance")
 
         bound_verdict_input: str | None = None
         if verdict_input is not None:
@@ -438,21 +649,9 @@ class GateStep(StepBase):
                 bound_verdict_input = verdict_input
 
         if choice is None:
-            # Gates requiring cryptographic human-selection provenance MUST NOT
-            # accept raw TTY/PTY stdin (an agent can allocate a PTY via
-            # pty.openpty() / script). Stay PAUSED until resumed with an
-            # independently verified attestation.
-            if require_provenance:
-                return StepResult(status=StepStatus.PAUSED, output=output)
-
-            # Non-interactive: pause for later resume (the file is not read here)
             if not context.allow_gate_prompt or sys.stdin is None or not sys.stdin.isatty():
                 return StepResult(status=StepStatus.PAUSED, output=output)
 
-            # Interactive: prompt the user. ``show_file`` contents are folded
-            # into the displayed message so the operator can review the
-            # referenced material before choosing. Composing the prompt text
-            # here keeps file handling out of the interactive input loop.
             prompt = self._compose_prompt(message, show_file)
             if strict_choice:
                 choice = self._prompt(prompt, options, strict_choice=True)
@@ -461,16 +660,7 @@ class GateStep(StepBase):
             else:
                 choice = self._prompt(prompt, options)
         output["choice"] = choice
-        if provenance is not None:
-            output["provenance"] = provenance
 
-        # Match rejection case-insensitively. ``_prompt`` echoes the option's
-        # original casing, and ``validate`` accepts a reject option
-        # case-insensitively (``o.lower() in {"reject", "abort"}``), so a gate
-        # authored as ``options: [Approve, Reject]`` passes validation. Comparing
-        # ``choice`` case-sensitively here would then treat a ``Reject`` pick as
-        # approval and silently skip the abort — the reject path must agree with
-        # the check that let the option through.
         if choice.lower() in _REJECT_CHOICES:
             if on_reject == "abort":
                 output["aborted"] = True
@@ -480,19 +670,16 @@ class GateStep(StepBase):
                     error=f"Gate rejected by user at step {config.get('id', '?')!r}",
                 )
             if on_reject == "retry":
-                # Pause so the next resume re-executes this gate
                 if bound_verdict_input is not None:
                     context.inputs[bound_verdict_input] = ""
                 if record_decisions:
                     output["gate_id"] = uuid4().hex
                     output["choice"] = None
-                    output.pop("provenance", None)
                 return StepResult(status=StepStatus.PAUSED, output=output)
-            # on_reject == "skip" → completed, downstream steps decide
             return StepResult(status=StepStatus.COMPLETED, output=output)
 
         if record_decisions:
-            if use_enhanced_record or provenance is not None:
+            if use_enhanced_record:
                 decision_entry: dict[str, Any] = {
                     "gate_id": output["gate_id"],
                     "step_id": str(config.get("id", "")),
@@ -505,14 +692,30 @@ class GateStep(StepBase):
                     decision_entry["binding"] = output["binding"]
                 if "binding_digest" in output:
                     decision_entry["binding_digest"] = output["binding_digest"]
-                if provenance is not None:
-                    decision_entry["provenance"] = provenance
             else:
                 decision_entry = {
                     "gate_id": output["gate_id"],
+                    "step_id": str(config.get("id", "")),
                     "question": message,
                     "choice": choice,
                 }
+            persist_actions = config.get("persist")
+            if isinstance(persist_actions, list) and persist_actions:
+                try:
+                    persisted = _execute_persist_actions(
+                        persist_actions,
+                        context=context,
+                        choice=choice,
+                        decision_entry=decision_entry,
+                    )
+                except (FileHelperError, OSError, ValueError, KeyError, TypeError) as exc:
+                    return StepResult(
+                        status=StepStatus.FAILED,
+                        output=output,
+                        error=f"Gate persistence failed at step {config.get('id', '?')!r}: {exc}",
+                    )
+                if persisted:
+                    output["persisted"] = persisted
             output["decisions"] = [*output["decisions"], decision_entry]
             output["last_decision"] = decision_entry
         return StepResult(status=StepStatus.COMPLETED, output=output)
@@ -531,8 +734,6 @@ class GateStep(StepBase):
         text = str(message)
         if not show_file:
             return text
-        # The path is opened with the original value but displayed stripped,
-        # so a path that itself contains escapes cannot spoof the terminal.
         header = f"{_CONTROL_CHARS.sub('', show_file)}:"
         body = "\n".join(
             [header, *(f"  {line}" for line in cls._read_show_file(show_file))]
@@ -571,31 +772,9 @@ class GateStep(StepBase):
             try:
                 raw_input = input(prompt)
             except KeyboardInterrupt:
-                # Ctrl+C is not a gate verdict at all. ``WorkflowEngine.execute``
-                # and ``WorkflowEngine.resume`` turn a propagated
-                # KeyboardInterrupt into ``RunStatus.PAUSED`` plus a
-                # ``workflow_interrupted`` log event, so the operator can pick
-                # the run back up with ``sdd workflow resume``. Swallowing it here produced a
-                # *decision* instead -- ``on_reject`` then fired, usually
-                # aborting the whole run -- which is the one outcome an
-                # interrupted reviewer did not choose. Re-raise so the gate
-                # behaves like every other step under Ctrl+C.
                 print()
                 raise
             except EOFError:
-                # EOF is different: stdin is closed, so there is no operator to
-                # resume and pausing would strand the run. Fall back to a
-                # rejection, which is the safe verdict for an unanswered review.
-                #
-                # ``options[-1]`` assumed the reject option is last, but
-                # ``validate`` only requires that *some* option is
-                # 'reject'/'abort' -- never that it is last. So
-                # ``options: [approve, reject, request-changes]`` validated
-                # clean and EOF resolved to 'request-changes', which
-                # ``execute`` does not classify as a rejection: the gate
-                # reported COMPLETED and the run walked past the human review.
-                # Prefer the declared reject/abort option; for the documented
-                # default ``[approve, reject]`` this is the previous behaviour.
                 print()
                 return next(
                     (o for o in options if o.lower() in _REJECT_CHOICES),
@@ -608,13 +787,8 @@ class GateStep(StepBase):
                 print("  Invalid choice. Enter one exact displayed option value.")
                 continue
             raw = raw_input.strip()
-            # isdecimal() (not isdigit()): int() accepts exactly the decimal-digit
-            # set, whereas isdigit() also returns True for superscripts/subscripts
-            # (e.g. "²") that int() then rejects with ValueError — crashing
-            # this interactive loop.
             if not allow_text and raw.isdecimal() and 1 <= int(raw) <= len(options):
                 return options[int(raw) - 1]
-            # Also accept the option name directly
             if raw.lower() in [o.lower() for o in options]:
                 return next(o for o in options if o.lower() == raw.lower())
             if allow_text:
@@ -648,7 +822,6 @@ class GateStep(StepBase):
                         break
                     lines.append(_CONTROL_CHARS.sub("", line.rstrip("\n")))
         except (OSError, UnicodeDecodeError, ValueError) as exc:
-            # ``exc`` echoes the (possibly hostile) path, so strip it too.
             return [_CONTROL_CHARS.sub("", f"(could not read file: {exc})")]
         if not lines and not truncated:
             return ["(file is empty)"]
@@ -668,11 +841,19 @@ class GateStep(StepBase):
         strict_choice = config.get("strict_choice", False)
         if not isinstance(strict_choice, bool):
             errors.append("Gate 'strict_choice' must be a boolean.")
-        require_provenance = config.get("require_provenance", False)
-        if not isinstance(require_provenance, bool):
-            errors.append("Gate 'require_provenance' must be a boolean.")
-        if require_provenance is True and record_decisions is not True:
-            errors.append("Gate 'require_provenance' requires 'record_decisions: true'.")
+        if "require_provenance" in config:
+            errors.append("Gate 'require_provenance' is retired in protocol v4; remove it from step config.")
+        if "persist" in config:
+            persist = config["persist"]
+            if record_decisions is not True:
+                errors.append("Gate 'persist' requires 'record_decisions: true'.")
+            if not isinstance(persist, list) or not all(
+                isinstance(item, dict) and item.get("kind") in _ALLOWED_PERSIST_KINDS
+                for item in persist
+            ):
+                errors.append(
+                    f"Gate 'persist' must be a list of actions with kind in {sorted(_ALLOWED_PERSIST_KINDS)}."
+                )
         if strict_choice is True and "verdict_input" in config:
             errors.append("Gate 'strict_choice' cannot be used with 'verdict_input'.")
         if "binding" in config:
@@ -691,7 +872,6 @@ class GateStep(StepBase):
             errors.append("Gate 'allow_text' must be a boolean.")
         if strict_choice is True and allow_text is True:
             errors.append("Gate 'strict_choice' cannot be combined with 'allow_text: true'.")
-        # Expressions are checked after resolution, before pausing or settling.
         if not (isinstance(options, str) and "{{" in options):
             if not isinstance(options, list) or not options:
                 errors.append(
@@ -721,9 +901,6 @@ class GateStep(StepBase):
                 f"Gate step {config.get('id', '?')!r}: 'verdict_input' must be "
                 "a non-empty string."
             )
-        # Only inspect option text when every option is a string; otherwise the
-        # `o.lower()` below would raise AttributeError on a non-string option
-        # (already reported above) and break validate_workflow's never-raise contract.
         if (
             (on_reject in ("abort", "retry") or allow_text is True)
             and isinstance(options, list)

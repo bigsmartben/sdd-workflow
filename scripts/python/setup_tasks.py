@@ -112,30 +112,18 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
         return 1
 
-    if package is not None:
-        from refactor_package import refactor_context
+    if package is not None or explore_dir is not None or bug_package is not None:
+        from common import resolve_work_package_context
 
         repo_root = get_repo_root(script_file=Path(__file__))
         try:
-            payload = refactor_context(repo_root, package, in_progress=refactor_in_progress)
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-    elif explore_dir is not None:
-        from refactor_package import explore_context
-
-        repo_root = get_repo_root(script_file=Path(__file__))
-        try:
-            payload = explore_context(repo_root, explore_dir)
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-    elif bug_package is not None:
-        from refactor_package import bug_context
-
-        repo_root = get_repo_root(script_file=Path(__file__))
-        try:
-            payload = bug_context(repo_root, bug_package)
+            payload = resolve_work_package_context(
+                repo_root,
+                refactor_package=package,
+                explore_dir=explore_dir,
+                bug_package=bug_package,
+                in_progress=refactor_in_progress,
+            )
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

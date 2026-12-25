@@ -1,0 +1,6 @@
+{
+  "schema_version": "1.0",
+  "artifact": "acceptance-ledger",
+  "contract_id": "example-feature",
+  "rounds": []
+}

@@ -1,6 +1,6 @@
 # SDD Workflow
 
-Express your goal through one unified project Skill — `sdd-workflow` — without choosing Roles, memorizing commands, or juggling separate vertical Skills. One Requirements Analyst aligns requirements and produces unified specification contracts across domains, independent QA verifies specifications and deliveries, and a deterministic Workflow Engine orchestrates six native Harness Roles across eight logical stages. See [Core overview](docs/overview/core.md), [artifact contracts](docs/reference/scenario-contracts.md), and [Roles & Commands reference](docs/reference/agentic-sdd.md).
+Express your goal through one unified project Skill — `sdd-workflow` — without choosing Roles, memorizing commands, or juggling separate vertical Skills. Five orthogonal native Harness Roles execute nine high-cohesion Command modules across eight logical stages backed by versioned JSON SSOT contracts and an Engine-native deterministic persistence layer. See [Core overview](docs/overview/core.md), [artifact contracts](docs/reference/scenario-contracts.md), and [Roles & Commands reference](docs/reference/agentic-sdd.md).
 
 [Set up the project](#installation-and-setup) first, then invoke `sdd-workflow` in your coding agent (Harness) with your goal.
 
@@ -9,10 +9,10 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 | Layer | Responsibility |
 | --- | --- |
 | **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, maintains managed `AGENTS.md` entrypoints, registers native Harness Roles, and verifies handoff. |
-| **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles, and surfaces strict-choice human confirmation gates with provenance (`--gate-source`). |
-| **Six native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), `sdd-qa` (context-isolated QA), and `sdd-cleanup` (explicit-only Cleanup). |
-| **Thirteen on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
-| **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 3`), enforces strict-choice human gates, multi-domain matching & Clarify-to-Specify synchronization, read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), finite budgets, and idempotent resume with zero `shell` steps and zero human decision gates inside Stages 05–07. |
+| **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles (`--role` / `--mode`), and surfaces strict-choice human confirmation gates. |
+| **Five native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), and `sdd-qa` (context-isolated QA). |
+| **Nine on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
+| **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 4`, `data_contract_version: 3`), persists `DEC-###.json`, frozen `contract.json` (`APPROVED`/`ABANDONED`), `acceptance.json` UAT rounds, and scenario state atomically via `FileHelper`, enforces strict-choice human gates and read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), with zero `shell` steps, zero `prompt` steps, and zero human decision gates inside Stages 05–07. |
 
 Human interaction is kept to two modes: (1) reading concise summaries or experiencing the interactive prototype and giving plain-language feedback in the same chat, and (2) making explicit strict selections at **three separate, independent mandatory gates** (never combined and never inferred from natural-language remarks):
 
@@ -20,7 +20,7 @@ Human interaction is kept to two modes: (1) reading concise summaries or experie
 2. **Prototype / Non-UI Spec Review** — experience `prototype.html` (for UI changes) or review the concise specification summary (when UI is `NOT_APPLICABLE`) to **freeze the specification only** (`REVIEW_APPROVAL`).
 3. **Independent Delivery Authorization** — explicitly authorize full delivery, select and separately confirm a partial scope, or defer development (`DELIVERY_AUTHORIZATION`).
 
-Internal engineering artifacts (`contract.json`, expectation-only `uat.json`, `tasks.json`, checklists, `EVD-###`, and `DEC-###`) remain versioned, schema-validated machine contracts for Agents and the Engine — read on demand by ID (including the declarative, data-only `.sdd/contracts/domain-rules.json` catalog covering 7 requirement types and 12 vertical domains) and updated atomically via controlled field-level writes (inspectable on demand, never required reading for routine reviews). Before any spec freeze or specialist work-package authorization, deterministic Engine checks and independent QA verify confirmed-scope coverage, applicable vertical-domain and cross-domain rules (100% per dimension, catching omitted domains and stale/empty evidence without masking failures behind global averages), while single-domain non-UI demands stay concise with zero unrelated questions or fabricated HTML. Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
+Internal engineering artifacts (`.sdd/governance.json`, `contract.json`, expectation-only `uat.json`, `tasks.json`, `acceptance.json`, work-package JSONs, `EVD-###.json`, and `DEC-###.json`) remain versioned, schema-validated machine contracts — only `AGENTS.md` and applicable `prototype.html` are non-JSON persisted project artifacts. Read on demand by ID (including `.sdd/contracts/domain-rules.json`, covering 7 requirement types and 12 vertical domains) and updated atomically via controlled field-level writes. Before any spec freeze or specialist work-package authorization, deterministic Engine checks and independent QA verify confirmed-scope coverage, applicable vertical-domain and cross-domain rules (100% per dimension). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
 
 ## Example goals with `sdd-workflow`
 
@@ -67,7 +67,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   `sdd-qa` runs strictly read-only `sdd.converge(AUDIT)` and returns the scoped gap report immediately without touching `tasks.json`, code, or requesting fix authorization.
 
 - **Explicit retired asset cleanup**
-  - Ask explicitly to clean up retired assets (`sdd.cleanup` `PLAN` → human confirmation → `base_commit` recheck → `APPLY` via `sdd-cleanup`, never triggered automatically).
+  - Ask explicitly to clean up retired assets (`sdd.refactor(CLEANUP_PLAN)` by `sdd-architect` → human confirmation → `base_commit` recheck → `sdd.implement(CLEANUP_APPLY)` by `sdd-implementer`, never triggered automatically).
 
 See [stages, review gates, and recovery](docs/workflows/scenarios.md) for full details.
 
@@ -83,12 +83,12 @@ Open your repository in your Harness (Codex, AGY, CodeBuddy, or GitHub Copilot C
 
 1. Installs Core assets into `.sdd/` (`.sdd/roles/`, `.sdd/commands/`, `.sdd/contracts/`, `.sdd/scripts/`, `.sdd/templates/`, and the sole project Skill `.sdd/skills/sdd-workflow/SKILL.md`).
 2. Mechanically initializes or updates the managed SDD entrypoint block in `AGENTS.md` (preserving user content; ongoing architectural governance belongs to `sdd-architect`).
-3. Generates native Harness Role definitions for the six Roles from `contracts/roles.json`, retires unmodified legacy vertical Skill copies (including `sdd-tasks`), and verifies discovery and handoff.
+3. Generates native Harness Role definitions for the five Roles from `contracts/roles.json`, retires unmodified legacy vertical Skill copies (including `sdd-tasks` and `sdd-cleanup`), and verifies discovery and handoff.
 
 Use `--dest <directory>` at bootstrap if your Harness does not read global Skills from `~/.agents/skills/`.
 
 ```text
-Initialize SDD Workflow in this repository. Register the sole `sdd-workflow` Skill and the six native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, `sdd-cleanup`), retire legacy vertical Skill copies, and verify discovery and handoff.
+Initialize SDD Workflow in this repository. Register the sole `sdd-workflow` Skill and the five native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`), retire legacy vertical Skill copies, and verify discovery and handoff.
 ```
 
 ## About the project
