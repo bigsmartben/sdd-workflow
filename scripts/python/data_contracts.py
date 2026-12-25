@@ -198,7 +198,6 @@ def _is_symlink_or_reparse(path: Path) -> bool:
 
 
 def _ensure_in_root_parent(project_root: Path, norm_rel: str) -> tuple[Path, Path]:
-    """Validate every ancestor and containment inside *project_root* before creating any directory."""
     try:
         root_stat = project_root.lstat()
     except OSError as exc:
@@ -782,7 +781,6 @@ def project_tasks_document(
 
 
 def _task_planning_projection(task: Mapping[str, Any]) -> dict[str, Any]:
-    """Extract only planning-owned fields of a task for QA review digest binding."""
     return {
         "task_id": task.get("task_id"),
         "task_type": task.get("task_type"),
@@ -1164,7 +1162,6 @@ def _safe_list_entries(
     suffix: str = "",
     list_fn=None,
 ) -> list[str]:
-    """List immediate safe subdir names or relative matching files under *rel_dir*."""
     if list_fn is not None:
         return list(list_fn(rel_dir))
     norm = "" if (not want_dir and rel_dir in {"", "."}) else validate_rel_path(rel_dir)
@@ -1223,7 +1220,6 @@ def _load_authorization_prerequisites(
     read_bytes_fn=None,
     list_files_fn=None,
 ) -> tuple[dict[str, Any], ...]:
-    """Load real prerequisite DEC JSON records declared by *auth_doc* for live verification."""
     raw_prereqs = auth_doc.get("prerequisites")
     if not isinstance(raw_prereqs, list) or not raw_prereqs:
         return ()
@@ -1282,7 +1278,6 @@ def _read_optional_file(
     *,
     read_bytes_fn=None,
 ) -> tuple[bytes | None, str | None]:
-    """Return ``(bytes, None)`` if present, ``(None, None)`` if missing, or ``(None, err)`` if unsafe/unreadable."""
     try:
         norm = validate_rel_path(rel_path)
     except DataContractError as exc:
@@ -1309,7 +1304,6 @@ def _find_active_paused_runs(
     read_bytes_fn=None,
     list_dir_fn=None,
 ) -> list[str]:
-    """Return run IDs of any active paused (or unreadable-state) workflow runs in the project."""
     run_ids = _safe_list_subdirs(project_root, ".sdd/workflows/runs", list_dir_fn=list_dir_fn)
     active: list[str] = []
     for rid in run_ids:
@@ -1333,7 +1327,6 @@ def _find_active_paused_runs(
 
 
 def _find_active_pending_request(state: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Locate the single active pending step request in a paused run checkpoint."""
     recovery = state.get("recovery")
     if isinstance(recovery, dict) and recovery.get("status") == "verification_required":
         return None
@@ -1369,7 +1362,6 @@ def _find_active_pending_request(state: Mapping[str, Any]) -> dict[str, Any] | N
 
 
 def _extract_bound_authorization_path(pending_req: Mapping[str, Any]) -> tuple[str | None, str | None]:
-    """Extract normalized authorization DEC path from a pending Engine request, if bound."""
     raw_auth = pending_req.get("authorization")
     candidate: str | None = None
     if isinstance(raw_auth, str) and raw_auth.strip():
@@ -1449,7 +1441,6 @@ def _resolve_owning_contract_for_uat(
     read_bytes_fn=None,
     list_dir_fn=None,
 ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, str]]]:
-    """Resolve owning contract state for *norm_uat_path* via sibling and peer revision bindings."""
     violations: list[dict[str, str]] = []
     parent_posix = Path(norm_uat_path).parent.as_posix()
     sibling_rel = "contract.json" if parent_posix in {"", "."} else f"{parent_posix}/contract.json"
@@ -2192,7 +2183,6 @@ def prepare_controlled_update(
 
 @contextmanager
 def _standalone_exclusive_lock(project_root: Path, lock_rel: str) -> Iterator[None]:
-    """Acquire an OS-level exclusive lock on an in-root lock file without FileHelper."""
     norm = validate_rel_path(lock_rel)
     resolved_root, lock_path = _ensure_in_root_parent(project_root, norm)
 

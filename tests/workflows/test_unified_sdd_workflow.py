@@ -454,6 +454,15 @@ def _legacy_materialize_stage_artifact(
         return out
 
     if step in {"bug", "bug-triage", "bug-revise"} and out.get("outcome") == "FIX_REQUIRED" and not (out.get("bug_package") or out.get("package_path")):
+        acc_rel = str((sr.get("collect-uat-feedback", {}).get("output", {}).get("persisted") or {}).get("acceptance_path") or "")
+        if acc_rel and (root / acc_rel).is_file():
+            try:
+                acc_doc = json.loads((root / acc_rel).read_text(encoding="utf-8"))
+                rds = [r for r in (acc_doc.get("rounds") or ()) if isinstance(r, dict)]
+                if rds and rds[-1].get("findings"):
+                    return out
+            except (OSError, ValueError):
+                pass
         pkg_rel = "bugs/BUG-001/bug-package.json"
         p = root / pkg_rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -513,7 +522,7 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
     elif step == "qa-bug-review":
         target_kind = "bug"
         res = sr.get("bug-revise", {}).get("output", {}).get("result") or sr.get("bug-triage", {}).get("output", {}).get("result") or sr.get("bug", {}).get("output", {}).get("result") or {}
-        target_rel = str(res.get("bug_package") or res.get("package_path") or "")
+        target_rel = str(res.get("bug_package") or res.get("package_path") or res.get("acceptance_path") or (sr.get("collect-uat-feedback", {}).get("output", {}).get("persisted") or {}).get("acceptance_path") or "")
 
     target_doc = None
     uat_doc = None
@@ -523,6 +532,12 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
         live_digest = "sha256:" + hashlib.sha256((root / target_rel).read_bytes()).hexdigest()
         if target_rel.lower().endswith(".json"):
             target_doc = json.loads((root / target_rel).read_text(encoding="utf-8"))
+            if target_kind == "bug":
+                import sys as _sys
+                if str(REPO_ROOT / "scripts" / "python") not in _sys.path:
+                    _sys.path.insert(0, str(REPO_ROOT / "scripts" / "python"))
+                import contract_check as _cc_n
+                target_doc = _cc_n._normalize_bug_source_doc(target_doc)
             live_rev = str(target_doc.get("revision") or target_doc.get("product_version") or target_doc.get("version") or "")
             u_path = (target_doc.get("uat") or {}).get("path") if isinstance(target_doc.get("uat"), dict) else ""
             if u_path and (root / u_path).is_file():
@@ -2555,3 +2570,85 @@ def test_unified_sdd_experiment_evaluate_feasible_with_remaining_obligations_loo
     driver.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [ev_rel1, ev_rel2]})
     done = driver.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/demo.py", ev_rel2]}, evidence=[ev_rel2])
     assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_accept_ledger_backed_bug_triage_without_package_path_repairs_and_reaccepts(project: Path) -> None:
+    from tests.workflows._exit_fixtures import _write_junit
+
+    deliver_100 = stage_deliver_exit(project, state_name="deliver-100-ledger-bug.json")
+    driver = UnifiedDriver(project, "Accept wrong-char-retry@v1 ledger-backed bug")
+    driver.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature", "engineering_exit_path": deliver_100["state_path"]})
+    driver.answer("report-deviations UAT-001: broken")
+
+    ledger_path = project / "specs/001-wrong-char-retry/v1/acceptance.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    ledger["rounds"][-1]["findings"].append({"finding_id": "F-001", "finding_nature": "DEFECT", "disposition": "FIX", "reproduction_evidence": "REPRODUCED"})
+    ledger_path.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+
+    qa_req = driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "findings": ["F-001"]})["request"]
+    assert not (project / "bugs/BUG-001/bug-package.json").exists()
+    assert json.loads(qa_req["args"])["package_path"] == "specs/001-wrong-char-retry/v1/acceptance.json"
+    bug_gate = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    assert bug_gate["type"] == "gate" and "review-bug-triage" in bug_gate["gate"]["step_id"]
+
+    tasks_req = driver.answer("approve-all")["request"]
+    assert json.loads(tasks_req["args"])["package_path"] == "specs/001-wrong-char-retry/v1/acceptance.json"
+    auth_doc = json.loads((project / json.loads(tasks_req["args"])["authorization_path"]).read_text(encoding="utf-8"))
+    assert "specs/001-wrong-char-retry/v1/acceptance.json" in auth_doc["target"]["content_digests"]
+
+    tasks_rel = _write_tasks_file(project, "bugs/LEDGER-001/tasks.json", ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    j101_dig = _write_junit(project, "junit-ledger-1.0.1.xml", [("tests.unit.test_retry", "test_f_001_reg", "PASSED")])
+    evd = json.loads(json.dumps(deliver_100["converge"]["evidence_records"][0]))
+    evd.update({"evidence_id": "EVD-111", "evidence_kind": "REGRESSION_CHECK", "subject": {"object_kind": "finding", "object_id": "F-001", "target_refs": ["F-001", "T001"]}})
+    evd["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    evd["method"] = {"kind": "automated_test", "command_or_steps": "pytest tests.unit.test_retry::test_f_001_reg", "reproducible": True}
+    evd["actual_result"]["before_after"] = {"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True}
+    evd_rel = "evidence/implement/EVD-111.json"
+    (project / evd_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / evd_rel).write_text(json.dumps(evd), encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [evd]}, evidence=[tasks_rel, evd_rel])
+
+    uat_evd = json.loads(json.dumps(deliver_100["converge"]["evidence_records"][0]))
+    uat_evd["evidence_id"] = "EVD-112"
+    uat_evd["version_binding"]["product_version"]["version_id"] = "1.0.1"
+    conv_101 = {
+        "outcome": "CONVERGED", "product_version": "1.0.1",
+        "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}],
+        "required_verifications": [{"condition_ref": "F-001", "layer": "UNIT", "tests": ["tests.unit.test_retry::test_f_001_reg"]}, {"condition_ref": "UAT-001", "layer": "DELIVERABLE", "evidence_refs": ["EVD-112"]}],
+        "test_reports": [{"report_id": "RUN-111", "path": "test-results/junit-ledger-1.0.1.xml", "format": "junit-xml", "digest": j101_dig, "product_version": "1.0.1", "contract_revision": "v1", "entrypoint": "python -m pytest tests -q --junitxml=test-results/junit-ledger-1.0.1.xml"}],
+        "evidence_records": [evd, uat_evd],
+    }
+    reaccept = driver.reply("converge", result=conv_101, evidence=[evd_rel])
+    assert reaccept["type"] == "gate" and reaccept["gate"]["step_id"] == "collect-uat-feedback"
+    driver.answer("pass-batch")
+    done = driver.answer("signoff-release")
+    assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_standalone_bug_completes_verified_exit_without_feature_contract(project: Path) -> None:
+    tasks_rel = _write_tasks_file(project, "bugs/BUG-001/tasks.json", ["- [ ] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    ev_rel = _write_task_evidence(
+        project, "bugs/BUG-001/EVD-301.json", evidence_id="EVD-301", evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-001", "T001"], product_version="1.0.1", object_kind="finding", object_id="F-001", contract_ref=None,
+        before_after={"before_status": "FAILED", "after_status": "PASSED", "before_product_version": "1.0.0", "after_product_version": "1.0.1", "finding_refs": ["F-001"], "comparable_conditions": True},
+    )
+    driver = UnifiedDriver(project, "Fix standalone crash F-001")
+    driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
+    driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "findings": ["F-001"]})
+    driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    driver.answer("approve-all")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]}, evidence=[tasks_rel, ev_rel])
+    done = driver.reply("converge", result={"outcome": "CONVERGED"})
+    assert done["type"] == "done" and done["status"] == "completed"
+    bug_exit_path = project / "evidence/state/bug-exit.json"
+    assert bug_exit_path.is_file()
+    assert not (project / "evidence/state/deliver-exit.json").exists()
+    assert json.loads(bug_exit_path.read_text(encoding="utf-8"))["domain_result"]["outcome"] == "VERIFIED"
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    assert state["step_results"]["evaluate-cycle"]["output"]["data"]["outcome"] == "VERIFIED"

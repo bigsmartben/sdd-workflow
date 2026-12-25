@@ -34,6 +34,9 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "reverify",
             "reverify_evidence",
             "reverify_prompt",
+            "authorization",
+            "deliverable",
+            "converge",
         }
     ),
     "accept_entry_readiness": frozenset(

@@ -1638,7 +1638,6 @@ class UnsafeTestReport(ContractIOError):
 
 
 def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
-    """Return the statuses (PASSED/FAILED/SKIPPED) found per test id in a JUnit XML report."""
     if len(raw) > JUNIT_MAX_BYTES:
         raise UnsafeTestReport(f"Test report exceeds {JUNIT_MAX_BYTES} bytes.")
     try:
@@ -1679,7 +1678,6 @@ def _load_report_set(
     *,
     allow_before: bool,
 ) -> dict[str, dict[str, Any]]:
-    """Validate and index recorded test reports by report_id."""
     loaded: dict[str, dict[str, Any]] = {}
     if reports is None:
         return loaded
@@ -1797,7 +1795,6 @@ def _load_test_reports(
     revision: str | None,
     violations: list[dict[str, str]],
 ) -> dict[str, set[str]]:
-    """Validate recorded standard-entry test reports and merge their per-test statuses."""
     loaded = _load_report_set(project_root, reports, product_version, revision, violations, allow_before=False)
     return _merge_report_results(loaded)
 
@@ -1807,7 +1804,6 @@ def _evidence_matches_scope(
     contract_id: str | None,
     revision: str | None,
 ) -> bool:
-    """Return True when *record* belongs to the same build, contract, and revision."""
     binding = record.get("version_binding") if isinstance(record.get("version_binding"), dict) else {}
     pv = binding.get("product_version")
     if product_version is not None and not (isinstance(pv, dict) and pv.get("version_id") == product_version):
@@ -1890,7 +1886,7 @@ def _verify_state_verifications(
         pver = None
     if repair_mode:
         _, cid, rev, included, _ = _accept_scope(domain_result, violations,
-            f"{outcome} requires scope.object_id, contract_revision and non-empty included.")
+            f"{outcome} requires scope.object_id and non-empty included.", require_contract=(outcome != "VERIFIED"))
         reports = _load_report_set(project_root, state_data.get("test_reports"), pver, rev, violations, allow_before=True)
         after_by_id = {rid: r for rid, r in reports.items() if r["phase"] == "AFTER_FIX"}
         before_by_id = {rid: r for rid, r in reports.items() if r["phase"] == "BEFORE_FIX"}
@@ -2115,25 +2111,25 @@ def _check_ready_for_acceptance(
 
 
 def _accept_scope(
-    domain_result: dict[str, Any], violations: list[dict[str, str]], message: str,
+    domain_result: dict[str, Any], violations: list[dict[str, str]], message: str, *, require_contract: bool = True,
 ) -> tuple[str | None, str | None, str | None, list[str], list[str]]:
-    """Return (object_id, contract_id, revision, included, excluded) of an Accept scope, or Nones."""
     scope = domain_result.get("scope")
+    no_c = isinstance(scope, dict) and not require_contract and scope.get("contract_id") is None and scope.get("contract_revision") is None
     if (
         isinstance(scope, dict)
         and isinstance(scope.get("object_id"), str) and scope["object_id"].strip()
-        and isinstance(scope.get("contract_revision"), str) and REVISION_RE.fullmatch(scope["contract_revision"])
+        and (no_c or (isinstance(scope.get("contract_revision"), str) and REVISION_RE.fullmatch(scope["contract_revision"])))
         and isinstance(scope.get("included"), list) and scope["included"]
         and all(isinstance(ref, str) and ref.strip() for ref in scope["included"])
         and isinstance(scope.get("excluded", []), list)
         and all(isinstance(ref, str) and ref.strip() for ref in scope.get("excluded", []))
         and (scope.get("contract_id") is None or (isinstance(scope["contract_id"], str) and CONTRACT_ID_RE.fullmatch(scope["contract_id"])))
     ):
-        included = list(scope["included"])
-        excluded = list(scope.get("excluded", []))
-        overlap = sorted(set(included) & set(excluded))
-        if overlap:
+        included, excluded = list(scope["included"]), list(scope.get("excluded", []))
+        if overlap := sorted(set(included) & set(excluded)):
             _v(violations, "CONFLICTING_AUTHORIZATION_SCOPE", "domain_result.scope", f"Scope items appear in both included and excluded: {overlap}.")
+        if no_c:
+            return scope["object_id"], None, None, included, excluded
         return scope["object_id"], scope.get("contract_id") or scope["object_id"], scope["contract_revision"], included, excluded
     _v(violations, "INVALID_VERIFICATION_SCHEMA", "domain_result.scope", message)
     return None, None, None, [], []
@@ -2149,7 +2145,6 @@ def _check_accept_repair_verification(
 def _check_uat_progress(
     state_data: dict[str, Any], domain_result: Any, product_version: Any, violations: list[dict[str, str]],
 ) -> list[dict[str, Any]]:
-    """Validate per-scenario Accept progress; a confirmation never carries over to another build."""
     progress = state_data.get("uat_progress")
     if progress is None and isinstance(domain_result, dict):
         progress = domain_result.get("uat_progress")
@@ -2191,7 +2186,6 @@ def _verify_engineering_exit_prerequisite(
     verify_files: bool = True,
     violations: list[dict[str, str]],
 ) -> dict[str, Any] | None:
-    """Require a live, current-version, scope-matched READY_FOR_ACCEPTANCE engineering exit."""
     exit_data: dict[str, Any] | None = None
     if isinstance(exit_path, str) and exit_path.strip():
         try:
@@ -2364,7 +2358,6 @@ def _check_accepted_state(
     verify_files: bool,
     violations: list[dict[str, str]],
 ) -> None:
-    """Accept ACCEPTED only for a verified human signoff bound to this build, contract and scope."""
 
     def bad(code: str, path: str, message: str) -> None:
         _v(violations, code, path, message)
@@ -2557,13 +2550,61 @@ def _bind_accept_contract(
             f"State revision {state_rev!r} does not match prepared contract revision {prep_rev!r}.")
 
 
+def _normalize_bug_source_doc(doc: Any) -> Any:
+    if isinstance(doc, dict) and doc.get("artifact") == "acceptance-ledger":
+        rds = [r for r in (doc.get("rounds") or ()) if isinstance(r, dict)]
+        ar = rds[-1] if rds else {}
+        pv, cr = str(ar.get("product_version") or "").strip(), str(ar.get("contract_revision") or "").strip()
+        return {**doc, "bug_id": doc.get("bug_id") or doc.get("contract_id") or "", "product_version": pv, "revision": cr or pv, "findings": list(ar.get("findings") or ())}
+    return doc
+
+
 def check_accept_repair_exit(
     project_root: Path,
     *,
     inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Read-only engine gate verifying Accept repair verification before leaving the repair phase."""
+    """Read-only engine gate verifying Accept or standalone Bug repair verification."""
     violations: list[dict[str, str]] = []
+    if inputs is not None and "verify" not in inputs:
+        auth = _load_auth_or_dict(project_root, inputs.get("authorization"), violations, "authorization") if inputs.get("authorization") else None
+        deliv = _load_json_input(inputs, "deliverable", "SDD_ACCEPT_DELIVERABLE", dict, violations, optional=True)
+        conv = _load_json_input(inputs, "converge", "SDD_ACCEPT_CONVERGE", dict, violations, optional=True)
+        deliv, conv = deliv or conv, conv or deliv
+        if violations or deliv is None or conv is None:
+            if deliv is None and not violations:
+                _v(violations, "INVALID_VERIFICATION_SCHEMA", "converge", "Missing QA verification/convergence input.")
+            return _result(violations)
+        pver = str(deliv.get("product_version") or conv.get("product_version") or "")
+        if not pver.strip():
+            _v(violations, "INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "VERIFIED exit must report product_version.")
+        tobj, sobj = (auth or {}).get("target") or {}, (auth or {}).get("scope") or {}
+        csc = conv.get("scope") if isinstance(conv.get("scope"), dict) else {}
+        obj_id = str(tobj.get("object_id") or csc.get("object_id") or "BUG-001")
+        cid = tobj["contract_id"].strip() if isinstance(tobj.get("contract_id"), str) and tobj["contract_id"].strip() else None
+        crev = tobj["contract_revision"].strip() if isinstance(tobj.get("contract_revision"), str) and tobj["contract_revision"].strip() else None
+        inc, exc = list(sobj.get("included") or csc.get("included") or ()), list(sobj.get("excluded") or csc.get("excluded") or ())
+        if "ALL" in inc and isinstance(tobj.get("content_digests"), dict):
+            ex_set = set(exc)
+            for k in tobj["content_digests"]:
+                if isinstance(k, str) and k.endswith(("bug-package.json", "acceptance.json")):
+                    bdoc = _normalize_bug_source_doc(_load_strict_opt(project_root, k))
+                    if isinstance(bdoc, dict):
+                        fids = [f["finding_id"] for f in (bdoc.get("findings") or ()) if isinstance(f, dict) and isinstance(f.get("finding_id"), str) and str(f.get("disposition") or "FIX").upper() == "FIX" and str(f.get("finding_nature") or "").upper() != "SPEC_CONFORMING" and f["finding_id"] not in ex_set]
+                        if fids:
+                            inc = fids
+                            break
+        sc_d: dict[str, Any] = {"object_id": obj_id, "included": inc or ["ALL"], "excluded": exc}
+        if cid and crev:
+            sc_d["contract_id"], sc_d["contract_revision"] = cid, crev
+        st_data = _build_engine_state_payload(project_root, scenario="sdd", outcome="VERIFIED", product_version=pver, human_decision_state="PENDING", scope=sc_d, converge=conv, deliverable=deliv)
+        if "required_verifications" not in st_data["domain_result"]:
+            evs = [e for e in (st_data.get("evidence_records") or ()) if isinstance(e, dict) and isinstance(e.get("evidence_id"), str)]
+            synth = [{"condition_ref": f, "layer": "UNIT", "regression": True, "finding_refs": [f], "evidence_refs": [e["evidence_id"] for e in evs if f in ((e.get("subject") or {}).get("target_refs") or ())]} for f in sc_d["included"] if FINDING_RE.fullmatch(f)]
+            if synth:
+                st_data["domain_result"]["required_verifications"] = synth
+        violations.extend(check_state(project_root, st_data, verify_files=True)["violations"])
+        return _result(violations, outcome="VERIFIED", product_version=pver, state_payload=st_data)
     prepare = _load_json_input(inputs, "prepare", "SDD_ACCEPT_PREPARE", dict, violations, optional=True)
     fix_auth = _load_json_input(inputs, "fix_auth", "SDD_ACCEPT_FIX_AUTH", dict, violations)
     fix_auth_request_id = _load_text_input(inputs, "fix_auth_request_id", "SDD_ACCEPT_FIX_AUTH_REQUEST_ID").strip()
@@ -2633,7 +2674,6 @@ def _leading_gate_token(choice: str) -> str:
 
 
 def _parse_signoff_choice(choice: str, *, single_pass: bool) -> tuple[str | None, list[str], list[str], bool]:
-    """Parse raw human signoff choice into (granularity, included, excluded, has_explicit_scope)."""
     stripped = choice.strip()
     token = _leading_gate_token(stripped)
     remainder = stripped[len(token):].strip() if token else ""
@@ -2959,7 +2999,6 @@ def _ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
 
 
 def _bugfix_ev_matches_task(ev: dict[str, Any], task: dict[str, Any]) -> bool:
-    """Match BUGFIX evidence strictly by task ID or all cited F-### findings (never shared FR-###)."""
     target_refs = set((ev.get("subject") or {}).get("target_refs") or ())
     task_findings = {r for r in task["refs"] if FINDING_RE.fullmatch(r)}
     return task["task_id"] in target_refs or (bool(task_findings) and task_findings <= target_refs)
@@ -2973,7 +3012,6 @@ def _has_bound_bugfix_junit_pair(
     after_results: dict[str, set[str]],
     has_failed_report_test: bool,
 ) -> bool:
-    """Return True only when a task or every cited F-### finding has a bound BEFORE_FIX->AFTER_FIX JUnit pair."""
     if has_failed_report_test:
         return False
     tid = task["task_id"]
@@ -3040,7 +3078,6 @@ def _validate_demo_artifacts(
     explore_dir: str | None = None,
     verify_files: bool = True,
 ) -> list[str]:
-    """Validate DEMO actual_result.artifacts entries are safe, scoped, existing regular files."""
     if not isinstance(artifacts, list) or not artifacts:
         return ["actual_result.artifacts must be a non-empty list of existing relative file paths."]
     errors: list[str] = []
@@ -3132,7 +3169,6 @@ def _collect_direct_research_prereqs(
     tid: str,
     by_id: dict[str, dict[str, Any]],
 ) -> set[str]:
-    """Collect direct RESEARCH prerequisites through non-RESEARCH dependencies."""
     prereqs: set[str] = set()
     stack = list(by_id[tid]["depends"])
     seen: set[str] = {tid}
@@ -3179,7 +3215,6 @@ def _parse_tasks_document(
     rel: str,
     doc: Any,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, str]]]:
-    """Validate structural ``tasks.schema.json`` rules and build normalized task objects."""
     dc = _import_data_contracts()
     violations: list[dict[str, str]] = []
     if not isinstance(doc, dict):
@@ -3402,7 +3437,6 @@ def _validate_tasks_snapshot(
     authorized_refs: list[str] | None = None, excluded_refs: list[str] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
-    """Validate a pre-loaded ``TasksSnapshot`` without re-reading disk."""
     viols: list[dict[str, str]] = list(snapshot.parse_violations)
     rel, parsed, by_id = snapshot.rel_path, snapshot.tasks, snapshot.by_id
     def bad(c, loc, msg):
@@ -4309,7 +4343,6 @@ def check_traceability(project_root: Path, bundle_data: Any, *, verify_digests: 
 
 
 def _coerce_str_list(value: Any, field: str) -> list[str]:
-    """Validate and normalize a list of strings (never iterates a bare string)."""
     if value is None or value == "":
         return []
     if isinstance(value, str):
@@ -4320,7 +4353,6 @@ def _coerce_str_list(value: Any, field: str) -> list[str]:
 
 
 def _coerce_bool_strict(value: Any, default: bool = False) -> bool:
-    """Strictly coerce boolean values, treating 'false'/'0'/'no'/'' as False."""
     if isinstance(value, bool):
         return value
     if value is None:
@@ -4346,7 +4378,6 @@ def _task_sort_key(tid: str) -> tuple[str, int, str]:
 
 
 def _canonical_findings_fingerprint(findings: Any) -> str:
-    """Compute a deterministic fingerprint over structured QA findings, ignoring mutable IDs."""
     if not isinstance(findings, list) or not findings:
         return ""
     rows: list[dict[str, Any]] = []
@@ -4404,7 +4435,6 @@ def _stage05_source_info(
     package_path: str | None = None,
     work_kind: str = "DELIVER",
 ) -> dict[str, Any]:
-    """Load live contract/uat/package metadata referenced by a Stage 05 tasks.json (read-only)."""
     ctx = snapshot.doc.get("context") if (snapshot is not None and isinstance(snapshot.doc, dict) and isinstance(snapshot.doc.get("context"),
         dict)) else {}
     ctx_kind = str(ctx.get("kind") or "").strip().lower()
@@ -4442,6 +4472,8 @@ def _stage05_source_info(
             if norm_p.lower().endswith(".json"):
                 parsed = load_strict_json(fp)
                 if isinstance(parsed, dict):
+                    if source_kind == "bug":
+                        parsed = _normalize_bug_source_doc(parsed)
                     source_doc = parsed
                     rev = parsed.get("revision") or parsed.get("product_version") or parsed.get("version") or ""
                     source_revision = str(rev).strip() if rev else ""
@@ -4515,7 +4547,6 @@ def _stage05_auth_info(
     authorized_refs: list[str] | None = None,
     excluded_refs: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Load authorization DEC-### digest and effective authorized/excluded refs."""
     auth_rel = (authorization_ref or "").strip()
     auth_digest = ""
     auth_rev = ""
@@ -4566,7 +4597,6 @@ def _build_contract_id_sets(
     uat_doc: dict[str, Any] | None,
     pkg_doc: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Derive exact source ID inventories and parent->child ownership maps."""
     frs: set[str] = set()
     scs: set[str] = set()
     stories: set[str] = set()
@@ -4707,7 +4737,6 @@ def _resolve_effective_authorized_closure(
     excl_refs: set[str],
     inv: dict[str, Any],
 ) -> tuple[set[str], set[str], bool]:
-    """Compute (effective_authorized_refs, effective_excluded_refs, full_contract_scope)."""
     is_all = "ALL" in auth_refs
     eff_excl = set(excl_refs)
     for s_id in list(eff_excl):
@@ -4781,7 +4810,6 @@ def _validate_authorization_boundaries(
     work_kind: str,
     violations: list[dict[str, str]],
 ) -> tuple[set[str], set[str], bool]:
-    """Validate EVERY task ref and verification_coverage row against authorized/excluded scope."""
     eff_auth, eff_excl, full_scope = _resolve_effective_authorized_closure(auth_refs, excl_refs, inv)
     if not auth_refs:
         return eff_auth, eff_excl, full_scope
@@ -4842,7 +4870,6 @@ def _validate_verification_coverage_rows(
     require_rows: bool,
     violations: list[dict[str, str]],
 ) -> None:
-    """Validate every verification_coverage row's source, nature (OBJECTIVE vs HUMAN), task, layer, and integration deps."""
     rel = snapshot.rel_path
     rows = snapshot.doc.get("verification_coverage") or []
     by_id = snapshot.by_id
@@ -4936,10 +4963,6 @@ def _verify_satisfied_by_evidence(
     live_src_rev: str,
     violations: list[dict[str, str]],
 ) -> tuple[set[str], set[str]]:
-    """Verify live, non-empty, revision-matched satisfied_by_evidence entries.
-
-    Returns ``(satisfied_ids, satisfied_layers)``.
-    """
     rel = snapshot.rel_path
     satisfied_ids: set[str] = set()
     satisfied_layers: set[str] = set()
@@ -4988,7 +5011,6 @@ def _validate_zero_tasks_exemption(
     satisfied_ids: set[str],
     violations: list[dict[str, str]],
 ) -> str:
-    """Validate zero_tasks_reason exemptions against live authorized obligations."""
     rel = snapshot.rel_path
     zero_reason = snapshot.doc.get("zero_tasks_reason") or {}
     cat = str(zero_reason.get("category") or "")
@@ -5062,7 +5084,6 @@ def _validate_authorized_plan_coverage(
     qa_independent_domains: set[str],
     violations: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """Reverse-check approved contract/package obligations, versions, domains, cross-domain rules, and layers."""
     dc = _import_data_contracts()
     ctx = source_info["context"]
     contract_doc = source_info["contract_doc"]
@@ -5341,7 +5362,6 @@ def _validate_qa_task_review_result(
     governance_fingerprint: str | None,
     violations: list[dict[str, str]],
 ) -> tuple[bool, list[str], list[str], set[str]]:
-    """Validate QA TASK_REVIEW outcome, consistency, evidence, and freshness."""
     dc = _import_data_contracts()
     live_planning_digest = dc.compute_tasks_planning_digest(snapshot.doc)
     live_task_digests = dc.compute_task_planning_digests(snapshot.doc)
@@ -6100,7 +6120,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
             outcome = "BLOCKED" if (primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"} and hand_out not in {"READY_FOR_ACCEPTANCE",
                 "VERIFIED"}) else "ALREADY_SATISFIED"
         else:
-            outcome = "READY_FOR_ACCEPTANCE" if (hand_out == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"}) else "CONVERGED"
+            outcome = "VERIFIED" if hand_out == "VERIFIED" else ("READY_FOR_ACCEPTANCE" if (hand_out == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY"}) else "CONVERGED")
     elif pc:
         outcome = "MORE_TASKS_REMAINING" if rem_ob else "PHASE_COMPLETED"
     elif impl_out == "PARTIAL":
@@ -6584,7 +6604,6 @@ def _format_coverage_metric(passed: int, total: int, *, na_reason: str | None = 
 def _validate_specialist_package_essentials(
     target_kind: str, package_doc: Mapping[str, Any], package_path: str, violations: list[dict[str, str]],
 ) -> None:
-    """Validate minimum pre-authorization requirements for Refactor, Bug, and Research/Demo packages."""
     owner = f"sdd-architect (sdd.{target_kind})"
     if target_kind == "refactor":
         rid = str(package_doc.get("refactor_id") or package_path)
@@ -6647,7 +6666,6 @@ def _compute_effective_context_digest(
     user_goal: str = "",
     clarification_decisions: list[Any] | None = None,
 ) -> str:
-    """Compute deterministic SHA-256 digest of the effective requirement snapshot."""
     req_sum = (
         effective_context.get("requirement_summary")
         if isinstance(effective_context, Mapping) and isinstance(effective_context.get("requirement_summary"), Mapping)
@@ -6756,7 +6774,7 @@ def _collect_valid_target_refs(
                 "experience_goal", "runnable_entry", "core_path", "mock_boundaries", "known_limits",
                 "pass_conditions", "experiment_spec", "demo_spec", "behavior_baseline",
                 "target_baseline", "component_types", "targets", "findings", "included", "excluded",
-                "evidence", "rollback_conditions", "reproduction_evidence", "regression_criteria",
+                "evidence", "rollback_conditions", "reproduction_evidence", "regression_criteria", "rounds",
             ):
                 if target_doc.get(sk):
                     refs.add(sk)
@@ -6882,7 +6900,6 @@ def _match_expected_keys(
     item_id: str,
     target_refs: list[str],
 ) -> set[str]:
-    """Return canonical expected keys explicitly matched by structured fields of a QA coverage item."""
     if not expected_map:
         return set()
     candidates_cf: set[str] = set()
@@ -6981,6 +6998,8 @@ def validate_qa_coverage(
             if target_rel.lower().endswith(".json"):
                 pt = load_strict_json(tf)
                 if isinstance(pt, dict):
+                    if target_kind == "bug":
+                        pt = _normalize_bug_source_doc(pt)
                     target_doc = pt
                     rv = pt.get("revision") or pt.get("product_version") or pt.get("version")
                     live_rev = rv.strip() if isinstance(rv, str) and rv.strip() else None
