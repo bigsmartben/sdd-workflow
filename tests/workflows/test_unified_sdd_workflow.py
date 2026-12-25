@@ -1884,3 +1884,149 @@ def test_unified_sdd_stale_resume_implement_does_not_skip_cycle2_gap_loop(projec
     driver.reply("qa-task-review", result={"outcome": "PASS"})
     c2_next = driver.reply("implement", result={"outcome": "NEEDS_PREREQUISITES", "gap_fingerprint": "cycle2-gap", "completed_tasks": []})["request"]
     assert "derive-prerequisites" in c2_next["step_id"]
+
+
+def test_unified_sdd_requirement_revision_multiple_changed_rounds_and_unchanged_termination(project: Path) -> None:
+    # Positive: two distinct requirement revisions with changed summaries/scopes continue cleanly to confirmation.
+    driver = UnifiedDriver(project, "Iterative requirement scoping")
+    driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v1", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
+    driver.answer("revise-requirements")
+    driver.answer("Add US2")
+    driver.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v2", "scope_included": ["US1", "US2"], "scope_excluded": [], "version_basis": "v2"})
+    driver.answer("revise-requirements")
+    driver.answer("Exclude US3 and add FR-002")
+    driver.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v3", "scope_included": ["US1", "US2", "FR-002"], "scope_excluded": ["US3"], "version_basis": "v3"})
+    driver.answer("confirm-requirements")
+    spec_req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})["request"]
+    assert spec_req["step_id"] == "specify"
+    spec_args = json.loads(spec_req["args"])
+    assert spec_args["scope_included"] == ["US1", "US2", "FR-002"]
+    assert spec_args["scope_excluded"] == ["US3"]
+
+    # Negative: repeating identical summary/scope/version_basis still fails closed with progress_key repeated.
+    stuck = UnifiedDriver(project, "Unchanged requirement revision")
+    stuck.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "stuck-req", "summary": "Same scope", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
+    stuck.answer("revise-requirements")
+    stuck.answer("Clarify wording")
+    stuck.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "stuck-req", "summary": "Same scope", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
+    failed = stuck.answer("revise-requirements")
+    assert failed["type"] == "resume" and failed["status"] == "failed"
+    assert "progress_key repeated" in failed["error"]
+
+
+def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_authorizes_and_delivers(project: Path) -> None:
+    import copy
+
+    fx = stage_deliver_exit(project, state_name="deliver-revised-contract.json")
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    init_dir = project / "specs" / "001-wrong-char-retry" / "v1"
+    init_c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    init_u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    draft_v1 = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
+    draft_v1["lifecycle_state"] = "DRAFT"
+    draft_v1["revision"] = "v1"
+    (init_dir / "contract.json").write_text(json.dumps(draft_v1, indent=2) + "\n", encoding="utf-8")
+
+    rev_dir = project / "specs" / "001-wrong-char-retry-rev" / "v3"
+    rev_dir.mkdir(parents=True, exist_ok=True)
+    rev_c_rel = "specs/001-wrong-char-retry-rev/v3/contract.json"
+    rev_u_rel = "specs/001-wrong-char-retry-rev/v3/uat.json"
+    rev_p_rel = "specs/001-wrong-char-retry-rev/v3/prototype.html"
+    rev_uat = json.loads((init_dir / "uat.json").read_text(encoding="utf-8"))
+    rev_uat["contract_id"] = "wrong-char-retry-rev"
+    rev_uat["contract_revision"] = "v3"
+    (rev_dir / "uat.json").write_text(json.dumps(rev_uat, indent=2) + "\n", encoding="utf-8")
+    (rev_dir / "prototype.html").write_bytes((init_dir / "prototype.html").read_bytes())
+    rev_c = copy.deepcopy(draft_v1)
+    rev_c["contract_id"] = "wrong-char-retry-rev"
+    rev_c["revision"] = "v3"
+    rev_c["lifecycle_state"] = "DRAFT"
+    rev_c["prototype"]["path"] = rev_p_rel
+    rev_c["uat"]["path"] = rev_u_rel
+    rev_c["content_digests"] = {rev_u_rel: _sha256_file(rev_dir / "uat.json"), rev_p_rel: _sha256_file(rev_dir / "prototype.html")}
+    (rev_dir / "contract.json").write_text(json.dumps(rev_c, indent=2) + "\n", encoding="utf-8")
+
+    scope_inc = list(fx["auth"]["scope"]["included"])
+    driver = UnifiedDriver(project, "Deliver revised contract")
+    driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
+    driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    driver.reply(
+        "specify",
+        result={"outcome": "DRAFT_READY", "contract_path": init_c_rel, "uat_path": init_u_rel, "prototype_path": init_p_rel, "contract_id": "wrong-char-retry", "contract_revision": "v1", "prototype_applicability": "REQUIRED", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[init_c_rel],
+    )
+    driver.reply("qa-spec-review", result={"outcome": "CRITICAL_ISSUES", "gap_fingerprint": "g1", "findings": ["Bump to v2"]})
+    # repair-draft updates contract revision in place to v2
+    draft_v2 = copy.deepcopy(draft_v1)
+    draft_v2["revision"] = "v2"
+    (init_dir / "contract.json").write_text(json.dumps(draft_v2, indent=2) + "\n", encoding="utf-8")
+    init_uat = json.loads((init_dir / "uat.json").read_text(encoding="utf-8"))
+    init_uat["contract_revision"] = "v2"
+    (init_dir / "uat.json").write_text(json.dumps(init_uat, indent=2) + "\n", encoding="utf-8")
+    draft_v2["content_digests"][init_u_rel] = _sha256_file(init_dir / "uat.json")
+    (init_dir / "contract.json").write_text(json.dumps(draft_v2, indent=2) + "\n", encoding="utf-8")
+    driver.reply(
+        "repair-draft",
+        result={"outcome": "DRAFT_READY", "contract_path": init_c_rel, "uat_path": init_u_rel, "prototype_path": init_p_rel, "contract_id": "wrong-char-retry", "contract_revision": "v2", "prototype_applicability": "REQUIRED", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[init_c_rel],
+    )
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    driver.answer("revise-prototype")
+    driver.answer("Move contract to revised path and v3")
+    driver.reply(
+        "revise-draft",
+        result={"outcome": "DRAFT_READY", "contract_path": rev_c_rel, "uat_path": rev_u_rel, "prototype_path": rev_p_rel, "contract_id": "wrong-char-retry-rev", "contract_revision": "v3", "prototype_applicability": "REQUIRED", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[rev_c_rel],
+    )
+    driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    driver.answer("confirm-prototype")
+    assert json.loads((rev_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+    assert json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "DRAFT"
+
+    driver.answer("select-partial-scope")
+    driver.answer(", ".join(scope_inc))
+    tasks_req = driver.answer("authorize-selected-scope")["request"]
+    assert tasks_req["step_id"] == "tasks"
+    tasks_args = json.loads(tasks_req["args"])
+    assert tasks_args["contract_path"] == rev_c_rel
+    auth_doc = json.loads((project / tasks_args["authorization_path"]).read_text(encoding="utf-8"))
+    assert auth_doc["decision_kind"] == "DELIVERY_AUTHORIZATION"
+    assert auth_doc["target"]["object_id"] == "wrong-char-retry-rev"
+    assert auth_doc["target"]["contract_id"] == "wrong-char-retry-rev"
+    assert auth_doc["target"]["contract_revision"] == "v3"
+    assert rev_c_rel in auth_doc["target"]["content_digests"]
+
+    tasks_rel = "specs/001-wrong-char-retry-rev/v3/tasks.json"
+    rev_ctx = {"contract_id": "wrong-char-retry-rev", "contract_revision": "v3", "contract_path": rev_c_rel, "uat_path": rev_u_rel, "prototype_path": rev_p_rel}
+    tasks_doc = make_deliver_exit_tasks_json()
+    tasks_doc["context"].update(rev_ctx)
+    (project / tasks_rel).write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    tasks_done = make_deliver_exit_tasks_json(status="COMPLETED")
+    tasks_done["context"].update(rev_ctx)
+    (project / tasks_rel).write_text(json.dumps(tasks_done, indent=2) + "\n", encoding="utf-8")
+    ev_doc = copy.deepcopy(fx["converge"]["evidence_records"][0])
+    ev_doc["version_binding"]["contract_ref"] = {
+        "contract_id": "wrong-char-retry-rev",
+        "revision": "v3",
+        "content_digests": {
+            rev_c_rel: _sha256_file(rev_dir / "contract.json"),
+            rev_p_rel: _sha256_file(rev_dir / "prototype.html"),
+            rev_u_rel: _sha256_file(rev_dir / "uat.json"),
+        },
+    }
+    ev_rel = "evidence/implement/EVD-020.json"
+    (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
+    conv_req = driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])["request"]
+    assert conv_req["step_id"] == "converge"
+    assert json.loads(conv_req["args"])["contract_path"] == rev_c_rel
+    conv_doc = copy.deepcopy(fx["converge"])
+    conv_doc["evidence_records"] = [ev_doc]
+    conv_doc["test_reports"][0]["contract_revision"] = "v3"
+    done = driver.reply("converge", result=conv_doc, evidence=[ev_rel])
+    assert done["type"] == "done" and done["status"] == "completed"

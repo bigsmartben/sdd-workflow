@@ -6246,8 +6246,8 @@ def _select_active_author_result(inputs: Mapping[str, Any]) -> tuple[dict[str, A
     prev = inputs.get("previous_author_result") if isinstance(inputs.get("previous_author_result"), dict) and inputs.get("previous_author_result") else {}
     same = _coerce_bool_strict(inputs.get("same_confirm_gate"), False)
     prior = prev or base
-    carry = ("contract_path", "uat_path", "previous_contract_path", "prototype_applicability", "prototype_path", "prototype_reason", "contract_revision",
-        "requires_engineering")
+    carry = ("contract_id", "contract_path", "uat_path", "previous_contract_path", "prototype_applicability", "prototype_path", "prototype_reason", "contract_revision",
+        "requires_engineering", "scope_included", "scope_excluded")
     if same:
         for flag, key in (("repair_active", "repair_result"), ("revise_active", "revise_result")):
             res = inputs.get(key)

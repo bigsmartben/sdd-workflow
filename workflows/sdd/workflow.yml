@@ -199,7 +199,7 @@ steps:
         require_evidence: false
         outcomes: [CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
         input:
-          args: '{"mode":"AUDIT","goal":{{ inputs.goal | to_json }},"contract_path":{{ steps.classify-goal.output.result.contract_path | default("") | to_json }}}'
+          args: '{"mode":"AUDIT","goal":{{ inputs.goal | to_json }},"contract_path":{{ steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(""))) | to_json }}}'
 
   - id: delivery-auth-check
     type: if
@@ -211,10 +211,10 @@ steps:
         inputs:
           required_kind: DELIVERY_AUTHORIZATION
           require_contract: true
-          contract_path: "{{ steps.classify-goal.output.result.contract_path | default('') }}"
-          review_approval_path: "{{ steps.classify-goal.output.result.review_approval_path | default('') }}"
-          authorization_path: "{{ steps.classify-goal.output.result.authorization_path | default('') }}"
-          requested_scope: "{{ steps.classify-goal.output.result.scope_included | default([]) }}"
+          contract_path: "{{ steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))) }}"
+          review_approval_path: "{{ steps.reclassify-goal.output.result.review_approval_path | default(steps.reclassify-version-mismatch.output.result.review_approval_path | default(steps.classify-goal.output.result.review_approval_path | default(''))) }}"
+          authorization_path: "{{ steps.reclassify-goal.output.result.authorization_path | default(steps.reclassify-version-mismatch.output.result.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))) }}"
+          requested_scope: "{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))) }}"
           expected_governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint | default('') }}"
 
   - id: delivery-lifecycle
@@ -244,7 +244,7 @@ steps:
                     max_iterations: 5
                     on_exhausted: fail
                     condition: "{{ steps.confirm-requirements.output.choice == 'revise-requirements' }}"
-                    progress_key: "{{ steps.confirm-requirements.output.choice | default('') }}"
+                    progress_key: "{{ [steps.revise-requirements-summary.output.result.outcome | default(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))), steps.revise-requirements-summary.output.result.summary | default(steps.revise-requirements-summary.output.result.requirement_summary.summary | default(steps.reclassify-goal.output.result.summary | default(steps.reclassify-version-mismatch.output.result.summary | default(steps.classify-goal.output.result.summary | default(steps.classify-goal.output.result.requirement_summary.summary | default('')))))), steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))), steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default(steps.classify-goal.output.result.requirement_summary.scope_excluded | default([])))))), steps.revise-requirements-summary.output.result.version_basis | default(steps.revise-requirements-summary.output.result.requirement_summary.version_basis | default(steps.classify-goal.output.result.version_basis | default(steps.classify-goal.output.result.requirement_summary.version_basis | default('v1'))))] }}"
                     steps:
                       - id: handle-req-feedback
                         type: if
@@ -299,11 +299,11 @@ steps:
                         require_evidence: false
                         outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, UNCHANGED, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
                         input:
-                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.classify-goal.output.result.scope_included | default([]) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
+                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
 
                       - id: specify-author
                         type: if
-                        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) != 'ARCHITECTURE' or (steps.reclassify-goal.output.result.requires_engineering | default(steps.reclassify-version-mismatch.output.result.requires_engineering | default(steps.classify-goal.output.result.requires_engineering | default(false)))) }}"
+                        condition: "{{ (steps.revise-requirements-summary.output.result.outcome | default(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome)))) != 'ARCHITECTURE' or (steps.revise-requirements-summary.output.result.requires_engineering | default(steps.reclassify-goal.output.result.requires_engineering | default(steps.reclassify-version-mismatch.output.result.requires_engineering | default(steps.classify-goal.output.result.requires_engineering | default(false))))) }}"
                         then:
                           - id: specify
                             type: command
@@ -313,14 +313,14 @@ steps:
                             evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                             outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                             input:
-                              args: '{"mode":"AUTHOR","goal":{{ inputs.goal | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"confirmed_prompt_digest":{{ steps.confirm-requirements.output.prompt_digest | default("") | to_json }},"scope_included":{{ steps.classify-goal.output.result.scope_included | default([]) | to_json }},"scope_excluded":{{ steps.classify-goal.output.result.scope_excluded | default([]) | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
+                              args: '{"mode":"AUTHOR","goal":{{ inputs.goal | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"confirmed_prompt_digest":{{ steps.confirm-requirements.output.prompt_digest | default("") | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.revise-requirements-summary.output.result.scope_excluded | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
 
                           - id: review-cycle
                             type: do-while
                             max_iterations: 6
                             on_exhausted: fail
                             condition: "{{ (((steps.qa-spec-review.output.result.outcome | default('')) in ['CRITICAL_ISSUES', 'NEEDS_CLARIFICATION']) or ((steps.validate-draft-contract.output.data.outcome | default('')) == 'GAPS_FOUND') or ((steps.validate-stage03-qa-coverage.output.data.outcome | default('')) == 'GAPS_FOUND') or ((steps.review-prototype.output.choice | default('')) == 'revise-prototype') or ((steps.review-spec-summary.output.choice | default('')) == 'revise-spec')) and ((steps.repair-draft.output.result.outcome | default('DRAFT_READY')) == 'DRAFT_READY') and ((steps.qa-spec-review.output.result.outcome | default('')) != 'BLOCKED') }}"
-                            progress_key: "{{ [steps.qa-spec-review.output.result.outcome | default(''), steps.qa-spec-review.output.result.gap_fingerprint | default(''), steps.validate-stage03-qa-coverage.output.data.outcome | default(''), steps.validate-stage03-qa-coverage.output.data.gap_fingerprint | default(''), steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path | default(''))), steps.confirm-requirements.output.gate_id | default(''), steps.review-prototype.output.gate_id | default(steps.review-spec-summary.output.gate_id | default(''))] }}"
+                            progress_key: "{{ [steps.qa-spec-review.output.result.outcome | default(''), steps.qa-spec-review.output.result.gap_fingerprint | default(''), steps.validate-stage03-qa-coverage.output.data.outcome | default(''), steps.validate-stage03-qa-coverage.output.data.gap_fingerprint | default(''), steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default('')), steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))), steps.confirm-requirements.output.gate_id | default(''), steps.review-prototype.output.gate_id | default(steps.review-spec-summary.output.gate_id | default(''))] }}"
                             steps:
                               - id: clarify-draft
                                 type: if
@@ -340,19 +340,28 @@ steps:
                                     require_evidence: true
                                     evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                                     outcomes: [CLARIFIED, NEEDS_CLARIFICATION, BLOCKED]
+                                    binding:
+                                      scope:
+                                        specify_request_id: "{{ steps.specify.output.request.request_id }}"
                                     input:
-                                      args: '{"mode":"CLARIFY","contract_path":{{ steps.specify.output.result.contract_path | to_json }},"answer":{{ steps.clarify-gate.output.choice | to_json }}}'
+                                      args: '{"mode":"CLARIFY","contract_path":{{ ((steps.validate-draft-contract.output.data.contract_path | when((steps.validate-draft-contract.output.data.confirmed_requirements_gate_id | default("")) == (steps.confirm-requirements.output.gate_id | default("__none__")))) | default(steps.specify.output.result.contract_path)) | to_json }},"answer":{{ steps.clarify-gate.output.choice | to_json }}}'
 
                               - id: validate-draft-contract
                                 type: validate
                                 check: validate_contract
                                 inputs:
                                   strict: false
-                                  contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.clarify-apply.output.result.contract_path | default(steps.specify.output.result.contract_path))) }}"
-                                  uat_path: "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.clarify-apply.output.result.uat_path | default(steps.specify.output.result.uat_path | default('')))) }}"
+                                  contract_path: "{{ ((steps.clarify-apply.output.result.contract_path | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default(steps.specify.output.result.contract_path)) }}"
+                                  uat_path: "{{ ((steps.clarify-apply.output.result.uat_path | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default(steps.specify.output.result.uat_path | default(''))) }}"
                                   confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision }}"
-                                  author_result: "{{ steps.repair-draft.output.result | default(steps.revise-draft.output.result | default(steps.specify.output.result)) }}"
-                                  clarify_result: "{{ steps.clarify-apply.output.result | default('{}') }}"
+                                  author_result: "{{ steps.specify.output.result }}"
+                                  previous_author_result: "{{ steps.validate-draft-contract.output.data.active_author_result | default('{}') }}"
+                                  same_confirm_gate: "{{ (steps.validate-draft-contract.output.data.confirmed_requirements_gate_id | default('')) == (steps.confirm-requirements.output.gate_id | default('__none__')) }}"
+                                  repair_active: "{{ steps.repair-on-qa-issues.output.condition_result | default(false) }}"
+                                  repair_result: "{{ steps.repair-draft.output.result | default('{}') }}"
+                                  revise_active: "{{ steps.collect-revise-feedback.output.condition_result | default(false) }}"
+                                  revise_result: "{{ steps.revise-draft.output.result | default('{}') }}"
+                                  clarify_result: "{{ (steps.clarify-apply.output.result | when(((steps.clarify-apply.output.request.scope | get('specify_request_id')) | default('')) == (steps.specify.output.request.request_id | default('__none__')))) | default('{}') }}"
 
                               - id: qa-spec-review
                                 type: command
@@ -361,7 +370,7 @@ steps:
                                 require_evidence: false
                                 outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
                                 input:
-                                  args: '{"mode":"SPEC_REVIEW","contract_path":{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.clarify-apply.output.result.contract_path | default(steps.specify.output.result.contract_path))) | to_json }},"uat_path":{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.clarify-apply.output.result.uat_path | default(steps.specify.output.result.uat_path | default("")))) | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
+                                  args: '{"mode":"SPEC_REVIEW","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"uat_path":{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default("")) | to_json }},"confirmed_gate_id":{{ steps.confirm-requirements.output.gate_id | to_json }},"architecture_constraints":{{ steps.govern-propose.output.result.constraints | default([]) | to_json }}}'
 
                               - id: stage03-after-qa
                                 type: if
@@ -372,8 +381,8 @@ steps:
                                     check: validate_qa_coverage
                                     inputs:
                                       target_kind: contract
-                                      contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.clarify-apply.output.result.contract_path | default(steps.specify.output.result.contract_path))) }}"
-                                      uat_path: "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.clarify-apply.output.result.uat_path | default(steps.specify.output.result.uat_path | default('')))) }}"
+                                      contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) }}"
+                                      uat_path: "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default('')) }}"
                                       confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision }}"
                                       effective_context: "{{ steps.revise-requirements-summary.output.result | default(steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result))) }}"
                                       user_goal: "{{ inputs.goal }}"
@@ -396,7 +405,7 @@ steps:
                                     evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                                     outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                                     input:
-                                      args: '{"mode":"AUTHOR","contract_path":{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.clarify-apply.output.result.contract_path | default(steps.specify.output.result.contract_path))) | to_json }},"findings":{{ steps.qa-spec-review.output.result.findings | default([]) | to_json }},"contract_validation":{{ steps.validate-draft-contract.output.data | default("{}") | to_json }},"qa_coverage":{{ steps.validate-stage03-qa-coverage.output.data | default("{}") | to_json }}}'
+                                      args: '{"mode":"AUTHOR","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"findings":{{ steps.qa-spec-review.output.result.findings | default([]) | to_json }},"contract_validation":{{ steps.validate-draft-contract.output.data | default("{}") | to_json }},"qa_coverage":{{ steps.validate-stage03-qa-coverage.output.data | default("{}") | to_json }}}'
 
                               - id: gate2-freeze
                                 type: if
@@ -404,7 +413,7 @@ steps:
                                 then:
                                   - id: gate2-ui-switch
                                     type: if
-                                    condition: "{{ (steps.repair-draft.output.result.prototype_applicability | default(steps.revise-draft.output.result.prototype_applicability | default(steps.specify.output.result.prototype_applicability))) == 'REQUIRED' }}"
+                                    condition: "{{ (steps.validate-draft-contract.output.data.active_author_result.prototype_applicability | default(steps.specify.output.result.prototype_applicability)) == 'REQUIRED' }}"
                                     then:
                                       - id: review-prototype
                                         type: gate
@@ -412,36 +421,36 @@ steps:
                                         strict_choice: true
                                         on_reject: abort
                                         options: [confirm-prototype, revise-prototype, return-to-requirements, defer, abandon, reject]
-                                        message: "Review UI prototype {{ steps.repair-draft.output.result.prototype_path | default(steps.revise-draft.output.result.prototype_path | default(steps.specify.output.result.prototype_path)) }} and spec {{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }} ({{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }})."
+                                        message: "Review UI prototype {{ steps.validate-draft-contract.output.data.active_author_result.prototype_path | default(steps.specify.output.result.prototype_path) }} and spec {{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }} ({{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }})."
                                         binding:
                                           stage: prototype_review
-                                          contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
-                                          contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
-                                          prototype_path: "{{ steps.repair-draft.output.result.prototype_path | default(steps.revise-draft.output.result.prototype_path | default(steps.specify.output.result.prototype_path)) }}"
+                                          contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
+                                          contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
+                                          prototype_path: "{{ steps.validate-draft-contract.output.data.active_author_result.prototype_path | default(steps.specify.output.result.prototype_path) }}"
                                           qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
                                           governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
-                                          scope_included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default([]))) }}"
-                                          scope_excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                          scope_included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default([])) }}"
+                                          scope_excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
                                         persist:
                                           - kind: freeze_contract
                                             when_choices: [confirm-prototype]
-                                            path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
+                                            path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
                                             target_state: APPROVED
                                           - kind: freeze_contract
                                             when_choices: [abandon]
-                                            path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
+                                            path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
                                             target_state: ABANDONED
                                           - kind: record_decision
                                             when_choices: [confirm-prototype]
                                             decision_kind: REVIEW_APPROVAL
                                             object_kind: requirement_contract
-                                            object_id: "{{ steps.repair-draft.output.result.contract_id | default(steps.revise-draft.output.result.contract_id | default(steps.specify.output.result.contract_id | default(''))) }}"
-                                            contract_id: "{{ steps.repair-draft.output.result.contract_id | default(steps.revise-draft.output.result.contract_id | default(steps.specify.output.result.contract_id | default(''))) }}"
-                                            contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
-                                            version: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
-                                            digest_files: ["{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}", "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.specify.output.result.uat_path)) }}", "{{ steps.repair-draft.output.result.prototype_path | default(steps.revise-draft.output.result.prototype_path | default(steps.specify.output.result.prototype_path)) }}"]
-                                            included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL']))) }}"
-                                            excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                            object_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default('')) }}"
+                                            contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default('')) }}"
+                                            contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
+                                            version: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
+                                            digest_files: ["{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}", "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path) }}", "{{ steps.validate-draft-contract.output.data.active_author_result.prototype_path | default(steps.specify.output.result.prototype_path) }}"]
+                                            included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL'])) }}"
+                                            excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
                                           - kind: record_decision
                                             when_choices: [confirm-prototype]
                                             when: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' }}"
@@ -459,35 +468,35 @@ steps:
                                         strict_choice: true
                                         on_reject: abort
                                         options: [confirm-spec, revise-spec, return-to-requirements, defer, abandon, reject]
-                                        message: "Review spec {{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }} ({{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }})."
+                                        message: "Review spec {{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }} ({{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }})."
                                         binding:
                                           stage: spec_review_summary
-                                          contract_path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
-                                          contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
+                                          contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
+                                          contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
                                           qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
                                           governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
-                                          scope_included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default([]))) }}"
-                                          scope_excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                          scope_included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default([])) }}"
+                                          scope_excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
                                         persist:
                                           - kind: freeze_contract
                                             when_choices: [confirm-spec]
-                                            path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
+                                            path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
                                             target_state: APPROVED
                                           - kind: freeze_contract
                                             when_choices: [abandon]
-                                            path: "{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}"
+                                            path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
                                             target_state: ABANDONED
                                           - kind: record_decision
                                             when_choices: [confirm-spec]
                                             decision_kind: REVIEW_APPROVAL
                                             object_kind: requirement_contract
-                                            object_id: "{{ steps.repair-draft.output.result.contract_id | default(steps.revise-draft.output.result.contract_id | default(steps.specify.output.result.contract_id | default(''))) }}"
-                                            contract_id: "{{ steps.repair-draft.output.result.contract_id | default(steps.revise-draft.output.result.contract_id | default(steps.specify.output.result.contract_id | default(''))) }}"
-                                            contract_revision: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
-                                            version: "{{ steps.repair-draft.output.result.contract_revision | default(steps.revise-draft.output.result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
-                                            digest_files: ["{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) }}", "{{ steps.repair-draft.output.result.uat_path | default(steps.revise-draft.output.result.uat_path | default(steps.specify.output.result.uat_path)) }}"]
-                                            included: "{{ steps.repair-draft.output.result.scope_included | default(steps.revise-draft.output.result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL']))) }}"
-                                            excluded: "{{ steps.repair-draft.output.result.scope_excluded | default(steps.revise-draft.output.result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([]))) }}"
+                                            object_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default('')) }}"
+                                            contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default('')) }}"
+                                            contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
+                                            version: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(''))) }}"
+                                            digest_files: ["{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}", "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path) }}"]
+                                            included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL'])) }}"
+                                            excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
                                           - kind: record_decision
                                             when_choices: [confirm-spec]
                                             when: "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' }}"
@@ -518,7 +527,7 @@ steps:
                                         evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                                         outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                                         input:
-                                          args: '{"mode":"AUTHOR","contract_path":{{ steps.repair-draft.output.result.contract_path | default(steps.revise-draft.output.result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"feedback":{{ steps.collect-review-feedback.output.choice | to_json }}}'
+                                          args: '{"mode":"AUTHOR","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.validate-draft-contract.output.data.active_author_result.contract_path | default(steps.specify.output.result.contract_path)) | to_json }},"feedback":{{ steps.collect-review-feedback.output.choice | to_json }}}'
                         else:
                           - id: pure-architecture-governance
                             type: if
@@ -573,24 +582,24 @@ steps:
                 strict_choice: true
                 on_reject: abort
                 options: [authorize-delivery, select-partial-scope, defer-delivery, reject]
-                message: "Authorize delivery for {{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}."
+                message: "Authorize delivery for {{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}."
                 binding:
                   stage: delivery_authorization
-                  contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
-                  contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')) }}"
-                  review_approval_path: "{{ steps.review-prototype.output.persisted.decision_path | default(steps.review-spec-summary.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.review_approval_path | default(steps.classify-goal.output.result.review_approval_path | default('')))) }}"
+                  contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))))) }}"
+                  contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
+                  review_approval_path: "{{ steps.review-prototype.output.persisted.decision_path | default(steps.review-spec-summary.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.review_approval_path | default(steps.reclassify-goal.output.result.review_approval_path | default(steps.reclassify-version-mismatch.output.result.review_approval_path | default(steps.classify-goal.output.result.review_approval_path | default('')))))) }}"
                 persist:
                   - kind: record_decision
                     when_choices: [authorize-delivery]
                     decision_kind: DELIVERY_AUTHORIZATION
                     object_kind: requirement_contract
-                    object_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                    contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                    contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')) }}"
-                    version: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')) }}"
-                    digest_files: ["{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"]
-                    included: "{{ steps.specify.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default(['ALL'])) }}"
-                    excluded: "{{ steps.specify.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([])) }}"
+                    object_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                    contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                    contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')))))) }}"
+                    version: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')))))) }}"
+                    digest_files: ["{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}"]
+                    included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default(['ALL']))))) }}"
+                    excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default(steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) }}"
               - id: partial-delivery-auth
                 type: if
                 condition: "{{ steps.authorize-delivery.output.choice == 'select-partial-scope' }}"
@@ -604,7 +613,7 @@ steps:
                     message: "Specify included scope IDs (and optional 'excluding ...')."
                     persist:
                       - kind: parse_scope_selection
-                        contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"
+                        contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}"
                   - id: confirm-partial-auth
                     type: gate
                     record_decisions: true
@@ -614,8 +623,8 @@ steps:
                     message: "Confirm partial delivery scope: {{ steps.collect-partial-scope.output.persisted.summary }}"
                     binding:
                       stage: partial_delivery_authorization
-                      contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"
-                      contract_revision: "{{ steps.specify.output.result.contract_revision | default('v1') }}"
+                      contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}"
+                      contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
                       scope_included: "{{ steps.collect-partial-scope.output.persisted.included }}"
                       scope_excluded: "{{ steps.collect-partial-scope.output.persisted.excluded }}"
                     persist:
@@ -624,11 +633,11 @@ steps:
                         decision_kind: DELIVERY_AUTHORIZATION
                         verdict: PARTIAL_APPROVE
                         object_kind: requirement_contract
-                        object_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                        contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                        contract_revision: "{{ steps.specify.output.result.contract_revision | default('v1') }}"
-                        version: "{{ steps.specify.output.result.contract_revision | default('v1') }}"
-                        digest_files: ["{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"]
+                        object_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                        contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                        contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
+                        version: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
+                        digest_files: ["{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}"]
                         included: "{{ steps.collect-partial-scope.output.persisted.included }}"
                         excluded: "{{ steps.collect-partial-scope.output.persisted.excluded }}"
 
@@ -994,7 +1003,7 @@ steps:
                             evidence_optional_for: [CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                             outcomes: [TASKS_READY, ALREADY_SATISFIED, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                             input:
-                              args: '{"mode":"PLAN","contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"package_path":{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default("")))))) | to_json }},"authorization_path":{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default("")))))))) | to_json }}}'
+                              args: '{"mode":"PLAN","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(""))))) | to_json }},"package_path":{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default("")))))) | to_json }},"authorization_path":{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default("")))))))) | to_json }}}'
 
                   - id: qa-task-review-if-ready
                     type: if
@@ -1006,8 +1015,8 @@ steps:
                         inputs:
                           tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
                           work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
-                          contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
-                          uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
+                          contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))))) }}"
+                          uat_path: "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default('')) }}"
                           package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
                           authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                           authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
@@ -1033,8 +1042,8 @@ steps:
                             inputs:
                               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
                               work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
-                              contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
-                              uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
+                              contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))))) }}"
+                              uat_path: "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default('')) }}"
                               package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
                               authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                               authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
@@ -1053,8 +1062,8 @@ steps:
                     inputs:
                       tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
                       work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
-                      contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
-                      uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
+                      contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))))) }}"
+                      uat_path: "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default('')) }}"
                       package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
                       authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                       authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
@@ -1145,8 +1154,8 @@ steps:
                                 inputs:
                                   tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
                                   work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
-                                  contract_path: "{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default('')) }}"
-                                  uat_path: "{{ steps.specify.output.result.uat_path | default('') }}"
+                                  contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(''))))) }}"
+                                  uat_path: "{{ steps.validate-draft-contract.output.data.active_author_result.uat_path | default(steps.specify.output.result.uat_path | default('')) }}"
                                   package_path: "{{ steps.refactor.output.result.work_package | default(steps.refactor.output.result.package_path | default(steps.bug-triage.output.result.package_path | default(steps.bug-triage.output.result.bug_package | default(steps.research.output.result.package_path | default(steps.research.output.result.experiment_package | default('')))))) }}"
                                   authorization_ref: "{{ steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default(steps.review-refactor-plan.output.persisted.decision_path | default(steps.review-bug-triage.output.persisted.decision_path | default(steps.authorize-research-delivery.output.persisted.decision_path | default(steps.verify-deliver-auth.output.data.authorization_path | default(steps.classify-goal.output.result.authorization_path | default('')))))))) }}"
                                   authorized_refs: "{{ ('{\"true\":[]}' | from_json) | get((((steps.upstream-reentry-gate.output.persisted.decision_path | default(steps.authorize-delivery.output.persisted.decision_path | default(steps.confirm-partial-auth.output.persisted.decision_path | default('')))) != '') | to_json)) | default(steps.verify-deliver-auth.output.data.authorized_refs | default([])) }}"
@@ -1182,8 +1191,8 @@ steps:
                             inputs:
                               tasks_path: "{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default('')) }}"
                               work_kind: "{{ steps.tasks-remediate.output.result.work_kind | default(steps.tasks.output.result.work_kind | default(('{\"RESEARCH\":\"EXPERIMENT\",\"BUG\":\"BUG_FIX\",\"ACCEPT\":\"BUG_FIX\",\"REFACTOR\":\"REFACTOR\",\"AUDIT\":\"REMEDIATION\",\"DELIVER\":\"DELIVER\",\"SPECIFY\":\"DELIVER\",\"ARCHITECTURE\":\"DELIVER\"}' | from_json) | get(steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('DELIVER')))) | default('DELIVER'))) }}"
-                              contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                              contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')) }}"
+                              contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                              contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('')))))) }}"
                               explore_dir: "{{ steps.research.output.result.explore_dir | default('') }}"
                               assigned_tasks: "{{ steps.reassign-after-prerequisites.output.data.assigned_tasks | default(steps.assign-tasks.output.data.assigned_tasks | default([])) }}"
                               completed_tasks: "{{ steps.resume-implement.output.result.completed_tasks | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result.completed_tasks | default([])) }}"
@@ -1204,7 +1213,7 @@ steps:
                     evidence_optional_for: [NEEDS_EVIDENCE, BLOCKED]
                     outcomes: [CONVERGED, DELIVERABLE_READY, REFACTOR_VERIFIED, PHASE_COMPLETED, REMEDIATION_SPEC_READY, DEVIATIONS_FOUND, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED]
                     input:
-                      args: '{"mode":"VERIFY","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"product_version":{{ steps.resume-implement.output.result.product_version | when(((steps.resume-implement.output.request.authorization | get("parent_request_id")) | default("")) == (steps.implement.output.request.request_id | default("__none__"))) | default(steps.implement.output.result.product_version | default("")) | to_json }}}'
+                      args: '{"mode":"VERIFY","tasks_path":{{ steps.tasks-remediate.output.result.tasks_path | default(steps.tasks.output.result.tasks_path | default("")) | to_json }},"contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(""))))) | to_json }},"product_version":{{ steps.resume-implement.output.result.product_version | when(((steps.resume-implement.output.request.authorization | get("parent_request_id")) | default("")) == (steps.implement.output.request.request_id | default("__none__"))) | default(steps.implement.output.result.product_version | default("")) | to_json }}}'
                   - id: validate-deliver-exit
                     type: if
                     condition: "{{ ((steps.converge.output.result.outcome | default('')) in ['CONVERGED', 'DELIVERABLE_READY']) and ((steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome | default('')))) not in ['RESEARCH', 'REFACTOR']) }}"
@@ -1299,13 +1308,13 @@ steps:
                 when_choices: [authorize-expanded-scope]
                 decision_kind: DELIVERY_AUTHORIZATION
                 object_kind: requirement_contract
-                object_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                contract_id: "{{ steps.specify.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default('')) }}"
-                contract_revision: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')) }}"
-                version: "{{ steps.specify.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')) }}"
-                digest_files: ["{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path) }}"]
-                included: "{{ steps.specify.output.result.scope_included | default(['ALL']) }}"
-                excluded: "{{ steps.specify.output.result.scope_excluded | default([]) }}"
+                object_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                contract_id: "{{ steps.validate-draft-contract.output.data.active_author_result.contract_id | default(steps.specify.output.result.contract_id | default(steps.reclassify-goal.output.result.contract_id | default(steps.reclassify-version-mismatch.output.result.contract_id | default(steps.classify-goal.output.result.contract_id | default(''))))) }}"
+                contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
+                version: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision | default(steps.reclassify-goal.output.result.contract_revision | default(steps.reclassify-version-mismatch.output.result.contract_revision | default(steps.classify-goal.output.result.contract_revision | default('v1')))))) }}"
+                digest_files: ["{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path)))) }}"]
+                included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default(['ALL'])) }}"
+                excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
           - id: return-to-upstream-handler
             type: if
             condition: "{{ (steps.upstream-reentry-gate.output.choice | default('')) == 'return-to-upstream' }}"
@@ -1329,7 +1338,7 @@ steps:
                 evidence_optional_for: [NEEDS_CLARIFICATION, BLOCKED]
                 outcomes: [DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED]
                 input:
-                  args: '{"mode":"AUTHOR","contract_path":{{ steps.specify.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default("")) | to_json }},"question":{{ steps.evaluate-cycle.output.data.escalation_question | default("") | to_json }},"answer":{{ steps.collect-upstream-clarification.output.choice | default("") | to_json }}}'
+                  args: '{"mode":"AUTHOR","contract_path":{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path | default(steps.reclassify-goal.output.result.contract_path | default(steps.reclassify-version-mismatch.output.result.contract_path | default(steps.classify-goal.output.result.contract_path | default(""))))) | to_json }},"question":{{ steps.evaluate-cycle.output.data.escalation_question | default("") | to_json }},"answer":{{ steps.collect-upstream-clarification.output.choice | default("") | to_json }}}'
 
   - id: accept-closeout-branch
     type: if
