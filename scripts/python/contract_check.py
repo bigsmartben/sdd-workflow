@@ -6067,7 +6067,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     ver_out = str(inputs.get("verify_outcome") or "").strip() if (eng_ran and s7_ran) else ""
     conv_out = str(inputs.get("converge_outcome") or cv_res.get("outcome") or "").strip() if (eng_ran and s7_ran) else ""
     hand_out = str(inputs.get("handoff_outcome") or "").strip() if (eng_ran and s7_ran) else ""
-    gap_fp = ((_canonical_findings_fingerprint(inputs.get("converge_findings")) or str(inputs.get("converge_gap_fingerprint") or "").strip()) if (eng_ran
+    gap_fp = ((_canonical_findings_fingerprint(inputs.get("converge_findings") or cv_res.get("findings")) or str(inputs.get("converge_gap_fingerprint") or cv_res.get("gap_fingerprint") or "").strip()) if (eng_ran
         and s7_ran) else "")
     res_out, ref_out = str(inputs.get("research_outcome") or "").strip(), str(inputs.get("refactor_outcome") or "").strip()
     acc_prep = str(inputs.get("accept_prepare_outcome") or "").strip() if acc_ran else ""
@@ -6077,9 +6077,13 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     prev_pv = str(inputs.get("previous_product_version") or "").strip()
     pver = prev_pv if (acc_ran and not eng_ran and prev_pv) else str(inputs.get("product_version") or "").strip()
     new_exit_p = str(inputs.get("new_version_exit_path") or "").strip() if (eng_ran and s7_ran) else ""
-    comp_tasks = sorted(_coerce_str_list(inputs.get("resumed_completed_tasks") if use_res
-        and inputs.get("resumed_completed_tasks") is not None else inputs.get("completed_tasks"), "completed_tasks"), key=_task_sort_key)
-    rem_ob = sorted(_coerce_str_list(inputs.get("remaining_obligations"), "remaining_obligations"))
+    rc, ct, ro = inputs.get("resumed_completed_tasks"), inputs.get("completed_tasks"), inputs.get("remaining_obligations")
+    if ct is None and eng_ran and s6_ran:
+        ct = im_res.get("completed_tasks")
+    if ro is None:
+        ro = cv_res.get("remaining_obligations") if eng_ran and s7_ran else im_res.get("remaining_obligations") if eng_ran and s6_ran else None
+    comp_tasks = sorted(_coerce_str_list(rc if use_res and rc is not None else ct, "completed_tasks"), key=_task_sort_key)
+    rem_ob = sorted(_coerce_str_list(ro, "remaining_obligations"))
     rem_cnt: int | None = None
     tasks_path = str(inputs.get("tasks_path") or "").strip()
     if tasks_path:
@@ -6107,6 +6111,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     bug_out = str(inputs.get("bug_outcome") or "").strip() if bug_ran else ""
     bug_auth = str(inputs.get("bug_auth_outcome") or "").strip() if bug_ran else ""
 
+    pc = "PHASE_COMPLETED" in {hand_out, impl_out, ver_out, conv_out}
     if not gov_ok:
         outcome = "GOVERNANCE_DRIFT"
     elif (
@@ -6140,11 +6145,16 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
         elif bug_auth == "NO_FIX_AUTHORIZED":
             outcome = "PAUSED"
         elif conv_out in {"CONVERGED", "DELIVERABLE_READY"} or hand_out in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
-            vf = not prev_pv or (bool(pver) and pver != prev_pv)
-            ex_ok = (bool(check_accept_entry_readiness(project_root,
-                inputs={"prepare": {"product_version": pver} if pver else {},
-                "engineering_exit_path": new_exit_p})["valid"]) and vf) if new_exit_p else (has_new_exit and vf)
-            outcome = "NEEDS_REACCEPTANCE" if (conv_out in {"CONVERGED", "DELIVERABLE_READY"} and ex_ok) else "REPAIR_VERIFIED_NEEDS_EXIT"
+            if rem_ob:
+                outcome = "MORE_TASKS_REMAINING"
+            else:
+                vf = not prev_pv or (bool(pver) and pver != prev_pv)
+                ex_ok = (bool(check_accept_entry_readiness(project_root,
+                    inputs={"prepare": {"product_version": pver} if pver else {},
+                    "engineering_exit_path": new_exit_p})["valid"]) and vf) if new_exit_p else (has_new_exit and vf)
+                outcome = "NEEDS_REACCEPTANCE" if (conv_out in {"CONVERGED", "DELIVERABLE_READY"} and ex_ok) else "REPAIR_VERIFIED_NEEDS_EXIT"
+        elif pc:
+            outcome = "MORE_TASKS_REMAINING" if rem_ob else "PHASE_COMPLETED"
         elif impl_out == "PARTIAL":
             outcome = "MORE_TASKS_REMAINING" if ((rem_cnt is not None and rem_cnt > 0) or rem_ob) else "PARTIAL"
         else:
@@ -6154,7 +6164,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     elif primary == "RESEARCH" and str(inputs.get("confirm_explore_choice") or "").strip() == "defer":
         outcome = "DEFERRED"
     elif (work_kind == "REFACTOR" or primary == "REFACTOR") and conv_out in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
-        if "PHASE_COMPLETED" in {hand_out, impl_out, ver_out, conv_out}:
+        if pc:
             outcome = "MORE_TASKS_REMAINING" if rem_ob else "PHASE_COMPLETED"
         elif "ALREADY_SATISFIED" in {ref_out, plan_out, assign_out}:
             outcome = "ALREADY_SATISFIED"
@@ -6168,7 +6178,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
                 "VERIFIED"}) else "ALREADY_SATISFIED"
         else:
             outcome = "READY_FOR_ACCEPTANCE" if (hand_out == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"}) else "CONVERGED"
-    elif impl_out == "PHASE_COMPLETED":
+    elif pc:
         outcome = "MORE_TASKS_REMAINING" if rem_ob else "PHASE_COMPLETED"
     elif impl_out == "PARTIAL":
         outcome = "MORE_TASKS_REMAINING" if ((rem_cnt is not None and rem_cnt > 0) or rem_ob) else "PARTIAL"

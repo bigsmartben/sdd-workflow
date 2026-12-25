@@ -2399,3 +2399,101 @@ def test_unified_sdd_remediation_needs_clarification_skips_converge_and_opens_up
     driver.reply("converge", result={"outcome": "DEVIATIONS_FOUND", "remediation_items": ["Clarify ambiguous retry cap"]})
     nxt = driver.reply("tasks-remediate", result={"outcome": "NEEDS_CLARIFICATION", "question": "What is the maximum retry count?"})
     assert nxt["type"] == "gate" and nxt["gate"]["step_id"] == "upstream-reentry-gate"
+
+
+def test_unified_sdd_converge_phase_completed_with_remaining_obligations_loops_until_converged(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+
+    fx = stage_deliver_exit(project, state_name="deliver-phase-rem-ob.json")
+    tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
+    ev_doc = fx["converge"]["evidence_records"][0]
+    ev_rel = "evidence/implement/EVD-010.json"
+    (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
+
+    driver = UnifiedDriver(project, "Deliver multi-phase feature")
+    driver.reply("classify-goal", result={"outcome": "DELIVER", "contract_path": fx["contract_path"], "contract_id": "wrong-char-retry", "contract_revision": "v1", "scope_included": fx["auth"]["scope"]["included"], "scope_excluded": []})
+    driver.answer("authorize-delivery")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "remaining_obligations": ["OBL-002"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])
+    c2_req = driver.reply("converge", result={"outcome": "PHASE_COMPLETED", "remaining_obligations": ["OBL-002"]})["request"]
+    assert "tasks" in c2_req["step_id"] and c2_req["mode"] == "PLAN"
+
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    eval1 = state["step_results"]["evaluate-cycle"]["output"]["data"]
+    assert eval1["outcome"] == "MORE_TASKS_REMAINING"
+    assert eval1["remaining_obligations"] == ["OBL-002"]
+
+    t2 = {"task_id": "T002", "task_type": "FEATURE", "description": "Deliver phase 2 obligation", "refs": ["FR-001"], "done_when": "test passes", "status": "PENDING", "verified_evidence_refs": []}
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", extra_tasks=[t2]), indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    t2_done = dict(t2, status="COMPLETED")
+    (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", extra_tasks=[t2_done]), indent=2) + "\n", encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T002"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])
+    done = driver.reply("converge", result=fx["converge"])
+    assert done["type"] == "done" and done["status"] == "completed"
+    assert (project / "evidence/state/deliver-exit.json").is_file()
+    state2 = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    eval2 = state2["step_results"]["evaluate-cycle"]["output"]["data"]
+    assert eval2["outcome"] == "READY_FOR_ACCEPTANCE"
+    assert eval2["remaining_obligations"] == []
+
+
+def test_unified_sdd_experiment_evaluate_feasible_with_remaining_obligations_loops_next_cycle(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_tasks_json
+
+    exp_dir = "tests/explore/EXP-003-loop"
+    tasks_rel = f"{exp_dir}/tasks.json"
+    t1 = {"task_id": "T001", "task_type": "DEMO", "story_id": None, "phase_id": "P1", "description": "Build probe step 1", "mode": None, "refs": ["EXP-003"], "depends": [], "done_when": "step 1 runs", "status": "PENDING", "verified_evidence_refs": [], "research_conclusion": None}
+    t2 = {"task_id": "T002", "task_type": "DEMO", "story_id": None, "phase_id": "P2", "description": "Build probe step 2", "mode": None, "refs": ["EXP-003"], "depends": [], "done_when": "step 2 runs", "status": "PENDING", "verified_evidence_refs": [], "research_conclusion": None}
+    vc1 = [{"condition_id": "EXP-003/DELIVERABLE", "source_id": "EXP-003", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": "step 1 runs"}]
+    vc2 = vc1 + [{"condition_id": "EXP-003/DELIVERABLE-2", "source_id": "EXP-003", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T002", "depends": [], "done_when": "step 2 runs"}]
+    tasks_path = project / tasks_rel
+    tasks_path.parent.mkdir(parents=True, exist_ok=True)
+    tasks_path.write_text(json.dumps(make_tasks_json([t1], kind="experiment", explore_dir=exp_dir, verification_coverage=vc1), indent=2) + "\n", encoding="utf-8")
+    (project / exp_dir / "demo.py").write_text("print('ok')\n", encoding="utf-8")
+    ta = {"test_id": "EXP-003", "asset_path": f"{exp_dir}/demo.py", "lifecycle_state": "EXPERIMENTAL", "ci_discovery": "excluded", "reverse_imports": []}
+    ev_rel1 = _write_task_evidence(
+        project, f"{exp_dir}/EVD-901.json", evidence_id="EVD-901", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["EXP-003", "T001"], object_kind="experiment", object_id="EXP-003",
+        method_kind="demo_execution", demo_runnable=True, artifacts=[f"{exp_dir}/demo.py"], test_asset=ta,
+    )
+    ev_rel2 = _write_task_evidence(
+        project, f"{exp_dir}/EVD-902.json", evidence_id="EVD-902", evidence_kind="EXPERIMENT_RUN",
+        target_refs=["EXP-003", "T002"], object_kind="experiment", object_id="EXP-003",
+        method_kind="demo_execution", demo_runnable=True, artifacts=[f"{exp_dir}/demo.py"], test_asset=ta,
+    )
+
+    driver = UnifiedDriver(project, "Iterative experiment evaluation")
+    driver.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
+    driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir, "experiment_id": "EXP-003"})
+    driver.reply("qa-research-review", result={"outcome": "PASS"})
+    driver.answer("approve")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "explore_dir": exp_dir})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    t1_done = dict(t1, status="COMPLETED")
+    tasks_path.write_text(json.dumps(make_tasks_json([t1_done], kind="experiment", explore_dir=exp_dir, verification_coverage=vc1), indent=2) + "\n", encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/demo.py", ev_rel1], "evidence_records": [ev_rel1]})
+    driver.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [ev_rel1]})
+    c2_req = driver.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "remaining_obligations": ["EXP-STEP-2"], "written_paths": [f"{exp_dir}/demo.py", ev_rel1]}, evidence=[ev_rel1])["request"]
+    assert "tasks" in c2_req["step_id"] and c2_req["mode"] == "PLAN"
+
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    eval1 = state["step_results"]["evaluate-cycle"]["output"]["data"]
+    assert eval1["work_kind"] == "EXPERIMENT"
+    assert eval1["outcome"] == "MORE_TASKS_REMAINING"
+    assert eval1["remaining_obligations"] == ["EXP-STEP-2"]
+
+    tasks_path.write_text(json.dumps(make_tasks_json([t1_done, t2], kind="experiment", explore_dir=exp_dir, verification_coverage=vc2), indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "explore_dir": exp_dir})
+    driver.reply("qa-task-review", result={"outcome": "PASS"})
+    t2_done = dict(t2, status="COMPLETED")
+    tasks_path.write_text(json.dumps(make_tasks_json([t1_done, t2_done], kind="experiment", explore_dir=exp_dir, verification_coverage=vc2), indent=2) + "\n", encoding="utf-8")
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T002"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/demo.py", ev_rel2], "evidence_records": [ev_rel2]})
+    driver.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [ev_rel1, ev_rel2]})
+    done = driver.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/demo.py", ev_rel2]}, evidence=[ev_rel2])
+    assert done["type"] == "done" and done["status"] == "completed"
