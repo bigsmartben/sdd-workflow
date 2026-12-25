@@ -504,15 +504,15 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
         target_rel = str((sr.get("upstream-revise-spec", {}).get("output", {}).get("result") or {}).get("contract_path") or "")
     elif step == "qa-research-review":
         target_kind = "research"
-        res = sr.get("research", {}).get("output", {}).get("result") or {}
+        res = sr.get("research-revise", {}).get("output", {}).get("result") or sr.get("research", {}).get("output", {}).get("result") or {}
         target_rel = str(res.get("package_path") or "")
     elif step == "qa-refactor-review":
         target_kind = "refactor"
-        res = sr.get("refactor", {}).get("output", {}).get("result") or {}
+        res = sr.get("refactor-revise", {}).get("output", {}).get("result") or sr.get("refactor", {}).get("output", {}).get("result") or {}
         target_rel = str(res.get("work_package") or res.get("package_path") or "")
     elif step == "qa-bug-review":
         target_kind = "bug"
-        res = sr.get("bug-triage", {}).get("output", {}).get("result") or sr.get("bug", {}).get("output", {}).get("result") or {}
+        res = sr.get("bug-revise", {}).get("output", {}).get("result") or sr.get("bug-triage", {}).get("output", {}).get("result") or sr.get("bug", {}).get("output", {}).get("result") or {}
         target_rel = str(res.get("bug_package") or res.get("package_path") or "")
 
     target_doc = None
@@ -2178,3 +2178,157 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
     gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
+
+
+def test_unified_sdd_revise_prototype_to_non_ui_confirm_spec_does_not_reprompt_feedback(project: Path) -> None:
+    import copy
+
+    fx = stage_deliver_exit(project, state_name="deliver-ui-to-cli.json")
+    init_dir = project / "specs" / "001-wrong-char-retry" / "v1"
+    init_c_rel = "specs/001-wrong-char-retry/v1/contract.json"
+    init_u_rel = "specs/001-wrong-char-retry/v1/uat.json"
+    init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
+    draft_ui = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
+    draft_ui["lifecycle_state"] = "DRAFT"
+    draft_ui["revision"] = "v1"
+    (init_dir / "contract.json").write_text(json.dumps(draft_ui, indent=2) + "\n", encoding="utf-8")
+    scope_inc = list(fx["auth"]["scope"]["included"])
+
+    driver = UnifiedDriver(project, "Switch UI contract to CLI-only")
+    driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
+    driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    driver.reply(
+        "specify",
+        result={"outcome": "DRAFT_READY", "contract_path": init_c_rel, "uat_path": init_u_rel, "prototype_path": init_p_rel, "contract_id": "wrong-char-retry", "contract_revision": "v1", "prototype_applicability": "REQUIRED", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[init_c_rel],
+    )
+    g2_ui = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert g2_ui["type"] == "gate" and "review-prototype" in g2_ui["gate"]["step_id"]
+    driver.answer("revise-prototype")
+    driver.answer("Drop UI prototype; CLI only")
+
+    cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
+    cli_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-CLI-SDK")
+    draft_cli = copy.deepcopy(draft_ui)
+    draft_cli["revision"] = "v2"
+    draft_cli["requirement_types"] = ["FEATURE"]
+    draft_cli["prototype"] = {"applicability": "NOT_APPLICABLE", "reason": "CLI-only workflow without UI."}
+    for sc in draft_cli.get("scope_items") or []:
+        sc["domain_ids"] = ["DOM-CLI-SDK"]
+    for ob in draft_cli.get("delivery_obligations") or []:
+        ob["domain_ids"] = ["DOM-CLI-SDK"]
+    for req in draft_cli.get("requirements") or []:
+        req["domain_ids"] = ["DOM-CLI-SDK"]
+    draft_cli["domain_assessments"] = [
+        {
+            "domain_id": "DOM-CLI-SDK",
+            "rules_version": "1.0.0",
+            "scope_refs": ["SCOPE-001"],
+            "applicability": "APPLICABLE",
+            "rationale": "CLI-only interface.",
+            "evidence_basis": ["explicit_request"],
+            "rule_bindings": [
+                {
+                    "rule_id": r["rule_id"],
+                    "severity": r["severity"],
+                    "applicability": "APPLICABLE",
+                    "basis": f"Covered by FR-001 and UAT-001 ({r['title']}).",
+                    "target_refs": ["FR-001", "UAT-001"],
+                }
+                for r in cli_dom["rules"]
+                if r["severity"] == "REQUIRED"
+            ],
+        }
+    ]
+    draft_cli["cross_domain_conditions"] = []
+    init_uat = json.loads((init_dir / "uat.json").read_text(encoding="utf-8"))
+    init_uat["contract_revision"] = "v2"
+    for scen in init_uat.get("scenarios") or []:
+        scen["prototype_refs"] = []
+    (init_dir / "uat.json").write_text(json.dumps(init_uat, indent=2) + "\n", encoding="utf-8")
+    draft_cli["content_digests"] = {init_u_rel: _sha256_file(init_dir / "uat.json")}
+    (init_dir / "prototype.html").unlink()
+    (init_dir / "contract.json").write_text(json.dumps(draft_cli, indent=2) + "\n", encoding="utf-8")
+
+    driver.reply(
+        "revise-draft",
+        result={"outcome": "DRAFT_READY", "contract_path": init_c_rel, "uat_path": init_u_rel, "contract_id": "wrong-char-retry", "contract_revision": "v2", "prototype_applicability": "NOT_APPLICABLE", "scope_included": scope_inc, "scope_excluded": []},
+        evidence=[init_c_rel],
+    )
+    g2_cli = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert g2_cli["type"] == "gate" and "review-spec-summary" in g2_cli["gate"]["step_id"]
+    after_confirm = driver.answer("confirm-spec")
+    assert after_confirm["type"] == "gate" and after_confirm["gate"]["step_id"] == "authorize-delivery"
+    assert json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+
+
+def test_unified_sdd_bug_retriage_new_package_path_propagates_to_tasks_and_delivery(project: Path) -> None:
+    from tests.workflows._exit_fixtures import make_tasks_json
+
+    bug1_dir = project / "bugs" / "BUG-001"
+    bug1_dir.mkdir(parents=True, exist_ok=True)
+    bug1_rel = "bugs/BUG-001/bug-package.json"
+    (project / bug1_rel).write_text(
+        json.dumps({"bug_id": "BUG-001", "product_version": "v1", "findings": [{"finding_id": "F-001", "finding_nature": "DEFECT", "disposition": "FIX", "reproduction_evidence": "REPRODUCED"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    bug2_dir = project / "bugs" / "BUG-002"
+    bug2_dir.mkdir(parents=True, exist_ok=True)
+    bug2_rel = "bugs/BUG-002/bug-package.json"
+    (project / bug2_rel).write_text(
+        json.dumps({"bug_id": "BUG-002", "product_version": "v1", "findings": [{"finding_id": "F-002", "finding_nature": "DEFECT", "disposition": "FIX", "reproduction_evidence": "REPRODUCED"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    driver = UnifiedDriver(project, "Fix retriaged bug")
+    driver.reply("classify-goal", result={"outcome": "BUG", "summary": "Investigate defect", "scope_included": ["F-001"], "scope_excluded": [], "version_basis": "v1"})
+    driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "package_path": bug1_rel, "findings": ["F-001"]})
+    g_bug1 = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    assert g_bug1["type"] == "gate" and "review-bug-triage" in g_bug1["gate"]["step_id"]
+    rev_req = driver.answer("retriage narrow to F-002 in v2 package")["request"]
+    assert rev_req["operation"] == "sdd.bug" and rev_req["mode"] == "TRIAGE"
+    assert "retriage" in json.loads(rev_req["args"])["feedback"]
+    driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-002", "package_path": bug2_rel, "findings": ["F-002"]})
+    g_bug2 = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    assert g_bug2["type"] == "gate" and "review-bug-triage" in g_bug2["gate"]["step_id"]
+    assert bug2_rel in g_bug2["gate"]["message"]
+    tasks_req = driver.answer("approve-all")["request"]
+    assert tasks_req["step_id"] == "tasks"
+    tasks_args = json.loads(tasks_req["args"])
+    assert tasks_args["package_path"] == bug2_rel
+    auth_doc = json.loads((project / tasks_args["authorization_path"]).read_text(encoding="utf-8"))
+    assert auth_doc["target"]["object_id"] == "BUG-002"
+    assert bug2_rel in auth_doc["target"]["content_digests"]
+
+    tasks_rel = "bugs/BUG-002/tasks.json"
+    tasks_doc = make_tasks_json(
+        [
+            {
+                "task_id": "T001",
+                "task_type": "BUGFIX",
+                "story_id": None,
+                "phase_id": "P1",
+                "description": "Fix F-002",
+                "refs": ["F-002"],
+                "done_when": "Regression test passes",
+                "status": "PENDING",
+                "verified_evidence_refs": [],
+            }
+        ],
+        kind="bug",
+        bug_id="BUG-002",
+        contract_id=None,
+        contract_revision=None,
+        contract_path=None,
+        uat_path=None,
+        prototype_path=None,
+        verification_coverage=[
+            {"condition_id": "F-002/REGRESSION", "source_id": "F-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": "Regression test passes"},
+        ],
+    )
+    (project / tasks_rel).write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX"})
+    impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    assert impl_req["step_id"] == "implement"
+    assert json.loads(impl_req["args"])["tasks_path"] == tasks_rel
