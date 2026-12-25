@@ -6981,11 +6981,15 @@ def validate_qa_coverage(
     def bad(code: str, path: str, msg: str, target: str | None = None, owner: str | None = qa_owner) -> None:
         _v(viols, code, path, msg, target=target, owner=owner)
 
+    def _gap_fp(extra_keys: Sequence[str] = ()) -> str:
+        mat = sorted({*(f"{v.get('code','')}:{v.get('path','')}:{v.get('target','')}:{v.get('message','')}" for v in viols), *extra_keys})
+        return "sha256:" + hashlib.sha256(json.dumps(mat, ensure_ascii=False).encode("utf-8")).hexdigest() if mat else ""
+
     try:
         catalog = dc.load_domain_rules_catalog(project_root)
     except Exception as exc:
-        return _result([_violation("DOMAIN_RULES_LOAD_ERROR", ".sdd/contracts/domain-rules.json", str(exc))], outcome="GAPS_FOUND",
-            domain_coverage_status="FAILED")
+        bad("DOMAIN_RULES_LOAD_ERROR", ".sdd/contracts/domain-rules.json", str(exc))
+        return _result(viols, outcome="GAPS_FOUND", domain_coverage_status="FAILED", gap_fingerprint=_gap_fp())
     cur_rv = str(catalog["rules_version"])
     cat_doms = {d["domain_id"]: d for d in catalog["domains"]}
     cat_xdom = list(catalog["cross_domain_rules"])
@@ -7112,7 +7116,8 @@ def validate_qa_coverage(
         bad("MISSING_DOMAIN_COVERAGE_EVIDENCE", "qa_review_result.qa_coverage_report", "Missing independent QA coverage report.",
             target=target_rel or target_kind)
         return _result(viols if strict else [], outcome="GAPS_FOUND", details=viols,
-            domain_coverage_status="UNVERIFIED_LEGACY" if is_legacy else "FAILED", legacy_unverified=is_legacy, rules_version=cur_rv, target_digest=live_digest or "")
+            domain_coverage_status="UNVERIFIED_LEGACY" if is_legacy else "FAILED", legacy_unverified=is_legacy, rules_version=cur_rv,
+            target_digest=live_digest or "", gap_fingerprint=_gap_fp())
     if not qa_ev and inputs.get("qa_review_evidence") is not None:
         bad("EMPTY_QA_EVIDENCE", "qa_review_evidence", "Independent QA review must supply non-empty evidence.", target="qa-spec-review")
 
@@ -7331,10 +7336,11 @@ def validate_qa_coverage(
     summary: dict[str, Any] = {d: _format_coverage_metric(len(dim_pass[d] - dim_fail[d]), len(dim_tot[d])) for d in dims}
     summary["domains"] = {d: _format_coverage_metric(len(dom_pass.get(d, set()) - dom_fail.get(d, set())),
         len(dom_tot.get(d, set()))) for d in sorted(dom_tot)}
-    all_100 = all(summary[d]["status"] != "FAIL" for d in dims) and all(m["status"] != "FAIL" for m in summary["domains"].values())
+    fail_dims = [k for k, m in (*((d, summary[d]) for d in dims), *summary["domains"].items()) if m["status"] == "FAIL"]
+    is_gap = bool(viols or fail_dims)
     extra = dict(rules_version=cur_rv, target_digest=live_digest or "", coverage_summary=summary, optional_gaps=opt_gaps, deferred_items=deferred_it,
-        unauthorized_obligations=unauth_ob, conditional_obligations=cond_ob)
-    if viols or not all_100:
+        unauthorized_obligations=unauth_ob, conditional_obligations=cond_ob, gap_fingerprint=_gap_fp(fail_dims) if is_gap else "")
+    if is_gap:
         return _result(viols if strict else [], outcome="GAPS_FOUND", details=viols, domain_coverage_status="FAILED", omitted_domains=omitted, **extra)
     return _result([], outcome="VALID", domain_coverage_status="VERIFIED", omitted_domains=[], **extra)
 

@@ -1635,7 +1635,7 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
             },
         )
 
-    # Negative: citing only package_id REF-100 while omitting nested OBL-001 must fail
+    # Negative: citing only package_id REF-100 while omitting nested OBL-001 must fail with non-empty gap_fingerprint
     neg = _run_cov([
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-100", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-100"], "basis": "Incomplete", "conclusion": "PASS"},
@@ -1643,11 +1643,21 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
     ])
     assert neg["outcome"] == "GAPS_FOUND", neg
     assert "MISSING_OBLIGATION_COVERAGE_CHECK" in {d["code"] for d in neg["details"]}, neg
+    assert isinstance(neg["gap_fingerprint"], str) and neg["gap_fingerprint"].startswith("sha256:"), neg
 
-    # Positive: referencing nested SCOPE-001, OBL-001, and object-keyed TGT-001 succeeds
+    # Distinct gaps (omitting both SCOPE-001 and OBL-001) must emit a distinct gap_fingerprint
+    neg2 = _run_cov([
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert neg2["outcome"] == "GAPS_FOUND", neg2
+    assert isinstance(neg2["gap_fingerprint"], str) and neg2["gap_fingerprint"].startswith("sha256:"), neg2
+    assert neg2["gap_fingerprint"] != neg["gap_fingerprint"], (neg["gap_fingerprint"], neg2["gap_fingerprint"])
+
+    # Positive: referencing nested SCOPE-001, OBL-001, and object-keyed TGT-001 succeeds with empty gap_fingerprint
     pos = _run_cov([
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "OBL-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["OBL-001"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
     ])
     assert pos["outcome"] == "VALID", pos
+    assert pos["gap_fingerprint"] == "", pos

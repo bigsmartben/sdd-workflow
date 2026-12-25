@@ -2652,3 +2652,76 @@ def test_unified_sdd_standalone_bug_completes_verified_exit_without_feature_cont
     assert json.loads(bug_exit_path.read_text(encoding="utf-8"))["domain_result"]["outcome"] == "VERIFIED"
     state = json.loads(driver.state_path.read_text(encoding="utf-8"))
     assert state["step_results"]["evaluate-cycle"]["output"]["data"]["outcome"] == "VERIFIED"
+
+
+def test_unified_sdd_refactor_qa_loop_resolves_distinct_gaps_across_three_iterations(project: Path) -> None:
+    import hashlib
+
+    import contract_check as cc
+
+    goal = "Refactor src/app.py responsibility"
+    pkg_rel = "refactors/REF-001/v1/work-package.json"
+    pkg_path = project / pkg_rel
+    pkg_path.parent.mkdir(parents=True, exist_ok=True)
+    ctx = {"outcome": "REFACTOR", "context_kind": "refactor"}
+    ctx_digest = cc._compute_effective_context_digest(ctx, user_goal=goal)
+
+    def _write_pkg(note: str) -> str:
+        doc = {
+            "refactor_id": "REF-001",
+            "revision": "v1",
+            "refactor_type": "RESPONSIBILITY",
+            "included": ["REF-001"],
+            "summary": note,
+            "behavior_baseline": "Existing behavior preserved",
+            "target_baseline": "Cleaner module boundaries",
+            "baseline_records": [
+                {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": "tests/test_app.py"},
+                {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": "metrics/coupling.json"},
+            ],
+            "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
+        }
+        raw = (json.dumps(doc, indent=2) + "\n").encode("utf-8")
+        pkg_path.write_bytes(raw)
+        return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+    def _report(digest: str, items: list[dict]) -> dict:
+        return {
+            "rules_version": "1.0.0",
+            "target_digest": digest,
+            "target_revision": "v1",
+            "scope_snapshot_digest": ctx_digest,
+            "independent_domains": [],
+            "coverage_items": items,
+        }
+
+    scope_it = {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "REF-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-001"], "basis": "Covered", "conclusion": "PASS"}
+    obl_it = {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-001"], "basis": "Covered", "conclusion": "PASS"}
+    acc_it = {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"}
+
+    driver = UnifiedDriver(project, goal)
+    driver.reply("classify-goal", result=ctx)
+    d1 = _write_pkg("Initial draft")
+    driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001", "package_path": pkg_rel})
+
+    # Iteration 1: omits both confirmed_scope and delivery_obligations -> GAPS_FOUND (fp_1)
+    rev1 = driver.reply("qa-refactor-review", result={"outcome": "ISSUES_FOUND", "qa_coverage_report": _report(d1, [acc_it])})
+    assert re.sub(r":\d+$", "", rev1["request"]["step_id"]).split(":")[-1] == "refactor-revise"
+    fp1 = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]["validate-refactor-qa-coverage"]["output"]["data"]["gap_fingerprint"]
+    assert fp1.startswith("sha256:")
+
+    # Iteration 2: resolves confirmed_scope in place (same pkg_rel), still omits delivery_obligations -> GAPS_FOUND (fp_2 != fp_1)
+    d2 = _write_pkg("Added scope details")
+    driver.reply("refactor-revise", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001", "package_path": pkg_rel})
+    rev2 = driver.reply("qa-refactor-review", result={"outcome": "ISSUES_FOUND", "qa_coverage_report": _report(d2, [scope_it, acc_it])})
+    assert re.sub(r":\d+$", "", rev2["request"]["step_id"]).split(":")[-1] == "refactor-revise"
+    fp2 = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]["validate-refactor-qa-coverage"]["output"]["data"]["gap_fingerprint"]
+    assert fp2.startswith("sha256:") and fp2 != fp1
+
+    # Iteration 3: resolves remaining delivery_obligations in place -> VALID (fp_3 == "") and advances to review-refactor-plan
+    d3 = _write_pkg("Complete coverage")
+    driver.reply("refactor-revise", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001", "package_path": pkg_rel})
+    gate = driver.reply("qa-refactor-review", result={"outcome": "PASS", "qa_coverage_report": _report(d3, [scope_it, obl_it, acc_it])})
+    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-refactor-plan"
+    fp3 = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]["validate-refactor-qa-coverage"]["output"]["data"]["gap_fingerprint"]
+    assert fp3 == ""
