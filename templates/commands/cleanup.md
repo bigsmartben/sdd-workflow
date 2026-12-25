@@ -1,5 +1,5 @@
 ---
-description: "Use only when the user explicitly invokes Cleanup to delete wholly retired, tracked repository content under the constitution's delivery phase, starting from and verifying a clean Git state."
+description: Audit and delete wholly retired tracked repository assets under the declared delivery phase starting from a verified clean Git baseline.
 script: scripts/python/cleanup_check.py --json
 ---
 
@@ -9,123 +9,39 @@ script: scripts/python/cleanup_check.py --json
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+Treat `$ARGUMENTS` strictly as explicit user cleanup scope or confirmed deletion plan bindings.
 
-## Scope Guard & Mode Contract
+## Goal
 
-Owned exclusively by explicit-only Role `sdd-cleanup`. Cleanup applies **only** when explicitly requested by the user; it is never automatically triggered. Executes in one explicit mode (`PLAN` or `APPLY`; defaults to `PLAN`):
+Owned exclusively by explicit-only Role `sdd-cleanup` (`PLAN` or `APPLY`; defaults to `PLAN`).
+Prevent long-term repository entropy across iterations by safely removing **wholly retired** tracked specifications, dead code, obsolete pre-baseline compatibility paths, and orphaned tests/references from a clean committed Git baseline (`base_commit`) after explicit human confirmation.
 
-- **`PLAN` (strictly read-only — zero deletions or writes)**: runs `{SCRIPT}`, verifies clean committed Git state (`base_commit`), effective delivery phase, protected paths, and retired candidates; outputs a concrete deletion plan with `PLAN_READY`, `NOTHING_TO_CLEAN`, or `BLOCKED`.
-- **`APPLY` (post-human-confirmation execution & residue verification)**: re-verifies `base_commit`, clean Git working tree, protected paths, and exact match with the human-confirmed plan before touching any file. Any plan or `base_commit` drift invalidates prior confirmation and returns `PLAN_DRIFTED` without deleting anything. After applying only confirmed deletions and reference repairs, re-runs `{SCRIPT} --retired ...` and regression checks; reports `CLEAN` only if zero unintended residue, zero broken links, zero retired references, and passing regressions hold, otherwise `BLOCKED` listing actual changes and remaining issues.
+## What
 
-Cleanup never invokes another Role/Command and never starts, advances, or resumes a workflow run. It reads `.sdd/memory/constitution.md` only for its delivery phase.
+1. **Mode `PLAN` (Strictly Read-Only Inventory)**:
+   - Run `{SCRIPT}` from repository root; require `clean: true` (return `BLOCKED` listing `dirty` files if the working tree is not clean) and record `base_commit`, effective `phase` (`ONLINE_MAINTENANCE` default when undeclared), `phase_source`, and `compatibility_baseline`.
+   - Identify tracked assets that no active contract, production entrypoint, or Constitution obligation uses:
+     - wholly replaced/withdrawn feature directories (`contract.json`, `prototype.html`, `uat.json`, `tasks.json`), dead implementation modules with zero callers, and tests/docs/fixtures used solely by them;
+     - under `OFFLINE_ITERATION`: obsolete compatibility branches, migrations, dual read/write paths, and legacy-version tests;
+     - under `ONLINE_MAINTENANCE`: only artifacts serving releases strictly older than `Compatibility Baseline` (retain everything supporting the baseline or newer).
+   - Ground every `DELETE` candidate in live production code, executable configs, and adopted contracts (retain uncertain items as `undecided`, and list partially retired contracts under `SPECIFY REVISION` for `__SDD_COMMAND_SPECIFY__` rather than editing them). Return `PLAN_READY` (`base_commit`, `planned_paths`, `summary`) or `NOTHING_TO_CLEAN`.
+2. **Mode `APPLY` (Post-Confirmation Deletion & Regression Check)**:
+   - Re-run `{SCRIPT}` and verify explicit human `CLEANUP_CONFIRMATION`, clean working tree, `HEAD == base_commit`, and zero protected paths (`.sdd/contracts/`, `.sdd/workflows/runs/`, Core-managed `.sdd/` files outside project memory); return `PLAN_DRIFTED` without touching files on any drift.
+   - Delete strictly inside confirmed `planned_paths` (Git history is the sole archive; never copy deleted files elsewhere) and repair only approved remaining index/test/doc references.
+   - Re-run `{SCRIPT}` passing `--retired <deleted-path-or-repo-unique-id>` for every removed item and run surviving project regression tests.
 
-- Cleanup is the only operation that deletes retired content. Delete only
-  tracked, committed files or text that are **wholly** retired, after the user
-  confirms the plan. Git history is the only archive; do not copy deleted
-  content elsewhere.
-- Do not modify the still-valid part of any specification, prototype,
-  UAT baseline or task list. For a partially retired contract, or a scenario
-  that mixes retired and valid behavior, report the item and recommend a new
-  `__SDD_COMMAND_SPECIFY__` revision instead of rewriting it.
-- Never delete or alter untracked or ignored content, real credentials,
-  secrets, test fixtures or isolation still used by surviving tests, account or
-  permission configuration, data of unknown origin, or Core-managed files under
-  `.sdd/` other than project memory.
-  Rebuildable data never authorizes deleting project files.
-- `.sdd/memory/domain.md` belongs exclusively to `__SDD_COMMAND_ALIGN__`. Never read, modify or
-  delete it. Exclude it from inventory, reference repairs and residue checks.
-  Continue scanning other project memory.
-- Never write new features, refactor surviving behavior, amend the
-  constitution, change the delivery phase, commit, push or rewrite Git history.
+## What NOT
 
-## Outline
+- Never trigger automatically; never delete or modify anything in `PLAN` mode or when `base_commit` / working tree drifts in `APPLY` mode.
+- Never rewrite surviving portions of partially retired contracts/UAT/tasks, refactor active behavior, amend `.sdd/memory/constitution.md`, touch untracked/ignored files or credentials, or run `git commit` / `push` / history rewrites.
+- Never invoke other Roles/Commands or start/advance workflow runs.
 
-### Mode `PLAN` (Strictly Read-Only — Zero Deletions or Writes)
+## How to Verify
 
-1. **Verify the precondition (fail-closed)**:
-   - Run `{SCRIPT}` from the repository root and parse its JSON. On a non-zero
-     exit, report the error and return `BLOCKED`.
-   - Continue only if `clean` is `true`. Otherwise list `dirty` and return
-     `BLOCKED`: the working tree must be clean before planning. Do not resolve,
-     stash, or work around dirty files.
-   - Record `base_commit` as the recovery point and the effective `phase`,
-     `phase_source`, and `compatibility_baseline`. A `default` source means the
-     constitution declares no phase, so `ONLINE_MAINTENANCE` applies.
-
-2. **Inventory residue under the phase**:
-   - Candidates are tracked items that no current requirement, supported
-     behavior, or approved constitution obligation needs:
-     - feature specification directories whose behavior was wholly replaced or
-       withdrawn, with their prototypes, UAT baselines (`uat.json`), and tasks (`tasks.json`);
-     - implementation with no remaining caller or entrypoint, and the tests,
-       fixtures, and documentation used only by it;
-     - duplicated or superseded explanatory documents;
-     - tracked logs, screenshots, intermediate files, and build products that
-       the project does not need to keep;
-     - references, index entries, and test registrations that point to any of
-       the above.
-   - `OFFLINE_ITERATION`: legacy compatibility branches, migrations, dual
-     read/write paths, rollback paths, and tests for older versions are residue.
-   - `ONLINE_MAINTENANCE`: interfaces, migration paths, data, and tests that
-     support releases at or after the `Compatibility Baseline` are retained,
-     never residue. Behavior that only serves releases before the baseline is
-     a candidate.
-   - Establish each candidate from current production code, executable
-     configuration, and adopted artifacts. A name, age, or prose claim alone is
-     not evidence. When unsure, retain the item and list it as undecided.
-
-3. **Emit the deletion plan (do not wait inside this Role)**:
-   - For each item, show the path or ID, the action (`DELETE` or `RETAIN`),
-     the evidence, and the references to repair. List partially retired
-     contracts under `SPECIFY REVISION` and undecided items separately.
-   - Delete nothing in `PLAN` mode. Return `PLAN_READY` (with `base_commit` and
-     concrete `planned_paths`) when approved candidates exist,
-     `NOTHING_TO_CLEAN` when none exist, or `BLOCKED` on preconditions failure.
-
-### Mode `APPLY` (Post-Confirmation Execution Only)
-
-1. **Re-verify confirmation & baseline before touching any file**:
-   - Confirm `$ARGUMENTS` supplies an explicit human `CLEANUP_CONFIRMATION`,
-     `base_commit`, and `planned_paths`. Re-run `{SCRIPT}` and verify `clean`
-     is `true` and `HEAD` matches `base_commit` with zero protected paths in
-     `planned_paths` (`.sdd/memory/domain.md`, `.sdd/contracts/`,
-     `.sdd/workflows/runs/`).
-   - On any `base_commit`, working-tree, or plan drift, delete nothing and
-     return `PLAN_DRIFTED`.
-
-2. **Delete strictly inside `planned_paths` and repair references**:
-   - Delete only the approved items in `planned_paths`. Update only approved
-     remaining references, indexes, and test registrations so no in-scope file
-     points to deleted content. Do not change surviving behavior.
-
-3. **Verify the clean result**:
-   - Re-run `{SCRIPT}` with one `--retired <token>` argument for each deleted
-     path and each repository-unique retired identifier. Feature-local IDs such
-     as `FR-001` repeat across features, so pass the deleted feature path
-     instead. Every `dirty` path must belong to `planned_paths`. Unexpected
-     paths are a blocker.
-   - Require empty `broken_links` and `retired_references`, except references
-     approved in the plan as historical records. Git history is not scanned.
-   - Run the project's regression checks for surviving behavior.
-   - Return `CLEAN` (with `planned_paths`) only when all checks pass;
-     otherwise return `BLOCKED` with each remaining path, line, and reason.
+- In `PLAN`: zero files modified, `clean: true`, and every `planned_paths` entry is backed by concrete unreferenced/retired evidence.
+- In `APPLY`: `{SCRIPT} --retired ...` reports zero unexpected dirty paths, empty `broken_links` and `retired_references`, and surviving regression checks pass (`CLEAN`, or `BLOCKED` listing exact remaining issues).
 
 ## Domain Result Contract
 
-- `PLAN` mode: `PLAN_READY` (`base_commit`, `planned_paths`, `summary`), `NOTHING_TO_CLEAN`, or `BLOCKED` (`blockers`, `summary`). Include a concise human-readable deletion list, `base_commit`, and risk notes in `summary`.
-- `APPLY` mode: `CLEAN` (`base_commit`, `planned_paths`, `deleted_paths`, `summary`), `PLAN_DRIFTED` (`reason`, `summary`), or `BLOCKED` (`actual_changes`, `remaining_issues`, `summary`).
-
-## Report
-
-- Result (`PLAN_READY` / `NOTHING_TO_CLEAN` / `CLEAN` / `PLAN_DRIFTED` / `BLOCKED`).
-- Effective phase, its source, and the compatibility baseline.
-- Recovery point: `base_commit`, with `git show <base_commit>:<path>` to recover any deleted file.
-- Deleted/planned paths and IDs, repaired references, retained items with reasons,
-  `SPECIFY REVISION` items, and undecided items.
-- Regression checks run and their results.
-- A suggested commit message, such as `chore: remove retired <scope>`. The user or Harness commits.
-
-## Done When
-
-In `PLAN` mode, a clean-tree read-only plan (`PLAN_READY` with `base_commit` and `planned_paths`, or `NOTHING_TO_CLEAN`) is returned. In `APPLY` mode, every approved deletion within `planned_paths` is applied with zero broken links, zero retired references, and passing regression checks (`CLEAN`), or the report returns `PLAN_DRIFTED` / `BLOCKED` with exact residue.
+- `PLAN` mode: `PLAN_READY` (`base_commit`, `planned_paths`, `summary` including recovery hint `git show <base_commit>:<path>`), `NOTHING_TO_CLEAN`, or `BLOCKED` (`blockers`, `summary`).
+- `APPLY` mode: `CLEAN` (`base_commit`, `planned_paths`, `deleted_paths`, `summary` with suggested commit message `chore: remove retired <scope>`), `PLAN_DRIFTED` (`reason`, `summary`), or `BLOCKED` (`actual_changes`, `remaining_issues`, `summary`).

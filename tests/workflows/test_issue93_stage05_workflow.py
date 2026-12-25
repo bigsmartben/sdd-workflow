@@ -37,7 +37,7 @@ def _enter_stage05_tasks(driver: UnifiedDriver, project: Path, *, included: list
             auth_doc["scope"]["excluded"] = list(excluded)
         auth_path.write_text(json.dumps(auth_doc, indent=2) + "\n", encoding="utf-8")
         fx["auth"]["scope"] = auth_doc["scope"]
-    driver.reply(
+    nxt = driver.reply(
         "classify-goal",
         result={
             "outcome": "DELIVER",
@@ -47,7 +47,6 @@ def _enter_stage05_tasks(driver: UnifiedDriver, project: Path, *, included: list
             "authorization_path": fx["authorization_path"],
         },
     )
-    nxt = driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     assert nxt["type"] == "request"
     assert nxt["request"]["step_id"].split(":")[-1] == "tasks"
     return fx

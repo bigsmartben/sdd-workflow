@@ -30,7 +30,6 @@ packages = ["src/sdd_workflow"]
 # Core project templates
 "templates/acceptance-template.md" = "sdd_workflow/core_pack/templates/acceptance-template.md"
 "templates/agents-template.md" = "sdd_workflow/core_pack/templates/agents-template.md"
-"templates/align-template.md" = "sdd_workflow/core_pack/templates/align-template.md"
 "templates/checklist-template.md" = "sdd_workflow/core_pack/templates/checklist-template.md"
 "templates/constitution-template.md" = "sdd_workflow/core_pack/templates/constitution-template.md"
 "templates/prototype-template.md" = "sdd_workflow/core_pack/templates/prototype-template.md"

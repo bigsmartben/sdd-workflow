@@ -119,9 +119,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
             "summary": "Interactive prototype ready for visual review.",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-prototype"
     assert g2["gate"]["strict_choice"] is True and g2["gate"]["require_provenance"] is True
     assert "approve-and-authorize" not in g2["gate"]["options"]
@@ -194,24 +192,20 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     )
     driver2.answer("confirm-requirements")
     driver2.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": fx["contract_path"], "prototype_applicability": "REQUIRED", "prototype_path": "specs/001-wrong-char-retry/v1/prototype.html"})
-    driver2.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     driver2.reply("qa-spec-review", result={"outcome": "PASS"})
-    driver2.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     driver2.answer("confirm-prototype")
     driver2.bind_decision(fx["review_approval_path"], "confirm-prototype")
     driver2.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED", "contract_path": fx["contract_path"], "review_approval_path": fx["review_approval_path"]})
     driver2.answer("authorize-delivery")
     driver2.bind_decision(fx["authorization_path"], "authorize-delivery")
-    inv_req = driver2.reply("record-post-freeze-authorization", result=fx["auth"])["request"]
-    assert inv_req["role"] == "sdd-qa" and inv_req["operation"] == "sdd.converge"
-    driver2.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    plan_req = driver2.reply("record-post-freeze-authorization", result=fx["auth"])["request"]
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
     driver2.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver2.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(project, "specs/001-wrong-char-retry/v1/EVD-871.json", evidence_id="EVD-871", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0")
     driver2.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
-    driver2.reply("verify-deliverable", result=fx["deliverable"])
     driver2.reply("converge", result=fx["converge"])
     done = driver2.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -258,9 +252,7 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
 
     driver.answer("confirm-requirements")
     driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001/v1/prototype.html"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2_r0 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2_r0 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2_r0["gate"]["step_id"] == "review-prototype"
     g2_r0_id = g2_r0["gate"]["gate_id"]
     stale_att_g2_r0 = sign_gate_attestation(
@@ -273,9 +265,7 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     rev_draft = driver.answer("把重练按钮放到顶部")["request"]
     assert rev_draft["step_id"].endswith("revise-draft") and rev_draft["mode"] == "AUTHOR"
     driver.reply("revise-draft", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED", "prototype_path": "specs/001/v1/prototype.html", "summary": "Moved button to top"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2_r1 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2_r1 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2_r1["gate"]["step_id"] == "review-prototype"
     assert g2_r1["gate"]["gate_id"] != g2_r0_id
     assert "Moved button to top" in g2_r1["gate"]["message"]
@@ -306,9 +296,7 @@ def test_issue87_requirement_revision_pause_and_return_to_requirements_loops(pro
     # Confirm updated non-UI spec-only requirement -> review-spec-summary -> confirm-spec -> done with 0 engineering
     driver.answer("confirm-requirements")
     driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "NOT_APPLICABLE", "requires_engineering": False})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2_nonui = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2_nonui = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2_nonui["gate"]["step_id"] == "review-spec-summary"
     driver.answer("confirm-spec")
     done = driver.reply("finalize-review", result={"outcome": "CONTRACT_APPROVED", "human_decision_state": "APPROVED"})
@@ -439,7 +427,6 @@ def test_issue87_partial_delivery_two_step_authorization_restricts_implementer(p
             "authorization_path": partial_dec,
         },
     )
-    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
@@ -484,8 +471,8 @@ def test_issue87_needs_spec_review_and_upstream_reentry_separate_reapproval_from
     assert g_reauth["gate"]["gate_id"] != g_reapp["gate"]["gate_id"]
     d_rev.answer("authorize-delivery")
     d_rev.bind_decision(fx["authorization_path"], "authorize-delivery")
-    inv = d_rev.reply("record-auth-after-reverify", result=fx["auth"])["request"]
-    assert inv["role"] == "sdd-qa" and inv["operation"] == "sdd.converge"
+    plan_req = d_rev.reply("record-auth-after-reverify", result=fx["auth"])["request"]
+    assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
 
     # 2. Upstream spec defect -> return-to-upstream -> upstream-revise-spec -> QA -> upstream-reapprove-prototype -> authorize-upstream-delivery
     d_up = UnifiedDriver(project, "Deliver hitting upstream spec revision")
@@ -493,7 +480,6 @@ def test_issue87_needs_spec_review_and_upstream_reentry_separate_reapproval_from
     d_up.answer("authorize-delivery")
     d_up.bind_decision(fx["authorization_path"], "authorize-delivery")
     d_up.reply("record-authorization", result=fx["auth"])
-    d_up.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     d_up.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     g_up = d_up.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "SPEC"})
     assert g_up["gate"]["step_id"] == "upstream-reentry-gate"
@@ -559,9 +545,7 @@ def test_issue87_governance_decision_cannot_unlock_feature_engineering_without_d
     driver.answer("confirm-requirements")
     driver.reply("propose-architecture", result={"outcome": "PROPOSAL_READY"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "NOT_APPLICABLE", "requires_engineering": True})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2["gate"]["step_id"] == "review-spec-summary"
     driver.answer("confirm-spec")
     driver.bind_decision(fx["review_approval_path"], "confirm-spec")
@@ -613,9 +597,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "summary": "Initial draft accidentally including Cloud sync",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    repair_req = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["request"]
+    repair_req = driver.reply("qa-spec-review", result={"outcome": "PASS"})["request"]
     assert repair_req["step_id"].endswith("repair-draft")
 
     # repair-draft removes the excluded item -> next iteration must validate repair-draft's output and reach review-prototype
@@ -629,9 +611,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "summary": "Repaired draft excluding Cloud sync",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2_repaired = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2_repaired = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2_repaired["type"] == "gate" and g2_repaired["gate"]["step_id"] == "review-prototype"
     assert "Repaired draft excluding Cloud sync" in g2_repaired["gate"]["message"]
 
@@ -648,9 +628,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "summary": "Revised draft that drifted back into Cloud sync",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    repair_after_revise = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["request"]
+    repair_after_revise = driver.reply("qa-spec-review", result={"outcome": "PASS"})["request"]
     assert repair_after_revise["step_id"].endswith("repair-draft")
 
     # Second repair removes excluded scope again -> converges cleanly to fresh review-prototype
@@ -664,9 +642,7 @@ def test_issue87_validate_draft_contract_revalidates_repair_and_revise_draft_out
             "summary": "Final repaired draft with tightened header",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2_final = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2_final = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2_final["type"] == "gate" and g2_final["gate"]["step_id"] == "review-prototype"
     assert "Final repaired draft with tightened header" in g2_final["gate"]["message"]
 

@@ -21,7 +21,6 @@ WORKFLOWS_DIR = REPO_ROOT / "workflows"
 BUNDLED_WORKFLOWS = ("sdd",)
 
 CORE_COMMANDS = (
-    "align",
     "analyze",
     "architect",
     "bug",
@@ -38,7 +37,6 @@ CORE_COMMANDS = (
 )
 
 EXPECTED_SCRIPTS = {
-    "align": "resolve-template align-template --json",
     "analyze": "check-prerequisites --json --require-spec --include-tasks",
     "architect": "contract-check check-engineering-governance --json",
     "bug": "resolve-template acceptance-template --json",
@@ -57,7 +55,6 @@ EXPECTED_SCRIPTS = {
 ARTIFACT_TEMPLATES = (
     "acceptance-template.md",
     "agents-template.md",
-    "align-template.md",
     "checklist-template.md",
     "constitution-template.md",
     "prototype-template.md",
@@ -228,7 +225,7 @@ def test_vertical_skill_coupling_detector_blocks_regressions(
         'Run `uv run --no-project --python ">=3.11" python -X utf8 '
         ".sdd/scripts/python/research_evidence.py sys-repository --json` from repo root.",
         "`checklists/requirements.md` is maintained by `sdd-specify` and `sdd-clarify`; "
-        "`.sdd/memory/domain.md` belongs exclusively to `sdd-align`; `sdd-tasks` owns `tasks.md`.",
+        "`.sdd/contracts/domain-rules.json` is declarative Core policy; `sdd-planner` owns `tasks.json`.",
         "Never auto-invoke sdd-research, never directly invoke __SDD_COMMAND_TASKS__, "
         "and never start or advance a workflow run (`workflow run` / `complete` belong to Harness).",
     ],

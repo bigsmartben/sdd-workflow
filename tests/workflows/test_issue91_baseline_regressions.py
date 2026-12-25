@@ -159,9 +159,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
         },
     )
     # Even if QA mistakenly returns PASS, deterministic Stage 03 check must catch the 2 missing items
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    after_qa = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    after_qa = driver.reply("qa-spec-review", result={"outcome": "PASS"})
 
     # Must NOT advance to review-spec-summary gate; must route to repair-draft
     assert after_qa["type"] == "request", f"Expected repair-draft request, got {after_qa}"

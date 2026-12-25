@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 PREFIX = "sdd_workflow/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 COMMANDS = {
-    "align", "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
+    "analyze", "architect", "bug", "checklist", "clarify", "cleanup",
     "constitution", "converge", "implement", "refactor", "research", "specify", "tasks",
 }
 ROLES = {
@@ -167,10 +167,10 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert "__SDD_COMMAND_" not in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-architect" in agents_result["TEMPLATE_CONTENT"]
     assert "sdd-tasks" not in agents_result["TEMPLATE_CONTENT"]
-    align = (project / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+align-template --json)`", align)
+    constitution = (project / ".sdd" / "commands" / "constitution.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+constitution-template --json)`", constitution)
     result = json.loads(run(*shlex.split(command), cwd=project, env=env))
-    assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "align-template.md").read_text(encoding="utf-8")
+    assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "constitution-template.md").read_text(encoding="utf-8")
     research = (project / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
     research_cmd, = re.findall(r"`([^`\n]+research-system-template --json)`", research)
     for template_name in ("research-system-template", "research-module-template", "research-tech-template"):
@@ -232,8 +232,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     from tests.workflows._exit_fixtures import stage_deliver_exit
 
     exit_fx = stage_deliver_exit(project)
-    # Classify pre-authorized DELIVER contract -> verify-authorization passes -> inventory-gaps -> tasks
-    inv_step = complete_req(
+    # Classify pre-authorized DELIVER contract -> verify-authorization passes -> tasks
+    task_step = complete_req(
         "classify-goal",
         "--evidence", evd_file.name,
         "--result", json.dumps({
@@ -244,8 +244,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
             "authorization_path": exit_fx["authorization_path"],
         }),
     )
-    assert inv_step["request"]["step_id"].split(":")[-1] == "inventory-gaps"
-    complete_req("inventory-gaps", "--evidence", evd_file.name, "--result", '{"outcome":"GAPS_INVENTORIED"}')
+    assert task_step["request"]["step_id"].split(":")[-1] == "tasks"
 
     # Next step is Planner (sdd.tasks -> sdd-planner)
     task_request = next_action()["request"]
@@ -345,7 +344,6 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "product_version": "1.0.0",
         "evidence_records": [evd_json_rel],
     }))
-    complete_req("verify-deliverable", "--evidence", evidence.name, "--result", json.dumps(exit_fx["deliverable"]))
     complete_req("converge", "--evidence", evidence.name, "--result", json.dumps(exit_fx["converge"]))
     done = complete_req("handoff-acceptance", "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["handoff"]))
     assert done["status"] == "completed"
@@ -753,8 +751,7 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             "prototype_path": p_rel,
         },
     )
-    complete_req("qa-checklist-design", {"outcome": "CHECKLIST_READY"})
-    complete_req(
+    g2 = complete_req(
         "qa-spec-review",
         {
             "outcome": "PASS",
@@ -772,7 +769,6 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             },
         },
     )
-    g2 = complete_req("qa-checklist-record", {"outcome": "REVIEW_RECORDED"})
     assert g2["status"] == "paused" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
@@ -856,4 +852,4 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     wheel_resume_with_authority(run_id, g3_id, "authorize-delivery", att3_rel)
     bind_decision_to_gate(project, fx["authorization_path"], g3["gate"], "authorize-delivery", run_id=run_id)
     after_g3 = complete_req("record-post-freeze-authorization", fx["auth"])
-    assert after_g3["request"]["role"] == "sdd-qa" and after_g3["request"]["operation"] == "sdd.converge"
+    assert after_g3["request"]["role"] == "sdd-planner" and after_g3["request"]["operation"] == "sdd.tasks"

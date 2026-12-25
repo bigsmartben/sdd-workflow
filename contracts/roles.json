@@ -3,7 +3,7 @@
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/roles.json",
   "schema_version": "1.0",
   "title": "SDD Workflow Authoritative Role, Command, Mode, and Guide Registry",
-  "description": "Single normative source of truth for the six native Roles, fourteen Command modules, controlled operation modes, on-demand Guides, isolation rules, and permission ceilings. Core renders .sdd/roles/*.md, .sdd/commands/*.md, and the Command->Role mapping in sdd-workflow directly from this registry; sdd-init adapts native Harness Role configurations from it.",
+  "description": "Single normative source of truth for the six native Roles, thirteen Command modules, controlled operation modes, on-demand Guides, isolation rules, and permission ceilings. Core renders .sdd/roles/*.md, .sdd/commands/*.md, and the Command->Role mapping in sdd-workflow directly from this registry; sdd-init adapts native Harness Role configurations from it.",
   "retired_vertical_skills": [
     "sdd-align",
     "sdd-analyze",
@@ -28,13 +28,12 @@
   "roles": {
     "sdd-analyst": {
       "display_name": "Analyst",
-      "title": "Requirements Analyst",
-      "summary": "Understands user intent, classifies and clarifies requirements across all domains, investigates current state, and uniquely authors unified requirement specifications, revisions, research/bug/refactor packages, prototypes, UAT expectations, and evidence-backed research conclusions.",
+      "title": "Requirements and Contract Analyst",
+      "summary": "Translates user intent into unambiguous, testable requirement contracts or specialist work packages (research, bug, refactor) anchored to existing SYS/SUB/CMP architectural boundaries—prioritizing in-place contract evolution (REVISE) over parallel additive feature sprawl.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
         "sdd.specify",
-        "sdd.align",
         "sdd.clarify",
         "sdd.research",
         "sdd.bug",
@@ -46,7 +45,6 @@
           "governance.agents_entrypoint",
           "governance.architecture_assets",
           "governance.core_contracts",
-          "governance.domain_corpus",
           "requirement_contract",
           "product_implementation",
           "test_assets",
@@ -58,7 +56,6 @@
           "delivery_acceptance_records.human_decision"
         ],
         "writes": [
-          "governance.domain_corpus",
           "requirement_contract.spec",
           "requirement_contract.prototype",
           "requirement_contract.uat_expectation",
@@ -72,18 +69,18 @@
         ]
       },
       "boundaries": [
+        "Anchors every specification and work package to existing SYS/SUB/CMP boundaries and contracts (favoring REVISE evolution over parallel additive features; cross-boundary structural shifts escalate to sdd-architect).",
         "Never approves, freezes, or authorizes requirements or delivery on behalf of a human.",
         "Never authors upper-tier repository governance or authoritative architecture blueprints.",
         "Never creates or edits tasks.json, product source code, formal test code, or runtime checkpoints.",
-        "Never substitutes author self-checks for independent QA review or delivery verdicts.",
-        "Reads or writes .sdd/memory/domain.md ONLY during explicit sdd.align execution; never leaks Align corpus into other operations.",
+        "Never substitutes author checks for independent QA review or delivery verdicts.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     },
     "sdd-architect": {
       "display_name": "Architect",
       "title": "Product and System Architect",
-      "summary": "Analyzes cross-system impact, boundaries, invariants, and feasibility before spec freeze via candidate designs (PROPOSE), and maintains ratified cross-requirement governance principles, AGENTS.md governance content, user-case.md, and blueprint.md after human approval (APPLY).",
+      "summary": "Guards long-term architectural coherence, SYS/SUB/CMP module boundaries, dependency directions, and system invariants before spec freeze via candidate constraints (PROPOSE), and synchronizes ratified governance in constitution.md, AGENTS.md, user-case.md, and blueprint.md after human approval (APPLY).",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
@@ -111,17 +108,17 @@
         ]
       },
       "boundaries": [
-        "Candidate proposals (PROPOSE) are strictly read-only and carry zero governance authority.",
-        "Never replaces Analyst in authoring requirement specs or per-feature business expectations.",
+        "Candidate proposals (PROPOSE) are strictly read-only; even when top-tier governance is unchanged, architectural boundary and dependency constraints penetrate downstream into specs, task planning, implementation, and QA verification.",
+        "Never replaces Analyst in authoring per-feature requirement specs or business expectations.",
         "Never modifies constitution.md, AGENTS.md governance content, user-case.md, or blueprint.md without matching human approval / GOVERNANCE_DECISION.",
-        "Never reads or writes .sdd/memory/domain.md, tasks.json, product code, tests, or runtime checkpoints.",
+        "Never writes tasks.json, product code, tests, or runtime checkpoints.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     },
     "sdd-planner": {
       "display_name": "Planner",
-      "title": "Engineering Planner",
-      "summary": "Sole owner of typed engineering task graphs (tasks.json): decomposes approved delivery obligations and verification requirements into FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR tasks with Refs, Depends, Done when, and deduplicated remediation.",
+      "title": "Engineering Evolution Planner",
+      "summary": "Sole owner of typed engineering task graphs (tasks.json): inspects frozen contracts, architecture boundaries, and existing source/test baselines read-only to decompose authorized obligations into FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR tasks anchored to target modules with explicit in-place consolidation/replacement of superseded paths.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
@@ -134,8 +131,8 @@
           "governance.architecture_assets",
           "governance.core_contracts",
           "requirement_contract",
-          "test_assets.research_evidence",
-          "test_assets.explore_experiments",
+          "product_implementation",
+          "test_assets",
           "delivery_acceptance_records.tasks",
           "delivery_acceptance_records.refactor_packages",
           "delivery_acceptance_records.bug_packages",
@@ -148,17 +145,17 @@
         ]
       },
       "boundaries": [
+        "Maps tasks onto ratified SYS/SUB/CMP architectural boundaries and plans in-place evolution and call-chain consolidation rather than bolted-on parallel additions.",
         "Never expands authorization scope or selects the current execution batch (Engine computes deterministic task assignment).",
         "Never edits requirement contracts, governance assets, product code, or test code.",
         "Never toggles task completion status or verified_evidence_refs or overwrites Implementer-verified evidence entries.",
-        "Never writes runtime continuation pointers or checkpoints, never uses retired BUILD or new UAT task types.",
-        "Never dispatches other Roles or starts/advances workflow runs."
+        "Never writes runtime continuation pointers or checkpoints, and never dispatches other Roles or starts/advances workflow runs."
       ]
     },
     "sdd-implementer": {
       "display_name": "Implementer",
       "title": "Software Engineer",
-      "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion status/verified evidence refs strictly within an explicit non-empty Engine task assignment and verified authorization, loading only the task-type Guides matching assigned tasks.",
+      "summary": "Sole writer of product code, formal automated tests, isolated experiments/demos, and task completion status/verified evidence refs strictly within an explicit non-empty Engine task assignment, verified authorization, and established architectural module boundaries.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": [
@@ -191,17 +188,17 @@
       },
       "boundaries": [
         "Never self-selects tasks, never executes on an empty assignment, and never runs outside verified authorization scope.",
+        "Executes strictly within established repository stack, SYS/SUB/CMP module boundaries, and planned evolution targets—reusing existing abstractions, replacing superseded local logic in place, and escalating irreversible architectural, cross-boundary, or new external dependency choices via NEEDS_DECISION.",
         "Never edits the task graph (IDs, types, descriptions, Refs, Depends, Done when) or rewrites frozen requirement contracts/expectations.",
-        "Loads ONLY the on-demand Guide(s) under .sdd/commands/implement/guides/ matching the explicitly assigned Task Types.",
-        "Exploratory RESEARCH and DEMO tasks write exclusively inside the declared tests/explore/<EXP-###>-<slug>/ directory.",
+        "Loads ONLY the on-demand Guide(s) under .sdd/commands/implement/guides/ matching the explicitly assigned Task Types; exploratory RESEARCH and DEMO tasks write exclusively inside tests/explore/<EXP-###>-<slug>/.",
         "Self-test completion and checkbox marks never constitute independent QA verification or engineering exit.",
         "Never dispatches other Roles, asks humans for in-loop business decisions, or starts/advances workflow runs."
       ]
     },
     "sdd-qa": {
       "display_name": "QA",
-      "title": "Independent Quality Assurance Engineer",
-      "summary": "Context-isolated quality assurance engineer responsible for requirement quality checklists, pre-freeze spec review, post-planning task coverage audits, independent deliverable verification, and strictly read-only convergence audits.",
+      "title": "Independent Quality and Architecture Compliance Engineer",
+      "summary": "Context-isolated quality and architectural compliance engineer responsible for requirement quality checklists, pre-freeze spec & architectural fit review, post-planning task coverage & module-evolution audits, and independent deliverable/convergence verification.",
       "isolation": "isolated_from_analyst_and_implementer",
       "explicit_only": false,
       "commands": [
@@ -232,10 +229,10 @@
       },
       "boundaries": [
         "Must stay context-isolated from Analyst and Implementer private conversations; collaborates solely via authoritative artifacts and verifiable evidence.",
+        "Audits both functional/test truth AND architectural boundary compliance (blocking cross-layer dependency violations, unapproved parallel duplicate implementations, and uncleaned obsolete dual-track residue).",
         "Never modifies specs, prototypes, UAT expectations, product source code, formal tests, task graphs, checkboxes, acceptance history, or human decisions.",
-        "sdd.analyze (SPEC_REVIEW / TASK_REVIEW) and sdd.converge(AUDIT) are strictly read-only with zero file writes.",
-        "sdd.converge(VERIFY) writes ONLY isolated QA verification evidence records and never edits code or tests to achieve a pass.",
-        "Generating a checklist never equals passing review; environmental blocks are never reported as PASS or INFEASIBLE.",
+        "sdd.analyze (SPEC_REVIEW / TASK_REVIEW) and sdd.converge(AUDIT) are strictly read-only with zero file writes; sdd.converge(VERIFY) writes ONLY isolated QA verification evidence records under evidence/qa/.",
+        "Environmental blocks are reported as BLOCKED, never as PASS, CONVERGED, or INFEASIBLE.",
         "Never dispatches other Roles, signs off on behalf of humans, or decides workflow exit."
       ]
     },
@@ -269,7 +266,7 @@
         "Runs ONLY on explicit user cleanup requests; never triggered automatically.",
         "sdd.cleanup(PLAN) is strictly read-only.",
         "sdd.cleanup(APPLY) requires clean committed Git HEAD, matching base_commit, explicit human plan confirmation, and adherence to protected paths; any plan drift invalidates confirmation and returns to PLAN.",
-        "Never reads or touches .sdd/memory/domain.md, never alters active behavior/contracts/governance, and never commits.",
+        "Never alters active surviving behavior/contracts/governance, and never commits.",
         "Never dispatches other Roles or starts/advances workflow runs."
       ]
     }
@@ -283,7 +280,7 @@
       "default_mode": "AUTHOR",
       "modes": {
         "CLASSIFY": {
-          "description": "Read-only intent classification, requirement type and delivery obligation identification, existing asset and version detection without creating a Feature or mutating repository files.",
+          "description": "Read-only intent classification, existing SYS/SUB/CMP boundary and contract anchoring (REVISE vs CREATE), requirement type and vertical domain matching, and delivery obligation identification without modifying repository files.",
           "reads": [
             "governance.constitution",
             "governance.agents_entrypoint",
@@ -307,7 +304,6 @@
             "ACCEPT",
             "BUG",
             "AUDIT",
-            "ALIGN",
             "CLEANUP",
             "NEEDS_CLARIFICATION",
             "VERSION_MISMATCH",
@@ -317,7 +313,7 @@
           ]
         },
         "AUTHOR": {
-          "description": "Create, revise, or baseline unified requirement specification drafts, applicable interactive prototypes, expectation-only UAT, and built-in author self-checks.",
+          "description": "Create, revise in place (REVISE), or baseline unified requirement specification drafts anchored to SYS/SUB/CMP boundaries, applicable interactive prototypes, and expectation-only UAT.",
           "reads": [
             "governance.constitution",
             "governance.agents_entrypoint",
@@ -342,32 +338,6 @@
         }
       }
     },
-    "sdd.align": {
-      "name": "align",
-      "role": "sdd-analyst",
-      "command_path": ".sdd/commands/align.md",
-      "explicit_only": true,
-      "default_mode": "ALIGN",
-      "modes": {
-        "ALIGN": {
-          "description": "Explicit-only domain terminology alignment and confirmed reusable DSL maintenance in .sdd/memory/domain.md.",
-          "reads": [
-            "governance.constitution",
-            "governance.domain_corpus",
-            "test_assets.research_evidence",
-            "requirement_contract"
-          ],
-          "writes": [
-            "governance.domain_corpus"
-          ],
-          "outcomes": [
-            "ALIGNED",
-            "NEEDS_CLARIFICATION",
-            "BLOCKED"
-          ]
-        }
-      }
-    },
     "sdd.clarify": {
       "name": "clarify",
       "role": "sdd-analyst",
@@ -376,7 +346,7 @@
       "default_mode": "CLARIFY",
       "modes": {
         "CLARIFY": {
-          "description": "Resolve cross-domain ambiguities read-only pre-draft or record confirmed clarifications into editable draft spec fields without mutating frozen revisions, prototype.html, uat.json, or content_digests (Engine schedules sdd.specify AUTHOR sync when downstream contract artifacts change).",
+          "description": "Emit up to 5 high-impact clarification questions read-only for Engine Gate presentation, or atomically integrate confirmed answers into editable draft contract fields (scheduling Engine Specify AUTHOR sync when downstream artifacts are affected).",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -405,7 +375,7 @@
       "default_mode": "INVESTIGATE",
       "modes": {
         "INVESTIGATE": {
-          "description": "Read-only investigation, non-authoritative source snapshots in tests/research/, and hypothesis/experiment/demo specifications in tests/explore/<EXP-###>-<slug>/.",
+          "description": "Targeted codebase/technical grounding snapshots in tests/research/ and isolated hypothesis/experiment/demo specifications in tests/explore/<EXP-###>-<slug>/.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -430,13 +400,14 @@
           ]
         },
         "EVALUATE": {
-          "description": "Evaluate QA-verified experiment/demo evidence and establish FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, or INCONCLUSIVE conclusions.",
+          "description": "Evaluate QA-verified experiment/demo evidence, establish FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, or INCONCLUSIVE conclusions, and archive findings under tests/explore/<EXP-###>-<slug>/README.md.",
           "reads": [
             "governance.constitution",
             "test_assets.research_evidence",
             "test_assets.explore_experiments",
             "test_assets.explore_notes",
             "delivery_acceptance_records.evidence_records",
+            "delivery_acceptance_records.human_decision",
             "requirement_contract"
           ],
           "writes": [
@@ -451,26 +422,6 @@
             "NEEDS_DECISION",
             "BLOCKED"
           ]
-        },
-        "ARCHIVE": {
-          "description": "Archive QA-verified research conclusions under tests/explore/<EXP-###>-<slug>/README.md recording demo_runnable, user_experienced, and user_endorsed separately.",
-          "reads": [
-            "governance.constitution",
-            "test_assets.explore_experiments",
-            "test_assets.explore_notes",
-            "delivery_acceptance_records.evidence_records",
-            "delivery_acceptance_records.human_decision"
-          ],
-          "writes": [
-            "test_assets.explore_notes"
-          ],
-          "outcomes": [
-            "FEASIBLE",
-            "CONDITIONALLY_FEASIBLE",
-            "INFEASIBLE",
-            "INCONCLUSIVE",
-            "BLOCKED"
-          ]
         }
       }
     },
@@ -482,7 +433,7 @@
       "default_mode": "TRIAGE",
       "modes": {
         "TRIAGE": {
-          "description": "Append F-### findings with reproduction evidence, version binding, root/escape cause, fix boundary, and regression criteria without touching product code or tasks.json.",
+          "description": "Append F-### findings with reproduction evidence, version binding, root/escape cause, architecture-respecting fix boundary, and regression criteria without touching product code or tasks.json.",
           "reads": [
             "governance.constitution",
             "requirement_contract",
@@ -515,7 +466,7 @@
       "default_mode": "SPECIFY",
       "modes": {
         "SPECIFY": {
-          "description": "Define behavior-invariance and target-property dual baselines, scope, and migration constraints in refactors/<REF-###>/<vN>/ without fabricating a Feature.",
+          "description": "Define behavior-invariance and target-property dual baselines, included/excluded scope, and migration constraints in refactors/<REF-###>/<vN>/ without fabricating a Feature.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -547,11 +498,12 @@
       "default_mode": "PROPOSE",
       "modes": {
         "PROPOSE": {
-          "description": "Read-only candidate governance impact analysis and proposed principle/boundary/phase amendment without writing constitution.md.",
+          "description": "Read-only governance impact analysis and candidate principle/SYS-SUB-CMP boundary/delivery-phase amendment grounded in primary source code without writing constitution.md.",
           "reads": [
             "governance.constitution",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "product_implementation",
             "test_assets.research_evidence",
             "requirement_contract"
           ],
@@ -566,11 +518,12 @@
           ]
         },
         "APPLY": {
-          "description": "Apply ratified principles, system boundaries, delivery phase, and quality constraints to .sdd/memory/constitution.md bound to human GOVERNANCE_DECISION.",
+          "description": "Apply ratified principles, SYS/SUB/CMP system boundaries, delivery phase, and verification obligations to .sdd/memory/constitution.md bound to human GOVERNANCE_DECISION.",
           "reads": [
             "governance.constitution",
             "governance.agents_entrypoint",
             "governance.architecture_assets",
+            "product_implementation",
             "test_assets.research_evidence",
             "delivery_acceptance_records.human_decision"
           ],
@@ -595,7 +548,7 @@
       "default_mode": "PROPOSE",
       "modes": {
         "PROPOSE": {
-          "description": "Read-only pre-freeze candidate product/system architecture design, boundary/interface impact analysis, and feasibility constraints without governance authority.",
+          "description": "Read-only pre-freeze architecture boundary, dependency direction, interface compatibility, and invariant impact analysis supplying binding structural constraints for downstream specs and tasks.",
           "reads": [
             "governance.constitution",
             "governance.agents_entrypoint",
@@ -646,13 +599,13 @@
       "default_mode": "PLAN",
       "modes": {
         "PLAN": {
-          "description": "Decompose approved delivery obligations into a typed task DAG (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR) with Refs, Depends, Done when, and verification coverage.",
+          "description": "Inspect frozen contracts, architectural boundaries, and existing source/test baselines read-only to decompose authorized obligations into a typed task DAG (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR) anchored to module boundaries with in-place evolution and verification coverage.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
             "requirement_contract",
-            "test_assets.research_evidence",
-            "test_assets.explore_experiments",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
@@ -664,17 +617,23 @@
           ],
           "outcomes": [
             "TASKS_READY",
+            "ALREADY_SATISFIED",
             "EVIDENCE_REUSED",
             "EXISTING_TASKS_PENDING",
+            "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
             "NEEDS_CLARIFICATION",
             "BLOCKED"
           ]
         },
         "REMEDIATE": {
-          "description": "Deduplicated incremental task planning from QA REMEDIATION_SPEC_READY strictly within frozen scope.",
+          "description": "Deduplicated incremental task planning from QA REMEDIATION_SPEC_READY strictly within frozen scope and architectural module boundaries.",
           "reads": [
             "governance.constitution",
+            "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
@@ -696,9 +655,11 @@
           "description": "Incremental prerequisite task derivation when Implementer reports NEEDS_PREREQUISITES.",
           "reads": [
             "governance.constitution",
+            "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
+            "test_assets",
             "delivery_acceptance_records.tasks",
-            "test_assets.research_evidence",
             "delivery_acceptance_records.evidence_records"
           ],
           "writes": [
@@ -730,7 +691,7 @@
       },
       "modes": {
         "EXECUTE": {
-          "description": "Execute explicitly assigned non-empty typed tasks within verified authorization, loading only matching on-demand guides/<type>.md.",
+          "description": "Execute explicitly assigned non-empty typed tasks in place within verified authorization and ratified architectural module boundaries, loading only matching on-demand guides/<type>.md.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -770,11 +731,11 @@
       "name": "checklist",
       "role": "sdd-qa",
       "command_path": ".sdd/commands/checklist.md",
-      "explicit_only": false,
+      "explicit_only": true,
       "default_mode": "DESIGN",
       "modes": {
         "DESIGN": {
-          "description": "Generate unchecked QA requirements-quality checklist items, independent domain/cross-domain coverage criteria, verification scenarios, and evidence criteria separating objective assertions from human judgment.",
+          "description": "Generate unchecked QA requirements-quality checklist items, independent domain/cross-domain coverage criteria, and verification scenarios separating objective assertions from human judgment.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -792,24 +753,6 @@
             "CHECKLIST_READY",
             "BLOCKED"
           ]
-        },
-        "RECORD_REVIEW": {
-          "description": "Record version-bound, digest-bound, evidence-backed QA review and coverage conclusions into the QA review checklist after analyze(SPEC_REVIEW).",
-          "reads": [
-            "governance.constitution",
-            "governance.core_contracts",
-            "requirement_contract",
-            "delivery_acceptance_records.refactor_packages",
-            "delivery_acceptance_records.bug_packages",
-            "test_assets.explore_notes"
-          ],
-          "writes": [
-            "requirement_contract.checklists.qa_review"
-          ],
-          "outcomes": [
-            "REVIEW_RECORDED",
-            "BLOCKED"
-          ]
         }
       }
     },
@@ -821,11 +764,12 @@
       "default_mode": "TASK_REVIEW",
       "modes": {
         "SPEC_REVIEW": {
-          "description": "Strictly read-only pre-freeze specification review for ambiguity, completeness, testability, and verification coverage without requiring tasks.json.",
+          "description": "Strictly read-only pre-freeze review for ambiguity, completeness, testability, independent domain coverage, and existing architectural fit (blocking parallel duplicate features) without requiring tasks.json.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
             "requirement_contract",
+            "product_implementation",
             "delivery_acceptance_records.refactor_packages",
             "delivery_acceptance_records.bug_packages",
             "test_assets.research_evidence"
@@ -840,7 +784,7 @@
           ]
         },
         "TASK_REVIEW": {
-          "description": "Strictly read-only post-planning audit of obligation traceability, task dependencies, gaps, and verification layers.",
+          "description": "Strictly read-only post-planning audit of obligation traceability, task dependencies, verification layers, and architectural module landing / in-place consolidation completeness.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -871,7 +815,7 @@
       "default_mode": "AUDIT",
       "modes": {
         "VERIFY": {
-          "description": "Independent deliverable verification: run standard test suites or re-verify valid same-version/same-env/same-scope results and record isolated QA verification evidence without editing code, tests, specs, or tasks.json.",
+          "description": "Unified independent QA deliverable/baseline/experiment verification, architectural boundary & clean-evolution audit, and convergence judgment: run or re-verify current-build tests, write isolated QA evidence under evidence/qa/, and emit CONVERGED/DELIVERABLE_READY/REFACTOR_VERIFIED or REMEDIATION_SPEC_READY.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",
@@ -888,19 +832,22 @@
             "delivery_acceptance_records.evidence_records.qa_verification"
           ],
           "outcomes": [
+            "CONVERGED",
             "DELIVERABLE_READY",
             "REFACTOR_VERIFIED",
             "PHASE_COMPLETED",
+            "REMEDIATION_SPEC_READY",
             "DEVIATIONS_FOUND",
             "REGRESSION_DETECTED",
             "TARGET_NOT_MET",
             "CONTRACT_CONFLICT",
+            "SCOPE_EXPANSION_REQUIRED",
             "NEEDS_EVIDENCE",
             "BLOCKED"
           ]
         },
         "AUDIT": {
-          "description": "Strictly read-only convergence audit and pre-task gap inventory (supports pre-delivery gap inventory without tasks.json); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
+          "description": "Strictly read-only convergence audit and gap inventory (supports pre-delivery audit without tasks.json); emits CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with zero writes.",
           "reads": [
             "governance.constitution",
             "governance.architecture_assets",

@@ -1,72 +1,22 @@
 # Implement Guide: `DEMO` Tasks
 
-Load this guide on demand when `assigned_tasks` includes one or more `[DEMO]` tasks.
-This guide never expands permissions beyond `assigned_tasks`, `excluded_tasks`,
-and the declared context directory (e.g., `tests/explore/<EXP-###>-<slug>/`).
+Load on demand only when `assigned_tasks` includes `[DEMO]` tasks.
 
-## 1. Entry Inputs & Scope Boundaries
+## Goal
 
-- Identify the experience goal, core user path, explicit **mock/simulation
-  boundaries**, safe sample data, and known limitations declared by the
-  specification.
-- **For exploratory Demos** (`--explore-dir tests/explore/<EXP-###>-<slug>` or
-  `tasks.json` under `tests/explore/`):
-  - Write code, launch scripts, sample data, walkthrough docs, and evidence
-    **strictly inside `tests/explore/<EXP-###>-<slug>/`**.
-  - Use safe, desensitized samples (`environment.contains_sensitive_data: false`).
-  - Keep `test_asset.ci_discovery: "excluded"` and `test_asset.reverse_imports: []`.
-  - **NEVER** modify product source code, production config, routine CI suites,
-    `.sdd/feature.json`, or formal requirement contracts.
-- **For contract-backed product Demos**: respect the authorized scope and
-  read-only contract boundaries; never alter `contract.json`, `prototype.html`, or
-  `uat.json`.
+Deliver a genuinely runnable, end-to-end core experience slice with explicit mock boundaries and safe sample data so stakeholders can experience the capability directly.
 
-## 2. Execution Workflow
+## What
 
-1. **Confirm experience goals & mock boundaries**: Explicitly list what is real
-   versus mocked/simulated so reviewers are never misled about readiness.
-2. **Prepare safe sample data & runnable entry**: Create a single reproducible
-   startup entry with clear configuration and desensitized sample fixtures.
-3. **Implement the minimal experience slice**: Build only what is needed to
-   demonstrate the core experience path reliably; do not treat the Demo as
-   production hardening or rewrite unrelated product modules.
-4. **Execute real startup & core experience walkthrough**: Actually launch the
-   Demo entry in the target environment and walk through the core interactive
-   path end-to-end. Verify it starts cleanly and produces the expected visible
-   or observable output.
-5. **Document deliverables**: Record the runnable entry command, step-by-step
-   experience instructions, mocked/simulated parts, and known limitations
-   (for exploratory Demos, inside `tests/explore/<EXP-###>-<slug>/README.md` or
-   linked Demo notes).
+1. **Enforce isolation & scope**: For exploratory Demos (`--explore-dir`), keep all code, launch scripts, desensitized fixtures (`contains_sensitive_data: false`), notes, and artifacts strictly inside `tests/explore/<EXP-###>-<slug>/` (`ci_discovery: "excluded"`, `reverse_imports: []`). For contract-backed product Demos, stay strictly within authorized modules and read-only contracts.
+2. **Build & launch the core path**: Implement a single reproducible startup entry covering the core user journey, launch it in the target runtime, execute the core interactive path end-to-end, and document the startup command, real vs mocked/simulated boundaries, and known limitations.
 
-## 3. Required Evidence & Completion Contract
+## What NOT
 
-- Valid evidence requires a matching **`PASSED`** `EVD-###` record with:
-  - `evidence_kind` in `EXPERIMENT_RUN` or `UAT_EXECUTION`,
-  - `method.kind` in `demo_execution` or `live_product_run`,
-  - `method.reproducible: true`,
-  - `actual_result.demo_runnable: true`, and
-  - non-empty `actual_result.artifacts` pointing to real existing files on disk.
-- For exploratory Demos, also enforce `environment.contains_sensitive_data: false`,
-  `test_asset.ci_discovery: "excluded"`, and `test_asset.reverse_imports: []`.
-- Wrong-type evidence **never** satisfies `[DEMO]`:
-  - A **research report**, benchmark, or `SOURCE_INSPECTION` alone **cannot**
-    complete `[DEMO]`.
-  - `REGRESSION_CHECK`, `BEHAVIOR_BASELINE`, `REFACTOR_TARGET_CHECK`,
-    `REPRODUCTION`, `test_reports` alone, `FALSIFIED`, `NOT_RUN`,
-    `UNVERIFIABLE`, or `demo_runnable: false` **cannot** complete `[DEMO]`.
-- Keep **technical runnability** (`demo_runnable`) separate from **human
-  experience judgment** (`user_experienced` / `user_endorsed`). Human
-  experience decisions are organized by the workflow gate, never self-approved.
+- Never treat a static research report, benchmark log, or unlaunched script as a completed Demo.
+- Never self-approve human experience judgment (`user_experienced` / `user_endorsed` belong strictly to human review; Implementer certifies technical `demo_runnable` only).
+- Never modify frozen contracts or leak exploratory Demo code into product modules or routine CI.
 
-## 4. Check-Off Conditions & Failure Handling
+## How to Verify
 
-- Mark `status: "COMPLETED"` and append `verified_evidence_refs` in `tasks.json` **only** when the Demo genuinely starts, the core
-  experience path was executed and verified, mock boundaries and known
-  limitations are documented, and valid `demo_runnable: true` evidence with
-  verified artifacts exists.
-- If the Demo fails to start, crashes on the core path, lacks a runnable entry,
-  or depends on an unavailable environment/device, leave it unchecked, skip
-  dependents, and report `PARTIAL` or `BLOCKED` with exact failure details.
-- If a prerequisite `[RESEARCH]` task concluded `INFEASIBLE` and the Demo
-  depends on it, keep the `[DEMO]` task unchecked and blocked.
+- Mark `status: "COMPLETED"` with `verified_evidence_refs` via `sdd core update` only when backed by a reproducible `PASSED` `EVD-###` record (`EXPERIMENT_RUN` or `UAT_EXECUTION`, `method.kind` in `demo_execution` or `live_product_run`, `actual_result.demo_runnable: true`, and non-empty existing `actual_result.artifacts`) and prerequisite `RESEARCH` tasks are not `INFEASIBLE`.

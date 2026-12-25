@@ -307,12 +307,11 @@ def test_align_domain_corpus_never_read_by_regular_domain_flows(tmp_path: Path) 
     assert res["outcome"] == "VALID"
     assert align_file.read_bytes() == sentinel_bytes
 
-    # Ownership check still blocks non-Align actors from reading .sdd/memory/domain.md
+    # Ownership check rejects retired sdd.align actor deterministically
     matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
-    for actor in ("sdd.specify", "sdd.clarify", "sdd.checklist", "sdd.analyze"):
-        chk = cc.check_ownership(matrix, actor=actor, path=".sdd/memory/domain.md", operation="read")
-        assert chk["valid"] is False
-        assert "ALIGN_CORPUS_ISOLATION_VIOLATION" in {v["code"] for v in chk["violations"]}
+    chk = cc.check_ownership(matrix, actor="sdd.align", path=".sdd/memory/domain.md", operation="read")
+    assert chk["valid"] is False
+    assert "UNKNOWN_ACTOR" in {v["code"] for v in chk["violations"]}
 
 
 # ---------------------------------------------------------------------------

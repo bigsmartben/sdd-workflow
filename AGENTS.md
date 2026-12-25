@@ -1,6 +1,6 @@
 # AGENTS.md
 
-SDD Workflow ships the SDD Skills (including opt-in Align), project assets, and a resumable
+SDD Workflow ships the SDD Skills, project assets, and a resumable
 workflow engine. The Harness owns Skill invocation, permissions, and human
 interaction. Read [the Core design](design/core-workflow-only.md) before
 changing this boundary or the frozen Specify, Task, and Implement roles.
@@ -10,6 +10,10 @@ changing this boundary or the frozen Specify, Task, and Implement roles.
   test them at their mirrored paths, and keep domain behavior below Typer.
 - Workflow changes: read [workflow step design](design/workflow-step.md).
   Keep the built-in registry explicit and the Harness handoff durable.
+- Role boundaries and core prompts: follow the
+  [role and prompt review rules](docs/agent-guides/role-prompt-review.md).
+  Keep prompts focused on Goal, What, What NOT, and How to Verify; avoid
+  security-theater gates, additive prompt bloat, and procedural micro-"how".
 - Managed files: follow [FileHelper](design/file-helper.md). Separate trusted
   project, source, and destination roots.
 - Deterministic behavior: follow [CONTRIBUTING.md](CONTRIBUTING.md#testing-deterministic-behavior)

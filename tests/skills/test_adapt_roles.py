@@ -206,7 +206,10 @@ def test_symlink_legacy_skill_conflict_check_no_traceback_and_force_unlink(tmp_p
 
     link_path = tmp_path / ".codex" / "skills" / "sdd-tasks"
     link_path.parent.mkdir(parents=True, exist_ok=True)
-    link_path.symlink_to(target)
+    try:
+        link_path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
 
     res = adapt.apply_harness_roles(tmp_path, "codex")
     assert res["ok"] is False

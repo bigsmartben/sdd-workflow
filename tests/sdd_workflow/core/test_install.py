@@ -72,9 +72,8 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "sdd-planner.md",
         "sdd-qa.md",
     ]
-    # Strictly FOURTEEN on-demand Command modules + FIVE implement guides
+    # Strictly THIRTEEN on-demand Command modules + FIVE implement guides
     assert sorted(p.stem for p in (specify / "commands").glob("*.md")) == [
-        "align",
         "analyze",
         "architect",
         "bug",
@@ -174,15 +173,15 @@ def test_installed_python_command_ignores_host_project_python_requirement(tmp_pa
         '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
         encoding="utf-8",
     )
-    cmd_text = (tmp_path / ".sdd" / "commands" / "align.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+align-template --json)`", cmd_text)
+    cmd_text = (tmp_path / ".sdd" / "commands" / "constitution.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+constitution-template --json)`", cmd_text)
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["TEMPLATE_CONTENT"] == (
-        tmp_path / ".sdd" / "templates" / "align-template.md"
+        tmp_path / ".sdd" / "templates" / "constitution-template.md"
     ).read_text(encoding="utf-8")
     assert not (tmp_path / ".venv").exists()
 
@@ -476,8 +475,9 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
 def test_upgrade_retires_legacy_vertical_skills_without_discarding_customizations(tmp_path: Path) -> None:
     _install(tmp_path)
     old_tasks = ".sdd/skills/sdd-tasks/SKILL.md"
+    old_align_cmd = ".sdd/commands/align.md"
     old_align = ".sdd/skills/sdd-align/SKILL.md"
-    _track_legacy_files(tmp_path, old_tasks, old_align)
+    _track_legacy_files(tmp_path, old_tasks, old_align_cmd, old_align)
     (tmp_path / old_align).write_text("customized", encoding="utf-8")
     untracked = tmp_path / ".sdd/skills/custom-user-skill/SKILL.md"
     untracked.parent.mkdir(parents=True)
@@ -486,13 +486,14 @@ def test_upgrade_retires_legacy_vertical_skills_without_discarding_customization
     result = _install(tmp_path)
 
     assert old_tasks in result.removed
+    assert old_align_cmd in result.removed
     assert old_align in result.stale_preserved
     assert not (tmp_path / old_tasks).exists()
+    assert not (tmp_path / old_align_cmd).exists()
     assert (tmp_path / old_align).read_text(encoding="utf-8") == "customized"
     assert untracked.read_text(encoding="utf-8") == "untracked"
     assert (tmp_path / ".sdd/commands/tasks.md").is_file()
     assert (tmp_path / ".sdd/roles/sdd-planner.md").is_file()
-    assert (tmp_path / ".sdd/commands/align.md").is_file()
     assert (tmp_path / ".sdd/skills/sdd-workflow/SKILL.md").is_file()
 
 

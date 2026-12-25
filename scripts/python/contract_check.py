@@ -2113,14 +2113,6 @@ def check_ownership(
             )
 
     isolation = matrix.get("isolation_rules", {})
-    align_rule = isolation.get("align_corpus", {})
-    if norm_path == align_rule.get("path") or artifact_kind == "domain_corpus":
-        allowed = align_rule.get("allowed_readers" if operation == "read" else "allowed_writers", [])
-        if actor not in allowed:
-            violations.append(
-                _violation("ALIGN_CORPUS_ISOLATION_VIOLATION", norm_path, f"Actor {actor!r} cannot {operation} Align DSL corpus {norm_path!r}.")
-            )
-
     asset_categories = matrix.get("asset_categories", {})
     policy_path = norm_path.casefold() if sys.platform == "win32" else norm_path
     core_contracts = asset_categories.get("governance", {}).get("artifacts", {}).get("core_contracts", {})
@@ -2173,7 +2165,7 @@ def check_ownership(
         artifact_kind = "research_evidence"
         if operation != "read" and actor != "sdd.research":
             violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research assets are written only by sdd.research."))
-        elif operation != "read" and effective_mode in {"EVALUATE", "ARCHIVE"}:
+        elif operation != "read" and effective_mode == "EVALUATE":
             violations.append(_violation("MODE_WRITE_VIOLATION", norm_path, f"sdd.research in mode {effective_mode!r} writes only inside tests/explore/."))
     if operation != "read" and actor == "sdd.research" and not research_path and not policy_path.startswith("tests/explore/"):
         violations.append(_violation("OWNERSHIP_VIOLATION", norm_path, "Research writes are restricted to tests/research/ or declared tests/explore/."))
@@ -2450,7 +2442,6 @@ def check_ownership(
         and actor in {
             "sdd.specify",
             "sdd.clarify",
-            "sdd.align",
             "sdd.research",
             "sdd.refactor",
             "sdd.bug",
@@ -4617,7 +4608,7 @@ def _is_valid_before_after_ev(ev: dict[str, Any], product_version: str | None) -
 def _is_protected_write_path(norm_path: str) -> bool:
     if (
         norm_path.startswith(".sdd/workflows/runs/")
-        or norm_path in {".sdd/memory/domain.md", ".sdd/memory/constitution.md"}
+        or norm_path == ".sdd/memory/constitution.md"
         or norm_path.startswith("decisions/")
     ):
         return True
@@ -5830,11 +5821,17 @@ def check_deliver_exit(
     """Read-only engine gate verifying Deliver's READY_FOR_ACCEPTANCE against authorization, deliverable, and Converge."""
     violations: list[dict[str, str]] = []
     auth = _load_json_input(inputs, "authorization", "SDD_DELIVER_AUTHORIZATION", dict, violations)
-    deliverable = _load_json_input(inputs, "deliverable", "SDD_DELIVER_DELIVERABLE", dict, violations)
-    converge = _load_json_input(inputs, "converge", "SDD_DELIVER_CONVERGE", dict, violations)
+    deliverable = _load_json_input(inputs, "deliverable", "SDD_DELIVER_DELIVERABLE", dict, violations, optional=True)
+    converge = _load_json_input(inputs, "converge", "SDD_DELIVER_CONVERGE", dict, violations, optional=True)
+    if deliverable is None and converge is not None:
+        deliverable = converge
+    elif converge is None and deliverable is not None:
+        converge = deliverable
     handoff = _load_json_input(inputs, "handoff", "SDD_DELIVER_HANDOFF", dict, violations)
     handoff_evidence = _load_json_input(inputs, "handoff_evidence", "SDD_DELIVER_HANDOFF_EVIDENCE", list, violations)
     if violations or auth is None or deliverable is None or converge is None or handoff is None or handoff_evidence is None:
+        if deliverable is None and converge is None and not violations:
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "converge", "Missing QA verification/convergence input."))
         return _result(violations)
 
     if handoff.get("outcome") != "READY_FOR_ACCEPTANCE":
@@ -5849,7 +5846,7 @@ def check_deliver_exit(
     baseline = {
         "contract_id": contract_id,
         "contract_revision": revision,
-        "product_version": deliverable.get("product_version"),
+        "product_version": deliverable.get("product_version") or converge.get("product_version"),
         "included": included,
         "excluded": excluded,
         "required_conditions": converge.get("required_conditions"),
@@ -5924,11 +5921,17 @@ def check_remediation_exit(
     fix_auth = _load_json_input(inputs, "fix_auth", "SDD_REMEDIATION_FIX_AUTH", dict, violations, optional=True)
     fix_auth_request_id = _load_text_input(inputs, "fix_auth_request_id", "SDD_REMEDIATION_FIX_AUTH_REQUEST_ID").strip()
     expanded_auth = _load_json_input(inputs, "expanded_auth", "SDD_REMEDIATION_EXPANDED_AUTH", dict, violations, optional=True)
-    deliverable = _load_json_input(inputs, "deliverable", "SDD_REMEDIATION_DELIVERABLE", dict, violations)
-    converge = _load_json_input(inputs, "converge", "SDD_REMEDIATION_CONVERGE", dict, violations)
+    deliverable = _load_json_input(inputs, "deliverable", "SDD_REMEDIATION_DELIVERABLE", dict, violations, optional=True)
+    converge = _load_json_input(inputs, "converge", "SDD_REMEDIATION_CONVERGE", dict, violations, optional=True)
+    if deliverable is None and converge is not None:
+        deliverable = converge
+    elif converge is None and deliverable is not None:
+        converge = deliverable
     handoff = _load_json_input(inputs, "handoff", "SDD_REMEDIATION_HANDOFF", dict, violations)
     handoff_evidence = _load_json_input(inputs, "handoff_evidence", "SDD_REMEDIATION_HANDOFF_EVIDENCE", list, violations)
     if violations or deliverable is None or converge is None or handoff is None or handoff_evidence is None:
+        if deliverable is None and converge is None and not violations:
+            violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "converge", "Missing QA verification/convergence input."))
         return _result(violations)
 
     handoff_outcome = handoff.get("outcome")
@@ -5936,13 +5939,13 @@ def check_remediation_exit(
         violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "handoff.outcome", f"Expected READY_FOR_ACCEPTANCE or VERIFIED, got {handoff_outcome!r}."))
         return _result(violations)
 
-    product_version = deliverable.get("product_version")
+    product_version = deliverable.get("product_version") or converge.get("product_version")
     if not isinstance(product_version, str) or not product_version.strip():
-        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "DELIVERABLE_READY must report the verified build product_version."))
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "QA verification must report the verified build product_version."))
         product_version = None
 
-    if converge.get("outcome") != "CONVERGED":
-        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "converge.outcome", f"Expected CONVERGED, got {converge.get('outcome')!r}."))
+    if converge.get("outcome") not in {"CONVERGED", "DELIVERABLE_READY"}:
+        violations.append(_violation("INVALID_VERIFICATION_SCHEMA", "converge.outcome", f"Expected CONVERGED or DELIVERABLE_READY, got {converge.get('outcome')!r}."))
         return _result(violations)
 
     state_data = _check_evidence_state_path(project_root, handoff, handoff_evidence, "handoff", violations)
@@ -9398,6 +9401,8 @@ def evaluate_cycle_state(
     raw_planning_outcome = str(inputs.get("planning_outcome") or "").strip() if engineering_ran else ""
     if tasks_outcome == "NEEDS_CLARIFICATION":
         planning_outcome = "NEEDS_CLARIFICATION"
+    elif tasks_outcome == "ALREADY_SATISFIED":
+        planning_outcome = "ALREADY_SATISFIED"
     elif qa_task_review_outcome:
         planning_outcome = qa_task_review_outcome
     else:
@@ -9533,10 +9538,12 @@ def evaluate_cycle_state(
         outcome = "GOVERNANCE_APPLIED"
     elif assignment_outcome == "NO_ASSIGNABLE_TASKS":
         outcome = "PARTIAL" if completed_tasks else "NO_ASSIGNABLE_TASKS"
-    elif converge_outcome == "REMEDIATION_SPEC_READY":
+    elif converge_outcome in {"REMEDIATION_SPEC_READY", "DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"}:
         outcome = "REMEDIATION_REQUIRED"
-    elif verify_outcome in {"DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"} and converge_outcome != "CONVERGED":
+    elif verify_outcome in {"DEVIATIONS_FOUND", "REGRESSION_DETECTED", "TARGET_NOT_MET"} and converge_outcome not in {"CONVERGED", "DELIVERABLE_READY", "REFACTOR_VERIFIED"}:
         outcome = "REMEDIATION_REQUIRED"
+    elif handoff_outcome == "BLOCKED":
+        outcome = "BLOCKED"
     elif primary == "ACCEPT":
         if accept_signoff == "ACCEPTED" or accept_feedback == "SIGNED_OFF":
             outcome = "SIGNED_OFF"
@@ -9552,7 +9559,7 @@ def evaluate_cycle_state(
             outcome = "PAUSED"
         elif bug_outcome == "NEEDS_CLARIFICATION" and bug_auth_outcome not in {"FIX_AUTHORIZED", "AUTHORIZED"}:
             outcome = "NEEDS_CLARIFICATION"
-        elif converge_outcome == "CONVERGED" or handoff_outcome in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
+        elif converge_outcome in {"CONVERGED", "DELIVERABLE_READY"} or handoff_outcome in {"VERIFIED", "READY_FOR_ACCEPTANCE"}:
             version_fresh = (
                 not previous_product_version
                 or (bool(product_version) and product_version != previous_product_version)
@@ -9569,7 +9576,7 @@ def evaluate_cycle_state(
                 exit_ready = bool(readiness["valid"]) and version_fresh
             elif has_new_version_exit and version_fresh:
                 exit_ready = True
-            if converge_outcome == "CONVERGED" and exit_ready:
+            if converge_outcome in {"CONVERGED", "DELIVERABLE_READY"} and exit_ready:
                 outcome = "NEEDS_REACCEPTANCE"
             else:
                 outcome = "REPAIR_VERIFIED_NEEDS_EXIT"
@@ -9590,23 +9597,30 @@ def evaluate_cycle_state(
             outcome = research_outcome
     elif primary == "RESEARCH" and confirm_explore_choice == "defer":
         outcome = "DEFERRED"
-    elif work_kind == "REFACTOR" and converge_outcome == "CONVERGED":
+    elif (work_kind == "REFACTOR" or primary == "REFACTOR") and converge_outcome in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         if (
             handoff_outcome == "PHASE_COMPLETED"
             or implement_outcome == "PHASE_COMPLETED"
             or verify_outcome == "PHASE_COMPLETED"
+            or converge_outcome == "PHASE_COMPLETED"
         ):
             outcome = "MORE_TASKS_REMAINING" if remaining_obligations else "PHASE_COMPLETED"
-        else:
-            outcome = "REFACTOR_VERIFIED"
-    elif primary == "REFACTOR" and refactor_outcome == "ALREADY_SATISFIED":
-        if stage07_ran and (converge_outcome == "CONVERGED" or verify_outcome == "REFACTOR_VERIFIED"):
+        elif (
+            refactor_outcome == "ALREADY_SATISFIED"
+            or planning_outcome == "ALREADY_SATISFIED"
+            or assignment_outcome == "ALREADY_SATISFIED"
+        ):
             outcome = "ALREADY_SATISFIED"
         else:
-            outcome = "MORE_TASKS_REMAINING"
-    elif converge_outcome == "CONVERGED":
+            outcome = "REFACTOR_VERIFIED"
+    elif converge_outcome in {"CONVERGED", "DELIVERABLE_READY"}:
         if remaining_obligations:
             outcome = "MORE_TASKS_REMAINING"
+        elif planning_outcome == "ALREADY_SATISFIED" or assignment_outcome == "ALREADY_SATISFIED":
+            if primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"} and handoff_outcome not in {"READY_FOR_ACCEPTANCE", "VERIFIED"}:
+                outcome = "BLOCKED"
+            else:
+                outcome = "ALREADY_SATISFIED"
         elif handoff_outcome == "READY_FOR_ACCEPTANCE" or primary in {"DELIVER", "SPECIFY", "BUG", "AUDIT"}:
             outcome = "READY_FOR_ACCEPTANCE"
         else:
@@ -9622,8 +9636,6 @@ def evaluate_cycle_state(
         outcome = "NO_FIX_REQUIRED"
     elif bug_auth_outcome == "NO_FIX_AUTHORIZED":
         outcome = "PAUSED"
-    elif assignment_outcome == "ALREADY_SATISFIED" or planning_outcome == "ALREADY_SATISFIED":
-        outcome = "ALREADY_SATISFIED"
     else:
         outcome = "BLOCKED"
 
@@ -10914,7 +10926,7 @@ def validate_qa_coverage(
     """
     dc = _import_data_contracts()
     strict = _coerce_bool_strict(inputs.get("strict"), False)
-    require_checklist = _coerce_bool_strict(inputs.get("require_checklist"), True)
+    require_checklist = _coerce_bool_strict(inputs.get("require_checklist"), False)
     require_coverage_report = _coerce_bool_strict(inputs.get("require_coverage_report"), True)
     allow_legacy_readonly = _coerce_bool_strict(inputs.get("allow_legacy_readonly"), False)
     require_confirmed_gate = _coerce_bool_strict(inputs.get("require_confirmed_gate"), False)
@@ -11015,18 +11027,18 @@ def validate_qa_coverage(
                     repair_owner="sdd-qa (sdd.checklist)",
                 )
             )
-        rec_out = checklist_record.get("review_outcome")
-        if isinstance(rec_out, str) and rec_out.strip() and review_outcome and rec_out.strip() != review_outcome:
-            violations.append(
-                _violation(
-                    "QA_OUTCOME_MISMATCH",
-                    "qa_checklist_record_result.review_outcome",
-                    f"Checklist recorded review_outcome {rec_out!r} does not match QA review outcome {review_outcome!r}.",
-                    target_id="qa-checklist-record",
-                    missing=f"review_outcome matching {review_outcome!r}",
-                    repair_owner="sdd-qa (sdd.checklist)",
-                )
+    rec_out = checklist_record.get("review_outcome")
+    if isinstance(rec_out, str) and rec_out.strip() and review_outcome and rec_out.strip() != review_outcome:
+        violations.append(
+            _violation(
+                "QA_OUTCOME_MISMATCH",
+                "qa_checklist_record_result.review_outcome",
+                f"Checklist recorded review_outcome {rec_out!r} does not match QA review outcome {review_outcome!r}.",
+                target_id="qa-checklist-record",
+                missing=f"review_outcome matching {review_outcome!r}",
+                repair_owner="sdd-qa (sdd.checklist)",
             )
+        )
 
     # 3. Verify any supplied QA evidence files exist and are non-empty (reject 0-byte empty evidence)
     for label, ev_list in (("qa_review_evidence", qa_review_evidence), ("qa_checklist_record_evidence", qa_record_evidence)):
@@ -11914,7 +11926,6 @@ def validate_qa_coverage(
 
 
 _CLEANUP_PROTECTED_PREFIXES = (
-    ".sdd/memory/domain.md",
     ".sdd/contracts/",
     ".sdd/workflows/runs/",
 )

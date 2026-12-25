@@ -3,7 +3,7 @@ workflow:
   id: sdd
   name: Unified SDD workflow
   version: "2.0.0"
-  description: "Single unified SDD orchestration: six native Roles, fourteen Command modules, eight logical stages, deterministic authorization/assignment/cycle evaluation, autonomous Stages 05-07 engineering loop, outer upstream re-entry loop, and zero shell steps."
+  description: "Single unified SDD orchestration: six native Roles, thirteen Command modules, eight logical stages, deterministic authorization/assignment/cycle evaluation, autonomous Stages 05-07 engineering loop, outer upstream re-entry loop, and zero shell steps."
   entry_input: goal
   entry_skill: sdd-workflow
   max_steps: 200
@@ -25,16 +25,15 @@ steps:
     max_attempts: 3
     require_evidence: false
     require_role_evidence: true
-    outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, ALIGN, CLEANUP, NEEDS_CLARIFICATION, VERSION_MISMATCH, DEFERRED, PAUSED, BLOCKED]
+    outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, CLEANUP, NEEDS_CLARIFICATION, VERSION_MISMATCH, DEFERRED, PAUSED, BLOCKED]
     input:
       args: >-
         Classify the user goal {{ inputs.goal }} read-only without creating a Feature or
         modifying any repository file. Load .sdd/contracts/domain-rules.json on demand
-        (never read .sdd/memory/domain.md) to classify all three dimensions: Entry,
-        Requirement Types (FEATURE, PROTOTYPE, ARCHITECTURE/GOVERNANCE, BUGFIX, REFACTOR,
-        RESEARCH, DEMO), and applicable Vertical Domains using exact catalog `DOM-*` IDs from
-        `.sdd/contracts/domain-rules.json` (use `DOM-CUSTOM-*` fallback ONLY when no built-in
-        catalog domain applies). Output a human-presentable unified requirement_summary
+        to classify Entry, Requirement Types (FEATURE, PROTOTYPE, ARCHITECTURE/GOVERNANCE,
+        BUGFIX, REFACTOR, RESEARCH, DEMO), Vertical Domains (`DOM-*`), and existing
+        `SYS/SUB/CMP` boundaries & contracts (favoring in-place REVISE evolution over
+        parallel additive features). Output a human-presentable unified requirement_summary
         (background, goal, current_problem, scope_included, scope_excluded, constraints,
         expected_outcome, open_items, version_basis) plus concise summary, primary outcome,
         scope_items (with scope_id, summary, included), requirement_types, matched_domains,
@@ -61,7 +60,6 @@ steps:
       ACCEPT: []
       BUG: []
       AUDIT: []
-      ALIGN: []
       CLEANUP: []
       DEFERRED: []
       PAUSED: []
@@ -90,11 +88,10 @@ steps:
                 args: >-
                   Formulate concise, targeted Stage 01 clarification questions for goal
                   {{ inputs.goal }} read-only (no draft edits yet). Load .sdd/contracts/domain-rules.json
-                  on demand (never .sdd/memory/domain.md), verify factual repository/contract context
-                  first, prioritize by Risk x Uncertainty, merge equivalent multi-domain questions,
-                  respect the unified question budget (max 5 questions per round), never ask the user
-                  to select internal Roles, rule IDs, or implementation plans, and never default-pass
-                  unresolved critical decisions.
+                  on demand, verify factual repository/contract context first, prioritize by
+                  Risk x Uncertainty, merge equivalent multi-domain questions, respect the unified
+                  question budget (max 5 questions per round), never ask the user to select internal
+                  Roles, rule IDs, or implementation plans, and never default-pass unresolved critical decisions.
                   Classification context: {{ (steps.reclassify-goal.output.result | default(steps.classify-goal.output.result)) | to_json }}.
                   Prior human replies: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
 
@@ -128,7 +125,7 @@ steps:
                   max_attempts: 3
                   require_evidence: false
                   require_role_evidence: true
-                  outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, ALIGN, CLEANUP, NEEDS_CLARIFICATION, DEFERRED, PAUSED, BLOCKED]
+                  outcomes: [SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, CLEANUP, NEEDS_CLARIFICATION, DEFERRED, PAUSED, BLOCKED]
                   input:
                     args: >-
                       Re-classify the user goal {{ inputs.goal }} read-only incorporating human
@@ -156,7 +153,6 @@ steps:
                     ACCEPT: []
                     BUG: []
                     AUDIT: []
-                    ALIGN: []
                     CLEANUP: []
                     NEEDS_CLARIFICATION: []
                     DEFERRED: []
@@ -203,36 +199,6 @@ steps:
             SPECIFY: []
             PAUSED: []
             BLOCKED: []
-
-  # ==========================================================================
-  # Explicit Standalone Branch: ALIGN (never triggered implicitly)
-  # ==========================================================================
-  - id: align-branch
-    type: if
-    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ALIGN' }}"
-    then:
-      - id: align
-        command: sdd.align
-        mode: ALIGN
-        max_attempts: 3
-        require_evidence: true
-        outcomes: [ALIGNED, NEEDS_CLARIFICATION, BLOCKED]
-        input:
-          args: >-
-            Explicit domain alignment request: {{ inputs.goal }}.
-            Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
-            Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
-            Maintain only confirmed reusable DSL in .sdd/memory/domain.md; report confirmed
-            and open terms; never touch specs, tasks.json, or product code.
-
-      - id: check-align
-        type: switch
-        expression: "{{ steps.align.output.result.outcome }}"
-        on_unmatched: fail
-        cases:
-          ALIGNED: []
-          NEEDS_CLARIFICATION: []
-          BLOCKED: []
 
   # ==========================================================================
   # Explicit Standalone Branch: CLEANUP (never triggered automatically)
@@ -362,7 +328,7 @@ steps:
         max_attempts: 3
         require_evidence: true
         evidence_optional_for: [BLOCKED]
-        outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
+        outcomes: [CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
         input:
           args: >-
             Strictly read-only independent QA convergence audit for {{ inputs.goal }}.
@@ -370,8 +336,8 @@ steps:
             Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
             Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
             Do NOT run mutating actions, write tasks.json, edit code, or request authorization.
-            Report CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT,
-            SCOPE_EXPANSION_REQUIRED, or BLOCKED with scope & evidence.
+            Report CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY,
+            CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, or BLOCKED with scope & evidence.
 
       - id: check-audit-readonly
         type: switch
@@ -379,6 +345,8 @@ steps:
         on_unmatched: fail
         cases:
           CONVERGED: []
+          ALREADY_SATISFIED: []
+          GAPS_INVENTORIED: []
           REMEDIATION_SPEC_READY: []
           CONTRACT_CONFLICT: []
           SCOPE_EXPANSION_REQUIRED: []
@@ -1121,8 +1089,9 @@ steps:
                         Constitution proposal context: {{ (steps.propose-constitution.output.result | default('')) | to_json }}.
                         Governance snapshot: {{ steps.check-governance-start.output.data | to_json }}.
                         Author strictly from the confirmed requirements (never regenerate from raw goal
-                        alone or include excluded items). Load .sdd/contracts/domain-rules.json on demand
-                        (never .sdd/memory/domain.md). Produce internal versioned contract.json (v2.0)
+                        alone or include excluded items), anchored to existing SYS/SUB/CMP boundaries
+                        (favoring REVISE evolution over parallel additive features). Load
+                        .sdd/contracts/domain-rules.json on demand. Produce internal versioned contract.json (v2.0)
                         including summary.version_basis, domain_rules_version, scope_items,
                         delivery_obligations (with obligation_id and verification_layers),
                         domain_assessments, cross_domain_conditions, and open_decisions, plus
@@ -1144,38 +1113,6 @@ steps:
                       NEEDS_CLARIFICATION: []
                       BLOCKED: []
 
-                  - id: architect-propose-post-draft-phase
-                    type: if
-                    condition: >-
-                      {{ ((steps.architect-propose-phase.output.condition_result | default(false)) != true) and ((steps.specify.output.result | get('requires_architect_proposal') | default(false)) == true) }}
-                    then:
-                      - id: propose-architecture-post-draft
-                        command: sdd.architect
-                        mode: PROPOSE
-                        max_attempts: 3
-                        require_evidence: true
-                        evidence_optional_for: [NO_ARCHITECTURAL_CHANGE, BLOCKED]
-                        outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
-                        input:
-                          args: >-
-                            Read-only pre-freeze candidate product/system architecture design and impact
-                            analysis for {{ inputs.goal }}.
-                            Confirmed requirements gate: {{ steps.confirm-requirements.output.last_decision | to_json }}.
-                            Draft context: {{ steps.specify.output.result | to_json }}.
-                            Candidate proposals carry zero governance authority.
-
-                      - id: check-propose-architecture-post-draft
-                        type: switch
-                        expression: "{{ steps.propose-architecture-post-draft.output.result.outcome }}"
-                        on_unmatched: fail
-                        cases:
-                          PROPOSAL_READY: []
-                          NO_ARCHITECTURAL_CHANGE: []
-                          NEEDS_EVIDENCE: []
-                          NEEDS_CLARIFICATION: []
-                          NEEDS_DECISION: []
-                          BLOCKED: []
-
               - id: review-cycle-entry
                 type: if
                 condition: >-
@@ -1184,15 +1121,13 @@ steps:
                   - id: review-cycle
                     type: do-while
                     condition: >-
-                      {{ ((steps.finalize-review-if-settled.output.condition_result | default(false)) != true) and ((((steps.handle-stage03-gaps.output.condition_result | default(false)) == true)) or (((steps.stage04-human-review.output.condition_result | default(false)) != true)) or (((steps.return-to-requirements-branch.output.condition_result | default(false)) != true))) and ((((steps.clarify-branch.output.condition_result | default(false)) == true) and ((steps.stage03-review.output.condition_result | default(false)) == false) and ((steps.clarify-gate.output.choice | default('')) != 'defer') and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == true) and ((((steps.repair-draft-dispatch.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result | get('outcome')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) or (((steps.repair-draft-dispatch.output.condition_result | default(false)) == false) and ((steps.repair-architecture-proposal.output.result | get('outcome')) in ['PROPOSAL_READY', 'NEEDS_CLARIFICATION', 'NEEDS_DECISION'])))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.stage04-human-review.output.condition_result | default(false)) == true) and ((steps.revise-on-feedback.output.condition_result | default(false)) == true) and ((steps.apply-review-revision-if-provided.output.condition_result | default(false)) == true) and ((((steps.revise-dispatch.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result | get('outcome')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) or (((steps.revise-dispatch.output.condition_result | default(false)) == false) and ((steps.revise-architecture-proposal.output.result | get('outcome')) in ['PROPOSAL_READY', 'NEEDS_CLARIFICATION', 'NEEDS_DECISION']))))) }}
+                      {{ ((steps.finalize-review-if-settled.output.condition_result | default(false)) != true) and ((((steps.handle-stage03-gaps.output.condition_result | default(false)) == true)) or (((steps.stage04-human-review.output.condition_result | default(false)) != true)) or (((steps.return-to-requirements-branch.output.condition_result | default(false)) != true))) and ((((steps.clarify-branch.output.condition_result | default(false)) == true) and ((steps.stage03-review.output.condition_result | default(false)) == false) and ((steps.clarify-gate.output.choice | default('')) != 'defer') and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == true) and ((((steps.repair-draft-dispatch.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result | get('outcome')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) or (((steps.repair-draft-dispatch.output.condition_result | default(false)) == false) and ((steps.repair-architecture-proposal.output.result | get('outcome')) in ['PROPOSAL_READY', 'NEEDS_CLARIFICATION', 'NEEDS_DECISION'])))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.stage04-human-review.output.condition_result | default(false)) == true) and ((steps.revise-on-feedback.output.condition_result | default(false)) == true) and ((steps.apply-review-revision-if-provided.output.condition_result | default(false)) == true) and ((((steps.revise-dispatch.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result | get('outcome')) in ['DRAFT_READY', 'NEEDS_CLARIFICATION'])) or (((steps.revise-dispatch.output.condition_result | default(false)) == false) and ((steps.revise-architecture-proposal.output.result | get('outcome')) in ['PROPOSAL_READY', 'NEEDS_CLARIFICATION', 'NEEDS_DECISION']))))) }}
                     max_iterations: 6
                     on_exhausted: fail
                     progress_key: >-
                       {{ [steps.confirm-requirements.output.gate_id | default(''),
-                          steps.qa-checklist-design.output.result | get('outcome') | default(''),
                           steps.qa-spec-review.output.result | get('outcome') | default(''),
                           steps.qa-spec-review.output.result | get('gap_fingerprint') | default(''),
-                          steps.qa-checklist-record.output.result | get('outcome') | default(''),
                           steps.validate-draft-contract.output.data | get('outcome') | default(''),
                           steps.validate-draft-contract.output.data | get('details') | default([]),
                           steps.validate-stage03-qa-coverage.output.data | get('outcome') | default(''),
@@ -1207,7 +1142,7 @@ steps:
                       - id: clarify-branch
                         type: if
                         condition: >-
-                          {{ ((((steps.validate-draft-contract.output.data | get('confirmed_requirements_gate_id') | default('')) != steps.confirm-requirements.output.gate_id) and (((steps.specify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.specify.output.result | get('outcome') | default('')) == '') and ((steps.propose-architecture.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.clarify-branch.output.condition_result | default(false)) == true) and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))))) or (((steps.validate-draft-contract.output.data | get('confirmed_requirements_gate_id') | default('')) == steps.confirm-requirements.output.gate_id) and ((((steps.stage03-review.output.condition_result | default(false)) == false) and ((steps.clarify-branch.output.condition_result | default(false)) == true) and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == true) and ((((steps.repair-draft-dispatch.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.repair-draft-dispatch.output.condition_result | default(false)) == false) and ((steps.repair-architecture-proposal.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage04-human-review.output.condition_result | default(false)) == true) and ((steps.revise-on-feedback.output.condition_result | default(false)) == true) and ((steps.apply-review-revision-if-provided.output.condition_result | default(false)) == true) and ((((steps.revise-dispatch.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.revise-dispatch.output.condition_result | default(false)) == false) and ((steps.revise-architecture-proposal.output.result | get('outcome')) == 'NEEDS_CLARIFICATION'))))))) }}
+                          {{ ((((steps.validate-draft-contract.output.data | get('confirmed_requirements_gate_id') | default('')) != steps.confirm-requirements.output.gate_id) and (((steps.specify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.specify.output.result | get('outcome') | default('')) == '') and ((steps.propose-architecture.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.clarify-branch.output.condition_result | default(false)) == true) and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))))) or (((steps.validate-draft-contract.output.data | get('confirmed_requirements_gate_id') | default('')) == steps.confirm-requirements.output.gate_id) and ((((steps.stage03-review.output.condition_result | default(false)) == false) and ((steps.clarify-branch.output.condition_result | default(false)) == true) and (((steps.clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION') or (((steps.sync-after-clarify-if-needed.output.condition_result | default(false)) == true) and ((steps.sync-after-clarify.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == false) and ((steps.qa-spec-review.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.stage03-review.output.condition_result | default(false)) == true) and ((steps.handle-stage03-gaps.output.condition_result | default(false)) == true) and ((((steps.repair-draft-dispatch.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.repair-draft-dispatch.output.condition_result | default(false)) == false) and ((steps.repair-architecture-proposal.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')))) or (((steps.stage04-human-review.output.condition_result | default(false)) == true) and ((steps.revise-on-feedback.output.condition_result | default(false)) == true) and ((steps.apply-review-revision-if-provided.output.condition_result | default(false)) == true) and ((((steps.revise-dispatch.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result | get('outcome')) == 'NEEDS_CLARIFICATION')) or (((steps.revise-dispatch.output.condition_result | default(false)) == false) and ((steps.revise-architecture-proposal.output.result | get('outcome')) == 'NEEDS_CLARIFICATION'))))))) }}
                         then:
                           - id: clarify-gate
                             type: gate
@@ -1313,129 +1248,67 @@ steps:
                               require_confirmed_requirements: true
                               strict: false
 
-                          - id: qa-checklist-design
-                            command: sdd.checklist
-                            mode: DESIGN
+                          - id: qa-spec-review
+                            command: sdd.analyze
+                            mode: SPEC_REVIEW
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [CHECKLIST_READY, BLOCKED]
+                            outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
                             input:
                               args: >-
-                                Generate unchecked QA requirements-quality checklist items, domain and
-                                cross-domain verification scenarios (loading .sdd/contracts/domain-rules.json
-                                on demand; never .sdd/memory/domain.md), and evidence criteria for
-                                {{ inputs.goal }} separating objective assertions from human judgment.
+                                Strictly read-only pre-freeze independent QA specification, prototype
+                                consistency, architectural boundary fit (blocking parallel duplicate features),
+                                and domain/cross-domain coverage review for {{ inputs.goal }}
+                                (zero tasks.json required). Load .sdd/contracts/domain-rules.json on demand.
+                                Independently identify applicable domains and cross-domain rules from user
+                                intent and evidence rather than trusting Author's self-declared denominator,
+                                detect any omitted domain or unjustified exemption, verify 100% per-dimension
+                                coverage with zero critical open items/conflicts, and emit structured
+                                `qa_coverage_report` bound to live `target_digest`, `target_revision`,
+                                `rules_version`, and `confirmed_gate_id`.
                                 Confirmed requirements gate: {{ steps.confirm-requirements.output.last_decision | to_json }}.
-                                Draft context: {{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result) | default(steps.propose-architecture.output.result)) | to_json }}.
-                                Author self-check does not substitute for QA review.
+                                Deterministic validation: {{ steps.validate-draft-contract.output.data | to_json }}.
+                                Architect proposal: {{ (steps.propose-architecture.output.result | default('')) | to_json }}.
+                                Never write any file.
 
-                          - id: check-qa-checklist-design
+                          - id: check-qa-spec-review
                             type: switch
-                            expression: "{{ steps.qa-checklist-design.output.result.outcome }}"
+                            expression: "{{ steps.qa-spec-review.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
-                              CHECKLIST_READY: []
+                              PASS: []
+                              ISSUES_FOUND: []
+                              CRITICAL_ISSUES: []
+                              NEEDS_CLARIFICATION: []
                               BLOCKED: []
 
-                          - id: qa-review-if-checklist-ready
+                          - id: stage03-qa-coverage-if-reviewed
                             type: if
-                            condition: "{{ steps.qa-checklist-design.output.result.outcome == 'CHECKLIST_READY' }}"
+                            condition: "{{ steps.qa-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
                             then:
-                              - id: qa-spec-review
-                                command: sdd.analyze
-                                mode: SPEC_REVIEW
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only pre-freeze independent QA specification, prototype
-                                    consistency, and domain/cross-domain coverage review for {{ inputs.goal }}
-                                    (zero tasks.json required). Load .sdd/contracts/domain-rules.json on demand
-                                    (never .sdd/memory/domain.md). Independently identify applicable domains and
-                                    cross-domain rules from user intent and evidence rather than trusting Author's
-                                    self-declared denominator, detect any omitted domain or unjustified exemption,
-                                    verify 100% per-dimension coverage with zero critical open items/conflicts,
-                                    and emit structured `qa_coverage_report` bound to live `target_digest`,
-                                    `target_revision`, `rules_version`, and `confirmed_gate_id` (using exact
-                                    enum `conclusion` in PASS/FAIL/DISPUTED/DEFERRED/UNAUTHORIZED/CONDITIONAL_PENDING,
-                                    prose rationale in `basis`, concrete `target_refs`, and `qa_approved_exemption: true`
-                                    only for verified `NOT_APPLICABLE` items).
-                                    Confirmed requirements gate: {{ steps.confirm-requirements.output.last_decision | to_json }}.
-                                    Deterministic validation: {{ steps.validate-draft-contract.output.data | to_json }}.
-                                    QA checklist: {{ steps.qa-checklist-design.output.evidence | join(', ') }}.
-                                    Architect proposal: {{ (steps.propose-architecture-post-draft.output.result | default(steps.propose-architecture.output.result) | default('')) | to_json }}.
-                                    Never write any file.
-
-                              - id: check-qa-spec-review
-                                type: switch
-                                expression: "{{ steps.qa-spec-review.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  PASS: []
-                                  ISSUES_FOUND: []
-                                  CRITICAL_ISSUES: []
-                                  NEEDS_CLARIFICATION: []
-                                  BLOCKED: []
-
-                              - id: qa-record-if-review-ran
-                                type: if
-                                condition: "{{ steps.qa-spec-review.output.result.outcome != 'BLOCKED' }}"
-                                then:
-                                  - id: qa-checklist-record
-                                    command: sdd.checklist
-                                    mode: RECORD_REVIEW
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [REVIEW_RECORDED, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Record version-, digest-, and rules_version-bound, evidence-backed
-                                        QA review conclusion and per-dimension coverage table in the QA
-                                        checklist based on analyze(SPEC_REVIEW) result:
-                                        {{ steps.qa-spec-review.output.result | to_json }}.
-
-                                  - id: check-qa-checklist-record
-                                    type: switch
-                                    expression: "{{ steps.qa-checklist-record.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      REVIEW_RECORDED: []
-                                      BLOCKED: []
-
-                              - id: stage03-qa-coverage-if-reviewed
-                                type: if
-                                condition: >-
-                                  {{ (steps.qa-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-record-if-review-ran.output.condition_result | default(false)) == true) and ((steps.qa-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') }}
-                                then:
-                                  - id: validate-stage03-qa-coverage
-                                    type: validate
-                                    check: validate_qa_coverage
-                                    inputs:
-                                      target_kind: contract
-                                      contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
-                                      uat_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('uat_path') | default('') }}"
-                                      author_evidence: "{{ (steps.propose-architecture-post-draft.output.evidence | default(steps.propose-architecture.output.evidence) | default(steps.propose-constitution.output.evidence) | default(steps.specify.output.evidence) | default([])) | to_json }}"
-                                      confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision | to_json }}"
-                                      effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
-                                      validate_contract_data: "{{ steps.validate-draft-contract.output.data | to_json }}"
-                                      qa_checklist_design_result: "{{ steps.qa-checklist-design.output.result | to_json }}"
-                                      qa_review_result: "{{ steps.qa-spec-review.output.result | to_json }}"
-                                      qa_review_evidence: "{{ (steps.qa-spec-review.output.evidence | default([])) | to_json }}"
-                                      qa_checklist_record_result: "{{ steps.qa-checklist-record.output.result | to_json }}"
-                                      qa_checklist_record_evidence: "{{ (steps.qa-checklist-record.output.evidence | default([])) | to_json }}"
-                                      require_checklist: true
-                                      require_coverage_report: true
-                                      require_confirmed_gate: true
-                                      strict: false
+                              - id: validate-stage03-qa-coverage
+                                type: validate
+                                check: validate_qa_coverage
+                                inputs:
+                                  target_kind: contract
+                                  contract_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('contract_path') | default('') }}"
+                                  uat_path: "{{ (steps.validate-draft-contract.output.data | get('active_author_result') | default(steps.specify.output.result)) | get('uat_path') | default('') }}"
+                                  author_evidence: "{{ (steps.propose-architecture.output.evidence | default(steps.propose-constitution.output.evidence) | default(steps.specify.output.evidence) | default([])) | to_json }}"
+                                  confirmed_requirements_gate: "{{ steps.confirm-requirements.output.last_decision | to_json }}"
+                                  effective_context: "{{ (steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                                  validate_contract_data: "{{ steps.validate-draft-contract.output.data | to_json }}"
+                                  qa_review_result: "{{ steps.qa-spec-review.output.result | to_json }}"
+                                  qa_review_evidence: "{{ (steps.qa-spec-review.output.evidence | default([])) | to_json }}"
+                                  require_checklist: false
+                                  require_coverage_report: true
+                                  require_confirmed_gate: true
+                                  strict: false
 
                           - id: handle-stage03-gaps
                             type: if
                             condition: >-
-                              {{ (steps.qa-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-spec-review.output.result | get('outcome')) != 'BLOCKED') and (((steps.qa-record-if-review-ran.output.condition_result | default(false)) != true) or ((steps.qa-checklist-record.output.result | get('outcome')) != 'BLOCKED')) and ((steps.validate-draft-contract.output.data.outcome == 'GAPS_FOUND') or ((steps.qa-spec-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
+                              {{ ((steps.qa-spec-review.output.result | get('outcome')) != 'BLOCKED') and ((steps.validate-draft-contract.output.data.outcome == 'GAPS_FOUND') or ((steps.qa-spec-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
                             then:
                               - id: repair-draft-dispatch
                                 type: if
@@ -1495,7 +1368,7 @@ steps:
                               - id: stage04-human-review
                                 type: if
                                 condition: >-
-                                  {{ (steps.qa-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-record-if-review-ran.output.condition_result | default(false)) == true) and ((steps.qa-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) == 'VALID') }}
+                                  {{ ((steps.qa-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.stage03-qa-coverage-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-stage03-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                                 then:
                                   # ----------------------------------------------------------
                                   # Mandatory Gate 2/3: Prototype Review (UI) or Spec Summary
@@ -2053,7 +1926,7 @@ steps:
                         Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
                         Version resolution decisions: {{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}.
                         Read-only technical feasibility investigation and experiment/demo specification
-                        (loading .sdd/contracts/domain-rules.json on demand; never .sdd/memory/domain.md).
+                        (loading .sdd/contracts/domain-rules.json on demand).
                         Write experiment notes ONLY inside tests/explore/<EXP-###>-<slug>/.
                         Never touch .sdd/feature.json, product code, or tasks.json.
 
@@ -2154,126 +2027,71 @@ steps:
                         max_iterations: 3
                         on_exhausted: fail
                         progress_key: >-
-                          {{ [steps.qa-research-checklist-design.output.result | get('outcome') | default(''),
-                              steps.qa-research-spec-review.output.result | get('outcome') | default(''),
+                          {{ [steps.qa-research-spec-review.output.result | get('outcome') | default(''),
                               steps.qa-research-spec-review.output.result | get('gap_fingerprint') | default(''),
-                              steps.qa-research-checklist-record.output.result | get('outcome') | default(''),
                               steps.validate-research-qa-coverage.output.data | get('outcome') | default(''),
                               steps.validate-research-qa-coverage.output.data | get('details') | default([]),
                               steps.research-revise.output.result | get('outcome') | default('')] }}
                         steps:
-                          - id: qa-research-checklist-design
-                            command: sdd.checklist
-                            mode: DESIGN
+                          - id: compute-research-context-digest
+                            type: validate
+                            check: context_snapshot_digest
+                            inputs:
+                              effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                              user_goal: "{{ inputs.goal }}"
+                              clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
+                          - id: qa-research-spec-review
+                            command: sdd.analyze
+                            mode: SPEC_REVIEW
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [CHECKLIST_READY, BLOCKED]
+                            outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
                             input:
                               args: >-
-                                Generate unchecked QA checklist for experiment/demo specification
-                                in {{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | get('explore_dir') | default('tests/explore/') }}.
+                                Strictly read-only independent QA SPEC_REVIEW of experiment/demo design,
+                                questions, falsification/verification criteria, environment/data isolation,
+                                and applicable domain rules for {{ inputs.goal }}.
+                                Required freshness binding: scope_snapshot_digest={{ steps.compute-research-context-digest.output.data.scope_snapshot_digest }}.
                                 Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
+                                Research output: {{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | to_json }}.
 
-                          - id: check-qa-research-checklist-design
+                          - id: check-qa-research-spec-review
                             type: switch
-                            expression: "{{ steps.qa-research-checklist-design.output.result.outcome }}"
+                            expression: "{{ steps.qa-research-spec-review.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
-                              CHECKLIST_READY: []
+                              PASS: []
+                              ISSUES_FOUND: []
+                              CRITICAL_ISSUES: []
+                              NEEDS_CLARIFICATION: []
                               BLOCKED: []
 
-                          - id: qa-research-review-if-checklist-ready
+                          - id: validate-research-qa-if-reviewed
                             type: if
-                            condition: "{{ steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY' }}"
+                            condition: "{{ steps.qa-research-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
                             then:
-                              - id: compute-research-context-digest
+                              - id: validate-research-qa-coverage
                                 type: validate
-                                check: context_snapshot_digest
+                                check: validate_qa_coverage
                                 inputs:
+                                  target_kind: research
+                                  package_path: "{{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | get('package_path') | default('') }}"
+                                  author_evidence: "{{ (steps.research-revise.output.evidence | default(steps.research-after-scope.output.evidence) | default(steps.research.output.evidence) | default([])) | to_json }}"
                                   effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                   user_goal: "{{ inputs.goal }}"
                                   clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
-
-                              - id: qa-research-spec-review
-                                command: sdd.analyze
-                                mode: SPEC_REVIEW
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only independent QA SPEC_REVIEW of experiment/demo design,
-                                    questions, falsification/verification criteria, environment/data isolation,
-                                    and applicable domain rules for {{ inputs.goal }}.
-                                    Required freshness binding: scope_snapshot_digest={{ steps.compute-research-context-digest.output.data.scope_snapshot_digest }}.
-                                    Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
-                                    Research output: {{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | to_json }}.
-
-                              - id: check-qa-research-spec-review
-                                type: switch
-                                expression: "{{ steps.qa-research-spec-review.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  PASS: []
-                                  ISSUES_FOUND: []
-                                  CRITICAL_ISSUES: []
-                                  NEEDS_CLARIFICATION: []
-                                  BLOCKED: []
-
-                              - id: qa-research-record-if-reviewed
-                                type: if
-                                condition: "{{ steps.qa-research-spec-review.output.result.outcome != 'BLOCKED' }}"
-                                then:
-                                  - id: qa-research-checklist-record
-                                    command: sdd.checklist
-                                    mode: RECORD_REVIEW
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [REVIEW_RECORDED, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Record QA SPEC_REVIEW conclusion for experiment specification:
-                                        {{ steps.qa-research-spec-review.output.result | to_json }}.
-
-                                  - id: check-qa-research-checklist-record
-                                    type: switch
-                                    expression: "{{ steps.qa-research-checklist-record.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      REVIEW_RECORDED: []
-                                      BLOCKED: []
-
-                              - id: validate-research-qa-if-reviewed
-                                type: if
-                                condition: >-
-                                  {{ (steps.qa-research-spec-review.output.result.outcome in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-research-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-research-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') }}
-                                then:
-                                  - id: validate-research-qa-coverage
-                                    type: validate
-                                    check: validate_qa_coverage
-                                    inputs:
-                                      target_kind: research
-                                      package_path: "{{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result)) | get('package_path') | default('') }}"
-                                      author_evidence: "{{ (steps.research-revise.output.evidence | default(steps.research-after-scope.output.evidence) | default(steps.research.output.evidence) | default([])) | to_json }}"
-                                      effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
-                                      user_goal: "{{ inputs.goal }}"
-                                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
-                                      qa_checklist_design_result: "{{ steps.qa-research-checklist-design.output.result | to_json }}"
-                                      qa_review_result: "{{ steps.qa-research-spec-review.output.result | to_json }}"
-                                      qa_review_evidence: "{{ (steps.qa-research-spec-review.output.evidence | default([])) | to_json }}"
-                                      qa_checklist_record_result: "{{ steps.qa-research-checklist-record.output.result | to_json }}"
-                                      qa_checklist_record_evidence: "{{ (steps.qa-research-checklist-record.output.evidence | default([])) | to_json }}"
-                                      require_checklist: true
-                                      require_coverage_report: true
-                                      strict: false
+                                  qa_review_result: "{{ steps.qa-research-spec-review.output.result | to_json }}"
+                                  qa_review_evidence: "{{ (steps.qa-research-spec-review.output.evidence | default([])) | to_json }}"
+                                  require_checklist: false
+                                  require_coverage_report: true
+                                  strict: false
 
                           - id: research-revise-if-critical
                             type: if
                             condition: >-
-                              {{ (steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-research-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-research-spec-review.output.result | get('outcome')) != 'BLOCKED') and (((steps.qa-research-record-if-reviewed.output.condition_result | default(false)) != true) or ((steps.qa-research-checklist-record.output.result | get('outcome')) != 'BLOCKED')) and (((steps.qa-research-spec-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
+                              {{ ((steps.qa-research-spec-review.output.result | get('outcome')) != 'BLOCKED') and (((steps.qa-research-spec-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
                             then:
                               - id: research-revise
                                 command: sdd.research
@@ -2305,7 +2123,7 @@ steps:
                       - id: research-authorize-if-qa-passed
                         type: if
                         condition: >-
-                          {{ (steps.qa-research-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-research-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-research-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-research-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-research-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) == 'VALID') }}
+                          {{ ((steps.qa-research-spec-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-research-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-research-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                         then:
                           - id: authorize-research-delivery
                             type: gate
@@ -2378,7 +2196,7 @@ steps:
                         Human clarification decisions: {{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}.
                         Version resolution decisions: {{ steps.resolve-version-mismatch.output.decisions | default([]) | to_json }}.
                         Author or resolve refactors/<REF-###>/<vN>/work-package.json and dual baselines
-                        (loading .sdd/contracts/domain-rules.json on demand; never .sdd/memory/domain.md)
+                        (loading .sdd/contracts/domain-rules.json on demand)
                         using templates/refactor-template.md. Never touch .sdd/feature.json, tasks.json,
                         or product code.
 
@@ -2440,126 +2258,71 @@ steps:
                         max_iterations: 3
                         on_exhausted: fail
                         progress_key: >-
-                          {{ [steps.qa-refactor-checklist-design.output.result | get('outcome') | default(''),
-                              steps.qa-refactor-review.output.result | get('outcome') | default(''),
+                          {{ [steps.qa-refactor-review.output.result | get('outcome') | default(''),
                               steps.qa-refactor-review.output.result | get('gap_fingerprint') | default(''),
-                              steps.qa-refactor-checklist-record.output.result | get('outcome') | default(''),
                               steps.validate-refactor-qa-coverage.output.data | get('outcome') | default(''),
                               steps.validate-refactor-qa-coverage.output.data | get('details') | default([]),
                               steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result) | get('outcome') | default('')] }}
                         steps:
-                          - id: qa-refactor-checklist-design
-                            command: sdd.checklist
-                            mode: DESIGN
+                          - id: compute-refactor-context-digest
+                            type: validate
+                            check: context_snapshot_digest
+                            inputs:
+                              effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
+                              user_goal: "{{ inputs.goal }}"
+                              clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
+
+                          - id: qa-refactor-review
+                            command: sdd.analyze
+                            mode: SPEC_REVIEW
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [CHECKLIST_READY, BLOCKED]
+                            outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
                             input:
                               args: >-
-                                Generate unchecked QA checklist for refactor work package and dual
-                                baselines for {{ inputs.goal }}.
+                                Strictly read-only independent QA SPEC_REVIEW of refactor work package,
+                                dual baselines, non-regression boundaries, and applicable domain rules
+                                for {{ inputs.goal }}:
+                                {{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | to_json }}.
+                                Required freshness binding: scope_snapshot_digest={{ steps.compute-refactor-context-digest.output.data.scope_snapshot_digest }}.
                                 Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
 
-                          - id: check-qa-refactor-checklist-design
+                          - id: check-qa-refactor-review
                             type: switch
-                            expression: "{{ steps.qa-refactor-checklist-design.output.result.outcome }}"
+                            expression: "{{ steps.qa-refactor-review.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
-                              CHECKLIST_READY: []
+                              PASS: []
+                              ISSUES_FOUND: []
+                              CRITICAL_ISSUES: []
+                              NEEDS_CLARIFICATION: []
                               BLOCKED: []
 
-                          - id: qa-refactor-review-if-checklist-ready
+                          - id: validate-refactor-qa-if-reviewed
                             type: if
-                            condition: "{{ steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY' }}"
+                            condition: "{{ steps.qa-refactor-review.output.result.outcome in ['PASS', 'ISSUES_FOUND'] }}"
                             then:
-                              - id: compute-refactor-context-digest
+                              - id: validate-refactor-qa-coverage
                                 type: validate
-                                check: context_snapshot_digest
+                                check: validate_qa_coverage
                                 inputs:
+                                  target_kind: refactor
+                                  package_path: "{{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('work_package') | default((steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('package_path')) | default('') }}"
+                                  author_evidence: "{{ (steps.refactor-revise.output.evidence | default(steps.refactor-rediagnose.output.evidence) | default(steps.refactor.output.evidence) | default([])) | to_json }}"
                                   effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
                                   user_goal: "{{ inputs.goal }}"
                                   clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
-
-                              - id: qa-refactor-review
-                                command: sdd.analyze
-                                mode: SPEC_REVIEW
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [PASS, ISSUES_FOUND, CRITICAL_ISSUES, NEEDS_CLARIFICATION, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only independent QA SPEC_REVIEW of refactor work package,
-                                    dual baselines, non-regression boundaries, and applicable domain rules
-                                    for {{ inputs.goal }}:
-                                    {{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | to_json }}.
-                                    Required freshness binding: scope_snapshot_digest={{ steps.compute-refactor-context-digest.output.data.scope_snapshot_digest }}.
-                                    Effective requirement context: {{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}.
-
-                              - id: check-qa-refactor-review
-                                type: switch
-                                expression: "{{ steps.qa-refactor-review.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  PASS: []
-                                  ISSUES_FOUND: []
-                                  CRITICAL_ISSUES: []
-                                  NEEDS_CLARIFICATION: []
-                                  BLOCKED: []
-
-                              - id: qa-refactor-record-if-reviewed
-                                type: if
-                                condition: "{{ steps.qa-refactor-review.output.result.outcome != 'BLOCKED' }}"
-                                then:
-                                  - id: qa-refactor-checklist-record
-                                    command: sdd.checklist
-                                    mode: RECORD_REVIEW
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [REVIEW_RECORDED, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Record QA SPEC_REVIEW conclusion for refactor package:
-                                        {{ steps.qa-refactor-review.output.result | to_json }}.
-
-                                  - id: check-qa-refactor-checklist-record
-                                    type: switch
-                                    expression: "{{ steps.qa-refactor-checklist-record.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      REVIEW_RECORDED: []
-                                      BLOCKED: []
-
-                              - id: validate-refactor-qa-if-reviewed
-                                type: if
-                                condition: >-
-                                  {{ (steps.qa-refactor-review.output.result.outcome in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-refactor-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-refactor-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') }}
-                                then:
-                                  - id: validate-refactor-qa-coverage
-                                    type: validate
-                                    check: validate_qa_coverage
-                                    inputs:
-                                      target_kind: refactor
-                                      package_path: "{{ (steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('work_package') | default((steps.refactor-revise.output.result | default(steps.refactor-rediagnose.output.result) | default(steps.refactor.output.result)) | get('package_path')) | default('') }}"
-                                      author_evidence: "{{ (steps.refactor-revise.output.evidence | default(steps.refactor-rediagnose.output.evidence) | default(steps.refactor.output.evidence) | default([])) | to_json }}"
-                                      effective_context: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | to_json }}"
-                                      user_goal: "{{ inputs.goal }}"
-                                      clarification_decisions: "{{ steps.clarify-goal-gate.output.decisions | default([]) | to_json }}"
-                                      qa_checklist_design_result: "{{ steps.qa-refactor-checklist-design.output.result | to_json }}"
-                                      qa_review_result: "{{ steps.qa-refactor-review.output.result | to_json }}"
-                                      qa_review_evidence: "{{ (steps.qa-refactor-review.output.evidence | default([])) | to_json }}"
-                                      qa_checklist_record_result: "{{ steps.qa-refactor-checklist-record.output.result | to_json }}"
-                                      qa_checklist_record_evidence: "{{ (steps.qa-refactor-checklist-record.output.evidence | default([])) | to_json }}"
-                                      require_checklist: true
-                                      require_coverage_report: true
-                                      strict: false
+                                  qa_review_result: "{{ steps.qa-refactor-review.output.result | to_json }}"
+                                  qa_review_evidence: "{{ (steps.qa-refactor-review.output.evidence | default([])) | to_json }}"
+                                  require_checklist: false
+                                  require_coverage_report: true
+                                  strict: false
 
                           - id: refactor-revise-if-critical
                             type: if
                             condition: >-
-                              {{ (steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-refactor-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-refactor-review.output.result | get('outcome')) != 'BLOCKED') and (((steps.qa-refactor-record-if-reviewed.output.condition_result | default(false)) != true) or ((steps.qa-refactor-checklist-record.output.result | get('outcome')) != 'BLOCKED')) and (((steps.qa-refactor-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
+                              {{ ((steps.qa-refactor-review.output.result | get('outcome')) != 'BLOCKED') and (((steps.qa-refactor-review.output.result | get('outcome')) == 'CRITICAL_ISSUES') or (((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) == 'GAPS_FOUND'))) }}
                             then:
                               - id: refactor-revise
                                 command: sdd.refactor
@@ -2590,7 +2353,7 @@ steps:
                       - id: refactor-authorize-if-qa-passed
                         type: if
                         condition: >-
-                          {{ (steps.qa-refactor-checklist-design.output.result.outcome == 'CHECKLIST_READY') and ((steps.qa-refactor-review-if-checklist-ready.output.condition_result | default(false)) == true) and ((steps.qa-refactor-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.qa-refactor-record-if-reviewed.output.condition_result | default(false)) == true) and ((steps.qa-refactor-checklist-record.output.result | get('outcome')) == 'REVIEW_RECORDED') and ((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) == 'VALID') }}
+                          {{ ((steps.qa-refactor-review.output.result | get('outcome')) in ['PASS', 'ISSUES_FOUND']) and ((steps.validate-refactor-qa-if-reviewed.output.condition_result | default(false)) == true) and ((steps.validate-refactor-qa-coverage.output.data | get('outcome')) == 'VALID') }}
                         then:
                           - id: review-refactor-plan
                             type: gate
@@ -3029,7 +2792,7 @@ steps:
 
                       - id: apply-architecture-if-approved
                         type: if
-                        condition: "{{ (steps.propose-architecture-post-draft.output.result | default(steps.propose-architecture.output.result) | get('outcome')) == 'PROPOSAL_READY' }}"
+                        condition: "{{ (steps.propose-architecture.output.result | get('outcome')) == 'PROPOSAL_READY' }}"
                         then:
                           - id: apply-architecture
                             command: sdd.architect
@@ -3075,40 +2838,9 @@ steps:
                     condition: >-
                       {{ ((steps.verify-governance-stage05.output.valid | default(true)) == true) and (((steps.verify-expanded-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-expanded-partial-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-upstream-revision-auth.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-upstream-revision-partial-auth.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-recorded-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-recorded-partial-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-reverified-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-reverified-partial-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-post-freeze-delivery-auth.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-post-freeze-partial-auth.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-research-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-refactor-authorization.output.data | get('outcome')) == 'AUTHORIZED') or ((steps.verify-fix-authorization.output.data | get('outcome')) == 'AUTHORIZED')) and (((steps.specify.output.result | get('requires_engineering')) | default((steps.revise-requirements-summary.output.result | default(steps.reclassify-version-mismatch.output.result) | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result)) | get('requires_engineering')) | default(true)) != false) }}
                     then:
-                      - id: stage05-pre-task-inventory
-                        type: if
-                        condition: >-
-                          {{ ((steps.evaluate-cycle.output.data | default('')) == '') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY', 'REFACTOR']) }}
-                        then:
-                          - id: inventory-gaps
-                            command: sdd.converge
-                            mode: AUDIT
-                            max_attempts: 3
-                            require_evidence: true
-                            evidence_optional_for: [BLOCKED]
-                            outcomes: [GAPS_INVENTORIED, ALREADY_SATISFIED, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
-                            input:
-                              args: >-
-                                Strictly read-only pre-task gap inventory for {{ inputs.goal }}
-                                against the approved specification contract / bug / refactor package,
-                                existing code, automated tests, and valid current-build evidence
-                                (supports zero tasks.json).
-
-                          - id: check-inventory
-                            type: switch
-                            expression: "{{ steps.inventory-gaps.output.result.outcome }}"
-                            on_unmatched: fail
-                            cases:
-                              GAPS_INVENTORIED: []
-                              ALREADY_SATISFIED: []
-                              CONTRACT_CONFLICT: []
-                              SCOPE_EXPANSION_REQUIRED: []
-                              BLOCKED: []
-
                       - id: stage05-plan-and-assign
                         type: if
-                        condition: >-
-                          {{ ((steps.stage05-pre-task-inventory.output.condition_result | default(false)) != true) or ((steps.inventory-gaps.output.result | get('outcome')) not in ['ALREADY_SATISFIED', 'CONTRACT_CONFLICT', 'SCOPE_EXPANSION_REQUIRED', 'BLOCKED']) }}
+                        condition: "true"
                         then:
                           - id: plan-audit-loop
                             type: do-while
@@ -3172,15 +2904,14 @@ steps:
                                         mode: PLAN
                                         max_attempts: 3
                                         require_evidence: true
-                                        evidence_optional_for: [BLOCKED]
-                                        outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                                        evidence_optional_for: [CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
+                                        outcomes: [TASKS_READY, ALREADY_SATISFIED, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED]
                                         input:
                                           args: >-
                                             {{ inputs.goal }}
                                             Context and verified authorization:
                                             research={{ (steps.research-revise.output.result | default(steps.research-after-scope.output.result) | default(steps.research.output.result) | default('')) | to_json }};
                                             refactor={{ (steps.verify-refactor-authorization.output.data | default('')) | to_json }};
-                                            deliver_gaps={{ (steps.inventory-gaps.output.result | default('')) | to_json }};
                                             bug_auth={{ (steps.verify-fix-authorization.output.data | default('')) | to_json }};
                                             audit_remediation={{ (steps.audit-readonly.output.result | default('')) | to_json }};
                                             spec_auth={{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data) | default('')) | to_json }};
@@ -3191,9 +2922,11 @@ steps:
                                             Prior Stage 05 validation feedback:
                                             {{ (steps.validate-task-review.output.data | default('')) | to_json }}.
                                             Governance: {{ (steps.rebaseline-governance.output.data | default(steps.check-governance-start.output.data)) | to_json }}.
-                                            Use typed tasks ONLY (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR;
-                                            never retired BUILD or new UAT). Never toggle checkboxes,
-                                            supply research feasibility conclusions, or select the execution batch.
+                                            Inspect existing source and test baselines read-only; anchor tasks
+                                            (FEATURE, BUGFIX, RESEARCH, DEMO, REFACTOR) to SYS/SUB/CMP module
+                                            boundaries with in-place evolution/consolidation (or return
+                                            ALREADY_SATISFIED if live evidence already satisfies obligations).
+                                            Never toggle status or select the execution batch.
                                             Return `tasks_path` and optional `explore_dir`.
 
                                       - id: check-tasks
@@ -3202,8 +2935,11 @@ steps:
                                         on_unmatched: fail
                                         cases:
                                           TASKS_READY: []
+                                          ALREADY_SATISFIED: []
                                           EVIDENCE_REUSED: []
                                           EXISTING_TASKS_PENDING: []
+                                          CONTRACT_CONFLICT: []
+                                          SCOPE_EXPANSION_REQUIRED: []
                                           NEEDS_CLARIFICATION: []
                                           BLOCKED: []
 
@@ -3320,7 +3056,7 @@ steps:
                                   authorized_refs: "{{ (steps.snapshot-task-review.output.data.authorized_refs | default([])) | to_json }}"
                                   excluded_refs: "{{ (steps.snapshot-task-review.output.data.excluded_refs | default([])) | to_json }}"
                                   excluded_tasks: "{{ (steps.tasks-remediate.output.result.excluded_tasks | default(steps.tasks.output.result.excluded_tasks) | default([])) | to_json }}"
-                                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default(steps.evaluate-experiment.output.result.research_conclusions) | default(steps.research-revise.output.result.research_conclusions) | default(steps.research-after-scope.output.result.research_conclusions) | default(steps.research.output.result.research_conclusions) | default(steps.inventory-gaps.output.result.research_conclusions) | default('')) | to_json }}"
+                                  research_conclusions: "{{ (steps.implement.output.result.research_conclusions | default(steps.evaluate-experiment.output.result.research_conclusions) | default(steps.research-revise.output.result.research_conclusions) | default(steps.research-after-scope.output.result.research_conclusions) | default(steps.research.output.result.research_conclusions) | default('')) | to_json }}"
                                   verified_research_conditions: "{{ (steps.qa-readonly-research-review.output.result.verified_research_conditions | default(steps.evaluate-experiment.output.result.verified_research_conditions) | default('')) | to_json }}"
                                   governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
                                   expected_review_snapshot: "{{ steps.snapshot-task-review.output.data | to_json }}"
@@ -3398,178 +3134,97 @@ steps:
                                   steps.resume-implement.output.result | get('gap_fingerprint') | default(''),
                                   steps.resume-implement.output.result | get('completed_tasks') | default([])] }}
                             steps:
-                              - id: gap-dispatch
+                              - id: gap-derive-if-prerequisites
                                 type: if
-                                condition: "{{ (steps.resume-implement.output.request.authorization | get('parent_request_id') | default('')) == steps.implement.output.request.request_id }}"
+                                condition: >-
+                                  {{ (((steps.resume-implement.output.request.authorization | get('parent_request_id') | default('')) == steps.implement.output.request.request_id) and ((steps.resume-implement.output.result | get('outcome')) == 'NEEDS_PREREQUISITES')) or (((steps.resume-implement.output.request.authorization | get('parent_request_id') | default('')) != steps.implement.output.request.request_id) and ((steps.implement.output.result | get('outcome')) == 'NEEDS_PREREQUISITES')) }}
                                 then:
-                                  - id: resumed-gap-switch
+                                  - id: derive-prerequisites
+                                    command: sdd.tasks
+                                    mode: PREREQUISITES
+                                    max_attempts: 3
+                                    require_evidence: true
+                                    evidence_optional_for: [BLOCKED]
+                                    outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
+                                    input:
+                                      args: >-
+                                        Incremental prerequisite task derivation for {{ inputs.goal }}.
+                                        Affected tasks: {{ ((steps.resume-implement.output.result | get('affected_tasks')) | default(steps.implement.output.result | get('affected_tasks')) | default([])) | to_json }}.
+                                  - id: check-derived-prerequisites
                                     type: switch
-                                    expression: "{{ steps.resume-implement.output.result | get('outcome') }}"
+                                    expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
                                     on_unmatched: fail
                                     cases:
-                                      NEEDS_PREREQUISITES:
-                                        - id: resumed-derive-prerequisites
-                                          command: sdd.tasks
-                                          mode: PREREQUISITES
-                                          max_attempts: 3
-                                          require_evidence: true
-                                          evidence_optional_for: [BLOCKED]
-                                          outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
-                                          input:
-                                            args: >-
-                                              Incremental prerequisite task derivation for {{ inputs.goal }}.
-                                              Affected tasks: {{ (steps.resume-implement.output.result | get('affected_tasks') | default([])) | to_json }}.
-                                        - id: resumed-check-derived-prerequisites
-                                          type: switch
-                                          expression: "{{ steps.resumed-derive-prerequisites.output.result.outcome }}"
-                                          on_unmatched: fail
-                                          cases:
-                                            TASKS_READY:
-                                              - id: resumed-derived-research-if-needed
-                                                type: if
-                                                condition: "{{ ((steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
-                                                then:
-                                                  - id: resumed-investigate-derived
-                                                    command: sdd.research
-                                                    mode: INVESTIGATE
-                                                    max_attempts: 3
-                                                    require_evidence: true
-                                                    evidence_optional_for: [BLOCKED]
-                                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
-                                                    input:
-                                                      args: >-
-                                                        Task prerequisite investigation:
-                                                        {{ (steps.resumed-derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
-                                                  - id: check-resumed-investigate-derived
-                                                    type: switch
-                                                    expression: "{{ steps.resumed-investigate-derived.output.result.outcome }}"
-                                                    on_unmatched: fail
-                                                    cases:
-                                                      FEASIBLE: []
-                                                      CONDITIONALLY_FEASIBLE: []
-                                                      INFEASIBLE: []
-                                                      INCONCLUSIVE: []
-                                                      NEEDS_EVIDENCE: []
-                                                      NEEDS_DECISION: []
-                                                      UNRESOLVED: []
-                                                      BLOCKED: []
-                                            EVIDENCE_REUSED: []
-                                            EXISTING_TASKS_PENDING: []
-                                            NEEDS_CLARIFICATION: []
-                                            BLOCKED: []
-                                      NEEDS_EVIDENCE:
-                                        - id: resumed-investigate-existing
-                                          command: sdd.research
-                                          mode: INVESTIGATE
-                                          max_attempts: 3
-                                          require_evidence: true
-                                          evidence_optional_for: [BLOCKED]
-                                          outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
-                                          input:
-                                            args: >-
-                                              Task evidence investigation:
-                                              {{ (steps.resume-implement.output.result | get('research_tasks') | default([])) | to_json }}.
-                                        - id: check-resumed-investigate-existing
-                                          type: switch
-                                          expression: "{{ steps.resumed-investigate-existing.output.result.outcome }}"
-                                          on_unmatched: fail
-                                          cases:
-                                            FEASIBLE: []
-                                            CONDITIONALLY_FEASIBLE: []
-                                            INFEASIBLE: []
-                                            INCONCLUSIVE: []
-                                            NEEDS_EVIDENCE: []
-                                            NEEDS_DECISION: []
-                                            UNRESOLVED: []
-                                            BLOCKED: []
-                                else:
-                                  - id: initial-gap-switch
+                                      TASKS_READY:
+                                        - id: derived-research-if-needed
+                                          type: if
+                                          condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
+                                          then:
+                                            - id: investigate-derived
+                                              command: sdd.research
+                                              mode: INVESTIGATE
+                                              max_attempts: 3
+                                              require_evidence: true
+                                              evidence_optional_for: [BLOCKED]
+                                              outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
+                                              input:
+                                                args: >-
+                                                  Task prerequisite investigation:
+                                                  {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
+                                            - id: check-investigate-derived
+                                              type: switch
+                                              expression: "{{ steps.investigate-derived.output.result.outcome }}"
+                                              on_unmatched: fail
+                                              cases:
+                                                FEASIBLE: []
+                                                CONDITIONALLY_FEASIBLE: []
+                                                INFEASIBLE: []
+                                                INCONCLUSIVE: []
+                                                NEEDS_EVIDENCE: []
+                                                NEEDS_DECISION: []
+                                                UNRESOLVED: []
+                                                BLOCKED: []
+                                      EVIDENCE_REUSED: []
+                                      EXISTING_TASKS_PENDING: []
+                                      NEEDS_CLARIFICATION: []
+                                      BLOCKED: []
+
+                              - id: gap-investigate-if-evidence
+                                type: if
+                                condition: >-
+                                  {{ (((steps.resume-implement.output.request.authorization | get('parent_request_id') | default('')) == steps.implement.output.request.request_id) and ((steps.resume-implement.output.result | get('outcome')) == 'NEEDS_EVIDENCE')) or (((steps.resume-implement.output.request.authorization | get('parent_request_id') | default('')) != steps.implement.output.request.request_id) and ((steps.implement.output.result | get('outcome')) == 'NEEDS_EVIDENCE')) }}
+                                then:
+                                  - id: investigate-existing
+                                    command: sdd.research
+                                    mode: INVESTIGATE
+                                    max_attempts: 3
+                                    require_evidence: true
+                                    evidence_optional_for: [BLOCKED]
+                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
+                                    input:
+                                      args: >-
+                                        Task evidence investigation:
+                                        {{ ((steps.resume-implement.output.result | get('research_tasks')) | default(steps.implement.output.result | get('research_tasks')) | default([])) | to_json }}.
+                                  - id: check-investigate-existing
                                     type: switch
-                                    expression: "{{ steps.implement.output.result | get('outcome') }}"
+                                    expression: "{{ steps.investigate-existing.output.result.outcome }}"
                                     on_unmatched: fail
                                     cases:
-                                      NEEDS_PREREQUISITES:
-                                        - id: derive-prerequisites
-                                          command: sdd.tasks
-                                          mode: PREREQUISITES
-                                          max_attempts: 3
-                                          require_evidence: true
-                                          evidence_optional_for: [BLOCKED]
-                                          outcomes: [TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED]
-                                          input:
-                                            args: >-
-                                              Incremental prerequisite task derivation for {{ inputs.goal }}.
-                                              Affected tasks: {{ (steps.implement.output.result | get('affected_tasks') | default([])) | to_json }}.
-                                        - id: check-derived-prerequisites
-                                          type: switch
-                                          expression: "{{ steps.derive-prerequisites.output.result.outcome }}"
-                                          on_unmatched: fail
-                                          cases:
-                                            TASKS_READY:
-                                              - id: derived-research-if-needed
-                                                type: if
-                                                condition: "{{ ((steps.derive-prerequisites.output.result.research_tasks | default([])) | length) > 0 }}"
-                                                then:
-                                                  - id: investigate-derived
-                                                    command: sdd.research
-                                                    mode: INVESTIGATE
-                                                    max_attempts: 3
-                                                    require_evidence: true
-                                                    evidence_optional_for: [BLOCKED]
-                                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
-                                                    input:
-                                                      args: >-
-                                                        Task prerequisite investigation:
-                                                        {{ (steps.derive-prerequisites.output.result.research_tasks | default([])) | to_json }}.
-                                                  - id: check-investigate-derived
-                                                    type: switch
-                                                    expression: "{{ steps.investigate-derived.output.result.outcome }}"
-                                                    on_unmatched: fail
-                                                    cases:
-                                                      FEASIBLE: []
-                                                      CONDITIONALLY_FEASIBLE: []
-                                                      INFEASIBLE: []
-                                                      INCONCLUSIVE: []
-                                                      NEEDS_EVIDENCE: []
-                                                      NEEDS_DECISION: []
-                                                      UNRESOLVED: []
-                                                      BLOCKED: []
-                                            EVIDENCE_REUSED: []
-                                            EXISTING_TASKS_PENDING: []
-                                            NEEDS_CLARIFICATION: []
-                                            BLOCKED: []
-                                      NEEDS_EVIDENCE:
-                                        - id: investigate-existing
-                                          command: sdd.research
-                                          mode: INVESTIGATE
-                                          max_attempts: 3
-                                          require_evidence: true
-                                          evidence_optional_for: [BLOCKED]
-                                          outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED]
-                                          input:
-                                            args: >-
-                                              Task evidence investigation:
-                                              {{ (steps.implement.output.result | get('research_tasks') | default([])) | to_json }}.
-                                        - id: check-investigate-existing
-                                          type: switch
-                                          expression: "{{ steps.investigate-existing.output.result.outcome }}"
-                                          on_unmatched: fail
-                                          cases:
-                                            FEASIBLE: []
-                                            CONDITIONALLY_FEASIBLE: []
-                                            INFEASIBLE: []
-                                            INCONCLUSIVE: []
-                                            NEEDS_EVIDENCE: []
-                                            NEEDS_DECISION: []
-                                            UNRESOLVED: []
-                                            BLOCKED: []
+                                      FEASIBLE: []
+                                      CONDITIONALLY_FEASIBLE: []
+                                      INFEASIBLE: []
+                                      INCONCLUSIVE: []
+                                      NEEDS_EVIDENCE: []
+                                      NEEDS_DECISION: []
+                                      UNRESOLVED: []
+                                      BLOCKED: []
 
                               # Prerequisite additions MUST pass QA TASK_REVIEW and deterministic Engine reassignment
                               # before Implementer may resume — never reuse stale assign-tasks output!
                               - id: qa-prereq-review-if-derived
                                 type: if
                                 condition: >-
-                                  {{ ((steps.resumed-derive-prerequisites.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING']) or ((steps.derive-prerequisites.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING']) }}
+                                  {{ ((steps.gap-derive-if-prerequisites.output.condition_result | default(false)) == true) and ((steps.derive-prerequisites.output.result | get('outcome')) in ['TASKS_READY', 'EVIDENCE_REUSED', 'EXISTING_TASKS_PENDING']) }}
                                 then:
                                   - id: snapshot-prereq-review
                                     type: validate
@@ -3667,9 +3322,9 @@ steps:
                                           authorization_ref: "{{ steps.snapshot-prereq-review.output.data.authorization_ref }}"
                                           authorized_refs: "{{ (steps.assign-tasks.output.data.authorized_refs | default([])) | to_json }}"
                                           excluded_refs: "{{ (steps.assign-tasks.output.data.excluded_refs | default([])) | to_json }}"
-                                          excluded_tasks: "{{ (steps.resumed-derive-prerequisites.output.result.excluded_tasks | default(steps.derive-prerequisites.output.result.excluded_tasks) | default([])) | to_json }}"
-                                          research_conclusions: "{{ (steps.resumed-investigate-derived.output.result.research_conclusions | default(steps.investigate-derived.output.result.research_conclusions) | default(steps.resumed-investigate-existing.output.result.research_conclusions) | default(steps.investigate-existing.output.result.research_conclusions) | default('')) | to_json }}"
-                                          verified_research_conditions: "{{ (steps.resumed-investigate-derived.output.result.verified_research_conditions | default(steps.investigate-derived.output.result.verified_research_conditions) | default(steps.resumed-investigate-existing.output.result.verified_research_conditions) | default(steps.investigate-existing.output.result.verified_research_conditions) | default('')) | to_json }}"
+                                          excluded_tasks: "{{ (steps.derive-prerequisites.output.result.excluded_tasks | default([])) | to_json }}"
+                                          research_conclusions: "{{ (steps.investigate-derived.output.result.research_conclusions | default(steps.investigate-existing.output.result.research_conclusions) | default('')) | to_json }}"
+                                          verified_research_conditions: "{{ (steps.investigate-derived.output.result.verified_research_conditions | default(steps.investigate-existing.output.result.verified_research_conditions) | default('')) | to_json }}"
                                           governance_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
                                           expected_review_snapshot: "{{ steps.snapshot-prereq-review.output.data | to_json }}"
                                           qa_review_result: "{{ steps.qa-prereq-review.output.result | to_json }}"
@@ -3713,9 +3368,9 @@ steps:
 
                                         Implement request: {{ steps.implement.output.request.request_id }}
                                         Assignment: {{ (steps.reassign-after-prerequisites.output.data | default(steps.assign-tasks.output.data)) | to_json }}
-                                        Derived research: {{ (steps.resumed-investigate-derived.output.result | default(steps.investigate-derived.output.result) | default('')) | to_json }}
-                                        Existing research: {{ (steps.resumed-investigate-existing.output.result | default(steps.investigate-existing.output.result) | default('')) | to_json }}
-                                        Preserve excluded tasks and prior completed [X] work without re-executing it;
+                                        Derived research: {{ (steps.investigate-derived.output.result | default('')) | to_json }}
+                                        Existing research: {{ (steps.investigate-existing.output.result | default('')) | to_json }}
+                                        Preserve excluded tasks and prior COMPLETED work without re-executing it;
                                         write self-check evidence strictly under evidence/implement/; return actual
                                         `completed_tasks`, `product_version`, `evidence_records`, `test_reports`,
                                         `written_paths`, and `research_conclusions`.
@@ -3804,68 +3459,46 @@ steps:
                   - id: stage07-verify-and-exit
                     type: if
                     condition: >-
-                      {{ ((steps.verify-governance-stage05.output.valid | default(true)) == true) and ((steps.recheck-governance.output.valid | default(true)) == true) and (((steps.stage06-execute.output.condition_result | default(false)) == true and (((steps.check-final-implement.output.condition_result | default(false)) == true and (steps.resume-implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']) or ((steps.check-final-implement.output.condition_result | default(false)) == false and (steps.implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']))) or (((steps.stage05-pre-task-inventory.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED'))) }}
+                      {{ ((steps.verify-governance-stage05.output.valid | default(true)) == true) and ((steps.recheck-governance.output.valid | default(true)) == true) and (((steps.stage06-execute.output.condition_result | default(false)) == true and (((steps.check-final-implement.output.condition_result | default(false)) == true and (steps.resume-implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']) or ((steps.check-final-implement.output.condition_result | default(false)) == false and (steps.implement.output.result | get('outcome')) in ['COMPLETE', 'PHASE_COMPLETED']))) or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED'))) }}
                     then:
                       - id: experiment-postcheck
                         type: if
-                        condition: "{{ (steps.assign-tasks.output.data | get('work_kind')) == 'EXPERIMENT' }}"
+                        condition: >-
+                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'EXPERIMENT') or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'RESEARCH')) }}
                         then:
-                          - id: verify-experiment
+                          - id: converge-experiment
                             command: sdd.converge
                             mode: VERIFY
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, NEEDS_EVIDENCE, BLOCKED]
+                            outcomes: [CONVERGED, DELIVERABLE_READY, REMEDIATION_SPEC_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED]
                             input:
                               args: >-
-                                Independent QA verification of isolated experiment and runnable Demo
-                                evidence inside {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}
-                                for {{ inputs.goal }}. Write isolated QA evidence strictly under
-                                evidence/qa/ without editing code or tests.
+                                Unified independent QA verification and convergence audit of isolated
+                                experiment and runnable Demo evidence inside
+                                {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}
+                                for {{ inputs.goal }}. Verify isolation, CI exclusion, and zero reverse
+                                imports; write isolated QA evidence strictly under evidence/qa/ without
+                                editing code, tests, or tasks.json.
 
-                          - id: check-verify-experiment
+                          - id: check-converge-experiment
                             type: switch
-                            expression: "{{ steps.verify-experiment.output.result.outcome }}"
+                            expression: "{{ steps.converge-experiment.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
+                              CONVERGED: []
                               DELIVERABLE_READY: []
+                              REMEDIATION_SPEC_READY: []
                               DEVIATIONS_FOUND: []
                               CONTRACT_CONFLICT: []
+                              SCOPE_EXPANSION_REQUIRED: []
                               NEEDS_EVIDENCE: []
                               BLOCKED: []
 
-                          - id: converge-experiment-if-verified
-                            type: if
-                            condition: "{{ steps.verify-experiment.output.result.outcome == 'DELIVERABLE_READY' }}"
-                            then:
-                              - id: converge-experiment
-                                command: sdd.converge
-                                mode: AUDIT
-                                max_attempts: 3
-                                require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only QA convergence audit of experiment evidence
-                                    {{ steps.verify-experiment.output.evidence | join(', ') }} for
-                                    {{ inputs.goal }}. Never edit tasks.json, code, or tests.
-
-                              - id: check-converge-experiment
-                                type: switch
-                                expression: "{{ steps.converge-experiment.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  CONVERGED: []
-                                  REMEDIATION_SPEC_READY: []
-                                  CONTRACT_CONFLICT: []
-                                  SCOPE_EXPANSION_REQUIRED: []
-                                  BLOCKED: []
-
                           - id: evaluate-experiment-if-converged
                             type: if
-                            condition: "{{ (steps.verify-experiment.output.result.outcome == 'DELIVERABLE_READY') and ((steps.converge-experiment.output.result | get('outcome')) == 'CONVERGED') }}"
+                            condition: "{{ steps.converge-experiment.output.result.outcome in ['CONVERGED', 'DELIVERABLE_READY'] }}"
                             then:
                               - id: evaluate-experiment
                                 command: sdd.research
@@ -3878,10 +3511,12 @@ steps:
                                   args: >-
                                     Evaluate QA-verified isolated experiment evidence inside
                                     {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}
-                                    (QA verification: {{ steps.verify-experiment.output.evidence | join(', ') }})
-                                    for {{ inputs.goal }}. Return `research_conclusions` mapping task IDs
-                                    to FEASIBLE/CONDITIONALLY_FEASIBLE/INFEASIBLE/INCONCLUSIVE and
-                                    `remaining_obligations`. Never edit product code, tasks.json, or .sdd/feature.json.
+                                    (QA verification: {{ steps.converge-experiment.output.evidence | join(', ') }})
+                                    for {{ inputs.goal }}, and archive findings under
+                                    {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}README.md
+                                    recording `demo_runnable`, `user_experienced`, and `user_endorsed` separately.
+                                    Return `research_conclusions` and `remaining_obligations` without editing
+                                    product code, tasks.json, or .sdd/feature.json.
 
                               - id: check-evaluate-experiment
                                 type: switch
@@ -3909,265 +3544,199 @@ steps:
                                       written_paths: "{{ (steps.evaluate-experiment.output.result | get('written_paths') | default([])) | to_json }}"
                                       evidence_paths: "{{ (steps.evaluate-experiment.output.evidence | default([])) | to_json }}"
 
-                                  - id: archive-experiment
-                                    command: sdd.research
-                                    mode: ARCHIVE
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    evidence_optional_for: [BLOCKED]
-                                    outcomes: [FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, BLOCKED]
-                                    input:
-                                      args: >-
-                                        Archive QA-verified isolated research conclusions under
-                                        {{ steps.assign-tasks.output.data.explore_dir | default('tests/explore/') }}README.md
-                                        for {{ inputs.goal }} based on
-                                        {{ steps.evaluate-experiment.output.result | to_json }}.
-                                        Record `demo_runnable`, `user_experienced`, and `user_endorsed`
-                                        separately (the latter two strictly from human feedback).
-
                       - id: refactor-postcheck
                         type: if
                         condition: >-
-                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'REFACTOR') or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED')) }}
+                          {{ ((steps.assign-tasks.output.data | get('work_kind')) == 'REFACTOR') or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'REFACTOR')) or (((steps.refactor-phase.output.condition_result | default(false)) == true) and ((steps.refactor-rediagnose.output.result | default(steps.refactor.output.result) | get('outcome')) == 'ALREADY_SATISFIED')) }}
                         then:
-                          - id: verify-refactor-baselines
+                          - id: converge-refactor
                             command: sdd.converge
                             mode: VERIFY
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, NEEDS_EVIDENCE, BLOCKED]
+                            outcomes: [CONVERGED, REFACTOR_VERIFIED, PHASE_COMPLETED, REMEDIATION_SPEC_READY, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED]
                             input:
                               args: >-
-                                Independent QA verification of BOTH BEHAVIOR_BASELINE and
-                                REFACTOR_TARGET_CHECK EVD-### records for {{ inputs.goal }} against the
-                                authorized refactor package. Write isolated QA evidence strictly under
-                                evidence/qa/ without editing code or tests.
+                                Unified independent QA verification and convergence audit of BOTH
+                                BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK records, architectural
+                                boundaries, and zero leftover dual-track paths for {{ inputs.goal }}.
+                                Write isolated QA evidence strictly under evidence/qa/ without editing
+                                code, tests, or tasks.json.
 
-                          - id: check-refactor-verify
+                          - id: check-converge-refactor
                             type: switch
-                            expression: "{{ steps.verify-refactor-baselines.output.result.outcome }}"
+                            expression: "{{ steps.converge-refactor.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
+                              CONVERGED: []
                               REFACTOR_VERIFIED: []
                               PHASE_COMPLETED: []
+                              REMEDIATION_SPEC_READY: []
                               REGRESSION_DETECTED: []
                               TARGET_NOT_MET: []
                               CONTRACT_CONFLICT: []
+                              SCOPE_EXPANSION_REQUIRED: []
                               NEEDS_EVIDENCE: []
                               BLOCKED: []
 
-                          - id: converge-refactor-if-verified
+                          - id: closeout-refactor-if-converged
                             type: if
-                            condition: "{{ steps.verify-refactor-baselines.output.result.outcome in ['REFACTOR_VERIFIED', 'PHASE_COMPLETED'] }}"
+                            condition: "{{ steps.converge-refactor.output.result.outcome in ['CONVERGED', 'REFACTOR_VERIFIED', 'PHASE_COMPLETED'] }}"
                             then:
-                              - id: converge-refactor
-                                command: sdd.converge
-                                mode: AUDIT
+                              - id: validate-refactor-governance
+                                type: validate
+                                check: engineering_governance
+                                inputs:
+                                  compare: true
+                                  expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+                              - id: closeout-refactor
+                                type: prompt
                                 max_attempts: 3
                                 require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only QA convergence audit for refactor {{ inputs.goal }}
-                                    against {{ steps.verify-refactor-baselines.output.evidence | join(', ') }}.
-                                    Never edit tasks.json, code, or tests.
+                                outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, BLOCKED]
+                                prompt: >-
+                                  Persist refactor closeout state JSON deterministically via
+                                  `ENGINE core write-state --scenario refactor` citing both
+                                  BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK EVD-### records from
+                                  QA verification ({{ steps.converge-refactor.output.result.outcome }}),
+                                  pass it in --evidence, and return its `state_path` with outcome
+                                  REFACTOR_VERIFIED (or PHASE_COMPLETED when an intermediate stage completed).
 
-                              - id: check-converge-refactor
-                                type: switch
-                                expression: "{{ steps.converge-refactor.output.result.outcome }}"
-                                on_unmatched: fail
-                                cases:
-                                  CONVERGED: []
-                                  REMEDIATION_SPEC_READY: []
-                                  CONTRACT_CONFLICT: []
-                                  SCOPE_EXPANSION_REQUIRED: []
-                                  BLOCKED: []
-
-                              - id: closeout-refactor-if-converged
-                                type: if
-                                condition: "{{ steps.converge-refactor.output.result.outcome == 'CONVERGED' }}"
-                                then:
-                                  - id: validate-refactor-governance
-                                    type: validate
-                                    check: engineering_governance
-                                    inputs:
-                                      compare: true
-                                      expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
-
-                                  - id: closeout-refactor
-                                    type: prompt
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    outcomes: [REFACTOR_VERIFIED, PHASE_COMPLETED, BLOCKED]
-                                    prompt: >-
-                                      Main Agent fixed-format refactor closeout state JSON citing both
-                                      BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK EVD-### records from
-                                      QA verification, pass it in --evidence, and return its `state_path`
-                                      with outcome {{ steps.verify-refactor-baselines.output.result.outcome }}.
-
-                                  - id: validate-refactor-exit
-                                    type: validate
-                                    check: refactor_exit
-                                    inputs:
-                                      closeout: "{{ steps.closeout-refactor.output.result | to_json }}"
-                                      closeout_evidence: "{{ (steps.closeout-refactor.output.evidence | default([])) | to_json }}"
+                              - id: validate-refactor-exit
+                                type: validate
+                                check: refactor_exit
+                                inputs:
+                                  closeout: "{{ steps.closeout-refactor.output.result | to_json }}"
+                                  closeout_evidence: "{{ (steps.closeout-refactor.output.evidence | default([])) | to_json }}"
 
                       - id: delivery-postcheck
                         type: if
                         condition: >-
-                          {{ ((steps.assign-tasks.output.data | get('work_kind')) in ['DELIVER', 'BUG_FIX', 'REMEDIATION']) or (((steps.stage05-pre-task-inventory.output.condition_result | default(false)) == true) and ((steps.inventory-gaps.output.result | get('outcome')) == 'ALREADY_SATISFIED')) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.assign-tasks.output.data | get('work_kind')) not in ['EXPERIMENT', 'REFACTOR'])) }}
+                          {{ ((steps.assign-tasks.output.data | get('work_kind')) in ['DELIVER', 'BUG_FIX', 'REMEDIATION']) or (((steps.tasks.output.result | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['RESEARCH', 'REFACTOR'])) or (((steps.assign-tasks-if-reviewed.output.condition_result | default(false)) == true) and ((steps.assign-tasks.output.data | get('outcome')) == 'ALREADY_SATISFIED') and ((steps.assign-tasks.output.data | get('work_kind')) not in ['EXPERIMENT', 'REFACTOR'])) }}
                         then:
-                          - id: verify-deliverable
+                          - id: converge
                             command: sdd.converge
                             mode: VERIFY
                             max_attempts: 3
                             require_evidence: true
                             evidence_optional_for: [BLOCKED]
-                            outcomes: [DELIVERABLE_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, NEEDS_EVIDENCE, BLOCKED]
+                            outcomes: [CONVERGED, DELIVERABLE_READY, REMEDIATION_SPEC_READY, DEVIATIONS_FOUND, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED]
                             input:
                               args: >-
-                                Independent QA deliverable verification for {{ inputs.goal }} in the
+                                Unified independent QA deliverable verification, architectural boundary &
+                                clean-evolution audit, and convergence check for {{ inputs.goal }} in the
                                 declared acceptance environment without running human UAT. Run standard
                                 tests or re-verify valid same-version/same-env/same-scope results per
-                                Constitution `## Verification Obligations`. Keep uat.json unchanged, write
-                                isolated QA evidence strictly under evidence/qa/, never edit code or
-                                tests, and return verified `product_version` in DELIVERABLE_READY.
+                                Constitution `## Verification Obligations`; audit written_paths against
+                                SYS/SUB/CMP boundaries and zero uncleaned parallel/dead paths; write
+                                isolated QA evidence strictly under evidence/qa/ without editing code,
+                                tests, uat.json, or tasks.json. Return CONVERGED (with verified
+                                `product_version`, `required_conditions`, and `remaining_obligations`) or
+                                REMEDIATION_SPEC_READY (with structured `findings`).
 
-                          - id: check-deliverable
+                          - id: check-converge
                             type: switch
-                            expression: "{{ steps.verify-deliverable.output.result.outcome }}"
+                            expression: "{{ steps.converge.output.result.outcome }}"
                             on_unmatched: fail
                             cases:
+                              CONVERGED: []
                               DELIVERABLE_READY: []
+                              REMEDIATION_SPEC_READY: []
                               DEVIATIONS_FOUND: []
                               CONTRACT_CONFLICT: []
+                              SCOPE_EXPANSION_REQUIRED: []
                               NEEDS_EVIDENCE: []
                               BLOCKED: []
 
-                          - id: converge-delivery-if-not-conflict
+                          - id: handoff-if-converged
                             type: if
-                            condition: "{{ steps.verify-deliverable.output.result.outcome in ['DELIVERABLE_READY', 'DEVIATIONS_FOUND'] }}"
+                            condition: "{{ steps.converge.output.result.outcome in ['CONVERGED', 'DELIVERABLE_READY'] }}"
                             then:
-                              - id: converge
-                                command: sdd.converge
-                                mode: AUDIT
+                              - id: validate-final-governance
+                                type: validate
+                                check: engineering_governance
+                                inputs:
+                                  compare: true
+                                  expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
+                              - id: handoff-acceptance
+                                type: prompt
                                 max_attempts: 3
                                 require_evidence: true
-                                evidence_optional_for: [BLOCKED]
-                                outcomes: [CONVERGED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED]
-                                input:
-                                  args: >-
-                                    Strictly read-only QA convergence audit for {{ inputs.goal }} using
-                                    deliverable evidence {{ steps.verify-deliverable.output.evidence | join(', ') }}
-                                    and verified summary {{ steps.verify-deliverable.output.result | to_json }}
-                                    against applicable contracts, refactor/bug/experiment packages, and
-                                    Constitution `## Verification Obligations`. Reuse just-verified test
-                                    results and digests on the same live build without re-crawling `.sdd/`
-                                    internals or editing tasks.json/code. Return CONVERGED (with
-                                    `required_conditions` and `remaining_obligations`) or
-                                    REMEDIATION_SPEC_READY (with structured `findings`).
+                                outcomes: [READY_FOR_ACCEPTANCE, VERIFIED, BLOCKED]
+                                prompt: >-
+                                  Persist engineering exit state JSON deterministically via
+                                  `ENGINE core write-state` for {{ inputs.goal }} (READY_FOR_ACCEPTANCE
+                                  for DELIVER/SPECIFY/fresh-version Accept repairs; VERIFIED for BUG-only
+                                  remediation) with human_decision_state=PENDING and uat.json unchanged.
+                                  Pass the state JSON in --evidence and return `state_path` and
+                                  `product_version`.
 
-                              - id: check-converge
+                              - id: check-handoff
                                 type: switch
-                                expression: "{{ steps.converge.output.result.outcome }}"
+                                expression: "{{ steps.handoff-acceptance.output.result.outcome }}"
                                 on_unmatched: fail
                                 cases:
-                                  CONVERGED: []
-                                  REMEDIATION_SPEC_READY: []
-                                  CONTRACT_CONFLICT: []
-                                  SCOPE_EXPANSION_REQUIRED: []
+                                  READY_FOR_ACCEPTANCE: []
+                                  VERIFIED: []
                                   BLOCKED: []
 
-                              - id: handoff-if-converged
+                              - id: deliver-exit-guard
                                 type: if
-                                condition: "{{ steps.converge.output.result.outcome == 'CONVERGED' }}"
+                                condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY'] }}"
                                 then:
-                                  - id: validate-final-governance
+                                  - id: validate-deliver-exit
                                     type: validate
-                                    check: engineering_governance
+                                    check: deliver_exit
                                     inputs:
-                                      compare: true
-                                      expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                      authorization: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data)) | to_json }}"
+                                      deliverable: "{{ steps.converge.output.result | to_json }}"
+                                      converge: "{{ steps.converge.output.result | to_json }}"
+                                      handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                      handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
 
-                                  - id: handoff-acceptance
-                                    type: prompt
-                                    max_attempts: 3
-                                    require_evidence: true
-                                    outcomes: [READY_FOR_ACCEPTANCE, VERIFIED, BLOCKED]
-                                    prompt: >-
-                                      Main Agent fixed-format engineering exit state JSON assembly for
-                                      {{ inputs.goal }} verified with contract_check.py check-state.
-                                      For DELIVER/SPECIFY/fresh-version Accept repairs emit
-                                      READY_FOR_ACCEPTANCE; for BUG-only remediation emit VERIFIED.
-                                      Keep uat.json unchanged and human_decision_state=PENDING.
-                                      Pass the state JSON in --evidence and return `state_path` and
-                                      `product_version`.
-
-                                  - id: check-handoff
-                                    type: switch
-                                    expression: "{{ steps.handoff-acceptance.output.result.outcome }}"
-                                    on_unmatched: fail
-                                    cases:
-                                      READY_FOR_ACCEPTANCE: []
-                                      VERIFIED: []
-                                      BLOCKED: []
-
-                                  - id: deliver-exit-guard
-                                    type: if
-                                    condition: "{{ (steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) in ['DELIVER', 'SPECIFY'] }}"
-                                    then:
-                                      - id: validate-deliver-exit
-                                        type: validate
-                                        check: deliver_exit
-                                        inputs:
-                                          authorization: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default(steps.verify-upstream-revision-auth.output.data) | default(steps.verify-upstream-revision-partial-auth.output.data) | default(steps.verify-post-freeze-delivery-auth.output.data) | default(steps.verify-post-freeze-partial-auth.output.data) | default(steps.verify-recorded-authorization.output.data) | default(steps.verify-recorded-partial-authorization.output.data) | default(steps.verify-reverified-authorization.output.data) | default(steps.verify-reverified-partial-authorization.output.data) | default(steps.verify-authorization.output.data)) | to_json }}"
-                                          deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
-                                          converge: "{{ steps.converge.output.result | to_json }}"
-                                          handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                                          handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
-
-                                  - id: accept-repair-exit-guard
-                                    type: if
-                                    condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.verify-fix-authorization.output.data | get('outcome')) == 'AUTHORIZED') }}"
-                                    then:
-                                      - id: validate-accept-repair-exit
-                                        type: validate
-                                        check: accept_repair_exit
-                                        inputs:
-                                          prepare: "{{ steps.prepare-acceptance.output.result | to_json }}"
-                                          fix_auth: "{{ steps.verify-fix-authorization.output.data | to_json }}"
-                                          fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
-                                          expanded_auth: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default('')) | to_json }}"
-                                          verify: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                                          verify_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
-                                          verify_request_id: "{{ steps.handoff-acceptance.output.request.request_id }}"
-
-                                  - id: remediation-exit-guard
-                                    type: if
-                                    condition: >-
-                                      {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['DELIVER', 'SPECIFY', 'ACCEPT']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.verify-fix-authorization.output.data | get('outcome')) != 'AUTHORIZED')) }}
-                                    then:
-                                      - id: validate-remediation-exit
-                                        type: validate
-                                        check: remediation_exit
-                                        inputs:
-                                          primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
-                                          fix_auth: "{{ (steps.verify-fix-authorization.output.data | default('')) | to_json }}"
-                                          fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
-                                          expanded_auth: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default('')) | to_json }}"
-                                          deliverable: "{{ steps.verify-deliverable.output.result | to_json }}"
-                                          converge: "{{ steps.converge.output.result | to_json }}"
-                                          handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
-                                          handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
-
-                                  - id: validate-delivered-governance
+                              - id: accept-repair-exit-guard
+                                type: if
+                                condition: "{{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.verify-fix-authorization.output.data | get('outcome')) == 'AUTHORIZED') }}"
+                                then:
+                                  - id: validate-accept-repair-exit
                                     type: validate
-                                    check: engineering_governance
+                                    check: accept_repair_exit
                                     inputs:
-                                      compare: true
-                                      expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+                                      prepare: "{{ steps.prepare-acceptance.output.result | to_json }}"
+                                      fix_auth: "{{ steps.verify-fix-authorization.output.data | to_json }}"
+                                      fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+                                      expanded_auth: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default('')) | to_json }}"
+                                      verify: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                      verify_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+                                      verify_request_id: "{{ steps.handoff-acceptance.output.request.request_id }}"
+
+                              - id: remediation-exit-guard
+                                type: if
+                                condition: >-
+                                  {{ ((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) not in ['DELIVER', 'SPECIFY', 'ACCEPT']) or (((steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome')) == 'ACCEPT') and ((steps.verify-fix-authorization.output.data | get('outcome')) != 'AUTHORIZED')) }}
+                                then:
+                                  - id: validate-remediation-exit
+                                    type: validate
+                                    check: remediation_exit
+                                    inputs:
+                                      primary_outcome: "{{ steps.reclassify-version-mismatch.output.result | default(steps.reclassify-goal.output.result) | default(steps.classify-goal.output.result) | get('outcome') }}"
+                                      fix_auth: "{{ (steps.verify-fix-authorization.output.data | default('')) | to_json }}"
+                                      fix_auth_request_id: "{{ steps.record-fix-authorization.output.request.request_id | default('') }}"
+                                      expanded_auth: "{{ (steps.verify-expanded-authorization.output.data | default(steps.verify-expanded-partial-authorization.output.data) | default('')) | to_json }}"
+                                      deliverable: "{{ steps.converge.output.result | to_json }}"
+                                      converge: "{{ steps.converge.output.result | to_json }}"
+                                      handoff: "{{ steps.handoff-acceptance.output.result | to_json }}"
+                                      handoff_evidence: "{{ (steps.handoff-acceptance.output.evidence | default([])) | to_json }}"
+
+                              - id: validate-delivered-governance
+                                type: validate
+                                check: engineering_governance
+                                inputs:
+                                  compare: true
+                                  expected_fingerprint: "{{ steps.rebaseline-governance.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
 
               # ------------------------------------------------------------------
               # Deterministic Cycle Evaluation (replaces baseline model prompt!)
@@ -4186,7 +3755,6 @@ steps:
                   qa_task_review_result: "{{ (steps.qa-task-review.output.result | default('')) | to_json }}"
                   qa_prereq_review_result: "{{ (steps.qa-prereq-review.output.result | default('')) | to_json }}"
                   stage05_review_data: "{{ (steps.validate-task-review.output.data | default('')) | to_json }}"
-                  inventory_result: "{{ (steps.inventory-gaps.output.result | default('')) | to_json }}"
                   implement_result: "{{ (steps.resume-implement.output.result | default(steps.implement.output.result) | default('')) | to_json }}"
                   converge_result: "{{ (steps.converge.output.result | default(steps.converge-refactor.output.result) | default(steps.converge-experiment.output.result) | default('')) | to_json }}"
                   engineering_ran: "{{ steps.engineering-loop.output.condition_result | default(false) }}"
@@ -4194,19 +3762,19 @@ steps:
                   stage07_ran: "{{ steps.stage07-verify-and-exit.output.condition_result | default(false) }}"
                   accept_ran: "{{ steps.accept-phase.output.condition_result | default(false) }}"
                   bug_ran: "{{ steps.bug-phase.output.condition_result | default(false) }}"
-                  planning_outcome: "{{ steps.qa-task-review.output.result.outcome | default(steps.tasks-remediate.output.result.outcome) | default(steps.tasks.output.result.outcome) | default(steps.inventory-gaps.output.result.outcome) | default('') }}"
+                  planning_outcome: "{{ steps.qa-task-review.output.result.outcome | default(steps.tasks-remediate.output.result.outcome) | default(steps.tasks.output.result.outcome) | default('') }}"
                   assignment_outcome: "{{ steps.assign-tasks.output.data.outcome | default('') }}"
                   implement_outcome: "{{ steps.implement.output.result.outcome | default('') }}"
                   implement_request_id: "{{ steps.implement.output.request.request_id | default('') }}"
                   resumed_implement_outcome: "{{ steps.resume-implement.output.result.outcome | default('') }}"
                   resumed_implement_parent_request_id: "{{ steps.resume-implement.output.request.authorization | get('parent_request_id') | default('') }}"
                   resumed_completed_tasks: "{{ (steps.resume-implement.output.result.completed_tasks | default([])) | to_json }}"
-                  verify_outcome: "{{ steps.verify-deliverable.output.result.outcome | default(steps.verify-refactor-baselines.output.result.outcome) | default(steps.verify-experiment.output.result.outcome) | default('') }}"
+                  verify_outcome: "{{ steps.converge.output.result.outcome | default(steps.converge-refactor.output.result.outcome) | default(steps.converge-experiment.output.result.outcome) | default('') }}"
                   converge_outcome: "{{ steps.converge.output.result.outcome | default(steps.converge-refactor.output.result.outcome) | default(steps.converge-experiment.output.result.outcome) | default('') }}"
                   handoff_outcome: "{{ steps.handoff-acceptance.output.result.outcome | default(steps.closeout-refactor.output.result.outcome) | default('') }}"
                   converge_findings: "{{ (steps.converge.output.result.findings | default(steps.converge-refactor.output.result.findings) | default(steps.converge-experiment.output.result.findings) | default([])) | to_json }}"
                   converge_gap_fingerprint: "{{ steps.converge.output.result.gap_fingerprint | default(steps.converge-refactor.output.result.gap_fingerprint) | default(steps.converge-experiment.output.result.gap_fingerprint) | default('') }}"
-                  research_outcome: "{{ steps.archive-experiment.output.result.outcome | default(steps.evaluate-experiment.output.result.outcome) | default(steps.research-revise.output.result.outcome) | default(steps.research-after-scope.output.result.outcome) | default(steps.research.output.result.outcome) | default('') }}"
+                  research_outcome: "{{ steps.evaluate-experiment.output.result.outcome | default(steps.research-revise.output.result.outcome) | default(steps.research-after-scope.output.result.outcome) | default(steps.research.output.result.outcome) | default('') }}"
                   refactor_outcome: "{{ steps.refactor-revise.output.result.outcome | default(steps.refactor-rediagnose.output.result.outcome) | default(steps.refactor.output.result.outcome) | default('') }}"
                   bug_outcome: "{{ steps.bug-revise.output.result.outcome | default(steps.bug.output.result.outcome) | default('') }}"
                   bug_auth_outcome: "{{ steps.verify-fix-authorization.output.data.outcome | default(steps.record-fix-authorization.output.result.outcome) | default('') }}"
@@ -4217,7 +3785,7 @@ steps:
                   confirm_explore_choice: "{{ steps.confirm-explore-scope.output.choice | default('') }}"
                   completed_tasks: "{{ (steps.implement.output.result.completed_tasks | default(steps.assign-tasks.output.data.completed_tasks) | default([])) | to_json }}"
                   remaining_obligations: "{{ (steps.converge.output.result.remaining_obligations | default(steps.evaluate-experiment.output.result.remaining_obligations) | default([])) | to_json }}"
-                  product_version: "{{ steps.handoff-acceptance.output.result.product_version | default(steps.verify-deliverable.output.result.product_version) | default(steps.resume-implement.output.result.product_version) | default(steps.implement.output.result.product_version) | default(steps.prepare-acceptance.output.result.product_version) | default('') }}"
+                  product_version: "{{ steps.handoff-acceptance.output.result.product_version | default(steps.converge.output.result.product_version) | default(steps.resume-implement.output.result.product_version) | default(steps.implement.output.result.product_version) | default(steps.prepare-acceptance.output.result.product_version) | default('') }}"
                   previous_product_version: "{{ steps.prepare-acceptance.output.result.product_version | default('') }}"
                   new_version_exit_path: "{{ steps.handoff-acceptance.output.result.engineering_exit_path | default('') }}"
                   has_new_version_exit: "{{ (steps.handoff-acceptance.output.result.outcome | default('')) == 'READY_FOR_ACCEPTANCE' }}"
@@ -4936,13 +4504,10 @@ steps:
             require_evidence: true
             outcomes: [ACCEPTED, PAUSED, BLOCKED]
             prompt: >-
-              Main Agent verbatim recording of human decision
-              {{ steps.confirm-signoff.output.choice | to_json }}
-              (decisions: {{ steps.confirm-signoff.output.decisions | default([]) | to_json }})
-              as DEC-### ACCEPTANCE_SIGNOFF bound to exact product, contract, revision,
-              product_version, included/excluded scope, and granularity (ITEM/BATCH/RELEASE).
-              Verify with contract_check.py verify-authorization and check-state.
-              Keep uat.json unchanged.
+              Persist human decision {{ steps.confirm-signoff.output.choice | to_json }}
+              deterministically via `ENGINE core record-decision --run-id <run_id> --gate confirm-signoff --kind ACCEPTANCE_SIGNOFF`
+              bound to exact product, contract, revision, product_version, included/excluded
+              scope, and granularity (ITEM/BATCH/RELEASE). Keep uat.json unchanged.
 
           - id: check-record-signoff
             type: switch
@@ -4959,10 +4524,10 @@ steps:
         require_evidence: true
         outcomes: [ACCEPTED, READY_FOR_REACCEPTANCE, PAUSED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, PARTIAL, BLOCKED]
         prompt: >-
-          Main Agent fixed-format acceptance closeout for {{ inputs.goal }}. Validate state
-          with contract_check.py check-state (plus verify-authorization for ACCEPTED). Update
-          append-only acceptance.md; write validated state JSON, pass it in --evidence, and
-          return its `state_path`.
+          Persist acceptance closeout state JSON deterministically via
+          `ENGINE core write-state --scenario accept` for {{ inputs.goal }} and update
+          append-only acceptance.md; pass the state JSON in --evidence and return its
+          `state_path`.
 
       - id: validate-accept-exit
         type: validate
@@ -4987,7 +4552,7 @@ steps:
   - id: verify-sdd-outcome-dispatch
     type: if
     condition: >-
-      {{ ((steps.finalize-review.output.result | get('outcome') | default('')) == '') and (((steps.qa-checklist-design.output.result | get('outcome')) == 'BLOCKED') or ((steps.qa-spec-review.output.result | get('outcome')) == 'BLOCKED') or ((steps.qa-checklist-record.output.result | get('outcome')) == 'BLOCKED') or ((steps.repair-draft.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.revise-draft.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.sync-after-clarify.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.clarify.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION'])) }}
+      {{ ((steps.finalize-review.output.result | get('outcome') | default('')) == '') and (((steps.qa-spec-review.output.result | get('outcome')) == 'BLOCKED') or ((steps.repair-draft.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.revise-draft.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.sync-after-clarify.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION']) or ((steps.clarify.output.result | get('outcome')) in ['BLOCKED', 'NEEDS_CLARIFICATION'])) }}
     then:
       - id: verify-sdd-review-blocked
         type: switch
@@ -4999,13 +4564,13 @@ steps:
       - id: verify-sdd-outcome
         type: switch
         expression: >-
-          {{ steps.closeout-accept.output.result.outcome | default(steps.evaluate-cycle.output.data.outcome) | default(steps.cleanup-apply.output.result.outcome) | default(steps.confirm-cleanup-plan.output.choice) | default(steps.cleanup-plan.output.result.outcome) | default(steps.align.output.result.outcome) | default(steps.audit-readonly.output.result.outcome) | default(steps.verify-post-freeze-partial-auth.output.data.outcome) | default(steps.verify-post-freeze-delivery-auth.output.data.outcome) | default(steps.confirm-post-freeze-partial-auth.output.choice) | default(steps.prepare-post-freeze-partial-scope.output.result.outcome) | default(steps.collect-post-freeze-partial-scope.output.choice) | default(steps.authorize-post-freeze-delivery.output.choice) | default(steps.verify-finalize-governance-auth.output.data.outcome) | default(steps.verify-finalize-governance-auth-proto.output.data.outcome) | default(steps.verify-review-approval-prototype.output.data.outcome) | default(steps.verify-review-approval-spec.output.data.outcome) | default(steps.finalize-review.output.result.outcome) | default(steps.collect-return-requirements-feedback.output.choice) | default(steps.collect-review-feedback.output.choice) | default(steps.verify-reverified-partial-authorization.output.data.outcome) | default(steps.verify-reverified-authorization.output.data.outcome) | default(steps.confirm-reverify-partial-auth.output.choice) | default(steps.prepare-reverify-partial-scope.output.result.outcome) | default(steps.collect-reverify-partial-scope.output.choice) | default(steps.authorize-after-reverify.output.choice) | default(steps.reapprove-after-reverify.output.choice) | default(steps.verify-recorded-partial-authorization.output.data.outcome) | default(steps.verify-recorded-authorization.output.data.outcome) | default(steps.confirm-deliver-partial-auth.output.choice) | default(steps.prepare-deliver-partial-scope.output.result.outcome) | default(steps.collect-deliver-partial-scope.output.choice) | default(steps.authorize-delivery.output.choice) | default(steps.verify-authorization.output.data.outcome) | default(steps.qa-checklist-record.output.result.outcome) | default(steps.qa-spec-review.output.result.outcome) | default(steps.qa-checklist-design.output.result.outcome) | default(steps.sync-after-clarify.output.result.outcome) | default(steps.clarify.output.result.outcome) | default(steps.specify.output.result.outcome) | default(steps.propose-constitution.output.result.outcome) | default(steps.propose-architecture.output.result.outcome) | default(steps.collect-requirement-feedback.output.choice) | default(steps.confirm-requirements.output.choice) | default(steps.revise-requirements-summary.output.result.outcome) | default(steps.reclassify-version-mismatch.output.result.outcome) | default(steps.reclassify-goal.output.result.outcome) | default(steps.classify-goal.output.result.outcome) }}
+          {{ steps.closeout-accept.output.result.outcome | default(steps.evaluate-cycle.output.data.outcome) | default(steps.cleanup-apply.output.result.outcome) | default(steps.confirm-cleanup-plan.output.choice) | default(steps.cleanup-plan.output.result.outcome) | default(steps.audit-readonly.output.result.outcome) | default(steps.verify-post-freeze-partial-auth.output.data.outcome) | default(steps.verify-post-freeze-delivery-auth.output.data.outcome) | default(steps.confirm-post-freeze-partial-auth.output.choice) | default(steps.prepare-post-freeze-partial-scope.output.result.outcome) | default(steps.collect-post-freeze-partial-scope.output.choice) | default(steps.authorize-post-freeze-delivery.output.choice) | default(steps.verify-finalize-governance-auth.output.data.outcome) | default(steps.verify-finalize-governance-auth-proto.output.data.outcome) | default(steps.verify-review-approval-prototype.output.data.outcome) | default(steps.verify-review-approval-spec.output.data.outcome) | default(steps.finalize-review.output.result.outcome) | default(steps.collect-return-requirements-feedback.output.choice) | default(steps.collect-review-feedback.output.choice) | default(steps.verify-reverified-partial-authorization.output.data.outcome) | default(steps.verify-reverified-authorization.output.data.outcome) | default(steps.confirm-reverify-partial-auth.output.choice) | default(steps.prepare-reverify-partial-scope.output.result.outcome) | default(steps.collect-reverify-partial-scope.output.choice) | default(steps.authorize-after-reverify.output.choice) | default(steps.reapprove-after-reverify.output.choice) | default(steps.verify-recorded-partial-authorization.output.data.outcome) | default(steps.verify-recorded-authorization.output.data.outcome) | default(steps.confirm-deliver-partial-auth.output.choice) | default(steps.prepare-deliver-partial-scope.output.result.outcome) | default(steps.collect-deliver-partial-scope.output.choice) | default(steps.authorize-delivery.output.choice) | default(steps.verify-authorization.output.data.outcome) | default(steps.qa-spec-review.output.result.outcome) | default(steps.sync-after-clarify.output.result.outcome) | default(steps.clarify.output.result.outcome) | default(steps.specify.output.result.outcome) | default(steps.propose-constitution.output.result.outcome) | default(steps.propose-architecture.output.result.outcome) | default(steps.collect-requirement-feedback.output.choice) | default(steps.confirm-requirements.output.choice) | default(steps.revise-requirements-summary.output.result.outcome) | default(steps.reclassify-version-mismatch.output.result.outcome) | default(steps.reclassify-goal.output.result.outcome) | default(steps.classify-goal.output.result.outcome) }}
         on_unmatched: fail
         cases:
-          ALIGNED: []
           CLEAN: []
           NOTHING_TO_CLEAN: []
           PLAN_DRIFTED: []
+          GAPS_INVENTORIED: []
           defer: []
           defer-delivery: []
           pause: []

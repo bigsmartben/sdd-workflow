@@ -68,7 +68,8 @@ def test_fourteen_commands_uniquely_mapped_across_six_roles_and_zero_sdd_tasks()
     ownership = json.loads((CONTRACTS_DIR / "asset-ownership.json").read_text(encoding="utf-8"))
 
     assert tuple(registry.roles.keys()) == REQUIRED_ROLES
-    assert len(registry.commands) == 14
+    assert len(registry.commands) == 13
+    assert "sdd.align" not in registry.commands
     assert registry.commands["sdd.tasks"].role == "sdd-planner"
 
     seen: dict[str, str] = {}
@@ -108,10 +109,10 @@ def test_bugfix_only_assignment_loads_only_bugfix_guide(project: Path) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "expect_valid", "expected_code"),
     [
-        # Align corpus isolation
-        (dict(actor="sdd.specify", role="sdd-analyst", path=".sdd/memory/domain.md", operation="read"), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
-        (dict(actor="sdd.cleanup", role="sdd-cleanup", mode="APPLY", path=".sdd/memory/domain.md", operation="delete", human_approved=True), False, "ALIGN_CORPUS_ISOLATION_VIOLATION"),
-        (dict(actor="sdd.align", role="sdd-analyst", mode="ALIGN", path=".sdd/memory/domain.md", operation="write"), True, None),
+        # Retired sdd.align actor & Planner read-only product_implementation ceiling
+        (dict(actor="sdd.align", role="sdd-analyst", mode="ALIGN", path=".sdd/memory/constitution.md", operation="read"), False, "UNKNOWN_ACTOR"),
+        (dict(actor="sdd.tasks", role="sdd-planner", mode="PLAN", path="src/app.py", operation="read", asset_category="product_implementation"), True, None),
+        (dict(actor="sdd.tasks", role="sdd-planner", mode="PLAN", path="src/app.py", operation="write", asset_category="product_implementation"), False, "OWNERSHIP_VIOLATION"),
         # Architect PROPOSE vs APPLY + human approval gate
         (dict(actor="sdd.architect", role="sdd-architect", mode="PROPOSE", path="blueprint.md", operation="write"), False, "MODE_WRITE_VIOLATION"),
         (dict(actor="sdd.architect", role="sdd-architect", mode="APPLY", path="blueprint.md", operation="write", human_approved=False), False, "MISSING_HUMAN_APPROVAL"),
@@ -262,10 +263,8 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
             "confirmed_prompt_digest": req_gate["gate"]["prompt_digest"],
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
     # Gate 2/3: Prototype Review (Freeze ONLY — never combined with delivery authorization!)
-    proto_gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    proto_gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert proto_gate["type"] == "gate" and proto_gate["gate"]["step_id"] == "review-prototype"
     assert "approve-and-authorize" not in proto_gate["gate"]["options"]
     assert "approve-partial" not in proto_gate["gate"]["options"]
@@ -304,8 +303,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
         },
     )
     assert next_after_auth["type"] == "request"
-    assert next_after_auth["request"]["step_id"].endswith("inventory-gaps")
-    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
+    assert next_after_auth["request"]["step_id"].endswith("tasks")
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
 
@@ -327,7 +325,6 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
             "evidence_records": [ev_rel],
         },
     )
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     driver.reply("converge", result=fx["converge"])
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -390,7 +387,6 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
-    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     # QA TASK_REVIEW detects critical planning gap -> loops straight back to Planner with ZERO human gates!
     replan = driver.reply(
@@ -413,7 +409,6 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
         "implement",
         result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]},
     )
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     # Contrast case: new requirement outside frozen scope -> SCOPE_EXPANSION_REQUIRED -> exits loop to outside gate!
     outside = driver.reply("converge", result={"outcome": "SCOPE_EXPANSION_REQUIRED", "summary": "Requires new FR-003"})
     assert outside["type"] == "gate" and outside["gate"]["step_id"] == "upstream-reentry-gate"
@@ -457,10 +452,8 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
     assert const_req["role"] == "sdd-architect" and const_req["operation"] == "sdd.constitution" and const_req["mode"] == "PROPOSE"
     driver.reply("propose-constitution", result={"outcome": "PROPOSAL_READY"})
     spec_req = driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False})
-    assert spec_req["request"]["step_id"].endswith("qa-checklist-design")
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    rev_gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    assert spec_req["request"]["step_id"].endswith("qa-spec-review")
+    rev_gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert rev_gate["type"] == "gate" and rev_gate["gate"]["step_id"] == "review-spec-summary"
     driver.answer("confirm-spec")
     driver.bind_decision(gov_dec, "confirm-spec", gate_step="review-spec-summary")
@@ -482,29 +475,63 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
 
 
 def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(project: Path) -> None:
-    """ALREADY_SATISFIED skips planning and implementation yet still runs QA verification and exit guard."""
+    """ALREADY_SATISFIED from Planner skips implementation yet still runs QA verification and exit guard."""
     fx = stage_deliver_exit(project)
     driver = UnifiedDriver(project, "Deliver already implemented feature")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
-    verify_req = driver.reply("inventory-gaps", result={"outcome": "ALREADY_SATISFIED"})["request"]
+    verify_req = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"})["request"]
     assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
-    driver.reply("verify-deliverable", result=fx["deliverable"])
     driver.reply("converge", result=fx["converge"])
     done = driver.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
     assert done["type"] == "done" and done["status"] == "completed"
-    assert "sdd-planner" not in driver.dispatched_roles()
     assert "sdd-implementer" not in driver.dispatched_roles()
+    sr = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]
+    eval_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "evaluate-cycle")
+    assert eval_out["outcome"] == "ALREADY_SATISFIED"
+
+
+def test_already_satisfied_requires_evidence_and_cannot_override_qa_blocked_or_needs_evidence(project: Path) -> None:
+    """Planner ALREADY_SATISFIED requires evidence and never reports ALREADY_SATISFIED when Stage 07 QA returns BLOCKED or NEEDS_EVIDENCE."""
+    fx = stage_deliver_exit(project)
+
+    for qa_outcome in ("BLOCKED", "NEEDS_EVIDENCE"):
+        driver = UnifiedDriver(project, f"Zero-task delivery where QA returns {qa_outcome}")
+        driver.reply("classify-goal", result={"outcome": "DELIVER"})
+        driver.answer("authorize-delivery")
+        driver.bind_decision(fx["authorization_path"], "authorize-delivery")
+        driver.reply("record-authorization", result=fx["auth"])
+
+        # Planner ALREADY_SATISFIED without evidence must be rejected at handoff
+        if qa_outcome == "BLOCKED":
+            with pytest.raises(HandoffError, match="evidence"):
+                driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"}, evidence=[])
+
+        verify_req = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"})["request"]
+        assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
+
+        settled = driver.reply(
+            "converge",
+            result={"outcome": qa_outcome, "summary": f"Independent QA could not confirm current version ({qa_outcome})"},
+        )
+        assert settled["type"] == "done"
+        assert "sdd-implementer" not in driver.dispatched_roles()
+        sr = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]
+        executed_steps = {re.sub(r":\d+$", "", k).split(":")[-1] for k in sr}
+        assert "handoff-acceptance" not in executed_steps
+        assert "validate-deliver-exit" not in executed_steps
+        eval_out = next(v["output"]["data"] for k, v in sr.items() if re.sub(r":\d+$", "", k).split(":")[-1] == "evaluate-cycle")
+        assert eval_out["outcome"] == "BLOCKED"
+        assert eval_out["outcome"] != "ALREADY_SATISFIED"
 
 
 def test_align_explicit_branch_and_cleanup_plan_drift_invalidates_confirmation(project: Path) -> None:
-    # 1. Explicit ALIGN branch
-    align_driver = UnifiedDriver(project, "Align repository domain terminology")
-    align_req = align_driver.reply("classify-goal", result={"outcome": "ALIGN"})["request"]
-    assert align_req["role"] == "sdd-analyst" and align_req["operation"] == "sdd.align" and align_req["mode"] == "ALIGN"
-    assert align_driver.reply("align", result={"outcome": "ALIGNED"})["type"] == "done"
+    # 1. Retired ALIGN outcome is rejected at classify-goal
+    align_driver = UnifiedDriver(project, "Attempt retired align branch")
+    with pytest.raises(HandoffError, match="ALIGN"):
+        align_driver.reply("classify-goal", result={"outcome": "ALIGN"})
 
     # 2. Explicit CLEANUP branch with commit drift invalidating prior confirmation
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
@@ -607,8 +634,7 @@ def test_accept_repair_verified_without_fresh_version_exit_blocks_reacceptance(p
     driver.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks_file(project, tasks_rel, ["- [X] T001 [BUGFIX] Fix F-001 | Refs: F-001 | Depends: none | Done when: regression passes"])
     driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.1", "evidence_records": [ev_rel]})
-    driver.reply("verify-deliverable", result={"outcome": "DELIVERABLE_READY", "product_version": "1.0.1"})
-    driver.reply("converge", result={"outcome": "CONVERGED", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
+    driver.reply("converge", result={"outcome": "CONVERGED", "product_version": "1.0.1", "required_conditions": [{"condition_ref": "F-001", "layer": "UNIT"}]})
 
     # Handoff omits engineering_exit_path -> deterministic evaluate-cycle returns REPAIR_VERIFIED_NEEDS_EXIT (blocks re-acceptance!)
     blocked = driver.reply(
@@ -667,7 +693,6 @@ def test_e2e_07_nfr08_nfr10_recovery_retry_no_progress_and_persistent_budget(pro
     stalled.answer("authorize-delivery")
     stalled.bind_decision(fx["authorization_path"], "authorize-delivery")
     stalled.reply("record-authorization", result=fx["auth"])
-    stalled.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     stalled.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "PLANNING", "gap_fingerprint": "same-gap", "summary": "round 1 wording"})
     stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -790,7 +815,6 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         d.answer("authorize-delivery")
         d.bind_decision(fx["authorization_path"], "authorize-delivery")
         d.reply("record-authorization", result={**fx["auth"], "scope": {**fx["auth"]["scope"], "included": ["FR-001"], "excluded": ["FR-099"]}})
-        d.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
         d.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
         d.reply("qa-task-review", result={"outcome": "PASS"})
         tpath.write_text(
@@ -806,7 +830,6 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
             product_version="1.0.0",
         )
         d.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
-        d.reply("verify-deliverable", result=fx["deliverable"])
         d.reply("converge", result=fx["converge"])
         d.reply("handoff-acceptance", result=fx["handoff"], evidence=[fx["state_path"]])
 
@@ -1232,9 +1255,7 @@ def test_e2e_02_spec_only_no_engineering_authorization_or_tasks(project: Path) -
     assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
     driver.answer("confirm-requirements")
     driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "NOT_APPLICABLE"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    gate = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-spec-summary"
     assert "approve-and-authorize" not in gate["gate"]["options"]
     driver.answer("confirm-spec")
@@ -1319,7 +1340,6 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
     d_spec.answer("authorize-delivery")
     d_spec.bind_decision(fx["authorization_path"], "authorize-delivery")
     d_spec.reply("record-authorization", result=fx["auth"])
-    d_spec.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     d_spec.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     gate = d_spec.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "SPEC"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
@@ -1415,15 +1435,14 @@ def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project:
     )
     assert neg["outcome"] == "BLOCKED"
 
-    # End-to-end unified workflow: inventory-gaps -> SCOPE_EXPANSION_REQUIRED skips Stages 05-07 and pauses at gate
+    # End-to-end unified workflow: Planner tasks -> SCOPE_EXPANSION_REQUIRED skips Stages 06-07 and pauses at gate
     fx = stage_deliver_exit(project)
     driver = UnifiedDriver(project, "Deliver needing pre-task scope expansion")
     driver.reply("classify-goal", result={"outcome": "DELIVER"})
     driver.answer("authorize-delivery")
     driver.bind_decision(fx["authorization_path"], "authorize-delivery")
     driver.reply("record-authorization", result=fx["auth"])
-    gate = driver.reply("inventory-gaps", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
+    gate = driver.reply("tasks", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
     assert gate["type"] == "gate"
     assert gate["gate"]["step_id"] == "upstream-reentry-gate"
-    assert "sdd-planner" not in driver.dispatched_roles()
     assert "sdd-implementer" not in driver.dispatched_roles()

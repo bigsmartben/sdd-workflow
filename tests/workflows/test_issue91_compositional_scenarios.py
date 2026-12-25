@@ -335,9 +335,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
         "specify",
         result={"outcome": "DRAFT_READY", "contract_path": bad_rel, "uat_path": bad_uat, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI/library search"},
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    repair_req = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    repair_req = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert repair_req["type"] == "request" and repair_req["request"]["step_id"].endswith("repair-draft")
 
     # Repair delivers all 3 obligations -> independent QA coverage passes -> reaches Gate 2!
@@ -357,8 +355,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
         "repair-draft",
         result={"outcome": "DRAFT_READY", "contract_path": good_rel, "uat_path": good_uat, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "Local search engine CLI/library"},
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2 = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -378,7 +375,6 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
             },
         },
     )
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-spec-summary"
     assert g2["gate"]["binding"]["qa_coverage_status"] == "VERIFIED"
 
@@ -557,8 +553,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
     )
 
     # First QA pass omits XDOM-001 (duplicate refund check) -> validate-stage03-qa-coverage blocks Gate 2!
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    repair = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -577,7 +572,6 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             },
         },
     )
-    repair = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert repair["type"] == "request" and repair["request"]["step_id"].endswith("repair-draft")
 
     # After repair, full 7-domain + 5 cross-domain coverage passes Gate 2!
@@ -591,8 +585,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             "prototype_path": "specs/002-offline-refund/v1/prototype.html",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2 = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -612,7 +605,6 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             },
         },
     )
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-prototype"
     assert g2["gate"]["binding"]["qa_coverage_status"] == "VERIFIED"
 
@@ -699,8 +691,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
         "specify",
         result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "REQUIRED", "prototype_path": "specs/003-order-export/v1/prototype.html"},
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2 = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -720,7 +711,6 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
             },
         },
     )
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-prototype"
     state = json.loads(driver.state_path.read_text(encoding="utf-8"))
     qa_cov = state["step_results"]["validate-stage03-qa-coverage"]["output"]["data"]
@@ -903,8 +893,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
             "prototype_reason": "CLI-only JSON output without UI changes.",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2 = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -920,7 +909,6 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
             },
         },
     )
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-spec-summary"
     assert "clarify-goal-questions" not in {r["step_id"] for r in driver.dispatched_requests()}
 
@@ -930,15 +918,14 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("blocked_step", ["qa-checklist-design", "qa-checklist-record"])
-def test_stage03_qa_checklist_blocked_never_opens_gate2(tmp_path: Path, blocked_step: str) -> None:
-    """If qa-checklist-design or qa-checklist-record returns BLOCKED, Gate 2 MUST NOT open."""
+def test_stage03_qa_spec_review_blocked_never_opens_gate2(tmp_path: Path) -> None:
+    """If qa-spec-review returns BLOCKED, Gate 2 MUST NOT open."""
     core_install(tmp_path, source="issue91-pin")
     dst = tmp_path / "specs" / "001-api-health" / "v1"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(REF_API_HEALTH, dst)
 
-    driver = UnifiedDriver(tmp_path, "Check checklist BLOCKED admission guard", auto_qa_coverage=False)
+    driver = UnifiedDriver(tmp_path, "Check Stage 03 QA BLOCKED admission guard", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
@@ -968,15 +955,8 @@ def test_stage03_qa_checklist_blocked_never_opens_gate2(tmp_path: Path, blocked_
             "prototype_reason": "CLI only",
         },
     )
-    if blocked_step == "qa-checklist-design":
-        end = driver.reply("qa-checklist-design", result={"outcome": "BLOCKED", "blockers": ["Template resolution failed"]})
-        assert end["type"] == "done" and end["status"] == "completed"
-        assert "qa-spec-review" not in {r["step_id"] for r in driver.dispatched_requests()}
-    else:
-        driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-        driver.reply("qa-spec-review", result={"outcome": "PASS"})
-        end = driver.reply("qa-checklist-record", result={"outcome": "BLOCKED", "blockers": ["Checklist write failed"]})
-        assert end["type"] == "done" and end["status"] == "completed"
+    end = driver.reply("qa-spec-review", result={"outcome": "BLOCKED", "blockers": ["Unreadable prerequisite"]})
+    assert end["type"] == "done" and end["status"] == "completed"
     assert "review-spec-summary" not in driver.gates_by_step
     assert "review-prototype" not in driver.gates_by_step
 
@@ -1028,9 +1008,7 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
             "prototype_reason": "Pure JSON CLI",
         },
     )
-    d_spec.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    d_spec.reply("qa-spec-review", result={"outcome": "PASS"})
-    blocked = d_spec.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    blocked = d_spec.reply("qa-spec-review", result={"outcome": "PASS"})
     assert blocked["type"] == "request" and blocked["request"]["step_id"].endswith("repair-draft")
     assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in blocked["request"]["args"]
     assert "review-spec-summary" not in d_spec.gates_by_step
@@ -1056,9 +1034,7 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
     d_ref = UnifiedDriver(tmp_path, "Legacy-shaped refactor package", auto_qa_coverage=False)
     d_ref.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     d_ref.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-LEGACY", "work_package": ref_pkg_rel})
-    d_ref.reply("qa-refactor-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    d_ref.reply("qa-refactor-review", result={"outcome": "PASS"})
-    ref_blocked = d_ref.reply("qa-refactor-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    ref_blocked = d_ref.reply("qa-refactor-review", result={"outcome": "PASS"})
     assert ref_blocked["type"] == "request" and ref_blocked["request"]["step_id"].endswith("refactor-revise")
     assert "MISSING_DOMAIN_COVERAGE_EVIDENCE" in ref_blocked["request"]["args"]
     assert "review-refactor-plan" not in d_ref.gates_by_step
@@ -1121,22 +1097,23 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
     driver.answer("confirm-requirements")
     old_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
-        "qa-spec-review",
-        result={
-            "outcome": "PASS",
-            "qa_coverage_report": {
-                "rules_version": "1.0.0",
-                "target_digest": c_digest,
-                "target_revision": "v1",
-                "confirmed_gate_id": old_g1,
-                "independent_domains": ["DOM-CLI-SDK"],
-                "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
+    assert (
+        driver.reply(
+            "qa-spec-review",
+            result={
+                "outcome": "PASS",
+                "qa_coverage_report": {
+                    "rules_version": "1.0.0",
+                    "target_digest": c_digest,
+                    "target_revision": "v1",
+                    "confirmed_gate_id": old_g1,
+                    "independent_domains": ["DOM-CLI-SDK"],
+                    "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
+                },
             },
-        },
+        )["gate"]["step_id"]
+        == "review-spec-summary"
     )
-    assert driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})["gate"]["step_id"] == "review-spec-summary"
 
     # Re-confirm Gate 1 with a new gate_id while contract.json bytes stay identical!
     driver.answer("return-to-requirements")
@@ -1166,9 +1143,8 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
     new_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
     assert new_g1 != old_g1
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     # QA tries to reuse prior review by omitting confirmed_gate_id -> MUST BE BLOCKED!
-    driver.reply(
+    omitted_blocked = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -1181,7 +1157,6 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
             },
         },
     )
-    omitted_blocked = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert omitted_blocked["type"] == "request" and omitted_blocked["request"]["step_id"].endswith("repair-draft")
     assert "MISSING_QA_GATE_BINDING" in omitted_blocked["request"]["args"]
 
@@ -1211,23 +1186,21 @@ def test_clarification_budget_exhaustion_fails_and_readonly_paths_untouched(tmp_
 
 
 @pytest.mark.parametrize("branch", ["RESEARCH", "REFACTOR"])
-def test_specialist_qa_checklist_blocked_never_opens_authorization_gate(
+def test_specialist_qa_spec_review_blocked_never_opens_authorization_gate(
     tmp_path: Path, branch: str
 ) -> None:
-    """In Research and Refactor QA loops, checklist DESIGN BLOCKED must block authorization."""
+    """In Research and Refactor QA loops, SPEC_REVIEW BLOCKED must block authorization."""
     core_install(tmp_path, source="issue91-pin")
-    driver = UnifiedDriver(tmp_path, f"Specialist {branch} checklist BLOCKED check", auto_qa_coverage=False)
+    driver = UnifiedDriver(tmp_path, f"Specialist {branch} QA BLOCKED check", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": branch})
     if branch == "RESEARCH":
         driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": "tests/explore/EXP-001-x"})
-        end = driver.reply("qa-research-checklist-design", result={"outcome": "BLOCKED", "blockers": ["Template error"]})
+        end = driver.reply("qa-research-spec-review", result={"outcome": "BLOCKED", "blockers": ["Unreadable package"]})
         assert "authorize-research-delivery" not in driver.gates_by_step
-        assert "qa-research-spec-review" not in {r["step_id"] for r in driver.dispatched_requests()}
     else:
         driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
-        end = driver.reply("qa-refactor-checklist-design", result={"outcome": "BLOCKED", "blockers": ["Template error"]})
+        end = driver.reply("qa-refactor-review", result={"outcome": "BLOCKED", "blockers": ["Unreadable package"]})
         assert "review-refactor-plan" not in driver.gates_by_step
-        assert "qa-refactor-review" not in {r["step_id"] for r in driver.dispatched_requests()}
     assert end["type"] == "done" and end["status"] == "completed"
 
 
@@ -1287,8 +1260,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     driver.answer("confirm-requirements")
     old_g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2_first = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -1302,7 +1274,6 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
             },
         },
     )
-    g2_first = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2_first["gate"]["step_id"] == "review-spec-summary"
 
     # Human returns to requirements to revise scope (triggers pause/resume with fresh engine inside driver.engine())
@@ -1334,9 +1305,8 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     assert new_g1_id != old_g1_id
 
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
     # Stale QA citing old_g1_id MUST be rejected by validate-stage03-qa-coverage -> routes to repair-draft!
-    driver.reply(
+    stale_blocked = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -1350,14 +1320,12 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
             },
         },
     )
-    stale_blocked = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert stale_blocked["type"] == "request" and stale_blocked["request"]["step_id"].endswith("repair-draft")
     assert "STALE_QA_REVIEW" in stale_blocked["request"]["args"]
 
     # Fresh QA bound to new_g1_id passes cleanly!
     driver.reply("repair-draft", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply(
+    g2_fresh = driver.reply(
         "qa-spec-review",
         result={
             "outcome": "PASS",
@@ -1371,17 +1339,14 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
             },
         },
     )
-    g2_fresh = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     assert g2_fresh["type"] == "gate" and g2_fresh["gate"]["step_id"] == "review-spec-summary"
 
 
-def test_qa_checklist_design_blocked_on_iteration2_does_not_leak_stale_review_recorded(
+def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
     tmp_path: Path,
 ) -> None:
-    """Live Codex sampling regression: when iteration 1 completes qa-checklist-record
-    (REVIEW_RECORDED after CRITICAL_ISSUES -> repair-draft) and iteration 2 hits
-    qa-checklist-design BLOCKED, verify-sdd-outcome must settle cleanly as BLOCKED
-    instead of failing on stale REVIEW_RECORDED."""
+    """When iteration 1 hits CRITICAL_ISSUES -> repair-draft and iteration 2 hits
+    qa-spec-review BLOCKED, verify-sdd-outcome must settle cleanly as BLOCKED without opening Gate 2."""
     core_install(tmp_path, source="issue91-pin")
     c_rel, u_rel, _ = _build_contract_with_domains(
         tmp_path,
@@ -1434,13 +1399,11 @@ def test_qa_checklist_design_blocked_on_iteration2_does_not_leak_stale_review_re
     )
     driver.answer("confirm-requirements")
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    # Iteration 1: QA flags CRITICAL_ISSUES and records REVIEW_RECORDED -> repair-draft
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
+    # Iteration 1: QA flags CRITICAL_ISSUES -> repair-draft
     driver.reply("qa-spec-review", result={"outcome": "CRITICAL_ISSUES", "summary": "Omitted DOM-CLI-SDK", "gap_fingerprint": "omit-cli"})
-    driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
     driver.reply("repair-draft", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    # Iteration 2: qa-checklist-design returns BLOCKED -> Gate 2 blocked, workflow settles cleanly!
-    done = driver.reply("qa-checklist-design", result={"outcome": "BLOCKED", "summary": "Sandbox denied checklist write"})
+    # Iteration 2: qa-spec-review returns BLOCKED -> Gate 2 blocked, workflow settles cleanly!
+    done = driver.reply("qa-spec-review", result={"outcome": "BLOCKED", "summary": "Unreadable target"})
     assert done["type"] == "done"
     assert done["status"] == "completed"
     assert "review-spec-summary" not in driver.gates_by_step

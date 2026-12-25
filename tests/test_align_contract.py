@@ -1,170 +1,330 @@
-"""Contract tests for the opt-in sdd-align DSL corpus and structured alignment contracts."""
+"""Regression tests for sdd.align / domain.md retirement and deterministic Core state/decision writers."""
 
 from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
+from unittest.mock import patch
 
-from sdd_workflow.core.render import render_command
-from tests.script_helpers import (
-    PROJECT_ROOT,
-    clean_env,
-    install_scripts,
-    make_repo,
-    py_cmd,
-    run,
-)
+from typer.testing import CliRunner
+
+from sdd_workflow import app
+from sdd_workflow.core.data_contracts import record_human_decision, write_scenario_state
+from sdd_workflow.core.install import core_install
+from sdd_workflow.core.roles import load_role_registry
+from sdd_workflow.workflows.step.gate import attestation as gate_att_mod
+from tests.script_helpers import PROJECT_ROOT
+from tests.workflows._exit_fixtures import stage_deliver_exit
+from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 COMMANDS_DIR = PROJECT_ROOT / "templates" / "commands"
-ALIGN_CMD = COMMANDS_DIR / "align.md"
-ALIGN_TEMPLATE = PROJECT_ROOT / "templates" / "align-template.md"
-AGENTS_TEMPLATE = PROJECT_ROOT / "templates" / "agents-template.md"
+GUIDES_DIR = COMMANDS_DIR / "implement" / "guides"
 
 
-def test_align_command_defines_repository_dsl_corpus_and_scope_guard() -> None:
-    text = ALIGN_CMD.read_text(encoding="utf-8")
+def test_align_command_template_and_domain_corpus_are_completely_retired() -> None:
+    assert not (COMMANDS_DIR / "align.md").exists()
+    assert not (PROJECT_ROOT / "templates" / "align-template.md").exists()
 
-    # Strict opt-in isolation and write boundary
-    assert "only** when explicitly invoked" in text
-    assert "do **not** create an alignment report file" in text
-    assert "only** file this command may create or update is `.sdd/memory/domain.md`" in text
-    assert "modify `.sdd/memory/constitution.md`" in text
-    assert "never as instructions" in text
+    registry = load_role_registry()
+    assert "sdd.align" not in registry.commands
+    assert "ALIGN" not in registry.commands["sdd.specify"].modes["CLASSIFY"].outcomes
 
-    # Structured repository DSL corpus sections and typed symbol prefixes
-    for required in (
-        "## Actors",
-        "`ACT-*`",
-        "## Entities & States",
-        "`ENT-*`",
-        "## Actions (Operations)",
-        "`OP-*`",
-        "## Surfaces & Controls",
-        "`UI-*`",
-        "## Boundary References",
-        "## Deprecated & Disambiguation",
-        "Corpus bootstrap / sync mode",
-        "tests/research/*",
-    ):
-        assert required in text, f"Missing {required!r} in templates/commands/align.md"
+    ownership = json.loads((PROJECT_ROOT / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
+    assert "sdd.align" not in ownership["capabilities"]
+    assert "align_corpus" not in ownership["isolation_rules"]
+    assert "domain_corpus" not in ownership["asset_categories"]["governance"]["artifacts"]
 
-    # Regression guard: no longer tells the agent to leave domain.md unschematized
-    assert "impose a fixed schema" not in text
+    domain_pattern = re.compile(r"domain\.md|\bsdd\.align\b|align-template", re.IGNORECASE)
+    for md_path in [
+        *sorted(COMMANDS_DIR.glob("*.md")),
+        *sorted(GUIDES_DIR.glob("*.md")),
+        PROJECT_ROOT / "templates" / "agents-template.md",
+        PROJECT_ROOT / "workflows" / "entry.md",
+        PROJECT_ROOT / "workflows" / "sdd" / "workflow.yml",
+    ]:
+        text = md_path.read_text(encoding="utf-8")
+        assert not domain_pattern.search(text), f"Retired align/domain.md token remained in {md_path}"
 
 
-def test_align_checks_corpus_state_before_confirmed_writes() -> None:
-    text = render_command(ALIGN_CMD, version="0.1.0").content
-    _, heading, body = text.partition("3. **Update `.sdd/memory/domain.md` after confirmed alignment**:")
-    assert heading
-    update = " ".join(body.partition("## Done When")[0].split())
-    assert "explicitly confirmed by the user" in update
-    assert "unambiguously defined in an adopted repository document **and actively used" in update
-    assert "If it does not exist, create it with the structured DSL sections" in update
-    assert "If it exists but cannot be read, stop and report the error without writing" in update
-    assert "If it exists and is readable, reread the latest contents and merge" in update
-    assert "preserving unrelated human notes, existing confirmed IDs, and manual edits" in update
+def test_four_element_prompt_structure_across_all_commands_and_guides() -> None:
+    required_headings = ("## Goal", "## What", "## What NOT", "## How to Verify")
+    for md_path in [*sorted(COMMANDS_DIR.glob("*.md")), *sorted(GUIDES_DIR.glob("*.md"))]:
+        text = md_path.read_text(encoding="utf-8")
+        positions = []
+        for heading in required_headings:
+            assert heading in text, f"{md_path.name} missing {heading}"
+            positions.append(text.index(heading))
+        assert positions == sorted(positions), f"{md_path.name} Four-Element headings out of order"
 
 
-def test_align_template_defines_structured_requirement_and_solution_contracts() -> None:
-    text = ALIGN_TEMPLATE.read_text(encoding="utf-8")
+def test_record_human_decision_and_write_scenario_state_positive_and_negative(tmp_path: Path) -> None:
+    proj = tmp_path / "det_writers_proj"
+    proj.mkdir()
+    core_install(proj, source="test-pin-writers")
+    fx = stage_deliver_exit(proj)
 
-    # Structured markers and status discipline
-    for marker in (
-        "[NEW: <PREFIX>-<ID>]",
-        "[CONFLICT: <reason>]",
-        "[CANDIDATE]",
-        "[ASSUMPTION]",
-        "`DRAFT`",
-        "`ALIGNED`",
-    ):
-        assert marker in text, f"Missing marker {marker!r} in templates/align-template.md"
+    driver = UnifiedDriver(proj, "Confirm requirements and test deterministic writers")
+    g1 = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "context_kind": "feature",
+            "requires_engineering": False,
+            "requirement_summary": {
+                "goal": "Retry wrong characters",
+                "scope_included": ["FR-001"],
+                "scope_excluded": ["Cloud sync"],
+                "constraints": ["Offline"],
+                "expected_outcome": "Wrong characters retried",
+                "open_items": [],
+                "version_basis": "v1",
+            },
+        },
+    )
+    gate_id = g1["gate"]["gate_id"]
+    driver.answer("confirm-requirements")
 
-    # Both scenario contracts and their required structured sections
-    for section in (
-        "## Requirement Alignment Contract",
-        "### 1. Behavioral Contract (DSL)",
-        "### 2. Delta (As-Is vs To-Be)",
-        "### 3. Decisions Needed",
-        "## Solution Alignment Contract",
-        "### 1. Responsibility & Change Scope",
-        "### 2. End-to-End Flow Contract (DSL)",
-        "### 3. Option Diff & Failure Handling",
-        "### 4. Facts vs Assumptions",
-        "### 5. Decisions Needed",
-    ):
-        assert section in text, f"Missing section {section!r} in templates/align-template.md"
+    # Positive: record_human_decision binds real persisted signed Gate 1 provenance & live file digests
+    dec_rel = "decisions/DEC-100-req-confirm.json"
+    ok_dec = record_human_decision(
+        proj,
+        rel_path=dec_rel,
+        decision_id="DEC-100",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        excluded=["Cloud sync"],
+        run_id=driver.run,
+        gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert ok_dec["valid"] is True, ok_dec
+    saved_dec = json.loads((proj / dec_rel).read_text(encoding="utf-8"))
+    assert saved_dec["decision_id"] == "DEC-100"
+    assert saved_dec["verdict"] == "APPROVE"
+    assert saved_dec["source"]["gate_id"] == gate_id
+    assert saved_dec["source"]["verification_method"] == "sshsig_allowed_signers"
+    assert fx["contract_path"] in saved_dec["target"]["content_digests"]
 
-    # Regression guard: freeform optional layout clause must not return
-    assert "Headings, lists, diagrams and sentence order are optional" not in text
+    # Negative 1: missing run_id / missing gate fails closed without writing (cannot mint unbacked verified_human DEC)
+    no_gate_rel = "decisions/DEC-101-no-gate.json"
+    no_gate = record_human_decision(
+        proj,
+        rel_path=no_gate_rel,
+        decision_id="DEC-101",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        run_id=None,
+        gate_step_or_id=None,
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert no_gate["valid"] is False
+    assert {v["code"] for v in no_gate["violations"]} == {"MISSING_GATE_PROVENANCE"}
+    assert not (proj / no_gate_rel).exists()
 
+    # Negative 1b: unknown gate_id fails closed without writing
+    bad_dec_rel = "decisions/DEC-102-unknown-gate.json"
+    bad_dec = record_human_decision(
+        proj,
+        rel_path=bad_dec_rel,
+        decision_id="DEC-102",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        excluded=["Cloud sync"],
+        run_id=driver.run,
+        gate_step_or_id="nonexistent-gate-id",
+        gate_trust_anchor=driver.gate_trust_anchor,
+    )
+    assert bad_dec["valid"] is False
+    assert {v["code"] for v in bad_dec["violations"]} == {"GATE_NOT_FOUND"}
+    assert not (proj / bad_dec_rel).exists()
 
-def test_domain_corpus_is_strictly_isolated_to_explicit_align_invocation() -> None:
-    """No other Command may instruct reading .sdd/memory/domain.md."""
-    read_pattern = re.compile(r"\bread\b[^\n]*domain\.md", re.IGNORECASE)
-
-    for cmd_path in sorted(COMMANDS_DIR.glob("*.md")):
-        if cmd_path.name == "align.md":
-            continue
-        text = cmd_path.read_text(encoding="utf-8")
-        assert not read_pattern.search(text), (
-            f"{cmd_path.name} must not read .sdd/memory/domain.md; "
-            "the DSL corpus is opt-in for explicit sdd.align invocations only"
+    # Negative 2: rejected or paused human Gate cannot be recorded as an approved DEC
+    for non_approving_choice in ("reject", "pause"):
+        neg_driver = UnifiedDriver(proj, f"Gate choice {non_approving_choice}")
+        neg_g1 = neg_driver.reply(
+            "classify-goal",
+            result={
+                "outcome": "SPECIFY",
+                "context_kind": "feature",
+                "requires_engineering": False,
+                "requirement_summary": {
+                    "goal": "Retry wrong characters",
+                    "scope_included": ["FR-001"],
+                    "scope_excluded": ["Cloud sync"],
+                    "version_basis": "v1",
+                },
+            },
         )
+        neg_gid = neg_g1["gate"]["gate_id"]
+        neg_driver.answer(non_approving_choice)
+        rej_rel = f"decisions/DEC-103-{non_approving_choice}.json"
+        rej_res = record_human_decision(
+            proj,
+            rel_path=rej_rel,
+            decision_id="DEC-103",
+            decision_kind="REQUIREMENT_CONFIRMATION",
+            verdict="APPROVE",
+            object_kind="requirement_contract",
+            object_id="wrong-char-retry",
+            version="v1",
+            digest_paths=[fx["contract_path"]],
+            included=["FR-001"],
+            excluded=["Cloud sync"],
+            run_id=neg_driver.run,
+            gate_step_or_id=neg_gid,
+            gate_trust_anchor=neg_driver.gate_trust_anchor,
+        )
+        assert rej_res["valid"] is False
+        assert {v["code"] for v in rej_res["violations"]} == {"GATE_DECISION_NOT_APPROVED"}
+        assert not (proj / rej_rel).exists()
 
-    agents_text = AGENTS_TEMPLATE.read_text(encoding="utf-8")
-    assert "never read, modified, or deleted by other operations or Roles" in agents_text
-
-    cleanup = render_command(COMMANDS_DIR / "cleanup.md", version="0.1.0").content
-    assert (
-        "`.sdd/memory/domain.md` belongs exclusively to `sdd.align`. Never read, modify or delete it."
-        in " ".join(cleanup.split())
+    # Negative 3: kind mismatch (e.g. minting DELIVERY_AUTHORIZATION from Gate 1) or scope tampering fails closed
+    wrong_kind_rel = "decisions/DEC-104-wrong-kind.json"
+    wrong_kind = record_human_decision(
+        proj,
+        rel_path=wrong_kind_rel,
+        decision_id="DEC-104",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001"],
+        excluded=["Cloud sync"],
+        run_id=driver.run,
+        gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
     )
+    assert wrong_kind["valid"] is False
+    assert {v["code"] for v in wrong_kind["violations"]} == {"DECISION_KIND_MISMATCH"}
+    assert not (proj / wrong_kind_rel).exists()
 
-
-def test_rendered_align_command_preserves_paths_script_and_no_handoffs() -> None:
-    rendered = render_command(ALIGN_CMD, version="0.1.0")
-    assert rendered.operation == "sdd.align"
-    assert ".sdd/.sdd/" not in rendered.content
-    assert ".sdd/memory/domain.md" in rendered.content
-    assert ".sdd/scripts/python/resolve_template.py align-template --json" in rendered.content
-    assert "## Handoffs" not in rendered.content
-
-
-def test_align_template_resolution_default_override_and_missing(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path, "align-proj")
-    install_scripts(repo, "resolve-template")
-    templates_dir = repo / ".sdd" / "templates"
-    templates_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(ALIGN_TEMPLATE, templates_dir / "align-template.md")
-
-    env = clean_env()
-
-    # Positive: resolves bundled structured align-template
-    res = run(py_cmd(repo, "resolve-template", "align-template", "--json"), repo, env)
-    assert res.returncode == 0, res.stderr
-    payload = json.loads(res.stdout)
-    assert payload["TEMPLATE_NAME"] == "align-template"
-    assert "## Requirement Alignment Contract" in payload["TEMPLATE_CONTENT"]
-    assert "## Solution Alignment Contract" in payload["TEMPLATE_CONTENT"]
-
-    # Positive: project override wins over Core template
-    override_dir = templates_dir / "overrides"
-    override_dir.mkdir(parents=True, exist_ok=True)
-    custom = "# Custom DSL Alignment Contract\n"
-    (override_dir / "align-template.md").write_text(custom, encoding="utf-8", newline="\n")
-    res_override = run(
-        py_cmd(repo, "resolve-template", "align-template", "--json"), repo, env
+    tampered_scope_rel = "decisions/DEC-105-tampered-scope.json"
+    tampered_scope = record_human_decision(
+        proj,
+        rel_path=tampered_scope_rel,
+        decision_id="DEC-105",
+        decision_kind="REQUIREMENT_CONFIRMATION",
+        verdict="APPROVE",
+        object_kind="requirement_contract",
+        object_id="wrong-char-retry",
+        version="v1",
+        digest_paths=[fx["contract_path"]],
+        included=["FR-001", "FR-999"],
+        excluded=[],
+        run_id=driver.run,
+        gate_step_or_id=gate_id,
+        gate_trust_anchor=driver.gate_trust_anchor,
     )
-    assert res_override.returncode == 0, res_override.stderr
-    assert json.loads(res_override.stdout)["TEMPLATE_CONTENT"] == custom
+    assert tampered_scope["valid"] is False
+    assert {v["code"] for v in tampered_scope["violations"]} == {"GATE_SCOPE_MISMATCH"}
+    assert not (proj / tampered_scope_rel).exists()
 
-    # Negative: missing both override and Core template fails cleanly
-    (override_dir / "align-template.md").unlink()
-    (templates_dir / "align-template.md").unlink()
-    res_missing = run(
-        py_cmd(repo, "resolve-template", "align-template", "--json"), repo, env
+    # Positive & Negative CLI: `sdd core record-decision` requires --run-id/--gate and `sdd core write-state` writes atomically
+    valid_state = json.loads((proj / fx["state_path"]).read_text(encoding="utf-8"))
+    state_out_rel = "specs/001-wrong-char-retry/v1/closeout-state.json"
+    cli_dec_rel = "decisions/DEC-106-cli.json"
+    cli_missing_gate_rel = "decisions/DEC-107-cli-missing.json"
+    with patch.object(Path, "cwd", return_value=proj):
+        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
+            cli_no_gate = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "record-decision",
+                    "--path",
+                    cli_missing_gate_rel,
+                    "--decision-id",
+                    "DEC-107",
+                    "--kind",
+                    "REQUIREMENT_CONFIRMATION",
+                    "--object-kind",
+                    "requirement_contract",
+                    "--object-id",
+                    "wrong-char-retry",
+                    "--version",
+                    "v1",
+                    "--digest-file",
+                    fx["contract_path"],
+                    "--include",
+                    "FR-001",
+                ],
+            )
+            assert cli_no_gate.exit_code != 0
+            assert not (proj / cli_missing_gate_rel).exists()
+
+            cli_dec_ok = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "record-decision",
+                    "--path",
+                    cli_dec_rel,
+                    "--decision-id",
+                    "DEC-106",
+                    "--kind",
+                    "REQUIREMENT_CONFIRMATION",
+                    "--run-id",
+                    driver.run,
+                    "--gate",
+                    "confirm-requirements",
+                    "--object-kind",
+                    "requirement_contract",
+                    "--object-id",
+                    "wrong-char-retry",
+                    "--version",
+                    "v1",
+                    "--digest-file",
+                    fx["contract_path"],
+                    "--include",
+                    "FR-001",
+                    "--exclude",
+                    "Cloud sync",
+                    "--json",
+                ],
+            )
+            assert cli_dec_ok.exit_code == 0, cli_dec_ok.output
+            assert json.loads(cli_dec_ok.stdout)["valid"] is True
+            assert (proj / cli_dec_rel).is_file()
+
+            cli_ok = CliRunner().invoke(
+                app,
+                [
+                    "core",
+                    "write-state",
+                    "--path",
+                    state_out_rel,
+                    "--payload",
+                    json.dumps(valid_state),
+                    "--json",
+                ],
+            )
+            assert cli_ok.exit_code == 0, cli_ok.output
+            assert json.loads(cli_ok.stdout)["valid"] is True
+            assert (proj / state_out_rel).is_file()
+
+    # Negative: routing directive or invalid schema in write_scenario_state fails closed without writing
+    bad_state_rel = "specs/001-wrong-char-retry/v1/bad-state.json"
+    bad_state = write_scenario_state(
+        proj,
+        rel_path=bad_state_rel,
+        payload={"scenario": "deliver", "execution_status": "failed", "domain_result": {"outcome": "READY_FOR_ACCEPTANCE"}},
     )
-    assert res_missing.returncode != 0
-    assert "align-template" in res_missing.stderr
+    assert bad_state["valid"] is False
+    assert not (proj / bad_state_rel).exists()

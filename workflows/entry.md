@@ -50,12 +50,13 @@ arguments, never evaluate a string as a shell command.
        invocation. Start a fresh Role session whenever permissions change,
        input versions invalidate, context becomes stale, or an isolation
        boundary is crossed: `sdd-qa` MUST stay context-isolated from
-       `sdd-analyst` and `sdd-implementer` private conversations, and
-       `sdd.align` corpus (`.sdd/memory/domain.md`) MUST never leak into
-       other operations.
-     - **Prompt request (`kind: "prompt"`)**: Execute Main Agent presentation,
-       human-decision transcription, or fixed-format state assembly verbatim
-       without assuming domain authority belonging to a Role.
+       `sdd-analyst` and `sdd-implementer` private conversations.
+     - **Prompt request (`kind: "prompt"`)**: Execute Main Agent presentation
+       without assuming domain authority belonging to a Role, and serialize
+       human decision (`DEC-###`) or exit/closeout state JSON files
+       deterministically via `ENGINE core record-decision` and
+       `ENGINE core write-state` (or `ENGINE core update --kind contract` for
+       approved contract freeze) rather than hand-authoring JSON schemas.
      - **Submit real outcome**: Verify actual outcomes and artifacts. Supply
        requested text via UTF-8 `--output-file <file>`, structured JSON domain
        results (`{"outcome": ...}`) via `--result-file <file>` or

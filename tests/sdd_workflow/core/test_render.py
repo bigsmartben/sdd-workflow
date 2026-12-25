@@ -21,7 +21,6 @@ from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry
 
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_COMMANDS = {
-    "align",
     "analyze",
     "architect",
     "bug",

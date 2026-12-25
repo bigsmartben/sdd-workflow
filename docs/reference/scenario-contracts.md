@@ -10,13 +10,13 @@ and evidence contracts for the unified `sdd` workflow. All rules are backed by
 
 `contracts/roles.json` and `contracts/asset-ownership.json` (v2.0) define six
 native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
-`sdd-implementer`, `sdd-qa`, `sdd-cleanup`), fourteen Command modules
-(`sdd.specify`, `sdd.align`, `sdd.clarify`, `sdd.research`,
+`sdd-implementer`, `sdd-qa`, `sdd-cleanup`), thirteen Command modules
+(`sdd.specify`, `sdd.clarify`, `sdd.research`,
 `sdd.bug`, `sdd.refactor`, `sdd.constitution`, `sdd.architect`,
 `sdd.tasks`, `sdd.implement`, `sdd.checklist`, `sdd.analyze`,
 `sdd.converge`, `sdd.cleanup`), and controlled modes alongside
 `workflow-engine`, `human`, `explore-experiment`, and `external-producer`.
-Retired actors such as `sdd-tasks` are explicitly rejected.
+Retired actors such as `sdd-tasks` and `sdd.align` are explicitly rejected.
 
 Effective write permission for every request is the **intersection** of:
 Role permission ceiling ∩ Command & mode allowlist ∩ human authorization (when
@@ -25,7 +25,7 @@ required) ∩ request scope (plus non-empty Engine assignment for
 
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
-| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `user-case.md`, `blueprint.md`, `.sdd/memory/domain.md`, `.sdd/contracts/*.json` | `sdd-architect` (`APPLY` with `GOVERNANCE_DECISION`) maintains upper-tier governance; `sdd-init` mechanically maintains managed `AGENTS.md` entrypoints; `.sdd/contracts/` is read-only Core policy | `.sdd/memory/domain.md` is strictly isolated to explicit `sdd.align(ALIGN)` reads and writes |
+| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `user-case.md`, `blueprint.md`, `.sdd/contracts/*.json` | `sdd-architect` (`APPLY` with `GOVERNANCE_DECISION`) maintains upper-tier governance; `sdd-init` mechanically maintains managed `AGENTS.md` entrypoints; `.sdd/contracts/` is read-only Core policy | Governance modifications require verified `GOVERNANCE_DECISION` and Engine re-baselining |
 | `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0), `checklists/` | `sdd-analyst` authors drafts & author self-check; `sdd-qa` (`checklist`) owns independent QA review checklists; authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
 | `product_implementation` | Target repository source, config, build, and migration paths | Written exclusively by `sdd-implementer` on non-empty Engine assignments (plus `sdd-cleanup(APPLY)` deletion of approved wholly retired items) | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
 | `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests written by `sdd-implementer` (`sdd-qa` never mutates code/tests); experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
@@ -447,10 +447,8 @@ executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
   per round across bounded rounds, no silent default-pass on budget exhaustion).
 - **On-demand read projection**: Roles query only matched domains or requirement
   types via `sdd core read --kind domain-rules --domain-id <DOM-...>` or
-  `contract_check.py read-artifact --kind domain-rules` without touching
-  `.sdd/memory/domain.md` (which remains strictly isolated to explicit
-  `sdd.align`). Write attempts to `domain-rules` fail with
-  `OWNERSHIP_VIOLATION`.
+  `contract_check.py read-artifact --kind domain-rules`. Write attempts to
+  `domain-rules` fail with `OWNERSHIP_VIOLATION`.
 - **Additive v2.0 contract extensions**: `requirement-contract.schema.json` adds
   optional `summary.version_basis`, `domain_rules_version`, `scope_items[]`
   (`SCOPE-###`), `domain_assessments[]`, `cross_domain_conditions[]`,

@@ -120,11 +120,9 @@ def test_links_in_code_fences_urls_and_placeholders_are_ignored(repo):
     assert check(repo)["broken_links"] == []
 
 
-def test_cleanup_skips_core_and_align_corpus_but_scans_other_memory(repo):
+def test_cleanup_skips_core_but_scans_project_memory(repo):
     (repo / ".sdd/templates").mkdir()
     (repo / ".sdd/templates/x.md").write_text("[gone](nowhere.md) LEGACY-API\n")
-    (repo / ".sdd/memory/domain.md").write_text(
-        "## Deprecated & Disambiguation\nLEGACY-API -> OP-001 [old](gone.md)\n")
     commit(repo)
     assert check(repo, "--retired", "LEGACY-API")["residue_free"]
 

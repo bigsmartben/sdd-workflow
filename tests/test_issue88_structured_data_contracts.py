@@ -1147,7 +1147,6 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
             "authorization_path": fx["authorization_path"],
         },
     )
-    driver.reply("inventory-gaps", result={"outcome": "GAPS_INVENTORIED"})
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": trel, "work_kind": "DELIVER", "excluded_tasks": ["T002"]})
     impl_action = driver.reply("qa-task-review", result={"outcome": "PASS"})
     impl_req = impl_action["request"]
@@ -1520,9 +1519,7 @@ def test_pr90_finding5_contract_freeze_requires_verified_signed_gate2_and_live_d
             "summary": "Draft v1 ready for review",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     g2_id = g2["gate"]["gate_id"]
     assert g2["gate"]["binding"]["contract_digest"] == draft_digest
@@ -2030,9 +2027,7 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_core(tmp_p
             "summary": "Internal non-UI/no-UAT draft ready.",
         },
     )
-    driver.reply("qa-checklist-design", result={"outcome": "CHECKLIST_READY"})
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    g2 = driver.reply("qa-checklist-record", result={"outcome": "REVIEW_RECORDED"})
+    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-spec-summary"
     assert g2["gate"]["binding"]["contract_digest"] == draft_digest
     assert g2["gate"]["binding"]["content_digests"] == {}
