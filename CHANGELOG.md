@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+- Align role boundaries across all five logical Roles, retire the `sdd.align` command and `.sdd/memory/domain.md` corpus, and refactor role/command prompts around Goal, What, What NOT, and How to Verify (#98).
+- Consolidate internal SDD artifacts onto 100% versioned JSON SSOT contracts (`data_contract_version: 3`, `checkpoint_schema: 4`), merge `asset-ownership.json` into `contracts/roles.json` v2.0 (5 Roles, 9 Commands, 5 Implement Guides), strip security-theater gate attestation layers (`workflow attest`, `--gate-source`, `--role-evidence`), and persist `DEC-###.json`, contract freezes, `acceptance.json` rounds, and scenario exit states atomically in the Workflow Engine (#97, #99).
+- Resolve live Codex CLI acceptance friction across Stages 01–08: add read-only `--pre-authorization` / `--authorization` / `--no-persist` support, `scope_snapshot` context forwarding, canonical `["ALL"]` / `SCOPE-###` Gate inheritance, paired `BEFORE_FIX`/`AFTER_FIX` regression evidence validation, and conflicting duplicate `evidence_id` rejection (#101).
+- Unify project onboarding around a single Core-managed shared Skill at `.agents/skills/sdd-workflow/SKILL.md` (tracked in `.sdd/core.manifest.json` with fail-closed conflict blocking and `.agents`/`.agents/skills` uninstall protection), retire `adapt_roles.py` and per-CLI Role file generation, converge prompts/contracts/CLI onto logical Role handoff semantics, and upgrade `verify.py` (`HC-001` mode verification; `HC-005`/`HC-006` decoupled from fixed 3-session counts while preserving real QA isolation and continuity checks) (#100, #102).
+
 ## [0.3.0]
 
 - Unify the SDD workflow into a single `sdd-workflow` Skill and six native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, `sdd-cleanup`) with typed engineering tasks (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), on-demand `implement` guides, and retirement of `ShellStep` (#78, #81, #82, #84).
