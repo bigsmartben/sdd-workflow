@@ -180,7 +180,6 @@ def read_template_text(files: FileHelper, path: Path | str) -> str:
 def _render_supporting_files(
     files: FileHelper, command: str,
 ) -> tuple[tuple[str, str], ...]:
-    """Render nested ``*.md`` supporting files under ``commands/<command>/``."""
     if not files.directory_exists(command):
         return ()
     rendered: list[tuple[str, str]] = []

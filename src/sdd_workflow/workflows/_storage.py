@@ -14,7 +14,6 @@ class WorkflowStorageError(ValueError):
 
 
 def _validate_directories(files: FileHelper) -> None:
-    """Check storage without creating directories or following child symlinks."""
     for suffix in (
         ".sdd",
         ".sdd/workflows",

@@ -226,7 +226,6 @@ _LOADED_MODULE: tuple[Path, ModuleType] | None = None
 
 
 def _load_contract_check() -> ModuleType:
-    """Load the packaged Core ``contract_check.py`` once per Core asset location."""
     global _LOADED_MODULE
     from sdd_workflow.core.install import locate_core_assets
 

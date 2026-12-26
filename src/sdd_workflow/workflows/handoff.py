@@ -518,7 +518,6 @@ def handoff_state(
 def _pending_request_node(
     state: Any, *, allow_orphaned_running: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """Return ``(node, request)`` for the run's single pending step request."""
     recovery = getattr(state, "recovery", None)
     if isinstance(recovery, dict) and recovery.get("status") == "verification_required":
         return None
@@ -627,7 +626,6 @@ def read_output_file(path: Path) -> str:
 
 
 def _verify_evidence_files(project_root: Path, evidence_paths: list[str]) -> None:
-    """Verify every required evidence path exists as a regular file inside project_root."""
     try:
         with FileHelper(project_root) as files:
             for item in evidence_paths:

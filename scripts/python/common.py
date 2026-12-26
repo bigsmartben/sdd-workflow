@@ -201,7 +201,6 @@ _PLACEHOLDER_REASON_RE = re.compile(r"^(?:N/A|TBD|TODO|\[.*\])$", re.IGNORECASE)
 
 
 def _prototype_required_from_contract(contract: dict) -> bool:
-    """Read structured prototype applicability directly from contract.json v2.0."""
     proto = contract.get("prototype")
     if not isinstance(proto, dict):
         raise ValueError("contract.json requires a 'prototype' object")
@@ -227,7 +226,6 @@ def _prototype_required_from_contract(contract: dict) -> bool:
 
 
 def _uat_required_from_contract(contract: dict) -> bool:
-    """Read structured UAT applicability directly from contract.json v2.0."""
     uat = contract.get("uat")
     if not isinstance(uat, dict):
         raise ValueError("contract.json requires a 'uat' object")

@@ -87,7 +87,6 @@ def consumed_tasks(files, facts, output):
 
 
 def _expected_operation_and_role(files, step):
-    """Resolve canonical (operation, role) from the lab's .sdd/contracts/roles.json."""
     if not files.directory_exists(".sdd/contracts"):
         raise ValueError("Missing .sdd/contracts directory in lab project")
     contracts_dir = files.canonical_root / ".sdd" / "contracts"

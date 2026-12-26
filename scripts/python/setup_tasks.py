@@ -53,7 +53,6 @@ def _help_text(argv0: str) -> str:
 
 
 def _status_marker(ok: bool) -> str:
-    """Return the status glyph, downgraded to ASCII when stdout cannot encode it."""
     glyph = "✓" if ok else "✗"
     try:
         glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")

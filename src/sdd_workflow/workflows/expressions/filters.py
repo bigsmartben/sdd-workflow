@@ -129,7 +129,6 @@ def _filter_to_json(value: Any) -> str:
 
 
 def _check_json_keys(value: Any) -> None:
-    """Raise ``ValueError`` if any mapping reachable from *value* has a"""
     seen: set[int] = set()
     stack: list[Any] = [value]
     while stack:

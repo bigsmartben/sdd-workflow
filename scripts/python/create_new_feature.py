@@ -224,7 +224,6 @@ def _get_highest_from_specs(specs_dir: Path) -> int:
 
 
 def _fit_branch_name(feature_num: str, branch_suffix: str) -> str:
-    """Fit a feature prefix and suffix within GitHub's branch-name limit."""
     branch_name = f"{feature_num}-{branch_suffix}"
     if len(branch_name.encode("utf-8")) <= _MAX_BRANCH_LENGTH:
         return branch_name
@@ -237,7 +236,6 @@ def _fit_branch_name(feature_num: str, branch_suffix: str) -> str:
 
 
 def _spec_prefix_exists(specs_dir: Path, feature_num: str) -> bool:
-    """Return whether a spec directory owns the given numeric prefix."""
     try:
         return any(
             entry.is_dir() and entry.name.startswith(f"{feature_num}-")
@@ -255,7 +253,6 @@ def _has_spec_prefix_conflict(
     *,
     allow_existing: bool,
 ) -> bool:
-    """Return whether another spec directory owns the requested prefix."""
     if allow_existing and requested_dir.is_dir():
         return False
 

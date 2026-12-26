@@ -89,7 +89,6 @@ class SwitchStep(StepBase):
     def _non_list_branch_failure(
         config: dict[str, Any], branch_label: str, branch: Any, value: Any
     ) -> StepResult:
-        """Fail the step for a non-list branch instead of crashing the run."""
         return StepResult(
             status=StepStatus.FAILED,
             output={"matched_case": None, "expression_value": value},

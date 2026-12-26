@@ -3412,20 +3412,44 @@ def _norm_work_kind(work_kind: str | None) -> str:
     return {"BUG": "BUG_FIX", "BUGFIX": "BUG_FIX", "FEATURE": "DELIVER", "SPECIFY": "DELIVER", "RESEARCH": "EXPERIMENT"}.get(w, w)
 
 
-def _linked_before_refs(records: list[Any]) -> set[str]:
-    refs: set[str] = set()
+def _linked_before_refs(records: list[Any], product_version: str | None = None) -> list[tuple[set[str], str, str, set[str]]]:
+    bindings: list[tuple[set[str], str, str, set[str]]] = []
+    pv_req = product_version.strip() if isinstance(product_version, str) and product_version.strip() else None
     for ev in records:
-        ba = (ev.get("actual_result") or {}).get("before_after") if isinstance(ev, dict) and isinstance(ev.get("actual_result"), dict) else None
-        if isinstance(ev, dict) and ev.get("execution_status") == "PASSED" and ev.get("evidence_kind") == "REGRESSION_CHECK" and isinstance(ba, dict) and ba.get("before_status") == "FAILED" and ba.get("after_status") == "PASSED":
-            bref = ba.get("before_evidence_ref")
-            if isinstance(bref, str) and bref.strip():
-                bn = bref.strip().replace("\\", "/")
-                refs.update((bn, Path(bn).stem))
-    return refs
+        if not isinstance(ev, dict) or ev.get("execution_status") != "PASSED" or ev.get("evidence_kind") != "REGRESSION_CHECK":
+            continue
+        ba = (ev.get("actual_result") or {}).get("before_after") if isinstance(ev.get("actual_result"), dict) else None
+        if not isinstance(ba, dict) or ba.get("before_status") != "FAILED" or ba.get("after_status") != "PASSED" or ba.get("comparable_conditions") is not True:
+            continue
+        bref, bver, aver = ba.get("before_evidence_ref"), ba.get("before_product_version"), ba.get("after_product_version")
+        if not all(isinstance(x, str) and x.strip() for x in (bref, bver, aver)) or bver.strip() == aver.strip():
+            continue
+        vb = ev.get("version_binding")
+        ev_pv = (vb.get("product_version") or {}).get("version_id") if isinstance(vb, dict) and isinstance(vb.get("product_version"), dict) else None
+        if not isinstance(ev_pv, str) or ev_pv.strip() != aver.strip() or (pv_req is not None and aver.strip() != pv_req):
+            continue
+        bn = bref.strip().replace("\\", "/")
+        frefs = {x.strip() for x in (ba.get("finding_refs") or ()) if isinstance(x, str) and x.strip()}
+        if not frefs:
+            trefs = {x.strip() for x in ((ev.get("subject") or {}).get("target_refs") or ()) if isinstance(x, str) and x.strip()}
+            frefs = {x for x in trefs if FINDING_RE.fullmatch(x)} or trefs
+        if frefs:
+            bindings.append(({bn, Path(bn).stem}, bver.strip(), aver.strip(), frefs))
+    return bindings
 
 
-def _is_linked_before_ev(ev: Any, raw_ref: str | None, before_refs: set[str]) -> bool:
-    return bool(before_refs and isinstance(ev, dict) and ev.get("evidence_kind") == "REGRESSION_CHECK" and ev.get("execution_status") == "FAILED" and ((raw_ref and raw_ref in before_refs) or ev.get("evidence_id") in before_refs))
+def _is_linked_before_ev(ev: Any, raw_ref: str | None, bindings: list[tuple[set[str], str, str, set[str]]]) -> bool:
+    if not bindings or not isinstance(ev, dict) or ev.get("evidence_kind") != "REGRESSION_CHECK" or ev.get("execution_status") != "FAILED":
+        return False
+    vb = ev.get("version_binding")
+    pv = (vb.get("product_version") or {}).get("version_id") if isinstance(vb, dict) and isinstance(vb.get("product_version"), dict) else None
+    ev_ver = pv.strip() if isinstance(pv, str) else ""
+    ev_trefs = {x.strip() for x in ((ev.get("subject") or {}).get("target_refs") or ()) if isinstance(x, str) and x.strip()}
+    eid = ev.get("evidence_id")
+    return any(
+        ((raw_ref and raw_ref in rkeys) or eid in rkeys) and ev_ver == bver and ev_ver != aver and req_refs <= ev_trefs
+        for rkeys, bver, aver, req_refs in bindings
+    )
 
 
 def check_tasks_document(project_root: Path, rel_path: str, doc: Any, **kwargs: Any) -> dict[str, Any]:
@@ -3564,7 +3588,7 @@ def _validate_tasks_snapshot(
             else:
                 loaded_evs.append((idx, None, raw_ev))
         bf_ctx = mode == "completion" and any(t in by_id and by_id[t]["task_type"] == "BUGFIX" for t in (completed_tasks or assigned_tasks or ()))
-        before_refs = _linked_before_refs([ev for _, _, ev in loaded_evs]) if bf_ctx else set()
+        before_refs = _linked_before_refs([ev for _, _, ev in loaded_evs], product_version) if bf_ctx else []
         for idx, raw_ref, ev in loaded_evs:
             is_bf_before = _is_linked_before_ev(ev, raw_ref, before_refs)
             er = check_evidence(project_root, ev, product_version=None if is_bf_before else product_version, contract_id=contract_id, contract_revision=contract_revision,
@@ -3899,7 +3923,7 @@ def _build_engine_state_payload(
             if isinstance(eid, str):
                 seen_ids.add(eid)
             loaded_pairs.append((raw_ref, rec))
-    brefs = _linked_before_refs([rec for _, rec in loaded_pairs])
+    brefs = _linked_before_refs([rec for _, rec in loaded_pairs], product_version)
     ev_records: list[Any] = [rec for ref, rec in loaded_pairs if not _is_linked_before_ev(rec, ref, brefs)]
     dr: dict[str, Any] = {"outcome": outcome, "human_decision_state": human_decision_state}
     if scope:

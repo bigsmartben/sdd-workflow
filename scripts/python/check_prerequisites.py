@@ -232,7 +232,6 @@ def _print_paths_only(paths: FeaturePaths, json_mode: bool) -> None:
 
 
 def _status_marker(ok: bool) -> str:
-    """Return the status glyph, downgraded to ASCII when stdout cannot encode it."""
     glyph = "✓" if ok else "✗"
     try:
         glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")

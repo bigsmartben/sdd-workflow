@@ -2848,3 +2848,34 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
     dec = json.loads((project / dec_path).read_text(encoding="utf-8"))
     assert dec["decision_kind"] == "DELIVERY_AUTHORIZATION"
     assert dec["scope"] == {"included": ["ALL"], "excluded": []}
+
+    # Canonical SCOPE-### subsets in an existing REVIEW_APPROVAL are still inherited into DELIVERY_AUTHORIZATION.
+    from sdd_workflow.core.data_contracts import record_human_decision
+
+    rev_dec_path = project / "decisions" / "DEC-002.json"
+    rev_dec = json.loads(rev_dec_path.read_text(encoding="utf-8"))
+    rev_dec["scope"] = {"included": ["SCOPE-001"], "excluded": []}
+    rev_dec_path.write_text(json.dumps(rev_dec, indent=2) + "\n", encoding="utf-8")
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    g3_entry = state["step_results"]["authorize-delivery"]["output"]["last_decision"]
+    c_path = state["step_results"]["validate-draft-contract"]["output"]["data"]["contract_path"]
+    rec_scope = record_human_decision(
+        project,
+        rel_path="decisions/DEC-099.json",
+        decision_id="DEC-099",
+        decision_kind="DELIVERY_AUTHORIZATION",
+        object_kind="requirement_contract",
+        object_id="fixture",
+        contract_id="fixture",
+        contract_revision="v1",
+        version="v1",
+        digest_paths=[c_path],
+        included=["ALL"],
+        excluded=[],
+        run_id=state["run_id"],
+        gate_step_or_id="authorize-delivery",
+        gate_decision=g3_entry,
+    )
+    assert rec_scope["valid"] is True, rec_scope["violations"]
+    dec_inh = json.loads((project / rec_scope["path"]).read_text(encoding="utf-8"))
+    assert dec_inh["scope"] == {"included": ["SCOPE-001"], "excluded": []}
