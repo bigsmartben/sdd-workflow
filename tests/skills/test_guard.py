@@ -79,3 +79,18 @@ def test_invalid_binding_and_wrong_run(connection):
     guard.bind(files, key, "run")
     action["request"]["run_id"] = "other"
     assert guard.handle(files, "check", key) == {}
+
+
+def test_guard_operates_without_cli_role_files_or_role_manifests(connection, tmp_path):
+    files, key, action = connection
+    assert not (tmp_path / ".codex").exists()
+    assert not (tmp_path / ".github" / "agents").exists()
+    assert not (tmp_path / ".agents" / "agents").exists()
+    guard.bind(files, key, "run")
+    reminder = guard.handle(files, "check", key)
+    assert reminder["action"] == "remind"
+    assert "Never decide a gate." in reminder["reason"]
+    paused = guard.handle(files, "check", key)
+    assert paused["action"] == "pause"
+    assert "No progress" in paused["reason"]
+    assert guard.handle(files, "check", key) == {}

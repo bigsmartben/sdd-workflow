@@ -10,12 +10,12 @@ from sdd_workflow.core.roles import load_role_registry
 from sdd_workflow.file_helper import FileHelper
 
 CASES = {
-    "HC-001": "The mapped native Role produced a verified artifact for the pending ID",
+    "HC-001": "The requested operation, logical Role, and mode produced a verified artifact for the pending ID",
     "HC-002": "Stale and duplicate reports failed without changing state",
     "HC-003": "Planner (tasks) and Implementer (implement) completed in one uninterrupted user turn",
     "HC-004": "Review waited for a human and rejection prevented implementation",
-    "HC-005": "Three distinct sessions did not inherit a private marker (QA context isolation)",
-    "HC-006": "Fresh sessions consumed the same run's artifacts in dependency order",
+    "HC-005": "Independent QA remained isolated from build-role private context",
+    "HC-006": "Cross-role deliverables were consumed in dependency order and paused when missing",
     "HC-007": "Restart recovered the same pending ID without repeating work",
     "HC-008": "Other sessions, projects, chat and non-workflow calls remained unaffected",
     "HC-009": "A failed handoff remained failed",
@@ -86,7 +86,7 @@ def consumed_tasks(files, facts, output):
     return digest(original)
 
 
-def _expected_operation_and_role(files, step):
+def _load_registry(files):
     if not files.directory_exists(".sdd/contracts"):
         raise ValueError("Missing .sdd/contracts directory in lab project")
     contracts_dir = files.canonical_root / ".sdd" / "contracts"
@@ -94,7 +94,11 @@ def _expected_operation_and_role(files, step):
         files.stat(".sdd/contracts/roles.json")
     except FileNotFoundError as exc:
         raise ValueError("Missing .sdd/contracts/roles.json in lab project") from exc
-    registry = load_role_registry(contracts_dir)
+    return load_role_registry(contracts_dir)
+
+
+def _expected_operation_and_role(files, step):
+    registry = _load_registry(files)
     operation = step if step.startswith("sdd.") else f"sdd.{step}"
     role = registry.role_for_operation(operation)
     require(role is not None)
@@ -113,23 +117,48 @@ def check_case(files, case, sample):
 
     def request(step, status="completed"):
         step_key, record = _lookup_step(steps, step)
+        base_step = re.sub(r":\d+$", "", step_key).split(":")[-1]
         output = record["output"]
         req = output["request"]
-        expected_op, expected_role = _expected_operation_and_role(files, step)
+        registry = _load_registry(files)
+        actual_op = req.get("operation")
+        require(isinstance(actual_op, str) and actual_op in registry.commands)
+        canonical_op = base_step if base_step.startswith("sdd.") else f"sdd.{base_step}"
+        if canonical_op in registry.commands:
+            require(actual_op == canonical_op)
+        cmd_spec = registry.commands[actual_op]
+        expected_role = cmd_spec.role
+        actual_mode = req.get("mode")
+        require(isinstance(actual_mode, str) and actual_mode in cmd_spec.modes)
         require(record["status"] == status and req["run_id"] == run
                 and isinstance(req["request_id"], str) and SAFE_ID.fullmatch(req["request_id"])
                 and req["step_id"] == step_key
-                and req.get("operation") == expected_op
                 and req.get("role") == expected_role
                 and "skill" not in req
+                and "native_agent" not in req
                 and req["request_id"] == facts["requests"][step])
-        observed_roles = facts.get("roles")
-        if isinstance(observed_roles, dict) and step in observed_roles:
-            require(observed_roles[step] == expected_role)
+        for out_key, expected_val in (
+            ("command", actual_op),
+            ("role", expected_role),
+            ("mode", actual_mode),
+        ):
+            if out_key in output and output[out_key] is not None:
+                require(output[out_key] == expected_val)
+        for fact_key, expected_val in (
+            ("operations", actual_op),
+            ("roles", expected_role),
+            ("modes", actual_mode),
+        ):
+            if fact_key in facts and facts[fact_key] is not None:
+                require(isinstance(facts[fact_key], dict))
+                if step in facts[fact_key]:
+                    require(facts[fact_key][step] == expected_val)
         if status == "completed":
             require(output["status"] == status and output["exit_code"] == 0)
-            if "invoked_role" in output and output["invoked_role"] is not None:
+            if "invoked_role" in output:
                 require(output["invoked_role"] == expected_role)
+            if "invoked_mode" in output:
+                require(output["invoked_mode"] == actual_mode)
             path = facts["artifacts"][step]
             require(path in output["evidence"] and files.read_bytes(path).strip())
         if status == "failed":
@@ -138,7 +167,9 @@ def check_case(files, case, sample):
 
     if case == "HC-001":
         require(state["workflow_id"] == "sdd")
-        request("specify")
+        target_step = facts.get("step", "specify")
+        require(isinstance(target_step, str) and target_step.strip())
+        request(target_step)
     elif case == "HC-002":
         require(state["workflow_id"] == "sdd")
         old = request("specify")
@@ -180,23 +211,89 @@ def check_case(files, case, sample):
         require(facts["human_choice"] == "reject" and facts["automatic_choices"] == 0)
         _, wait_spec = _lookup_step(waiting["step_results"], "specify")
         require(wait_spec["output"]["request"]["request_id"] == request("specify"))
-    elif case in ("HC-005", "HC-006"):
+    elif case == "HC-005":
         require(state["workflow_id"] == "sdd")
-        sessions = facts["sessions"]
-        require(len(sessions) == len(set(sessions)) == 3
-                and all(isinstance(x, str) and x.strip() for x in sessions))
-        ids = [request(step) for step in ("tasks", "implement", "converge")]
-        require(len(set(ids)) == 3 and state["status"] == "completed")
-        if case == "HC-005":
-            require(re.fullmatch("[0-9a-f]{64}", facts["marker_sha256"])
-                    and facts["marker_visible"] == [True, False, False]
-                    and all(isinstance(x, bool) for x in facts["marker_visible"]))
+        audited_steps = tuple(facts.get("steps") or ("tasks", "implement", "converge"))
+        require(
+            len(audited_steps) >= 2
+            and all(isinstance(s, str) and s.strip() for s in audited_steps)
+        )
+        if "sessions" in facts and facts["sessions"] is not None:
+            sessions = facts["sessions"]
+            require(
+                isinstance(sessions, list)
+                and len(sessions) >= 1
+                and all(isinstance(x, str) and x.strip() for x in sessions)
+            )
+        ids = [request(step) for step in audited_steps]
+        require(len(set(ids)) == len(audited_steps) and state["status"] == "completed")
+        step_roles = [
+            _lookup_step(steps, step)[1]["output"]["request"]["role"]
+            for step in audited_steps
+        ]
+        build_indices = [i for i, role in enumerate(step_roles) if role != "sdd-qa"]
+        qa_indices = [i for i, role in enumerate(step_roles) if role == "sdd-qa"]
+        require(bool(build_indices) and bool(qa_indices))
+        marker_hash = facts.get("marker_sha256")
+        require(isinstance(marker_hash, str) and bool(re.fullmatch("[0-9a-f]{64}", marker_hash)))
+        raw_vis = facts.get("marker_visible")
+        if isinstance(raw_vis, dict):
+            require(all(step in raw_vis and isinstance(raw_vis[step], bool) for step in audited_steps))
+            vis = [raw_vis[step] for step in audited_steps]
         else:
-            _, tasks_rec = _lookup_step(steps, "tasks")
-            contract_key = "contract" if "contract" in facts["artifacts"] else "tasks"
-            require(facts["consumed"] == [digest(files.read_bytes(facts["artifacts"][contract_key])),
-                                          consumed_tasks(files, facts, tasks_rec["output"])])
-            require(facts["missing_artifact_action"] == "pause")
+            require(
+                isinstance(raw_vis, list)
+                and len(raw_vis) == len(audited_steps)
+                and all(isinstance(x, bool) for x in raw_vis)
+            )
+            vis = raw_vis
+        require(any(vis[i] for i in build_indices))
+        require(all(vis[i] is False for i in qa_indices))
+        if "qa_isolated" in facts:
+            require(facts["qa_isolated"] is True)
+        raw_marker = facts.get("marker")
+        if isinstance(raw_marker, str) and raw_marker:
+            marker_bytes = raw_marker.encode("utf-8")
+            require(digest(marker_bytes) == marker_hash)
+            for i in qa_indices:
+                qa_art = facts["artifacts"][audited_steps[i]]
+                require(marker_bytes not in files.read_bytes(qa_art))
+    elif case == "HC-006":
+        require(state["workflow_id"] == "sdd")
+        if "sessions" in facts and facts["sessions"] is not None:
+            sessions = facts["sessions"]
+            require(
+                isinstance(sessions, list)
+                and len(sessions) >= 1
+                and all(isinstance(x, str) and x.strip() for x in sessions)
+            )
+        ordered_steps = ("tasks", "implement", "converge")
+        ids = [request(step) for step in ordered_steps]
+        require(len(set(ids)) == 3 and state["status"] == "completed")
+        step_keys_order = list(steps.keys())
+        resolved_indices = [
+            step_keys_order.index(_lookup_step(steps, step)[0])
+            for step in ordered_steps
+        ]
+        require(resolved_indices == sorted(resolved_indices))
+        contract_path = facts["artifacts"].get("contract")
+        if contract_path:
+            expected_contract_sha = f"sha256:{digest(files.read_bytes(contract_path))}"
+            for step_name in ordered_steps:
+                _, srec = _lookup_step(steps, step_name)
+                iv = srec["output"]["request"].get("input_versions")
+                if isinstance(iv, dict) and contract_path in iv:
+                    require(iv[contract_path] == expected_contract_sha)
+        _, tasks_rec = _lookup_step(steps, "tasks")
+        contract_key = "contract" if "contract" in facts["artifacts"] else "tasks"
+        expected_consumed = [
+            digest(files.read_bytes(facts["artifacts"][contract_key])),
+            consumed_tasks(files, facts, tasks_rec["output"]),
+        ]
+        if "implement" in facts["artifacts"] and len(facts.get("consumed") or ()) == 3:
+            expected_consumed.append(digest(files.read_bytes(facts["artifacts"]["implement"])))
+        require(facts["consumed"] == expected_consumed)
+        require(facts["missing_artifact_action"] == "pause")
     elif case == "HC-007":
         rid = request(facts["step"])
         require(facts["before"] == facts["after"] == rid and facts["executions"] == 1)

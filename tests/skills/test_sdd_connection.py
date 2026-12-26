@@ -13,9 +13,11 @@ from sdd_workflow.core.install import core_install
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("host", ["codex", "claude"])
+@pytest.mark.parametrize("host", ["codex", "agy", "copilot", "claude"])
 def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     core_install(tmp_path, source="test-pin")
+    assert (tmp_path / ".agents/skills/sdd-workflow/SKILL.md").is_file()
+    assert not (tmp_path / ".sdd/skills").exists()
     local = tmp_path / ".sdd/connection"
     local.mkdir()
     hook = local / "guard.py"
