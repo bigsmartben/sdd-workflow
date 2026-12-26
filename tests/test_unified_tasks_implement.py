@@ -1307,6 +1307,41 @@ def test_setup_tasks_bug_external_authorization_and_paired_before_fix_evidence(t
     assert any(e["evidence_id"] == "EVD-096" for e in exit_fake["state_payload"]["evidence_records"])
     assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in exit_fake["violations"]}
 
+    # Malformed subject / finding_refs / evidence_id return structured INVALID_EVIDENCE_SCHEMA without crashing.
+    mal_after_rel = "evidence/implement/EVD-092.json"
+    mal_after = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    mal_after["evidence_id"] = "EVD-092"
+    mal_after["subject"] = "F-001"
+    mal_after["actual_result"]["before_after"].pop("finding_refs", None)
+    (proj / mal_after_rel).write_text(json.dumps(mal_after, indent=2) + "\n", encoding="utf-8")
+    mal_before_rel = "evidence/implement/EVD-091.json"
+    mal_before = json.loads((proj / before_ev_rel).read_text(encoding="utf-8"))
+    mal_before["evidence_id"] = ["EVD-091"]
+    mal_before["subject"] = "F-001"
+    (proj / mal_before_rel).write_text(json.dumps(mal_before, indent=2) + "\n", encoding="utf-8")
+    comp_mal_after = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[before_ev_rel, mal_after_rel],
+    )
+    assert comp_mal_after["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in comp_mal_after["violations"]}
+    comp_mal_before = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[mal_before_rel, after_ev_rel],
+    )
+    assert comp_mal_before["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in comp_mal_before["violations"]}
+    exit_mal = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [mal_before_rel, mal_after_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [mal_after_rel]},
+        },
+    )
+    assert exit_mal["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in exit_mal["violations"]}
+
     # Stale AFTER_FIX source_digests still fails closed with STALE_EVIDENCE.
     stale_after_rel = "evidence/implement/EVD-098.json"
     _write_lim_ev(

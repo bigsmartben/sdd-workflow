@@ -2600,7 +2600,7 @@ def check_accept_repair_exit(
         st_data = _build_engine_state_payload(project_root, scenario="sdd", outcome="VERIFIED", product_version=pver, human_decision_state="PENDING", scope=sc_d, converge=conv, deliverable=deliv)
         if "required_verifications" not in st_data["domain_result"]:
             evs = [e for e in (st_data.get("evidence_records") or ()) if isinstance(e, dict) and isinstance(e.get("evidence_id"), str)]
-            synth = [{"condition_ref": f, "layer": "UNIT", "regression": True, "finding_refs": [f], "evidence_refs": [e["evidence_id"] for e in evs if f in ((e.get("subject") or {}).get("target_refs") or ())]} for f in sc_d["included"] if FINDING_RE.fullmatch(f)]
+            synth = [{"condition_ref": f, "layer": "UNIT", "regression": True, "finding_refs": [f], "evidence_refs": [e["evidence_id"] for e in evs if f in _ev_target_refs(e)]} for f in sc_d["included"] if FINDING_RE.fullmatch(f)]
             if synth:
                 st_data["domain_result"]["required_verifications"] = synth
         violations.extend(check_state(project_root, st_data, verify_files=True)["violations"])
@@ -3412,6 +3412,15 @@ def _norm_work_kind(work_kind: str | None) -> str:
     return {"BUG": "BUG_FIX", "BUGFIX": "BUG_FIX", "FEATURE": "DELIVER", "SPECIFY": "DELIVER", "RESEARCH": "EXPERIMENT"}.get(w, w)
 
 
+def _str_set(val: Any) -> set[str]:
+    return {x.strip() for x in val if isinstance(x, str) and x.strip()} if isinstance(val, list) else set()
+
+
+def _ev_target_refs(ev: dict[str, Any]) -> set[str]:
+    subj = ev.get("subject")
+    return _str_set(subj.get("target_refs") if isinstance(subj, dict) else None)
+
+
 def _linked_before_refs(records: list[Any], product_version: str | None = None) -> list[tuple[set[str], str, str, set[str]]]:
     bindings: list[tuple[set[str], str, str, set[str]]] = []
     pv_req = product_version.strip() if isinstance(product_version, str) and product_version.strip() else None
@@ -3429,9 +3438,9 @@ def _linked_before_refs(records: list[Any], product_version: str | None = None) 
         if not isinstance(ev_pv, str) or ev_pv.strip() != aver.strip() or (pv_req is not None and aver.strip() != pv_req):
             continue
         bn = bref.strip().replace("\\", "/")
-        frefs = {x.strip() for x in (ba.get("finding_refs") or ()) if isinstance(x, str) and x.strip()}
+        frefs = _str_set(ba.get("finding_refs"))
         if not frefs:
-            trefs = {x.strip() for x in ((ev.get("subject") or {}).get("target_refs") or ()) if isinstance(x, str) and x.strip()}
+            trefs = _ev_target_refs(ev)
             frefs = {x for x in trefs if FINDING_RE.fullmatch(x)} or trefs
         if frefs:
             bindings.append(({bn, Path(bn).stem}, bver.strip(), aver.strip(), frefs))
@@ -3444,10 +3453,11 @@ def _is_linked_before_ev(ev: Any, raw_ref: str | None, bindings: list[tuple[set[
     vb = ev.get("version_binding")
     pv = (vb.get("product_version") or {}).get("version_id") if isinstance(vb, dict) and isinstance(vb.get("product_version"), dict) else None
     ev_ver = pv.strip() if isinstance(pv, str) else ""
-    ev_trefs = {x.strip() for x in ((ev.get("subject") or {}).get("target_refs") or ()) if isinstance(x, str) and x.strip()}
-    eid = ev.get("evidence_id")
+    ev_trefs = _ev_target_refs(ev)
+    eid = ev.get("evidence_id") if isinstance(ev.get("evidence_id"), str) else None
     return any(
-        ((raw_ref and raw_ref in rkeys) or eid in rkeys) and ev_ver == bver and ev_ver != aver and req_refs <= ev_trefs
+        ((isinstance(raw_ref, str) and raw_ref in rkeys) or (eid is not None and eid in rkeys))
+        and ev_ver == bver and ev_ver != aver and req_refs <= ev_trefs
         for rkeys, bver, aver, req_refs in bindings
     )
 
