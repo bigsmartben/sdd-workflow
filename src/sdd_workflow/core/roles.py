@@ -1,4 +1,4 @@
-"""Authoritative Core registry for native Roles, Commands, Modes, and Guides."""
+"""Authoritative Core registry for logical Roles, Commands, Modes, and Guides."""
 
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ def _parse_role_registry(raw_text: str) -> RoleRegistry:
         raise ValueError(f"Forbidden legacy Role name(s) in roles.json: {', '.join(forbidden_found)}")
     if set(raw_roles.keys()) != set(REQUIRED_ROLES):
         raise ValueError(
-            f"roles.json must declare exactly the 5 native Roles {list(REQUIRED_ROLES)}, "
+            f"roles.json must declare exactly the 5 logical Roles {list(REQUIRED_ROLES)}, "
             f"got {sorted(raw_roles.keys())}"
         )
 
@@ -370,7 +370,7 @@ def render_role_markdown(
 def render_command_role_table(registry: RoleRegistry) -> str:
     """Render the deterministic Command -> Role table for ``sdd-workflow``."""
     lines = [
-        "| Operation | Native Role | Command Module | Modes |",
+        "| Operation | Role | Command Module | Modes |",
         "|---|---|---|---|",
     ]
     for op, cmd in registry.commands.items():
@@ -382,7 +382,7 @@ def render_command_role_table(registry: RoleRegistry) -> str:
 
 
 def render_role_summary_bullets(registry: RoleRegistry) -> str:
-    """Render the concise 6-Role / 13-Command / Mode bullet list for ``AGENTS.md``."""
+    """Render the concise 5-Role / 9-Command / Mode bullet list for ``AGENTS.md``."""
     lines: list[str] = []
     for role_id, role in registry.roles.items():
         cmd_parts: list[str] = []

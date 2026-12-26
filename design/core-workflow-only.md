@@ -80,18 +80,18 @@ instructions, including:
 
 Core distributes **one built-in workflow definition** (`workflows/sdd/workflow.yml`,
 `workflow.id: sdd`, `entry_input: goal`, `max_steps: 200`) rendered as the
-**sole runtime project Skill** `.sdd/skills/sdd-workflow/SKILL.md`. All thirteen
+**sole shared runtime project Skill** `.agents/skills/sdd-workflow/SKILL.md`. All thirteen
 legacy vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implementer`, etc.),
 `sdd-triage`, and the five former `sdd-wf-*` entries are retired with no
 fallback aliases or dual-track dispatch.
 
-Professional capabilities are organized by responsibility into **six native
-Harness Roles** and **fourteen on-demand Command modules** (authoritatively
+Professional capabilities are organized by responsibility into **five logical
+Roles** and **nine on-demand Command modules** (authoritatively
 declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 `.sdd/commands/*.md`, plus five on-demand guides under
 `.sdd/commands/implement/guides/`):
 
-| Native Role | Responsibility | Owned Command modules (`sdd.*`) |
+| Logical Role | Responsibility | Owned Command modules (`sdd.*`) |
 | --- | --- | --- |
 | `sdd-analyst` | Unified cross-domain requirement alignment, classification, targeted clarification (atomic draft update), and specification/prototype/UAT authoring | `specify` |
 | `sdd-architect` | Governance proposals/updates (`.sdd/governance.json`, `AGENTS.md` governance section), research/experiment JSON packages, bug triage (`bug-package.json`), refactor work packages, and read-only cleanup plans (`CLEANUP_PLAN`) | `govern`, `research`, `bug`, `refactor` |
@@ -125,7 +125,7 @@ Non-Feature work uses isolated task directories without reading or writing
 ## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
 
 Continuing #84, #87, and #88 while preserving the sole `sdd-workflow` Skill,
-six native Roles, fourteen Command modules, five engineering task types, and
+five logical Roles, nine Command modules, five engineering task types, and
 three independent mandatory human gates:
 
 - **Pure-data versioned domain rules catalog**: `contracts/domain-rules.json`
@@ -185,12 +185,13 @@ Pre-v4 checkpoints (`checkpoint_schema < 4`, including v1–v3 runs) are
 rejected read-only without conversion or continuation. User-authored custom
 YAML workflows, custom Skills, and custom Roles remain preserved independently.
 
-The global `sdd-init` Skill distributes Harness Role adapters (`adapt_roles.py`
-for Codex, AGY, CodeBuddy, and GitHub Copilot CLI) and optional client
-connection helpers outside Core installation and orchestration. Core remains
-100% Harness-neutral and never interprets Harness-private Role formats or
-client events. [Scenarios](../docs/workflows/scenarios.md) describes the
-user-facing protocol, stages, trust, and manual fallback.
+The global `sdd-init` Skill distributes optional client continuation helpers
+(`guard.py`, `verify.py`) outside Core installation and orchestration without
+generating per-CLI Role files or host takeover configurations. Core directly
+installs and manages the shared `.agents/skills/sdd-workflow/SKILL.md` entry in
+`.sdd/core.manifest.json`, remains 100% Harness-neutral, and leaves Role
+execution carrier selection to the active Harness. [Scenarios](../docs/workflows/scenarios.md)
+describes the user-facing protocol, stages, trust, and manual fallback.
 
 ## Research task contract
 
@@ -254,8 +255,9 @@ Rules:
   explicitly reclassified by `sdd-tasks` — never defaulted to `FEATURE`. Missing
   or ambiguous type returns `NEEDS_CLARIFICATION` (or `MISSING_TASK_TYPE` /
   `RETIRED_TASK_TYPE` / `INVALID_TASK_TYPE` in deterministic checks).
-- `sdd-implementer` stays a single Skill with internal on-demand guides installed
-  under `.sdd/skills/sdd-implementer/guides/{feature,bugfix,research,demo,refactor}.md`.
+- `sdd-implementer` owns the `sdd.implement` Command module with internal
+  on-demand guides installed under
+  `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`.
   It loads only guides matching `assigned_tasks` and never escalates
   permissions based on task type.
 - Wrong-type evidence never substitutes for a task type's required evidence.
@@ -807,8 +809,10 @@ pinned engine invocation `uvx --from <source> sdd` defined in
    Legacy `skill` dispatch is retired with no compatibility fallback. A
    `prompt` step uses `kind: prompt` and a resolved `prompt` field instead of
    `operation`, `role`, and `mode`.
-3. The Harness invokes the mapped native Role (`request.role`) passing
-   `operation`, `mode`, and `args`, then records the outcome:
+3. The Harness executes the requested logical Role (`request.role`) using its
+   own execution carrier (current context, isolated session, or subagent) with
+   full Role boundaries, `operation`, `mode`, and `args`, then records the
+   outcome:
 
    ```text
    <engine> workflow complete <run_id> --request <request_id> \
@@ -847,15 +851,17 @@ Protocol rules:
   `stage05_review_snapshot`, `validate_stage05_review`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, governance and exit guards).
-- Core holds no Harness names, native Role config formats, invocation prefixes,
-  or launch commands. `sdd-init` adapts native Role definitions outside Core.
+- Core holds no Harness names, per-CLI Role config formats, invocation prefixes,
+  host takeover protocols, or launch commands. The Harness decides how each
+  logical Role executes while preserving Role boundaries and independent
+  `sdd-qa` context isolation.
 
 ## Role, Command, and Workflow Skill Rendering
 
 Core renders three deterministic, Harness-neutral artifact sets directly from
 `contracts/roles.json`, `templates/commands/`, and `workflows/sdd/workflow.yml`:
 
-- **Core Role definitions** (`.sdd/roles/<role>.md`): five native Roles
+- **Core Role definitions** (`.sdd/roles/<role>.md`): five logical Roles
   (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`)
   with responsibility, permission ceilings, isolation rules, and owned Command
   index.
@@ -866,16 +872,19 @@ Core renders three deterministic, Harness-neutral artifact sets directly from
   `memory/`, and `templates/` rewrite to `.sdd/`; `$ARGUMENTS` stays generic;
   `__SDD_COMMAND_<NAME>__` resolves to stable operation IDs
   (`sdd.<name>`). Commands are never registered as independent Skills.
-- **Sole runtime project Skill** (`.sdd/skills/sdd-workflow/SKILL.md`): rendered
-  from `workflows/entry.md` + `workflows/sdd/workflow.yml`, embedding the
-  deterministic Command→Role table from `contracts/roles.json`. Legacy vertical
-  Skills (including `sdd-tasks`) are retired and rejected.
+- **Sole shared runtime project Skill** (`.agents/skills/sdd-workflow/SKILL.md`):
+  rendered from `workflows/entry.md` + `workflows/sdd/workflow.yml`, embedding
+  the deterministic Command→Role table from `contracts/roles.json` and tracked
+  directly in `.sdd/core.manifest.json` (blocking on unmanaged/modified conflicts
+  without `--force` and protecting `.agents` and `.agents/skills` on uninstall).
+  Legacy vertical Skills (including `sdd-tasks`) are retired and rejected.
   Static command `handoffs` are omitted; cross-Skill transitions belong to
   workflow definitions and user-facing capability indexes.
 
-The rendered atomic SDD Skills do not call the engine; they call only the `.sdd/`
-scripts. `sdd-init` places the rendered Skills; it does not re-render or
-rewrite them. Rendering is covered by deterministic tests.
+The rendered Command modules do not call the engine; they call only the `.sdd/`
+scripts. `core install` places `.agents/skills/sdd-workflow/SKILL.md` directly;
+`sdd-init` never duplicates or rewrites it. Rendering is covered by
+deterministic tests.
 
 ## Distribution and Invocation
 
@@ -912,7 +921,7 @@ uvx --from <source> sdd install [--dest <dir>]
 | --- | --- |
 | `<engine> version` | Report the Core version and pinned source. |
 | `<engine> check` | Check Core prerequisites (`uv`, `git`, and a script runtime), without Agent CLIs. |
-| `<engine> core install` | Materialize `.sdd/` (templates, scripts, contracts, workflow, memory) and the rendered Skill set into `.sdd/skills/`, and record the pinned source in the Core manifest. |
+| `<engine> core install` | Materialize `.sdd/` (templates, scripts, contracts, roles, commands, workflow, governance seed) and the sole shared project Skill `.agents/skills/sdd-workflow/SKILL.md`, and record the pinned source in the Core manifest. |
 | `<engine> core status` | Report installed, modified, and missing Core files against the manifest. |
 | `<engine> core uninstall` | Remove unmodified Core-managed files, keeping user-modified files unless forced. |
 | `<engine> workflow run / resume / status / list / info` | Existing engine commands, without integration options. |
@@ -959,13 +968,12 @@ prose, or glossary entries. When `AGENTS.md` already exists, it preserves
 unrelated content, merges only missing governance and SDD boundaries, and asks
 before replacing conflicting guidance.
 
-If the Harness discovers `.sdd/skills/` and dispatches requests by `skill`
-and `args`, no duplicate Skills or mapping are needed. Otherwise, prefer a
-native project search path, then a supported link, then unchanged copies.
-Generate project-local dispatch configuration only as needed. Keep `AGENTS.md`
-as the single top-level instruction source: do not duplicate it into
-Harness-specific instruction files, and add only a minimal bridge pointing to
-`AGENTS.md` if the Harness does not read `AGENTS.md` automatically. Preserve
+Harnesses that read `.agents/skills/` (such as Codex CLI, agy CLI, and GitHub
+Copilot CLI) discover `.agents/skills/sdd-workflow/SKILL.md` directly with zero
+duplicate Skill copies, per-CLI Role files, or host takeover configuration.
+Keep `AGENTS.md` as the single top-level instruction source: do not duplicate it
+into Harness-specific instruction files, and add only a minimal bridge pointing
+to `AGENTS.md` if the Harness does not read `AGENTS.md` automatically. Preserve
 unrelated instructions and obtain approval before replacing existing
 customizations.
 

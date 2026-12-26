@@ -1,6 +1,6 @@
 # SDD Workflow
 
-用户只需通过唯一的项目业务入口 `sdd-workflow` 表达目标，无需挑选角色、背诵步骤或记忆十余个垂直 Skill。系统由五个写入主权互斥的原生 Harness Role 与九个高内聚 Command 模块组成，以版本化 JSON SSOT 契约与 Engine 原生确定性落盘驱动八个逻辑阶段。参见 [Core 概览](docs/overview/core.md)、[产物契约](docs/reference/scenario-contracts.md) 与 [Role 与 Command 参考](docs/reference/agentic-sdd.md)。
+用户只需通过唯一的项目业务入口 `sdd-workflow` 表达目标，无需挑选角色、背诵步骤或记忆十余个垂直 Skill。系统由五个写入主权互斥的逻辑 Role 与九个高内聚 Command 模块组成，以版本化 JSON SSOT 契约与 Engine 原生确定性落盘驱动八个逻辑阶段。参见 [Core 概览](docs/overview/core.md)、[产物契约](docs/reference/scenario-contracts.md) 与 [Role 与 Command 参考](docs/reference/agentic-sdd.md)。
 
 首次使用请先完成[安装与初始化](#安装与初始化)，随后在编码助手（Harness）中直接调用 `sdd-workflow`。
 
@@ -8,9 +8,9 @@
 
 | 层级 | 核心职责 |
 | --- | --- |
-| **用户级引导（`sdd-init`）** | 通过 `uvx --from <approved-source> sdd install` 仅全局安装一次。负责项目级 Core 安装、`AGENTS.md` 受管入口机械初始化、原生 Role 适配与接入验证。 |
-| **唯一项目业务 Skill（`sdd-workflow`）** | 唯一的用户入口（`workflow run sdd --input "goal=..."`），驱动 Engine 循环、按固定映射调用原生 Role（`--role` / `--mode`），并以严格选项呈现真人门禁。 |
-| **五个原生 Harness Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师）、`sdd-implementer`（软件工程师）、`sdd-qa`（独立 QA）。 |
+| **用户级引导（`sdd-init`）** | 通过 `uvx --from <approved-source> sdd install` 仅全局安装一次。负责项目级 Core 与共享入口安装、`AGENTS.md` 受管入口机械初始化及可选续跑 Hook 说明。 |
+| **唯一项目业务 Skill（`sdd-workflow`）** | 直接安装于 `.agents/skills/sdd-workflow/SKILL.md`（`workflow run sdd --input "goal=..."`），驱动 Engine 循环、按当前请求交接完整逻辑 Role 契约（`--role` / `--mode`），并以严格选项呈现真人门禁。 |
+| **五个逻辑 Role** | `sdd-analyst`（需求分析师）、`sdd-architect`（架构师）、`sdd-planner`（工程规划师）、`sdd-implementer`（软件工程师）、`sdd-qa`（独立 QA）。SDD 定义职责与隔离边界，执行载体由 Harness 自主决定。 |
 | **9 个按需 Command 模块与 5 份专项 Guide** | 安装于 `.sdd/commands/` 与 `.sdd/commands/implement/guides/`（`FEATURE`、`BUGFIX`、`RESEARCH`、`DEMO`、`REFACTOR`），仅由所属 Role 按需加载，不注册为独立业务 Skill 或 Agent。 |
 | **确定性 Workflow Engine** | 运行唯一内置 `workflows/sdd/workflow.yml`（`checkpoint_schema: 4`、`data_contract_version: 3`），在门禁结算时通过 `FileHelper` 原子落盘 `DEC-###.json`、`contract.json`（`APPROVED`/`ABANDONED`）冻结、`acceptance.json` UAT 轮次与场景状态，强制严格选项门禁与只读 `validate` 检查（`validate_contract`、`validate_qa_coverage`、`verify_authorization`、`compute_task_assignment`、`evaluate_cycle`、治理基线与准出守卫），零 `shell` 步骤、零 `prompt` 步骤，05–07 工程循环内零真人业务决策节点。 |
 
@@ -79,14 +79,14 @@
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-在目标 Harness（Codex、AGY、CodeBuddy 或 GitHub Copilot CLI）中打开仓库并调用 `sdd-init`，它将：
+在目标 Harness（Codex CLI、agy CLI 或 GitHub Copilot CLI）中打开仓库并调用一次 `sdd-init`，三个 CLI 即可原生发现并共用同一份 `.agents/skills/sdd-workflow/SKILL.md`，切换 CLI 时无需重复初始化、复制 Skill 或维护各自的专属 Role 文件。`sdd-init` 将：
 
-1. 安装锁定版本 Core 资产至 `.sdd/`（`.sdd/roles/`、`.sdd/commands/`、`.sdd/contracts/`、`.sdd/scripts/`、`.sdd/templates/` 与唯一项目 Skill `.sdd/skills/sdd-workflow/SKILL.md`）。
+1. 安装锁定版本 Core 资产至 `.sdd/`（`.sdd/roles/`、`.sdd/commands/`、`.sdd/contracts/`、`.sdd/scripts/`、`.sdd/templates/`），并将唯一项目 Skill 直接安装至 `.agents/skills/sdd-workflow/SKILL.md`（由 `.sdd/core.manifest.json` 追踪）。
 2. 机械初始化或增量更新 `AGENTS.md` 中的受管入口段落（保留用户自有内容；后续上位架构与治理维护归 `sdd-architect`）。
-3. 依据 `contracts/roles.json` 生成五个原生 Harness Role 配置，清理未修改的旧版垂直 Skill 复制件（含 `sdd-tasks` 与 `sdd-cleanup`），并验证发现与交接。
+3. 验证共享入口与工作流可用性（可选续跑 Hook `guard.py` 与 `verify.py` 随 `sdd-init` 分发，按需独立启用，不影响基础初始化）。
 
 ```text
-请在当前仓库初始化 SDD Workflow：注册唯一业务入口 `sdd-workflow` 和五个原生 Role（`sdd-analyst`、`sdd-architect`、`sdd-planner`、`sdd-implementer`、`sdd-qa`），清理旧版垂直 Skill，并报告验证结果。
+请在当前仓库初始化 SDD Workflow：安装锁定版本 Core 资产与共享入口 `.agents/skills/sdd-workflow/SKILL.md`，更新 `AGENTS.md` 机械索引，并报告验证结果。
 ```
 
 ## 关于项目

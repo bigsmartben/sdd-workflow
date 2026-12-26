@@ -3,7 +3,7 @@
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/roles.json",
   "schema_version": "2.0",
   "title": "SDD Workflow Unified Role, Command, Asset Ownership, and Isolation Registry",
-  "description": "Single authoritative source of truth for the five native Roles, nine Command modules, controlled modes, on-demand Guides, non-command actors, six asset categories, isolation rules, and field-level write ownership.",
+  "description": "Single authoritative source of truth for the five logical Roles, nine Command modules, controlled modes, on-demand Guides, non-command actors, six asset categories, isolation rules, and field-level write ownership.",
   "retired_vertical_skills": [
     "sdd-align",
     "sdd-analyze",
@@ -221,7 +221,7 @@
       "kind": "onboarding_skill",
       "reads": ["governance", "product_implementation"],
       "writes": ["governance.agents_entrypoint.managed_index"],
-      "restrictions": ["Maintains mechanical AGENTS.md index and Harness Role configs only."]
+      "restrictions": ["Maintains the mechanical AGENTS.md index only; never overwrites governance prose, contracts, or user-owned Harness configuration."]
     },
     "explore-experiment": {
       "kind": "isolated_experiment_actor",

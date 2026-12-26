@@ -1,9 +1,49 @@
 # Upgrade Core
 
+## Clean cutover to shared `.agents/skills/sdd-workflow/SKILL.md`, logical Role handoff, and Hook compatibility (Issue #100)
+
+Issue #100 performs an **in-place Clean Cutover** (no backward-compatibility
+migration layer for legacy per-CLI Role manifests or duplicate `.sdd/` Skill
+copies) so Codex CLI, agy CLI, and GitHub Copilot CLI share one project entry
+without re-initializing per CLI:
+
+- **Single shared project Skill directly managed by Core**: `sdd core install`
+  writes the sole runtime Skill directly to
+  `.agents/skills/sdd-workflow/SKILL.md` and tracks its ownership and SHA-256 in
+  `.sdd/core.manifest.json` (no internal `.sdd/` Skill copy and no per-CLI Skill
+  copies). If `.agents/skills/sdd-workflow/SKILL.md` already exists unmanaged or
+  was locally modified, `sdd core install` blocks with an explicit conflict error
+  unless `--force` is passed. `sdd core uninstall` and parent-directory pruning
+  treat `.agents` and `.agents/skills` as protected stop boundaries so sibling
+  Skills, user files, and shared parent directories are never removed.
+- **Retired per-CLI Role adapter distribution**: global `sdd install` writes
+  strictly `SKILL.md`, `guard.py`, and `verify.py` under `<dest>/sdd-init/`.
+  Per-CLI agent file generation, model/reasoning-effort adapter flags, and
+  Role-adapter manifests are removed with no host takeover protocol. Users
+  upgrading older checkouts may delete obsolete per-CLI `sdd-*` agent files
+  manually if desired.
+- **Logical Role semantics with unchanged Engine guards**: Core retains the five
+  logical Roles under `.sdd/roles/` (`sdd-analyst`, `sdd-architect`,
+  `sdd-planner`, `sdd-implementer`, `sdd-qa`), nine Commands under
+  `.sdd/commands/`, five Implement Guides, and strict `--role` / `--mode`
+  request-completion validation. `sdd-workflow` hands off full Role
+  responsibilities, Command/Mode, scope, authorization, inputs, and evidence
+  requirements while letting the active Harness choose the execution carrier and
+  pausing cleanly (`SDD_PAUSED`) whenever independent `sdd-qa` isolation or
+  authorization cannot be satisfied.
+- **Optional continuation Hook compatibility (`HC-001`..`HC-010`)**: `guard.py`
+  retains read-only single-reminder continuation without Role files. `verify.py`
+  verifies actual `operation`, `role`, and `mode` (plus recorded
+  `invoked_role`/`invoked_mode`) on `HC-001`, verifies genuine QA context
+  isolation on `HC-005` and cross-role deliverable continuity on `HC-006`
+  without requiring a fixed 3-session count (still failing whenever QA sees
+  build-role private context), and pauses automatic continuation for re-testing
+  when local hook configuration changes.
+
 ## Clean cutover to SSOT JSON, 5 Roles & Engine-native persistence (`data_contract_version: 3`, `checkpoint_schema: 4`, Issue #97)
 
 Issue #97 completes the convergence onto a single versioned JSON source of
-truth, five mutually exclusive native Roles, nine high-cohesion Commands, and
+truth, five mutually exclusive logical Roles, nine high-cohesion Commands, and
 Engine-native atomic persistence with zero security-theater attestation layers
 or dual Markdown fallbacks:
 
@@ -20,9 +60,7 @@ or dual Markdown fallbacks:
   (`schema_version: "2.0"`) replaces the split `roles.json` +
   `asset-ownership.json` (deleted). Retired Role `sdd-cleanup` and legacy
   Commands (`sdd.align`, `sdd.clarify`, `sdd.checklist`, `sdd.constitution`,
-  `sdd.architect`, `sdd.cleanup`) are removed; `sdd-init`'s `adapt_roles.py`
-  cleans up unmodified retired agent files across Codex, AGY, CodeBuddy, and
-  GitHub Copilot CLI.
+  `sdd.architect`, `sdd.cleanup`) are removed.
 - **Engine-native persistence & stripped security theater**: `workflow attest`,
   `--gate-source`, `require_provenance`, `sshsig`, `--role-evidence`, and
   proxy agent `prompt` transcription steps are removed. The Engine atomically
@@ -97,12 +135,9 @@ aliases:
 - Manifest: `.sdd/core.manifest.json` now records `"package": "core"` instead
   of legacy `"integration": "core"`. Pre-cutover manifests are accepted during
   in-place upgrade so stale managed files are retired cleanly and rewritten.
-- Native Role ID: `sdd-implement` is retired and replaced by
+- Logical Role ID: `sdd-implement` is retired and replaced by
   `sdd-implementer`. Re-running `sdd core install` removes unmodified
-  `.sdd/roles/sdd-implement.md` and records its hash in `retired_hashes`;
-  re-running `adapt_roles.py apply` removes unmodified managed Harness-side
-  `sdd-implement` role files and reports any modified or untracked leftover as
-  a conflict (requiring `--force` or manual removal).
+  `.sdd/roles/sdd-implement.md` and records its hash in `retired_hashes`.
 
 ## Multi-domain matching, targeted clarification, and independent QA coverage (Issue #91)
 
@@ -210,37 +245,34 @@ and optional `source` provenance fields):
 ## In-place switch to Role-based SDD (`checkpoint_schema: 3`, Issue #84)
 
 This release switches Core in place to **one** runtime project Skill
-(`sdd-workflow`), **six** native Harness Roles (`sdd-analyst`, `sdd-architect`,
-`sdd-planner`, `sdd-implement`, `sdd-qa`, `sdd-cleanup`), **fourteen**
-on-demand Command modules (`.sdd/commands/`), and **five** on-demand
-`implement` guides (`.sdd/commands/implement/guides/`). Legacy vertical-Skill
-distribution, `sdd-tasks`, legacy `skill`-field request dispatch, and pre-v3
-checkpoint continuation are retired with zero compatibility shims or dual-track
-fallbacks.
+(`sdd-workflow`), **six** logical Roles (`sdd-analyst`, `sdd-architect`,
+`sdd-planner`, `sdd-implement`, `sdd-qa`, `sdd-cleanup`; narrowed to five Roles
+in Issue #97), **fourteen** on-demand Command modules (`.sdd/commands/`;
+narrowed to nine in Issue #97), and **five** on-demand `implement` guides
+(`.sdd/commands/implement/guides/`). Legacy vertical-Skill distribution,
+`sdd-tasks`, legacy `skill`-field request dispatch, and pre-v3 checkpoint
+continuation are retired with zero compatibility shims or dual-track fallbacks.
 
 On an approved upgrade:
 
 1. Run `core status --json` to inspect locally modified files and any pre-v3
    `legacy_runs` (`checkpoint_schema < 3`, including v1 and v2 checkpoints).
 2. Run `core install --json` (or invoke `sdd-init`):
-   - Materializes `.sdd/roles/` (6 Roles), `.sdd/commands/` (14 Commands + 5
-     guides), updated `.sdd/contracts/` (`roles.json`, `asset-ownership.json`
-     v2.0, `step-request.schema.json`, `step-outcome.schema.json`), and the
-     sole `.sdd/skills/sdd-workflow/SKILL.md`.
+   - Materializes `.sdd/roles/`, `.sdd/commands/` (+ 5 guides), updated
+     `.sdd/contracts/` (`roles.json`, `step-request.schema.json`,
+     `step-outcome.schema.json`), and the sole project Skill
+     `.agents/skills/sdd-workflow/SKILL.md` (superseded internal copy removed in
+     Issue #100).
    - Automatically removes unmodified managed copies of all 13 retired
      vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implement`,
      `sdd-research`, `sdd-refactor`, `sdd-bug`, `sdd-converge`, `sdd-align`,
      `sdd-clarify`, `sdd-checklist`, `sdd-analyze`, `sdd-constitution`,
      `sdd-cleanup`), `sdd-triage`, and `sdd-wf-*` launcher Skills.
-   - Runs `adapt_roles.py` to generate native Harness Role files and clean up
-     unmodified retired vertical Skill copies in Harness directories; reports
-     conflicts if any user-modified file collides with managed names.
    - Preserves `.sdd/memory/`, `specs/`, `bugs/`, `refactors/`, `tests/explore/`,
      decisions, evidence, and custom user YAML/Skills/Roles untouched.
-3. Verify `workflow list` contains `sdd`, `.sdd/skills/` exposes ONLY
-   `sdd-workflow`, `.sdd/roles/` exposes all 6 Roles (zero `sdd-tasks`), and
-   `adapt_roles.py check` reports clean native Role discovery with zero
-   remaining retired vertical Skill copies.
+3. Verify `workflow list` contains `sdd`, `.agents/skills/sdd-workflow/SKILL.md`
+   is the sole SDD runtime Skill, and `.sdd/roles/` exposes the active logical
+   Roles (zero `sdd-tasks`).
 4. Pre-v3 workflow runs (`checkpoint_schema` 1 or 2, or runs referencing
    `type: shell` or retired bundled workflow IDs) are surfaced under
    `legacy_runs` and rejected strictly read-only by `workflow next`,

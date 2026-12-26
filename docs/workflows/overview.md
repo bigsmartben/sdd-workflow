@@ -1,6 +1,6 @@
 # Core workflows
 
-The bundled `sdd` workflow orchestrates five native Harness Roles and nine
+The bundled `sdd` workflow orchestrates five logical Roles and nine
 on-demand `sdd.*` Command modules (sole authoritative registry in
 `contracts/roles.json` v2.0): `sdd-analyst` (`specify[CLASSIFY|CLARIFY|AUTHOR]`),
 `sdd-architect` (`govern[PROPOSE|APPLY]`, `research[INVESTIGATE|EVALUATE]`,

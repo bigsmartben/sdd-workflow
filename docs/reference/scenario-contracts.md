@@ -8,7 +8,7 @@ checked deterministically by `.sdd/scripts/python/contract_check.py`.
 ## 1. Role/Command Capability Inventory and Six Asset Categories
 
 `contracts/roles.json` (v2.0; retired `asset-ownership.json` is merged and
-deleted) defines five native Harness Roles (`sdd-analyst`, `sdd-architect`,
+deleted) defines five logical Roles (`sdd-analyst`, `sdd-architect`,
 `sdd-planner`, `sdd-implementer`, `sdd-qa`), nine Command modules
 (`sdd.specify`, `sdd.govern`, `sdd.research`, `sdd.bug`, `sdd.refactor`,
 `sdd.tasks`, `sdd.implement`, `sdd.analyze`, `sdd.converge`), and controlled

@@ -192,7 +192,7 @@
     "invoked_role": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "Native Role actually invoked by the Harness (`--role`), validated against `request.role`."
+      "description": "Logical Role executed for the request (`--role`), validated against `request.role`."
     },
     "invoked_mode": {
       "type": ["string", "null"],

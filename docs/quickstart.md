@@ -1,10 +1,10 @@
 # Run the Core workflow
 
 [Install the global Skill](installation.md), then invoke `sdd-init` in
-your project's Harness. After onboarding, your project exposes one runtime
-Skill (`sdd-workflow`), five native Harness Roles (`sdd-analyst`,
-`sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`), and nine
-on-demand Command modules (`sdd.*`). Start with `sdd-workflow`
+your project's Harness. After onboarding, your project exposes one shared runtime
+Skill (`sdd-workflow` at `.agents/skills/sdd-workflow/SKILL.md`), five logical
+Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`,
+`sdd-qa`), and nine on-demand Command modules (`sdd.*`). Start with `sdd-workflow`
 (`sdd --input goal=...`) to update governance, freeze a requirement contract,
 deliver an approved contract, research/prototype, refactor, triage bugs, run
 human acceptance, audit, or execute explicit cleanup.
@@ -49,8 +49,8 @@ The [CLI reference](workflows/cli.md) shows how the Harness reports each result
 Retired vertical Skills and legacy Commands (such as `sdd-tasks`,
 `sdd-cleanup`, `sdd.clarify`, `sdd.checklist`, `sdd.constitution`,
 `sdd.architect`, and `sdd.cleanup`) are no longer distributed; invoke
-capabilities through `sdd-workflow` or the owning native Role with its
-`sdd.*` Command module.
+capabilities through `sdd-workflow` (which hands off work to the owning logical
+Role with its `sdd.*` Command module).
 
 ## Other entry points
 

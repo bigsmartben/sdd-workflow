@@ -146,38 +146,50 @@ def test_core_install_upgrades_pre92_manifest_and_retires_sdd_implement_role(tmp
     assert upgraded["retired_hashes"][old_role_rel] == old_digest
 
 
-def test_adapt_roles_rejects_and_cleans_leftover_sdd_implement_role(tmp_path: Path) -> None:
-    import importlib.util
+def test_retired_role_adapter_and_sdd_skills_directory_cut_over(tmp_path: Path) -> None:
+    assert not (REPO_ROOT / "skills" / "sdd-init" / "adapt_roles.py").exists()
+    assert not (REPO_ROOT / "tests" / "skills" / "test_adapt_roles.py").exists()
+    assert (REPO_ROOT / "skills" / "sdd-init" / "SKILL.md").is_file()
+    assert (REPO_ROOT / "skills" / "sdd-init" / "guard.py").is_file()
+    assert (REPO_ROOT / "skills" / "sdd-init" / "verify.py").is_file()
 
-    core_install(tmp_path, source="test-pin")
-    spec = importlib.util.spec_from_file_location(
-        "adapt_roles_mod", REPO_ROOT / "skills" / "sdd-init" / "adapt_roles.py"
+    result = core_install(tmp_path, source="test-pin")
+    assert ".agents/skills/sdd-workflow/SKILL.md" in result.written
+    assert (tmp_path / ".agents" / "skills" / "sdd-workflow" / "SKILL.md").is_file()
+    assert not (tmp_path / ".sdd" / "skills").exists()
+
+    tracked = subprocess.check_output(
+        ["git", "ls-files"], cwd=REPO_ROOT, text=True, encoding="utf-8"
+    ).splitlines()
+    retired_adapter_patterns = (
+        ("adapt_roles", re.compile(r"\badapt_roles(?:\.py)?\b")),
+        ("harness-roles.manifest.json", re.compile(r"harness-roles\.manifest\.json")),
+        (".sdd/skills/", re.compile(r"\.sdd/skills/")),
+        ("codebuddy adapter", re.compile(r"\.codebuddy/(?:agents|skills)")),
     )
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    legacy_agent = tmp_path / ".codex" / "agents" / "sdd-implement.toml"
-    legacy_agent.parent.mkdir(parents=True, exist_ok=True)
-    legacy_agent.write_text('name = "sdd-implement"\n', encoding="utf-8")
-
-    # Without --force: surfaced as conflict and ok=False
-    first = mod.apply_harness_roles(tmp_path, "codex")
-    assert first["ok"] is False
-    assert ".codex/agents/sdd-implement.toml" in first["conflicts"]
-    assert legacy_agent.exists()
-
-    # Check also reports forbidden role
-    chk_before = mod.check_harness_roles(tmp_path, "codex")
-    assert chk_before["ok"] is False
-    assert any("sdd-implement" in err for err in chk_before["errors"])
-
-    # With --force: removed cleanly and sdd-implementer is present
-    forced = mod.apply_harness_roles(tmp_path, "codex", force=True)
-    assert forced["ok"] is True
-    assert not legacy_agent.exists()
-    assert (tmp_path / ".codex" / "agents" / "sdd-implementer.toml").is_file()
-    assert mod.check_harness_roles(tmp_path, "codex")["ok"] is True
+    retired_adapter_negative_tests = {
+        "tests/contract/test_core_wheel.py",
+        "tests/core/test_naming_cutover_guard.py",
+        "tests/sdd_workflow/core/test_install.py",
+        "tests/sdd_workflow/test_command_install.py",
+        "tests/skills/test_verify.py",
+    }
+    violations: list[str] = []
+    for rel in tracked:
+        if rel == "CHANGELOG.md" or rel in retired_adapter_negative_tests or rel.startswith(EXCLUDED_PREFIXES):
+            continue
+        path = REPO_ROOT / rel
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for label, pat in retired_adapter_patterns:
+            for match in pat.finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                violations.append(f"{rel}:{line}: residual {label!r}")
+    assert violations == [], "Retired role-adapter residuals detected:\n" + "\n".join(violations[:40])
 
 
 def test_handoff_rejects_retired_sdd_implement_role(tmp_path: Path) -> None:

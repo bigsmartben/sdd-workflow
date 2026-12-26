@@ -1,9 +1,10 @@
 # Unified SDD workflow in an existing Harness
 
-After [installation](../installation.md), invoke the **sole runtime project Skill**
-`sdd-workflow` using your Harness's native syntax (e.g., `$sdd-workflow` in Codex CLI
-or `/sdd-workflow` in compatible Harnesses) from the project root. You never need to
-choose Roles, memorize Commands, or invoke retired vertical Skills.
+After [installation](../installation.md), invoke the **sole shared runtime project Skill**
+`sdd-workflow` (`.agents/skills/sdd-workflow/SKILL.md`) using your Harness's native syntax
+(e.g., `$sdd-workflow` in Codex CLI or `/sdd-workflow` in compatible Harnesses) from the
+project root. You never need to choose Roles, memorize Commands, maintain per-CLI Role
+files, or invoke retired vertical Skills.
 
 | Goal / Branch | Example request | Stages & what to review |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ choose Roles, memorize Commands, or invoke retired vertical Skills.
 | Independent Acceptance (`ACCEPT`) | Run formal human UAT on a fresh `READY_FOR_ACCEPTANCE` build. | Stage 08: Engine `accept_entry_readiness` verifies current-version exit, Engine persists UAT feedback rounds in `<FEATURE_DIR>/acceptance.json`, deviations route through Architect `sdd.bug(TRIAGE)` + `FIX_AUTHORIZATION` + Stages 05–07 (requiring fresh-version `READY_FOR_ACCEPTANCE` before re-acceptance), and exact three-way `ACCEPTANCE_SIGNOFF` binds human choice, `DEC-###`, and closeout state `evidence/state/accept-exit.json`. |
 | Explicit Cleanup (`CLEANUP`) | Explicitly delete wholly retired tracked assets from a clean Git tree. | `sdd-architect` · `sdd.refactor(CLEANUP_PLAN)` → human plan confirmation (`CLEANUP_CONFIRMATION` persisted by Engine) → deterministic `cleanup_plan_check` (`base_commit` & clean tree) → `sdd-implementer` · `sdd.implement(CLEANUP_APPLY)`; any drift invalidates confirmation and returns to `CLEANUP_PLAN`. |
 
-Five native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
+Five logical Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
 `sdd-implementer`, `sdd-qa`) own the nine on-demand Command modules under
 `.sdd/commands/` and five `implement` guides under
 `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`,
@@ -28,42 +29,47 @@ Five native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
 
 ## Connect the client
 
-Run `sdd-init` in each supported Harness (Codex, AGY, CodeBuddy, GitHub Copilot CLI).
-`sdd-init` runs `adapt_roles.py` to generate native project Role files from
-`.sdd/contracts/roles.json`, retires unmodified legacy vertical Skill copies, initializes
-or updates the managed `AGENTS.md` entrypoint block, and checks optional local stop hooks
-(kept private under `.sdd/connection/`). Never grant trust on behalf of the user.
+Run `sdd-init` once in any supported Harness (Codex CLI, agy CLI, or GitHub Copilot CLI).
+`sdd-init` installs `.sdd/` Core assets and the sole shared project Skill
+`.agents/skills/sdd-workflow/SKILL.md`, maintains the mechanical `AGENTS.md` index, and
+leaves Role execution carrier selection to the active Harness without generating per-CLI
+Role files or host takeover configs. Optional local stop-check hooks (`guard.py` and
+`verify.py`) remain private under `.sdd/connection/` and are independent of base onboarding.
+Never grant trust on behalf of the user.
 
-| Client | Project Role / Hook configuration | Verification |
+| Client | Shared project Skill & optional Hook | Verification |
 | --- | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/subagents) | `.codex/agents/*.toml` (and optional `.codex/hooks.json`) | Review generated Role files and inspect `/hooks` after trust approval. |
-| [AGY](https://antigravity.google/docs/subagents/?tab=cli) | `.agents/agents/*.md` | Verify native Role discovery (zero fabricated reasoning-effort fields). |
-| [CodeBuddy](https://www.codebuddy.cn/docs/cli/sub-agents) | `.codebuddy/agents/*.md` | Verify native Role discovery and permission boundaries. |
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#custom-agents-reference) | `.github/agents/*.md` (`include-custom-instructions: true`, `user-invocable: true`, `reasoning-effort`) | Verify native Role discovery and repository instruction inheritance. |
+| Codex CLI | `.agents/skills/sdd-workflow/SKILL.md` (and optional `.codex/hooks.json`) | Confirm shared `sdd-workflow` discovery; inspect `/hooks` after trust approval if continuation hooks are enabled. |
+| agy CLI | `.agents/skills/sdd-workflow/SKILL.md` | Confirm shared `sdd-workflow` discovery and context-isolated `sdd-qa` verification. |
+| GitHub Copilot CLI | `.agents/skills/sdd-workflow/SKILL.md` | Confirm shared `sdd-workflow` discovery and `AGENTS.md` instruction inheritance. |
 
-A passing configuration check does not prove live Role invocation or event delivery. When
-policy, trust, runtime permissions, or unsupported versions prevent hooks, use the manual
-driver loop below.
+When policy, trust, runtime permissions, configuration changes, or unsupported versions
+prevent or invalidate continuation hooks, `sdd-workflow` and the manual driver loop below
+continue working normally.
 
 ## Capability evidence
 
-The global `sdd-init` Skill includes a client-neutral verifier (`verify.py`) and
-Role adapter checker (`adapt_roles.py check`). From the target root run:
+The global `sdd-init` Skill includes a client-neutral capability verifier (`verify.py`) for
+optional continuation hooks. From the target root run:
 
 ```text
 uv run --no-project --python ">=3.11" --with "<pin>" python -I -X utf8 "<skills>/sdd-init/verify.py" --client "<name>" --version "<version>" --environment "<OS and shell>" --config "<project-relative file>" --lab "<scratch root>"
 ```
 
 The verifier compares normalized, redacted traces against Engine checkpoints, `request_id`,
-expected `operation`/`role`/`mode`, and actual artifacts. Missing or
-simulated observations remain unverified; contradictory live evidence fails.
+expected `operation`/`role`/`mode` (and recorded `invoked_role`/`invoked_mode`), actual
+QA context isolation (`HC-005`), cross-role deliverable continuity (`HC-006`, without
+requiring a fixed session count), and produced artifacts. Missing or simulated observations
+remain unverified; contradictory live evidence fails. When local hook configuration changes,
+`guard.py` automatically pauses continuation until `verify.py` re-verifies the updated setup.
 
 ## What happens on Stop
 
 The shared `guard.py` maps a client and native session ID to a project-specific opaque key.
 Bind it only for an explicit start, recovery, or gate response, and release it on fresh
 user input, interruption, permissions, clarification, or cancellation. Its only Engine call
-is read-only `workflow next`, advising at most one reminder per `request_id`.
+is read-only `workflow next`, advising at most one reminder per `request_id` and never
+dispatching Roles or deciding human gates.
 
 ## Recovery without hooks
 
@@ -76,7 +82,7 @@ commands one at a time per the [driver protocol](cli.md#driver-protocol):
 ENGINE workflow next <run_id> --json
 ENGINE workflow definition <run_id> --json
 ENGINE workflow complete <run_id> --request <id> --status completed --role <invoked_role> --mode <invoked_mode> --evidence <verified-path> --result '<json>' --json
-ENGINE workflow complete <run_id> --request <id> --status failed --error "<reason>" --json
+ENGINE workflow complete <run_id> --request <id> --status failed --role <invoked_role> --mode <invoked_mode> --error "<reason>" --json
 ENGINE workflow resume <run_id> --gate-response "<gate_id>=<human-choice>" --json
 ```
 
@@ -89,7 +95,7 @@ strict-choice gate responses are rejected without mutating run state. Whole-run 
 ## Reproduce the acceptance checks
 
 See the [acceptance record](evidence/README.md) for automated test coverage, native Harness
-status, and unmeasured token/live boundaries.
+status, and unverified manual CLI boundaries.
 
 Automated checks live in `tests/skills/`, `tests/workflows/test_unified_sdd_workflow.py`,
 `tests/workflows/test_issue84_role_based_sdd.py`, `tests/workflows/test_issue87_human_interaction.py`,

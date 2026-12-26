@@ -57,7 +57,11 @@ def inventory(root, roots, exclude):
     def visit(directory, inside):
         for item in directory.iterdir():
             name = item.relative_to(root).as_posix()
-            if item.name == ".git" or name in {".sdd", "tests/research", "tests/explore"} or name in exclude:
+            if (
+                item.name == ".git"
+                or name in {".sdd", ".agents/skills/sdd-workflow", "tests/research", "tests/explore"}
+                or name in exclude
+            ):
                 continue
             included = inside or name in selected
             if not included and name not in ancestors:

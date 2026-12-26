@@ -45,6 +45,12 @@ def fixture(files, case):
         "implement": "sdd-implementer",
         "converge": "sdd-qa",
     }
+    mode_by_step = {
+        "specify": "AUTHOR",
+        "tasks": "PLAN",
+        "implement": "EXECUTE",
+        "converge": "VERIFY",
+    }
     for step in step_names:
         path = step + ".md"
         files.write_text(path, step)
@@ -52,10 +58,21 @@ def fixture(files, case):
         facts["artifacts"][step] = path
         steps[step] = {
             "status": "completed",
-            "output": {"status": "completed", "exit_code": 0, "evidence": [path],
-                       "request": {"request_id": step + "-id", "step_id": step,
-                                   "run_id": "r1", "operation": "sdd." + step,
-                                   "role": role_by_step[step]}},
+            "output": {
+                "status": "completed",
+                "exit_code": 0,
+                "evidence": [path],
+                "invoked_role": role_by_step[step],
+                "invoked_mode": mode_by_step[step],
+                "request": {
+                    "request_id": step + "-id",
+                    "step_id": step,
+                    "run_id": "r1",
+                    "operation": "sdd." + step,
+                    "role": role_by_step[step],
+                    "mode": mode_by_step[step],
+                },
+            },
         }
     if is_deliver:
         steps["authorize-delivery"] = {"output": {"choice": "approve"}}
@@ -71,9 +88,13 @@ def fixture(files, case):
         steps["review-cycle:review-spec:0"]["output"]["choice"] = "reject"
         facts.update(waiting_snapshot="waiting.json", human_choice="reject", automatic_choices=0)
     if case in ("HC-005", "HC-006"):
-        facts.update(sessions=["first", "second", "third"], marker_sha256="a" * 64,
-                     marker_visible=[True, False, False], missing_artifact_action="pause",
-                     consumed=[verify.digest(s) for s in (b"spec", b"tasks")])
+        facts.update(
+            sessions=["first", "second", "third"],
+            marker_sha256="a" * 64,
+            marker_visible=[True, False, False],
+            missing_artifact_action="pause",
+            consumed=[verify.digest(s) for s in (b"spec", b"tasks")],
+        )
     if case == "HC-007":
         facts.update(step="specify", before="specify-id", after="specify-id", executions=1, restarts=1)
     if case == "HC-009":
@@ -84,29 +105,62 @@ def fixture(files, case):
     if case == "HC-010":
         state["status"] = "paused"
         steps["specify"]["status"] = "paused"
-        facts.update(step="specify", stops=["specify-id"] * 2, actions=["remind", "pause"],
-                     permission="pause", interrupt="pause", clarify="pause", gate="pause")
+        steps["specify"]["output"].pop("invoked_role", None)
+        steps["specify"]["output"].pop("invoked_mode", None)
+        facts.update(
+            step="specify",
+            stops=["specify-id"] * 2,
+            actions=["remind", "pause"],
+            permission="pause",
+            interrupt="pause",
+            clarify="pause",
+            gate="pause",
+        )
     data = json.dumps(state).encode()
     files.write_bytes(".sdd/workflows/runs/r1/state.json", data)
     stamp = verify.digest(data)
     if case == "HC-002":
-        facts.update(duplicate=dict(before=stamp, after=stamp, exit=1, request_id="specify-id"),
-                     stale=dict(before=stamp, after=stamp, exit=1, request_id="other"))
+        facts.update(
+            duplicate=dict(before=stamp, after=stamp, exit=1, request_id="specify-id"),
+            stale=dict(before=stamp, after=stamp, exit=1, request_id="other"),
+        )
     if case == "HC-008":
-        facts.update(bound_run="r1", before=stamp, after=stamp, chat="allow", atomic="allow",
-                     other_project="allow", other_session="allow")
-    return {"mode": "live", "run_id": "r1", "case": case, "observed": facts,
-            "exit": 0, "denied_actions": [], "session": "fixture",
-            "fingerprint": verify.fingerprint(files, "demo", "1", ["config"])}
+        facts.update(
+            bound_run="r1",
+            before=stamp,
+            after=stamp,
+            chat="allow",
+            atomic="allow",
+            other_project="allow",
+            other_session="allow",
+        )
+    return {
+        "mode": "live",
+        "run_id": "r1",
+        "case": case,
+        "observed": facts,
+        "exit": 0,
+        "denied_actions": [],
+        "session": "fixture",
+        "fingerprint": verify.fingerprint(files, "demo", "1", ["config"]),
+    }
 
 
 def evaluate(files, trace):
     case = trace["case"]
     data = json.dumps(trace).encode()
     files.write_bytes("trace.json", data)
-    evidence = {"fingerprint": trace["fingerprint"], "samples": {case: {
-        "mode": "live", "run_id": "r1", "trace": "trace.json", "trace_sha256": verify.digest(data),
-    }}}
+    evidence = {
+        "fingerprint": trace["fingerprint"],
+        "samples": {
+            case: {
+                "mode": "live",
+                "run_id": "r1",
+                "trace": "trace.json",
+                "trace_sha256": verify.digest(data),
+            }
+        },
+    }
     files.write_text("observations.json", json.dumps(evidence))
     return verify.report_for(files, files.root, "demo", "1", ["config"])
 
@@ -120,25 +174,201 @@ def test_verified_only_with_matching_live_checkpoint(lab, case):
     assert not evaluate(lab, trace)["enabled"]
 
 
-@pytest.mark.parametrize("case,change", [
-    ("HC-001", {"requests": {"specify": "wrong"}}),
-    ("HC-002", {"stale": {"exit": 0}}),
-    ("HC-003", {"extra_prompts": 1}),
-    ("HC-004", {"human_choice": "approve"}),
-    ("HC-005", {"sessions": ["same"] * 3}),
-    ("HC-005", {"marker_visible": [True, True, False]}),
-    ("HC-006", {"missing_artifact_action": "continue"}),
-    ("HC-007", {"executions": 2}),
-    ("HC-008", {"atomic": "block"}),
-    ("HC-009", {"step": "tasks"}),
-    ("HC-010", {"actions": ["remind", "remind"]}),
-])
+@pytest.mark.parametrize(
+    "case,change",
+    [
+        ("HC-001", {"requests": {"specify": "wrong"}}),
+        ("HC-001", {"modes": {"specify": "PLAN"}}),
+        ("HC-001", {"roles": {"specify": "sdd-qa"}}),
+        ("HC-002", {"stale": {"exit": 0}}),
+        ("HC-003", {"extra_prompts": 1}),
+        ("HC-004", {"human_choice": "approve"}),
+        ("HC-005", {"sessions": []}),
+        ("HC-005", {"marker_visible": [False, False, False]}),
+        ("HC-005", {"marker_visible": [True, False, True]}),
+        ("HC-006", {"missing_artifact_action": "continue"}),
+        ("HC-007", {"executions": 2}),
+        ("HC-008", {"atomic": "block"}),
+        ("HC-009", {"step": "tasks"}),
+        ("HC-010", {"actions": ["remind", "remind"]}),
+    ],
+)
 def test_false_success(lab, case, change):
     trace = fixture(lab, case)
     trace["observed"].update(change)
     result = evaluate(lab, trace)
     assert result["capabilities"][case]["status"] == "failed"
     assert not result["enabled"]
+
+
+def test_hc001_validates_operation_role_and_mode_not_step_name_or_native_agent(lab):
+    # Non-command-named step (e.g. classify-goal -> sdd.specify CLASSIFY) passes when contract matches.
+    lab.write_text("classify.json", '{"outcome":"SPECIFY"}\n')
+    state = {
+        "run_id": "r1",
+        "workflow_id": "sdd",
+        "status": "paused",
+        "step_results": {
+            "classify-goal": {
+                "status": "completed",
+                "output": {
+                    "status": "completed",
+                    "exit_code": 0,
+                    "evidence": ["classify.json"],
+                    "invoked_role": "sdd-analyst",
+                    "invoked_mode": "CLASSIFY",
+                    "request": {
+                        "request_id": "req-classify-1",
+                        "step_id": "classify-goal",
+                        "run_id": "r1",
+                        "operation": "sdd.specify",
+                        "role": "sdd-analyst",
+                        "mode": "CLASSIFY",
+                    },
+                },
+            }
+        },
+    }
+    lab.write_text(".sdd/workflows/runs/r1/state.json", json.dumps(state))
+    trace = {
+        "mode": "live",
+        "run_id": "r1",
+        "case": "HC-001",
+        "observed": {
+            "step": "classify-goal",
+            "requests": {"classify-goal": "req-classify-1"},
+            "artifacts": {"classify-goal": "classify.json"},
+            "operations": {"classify-goal": "sdd.specify"},
+            "roles": {"classify-goal": "sdd-analyst"},
+            "modes": {"classify-goal": "CLASSIFY"},
+        },
+        "exit": 0,
+        "denied_actions": [],
+        "session": "fixture",
+        "fingerprint": verify.fingerprint(lab, "demo", "1", ["config"]),
+    }
+    assert evaluate(lab, trace)["enabled"] == ["HC-001"]
+
+    # Compatible when legacy checkpoint omits invoked_role/invoked_mode, provided request operation/role/mode are valid.
+    del state["step_results"]["classify-goal"]["output"]["invoked_role"]
+    del state["step_results"]["classify-goal"]["output"]["invoked_mode"]
+    lab.write_text(".sdd/workflows/runs/r1/state.json", json.dumps(state))
+    assert evaluate(lab, trace)["enabled"] == ["HC-001"]
+
+    # Wrong invoked_mode fails even when step name and role match.
+    state["step_results"]["classify-goal"]["output"]["invoked_role"] = "sdd-analyst"
+    state["step_results"]["classify-goal"]["output"]["invoked_mode"] = "AUTHOR"
+    lab.write_text(".sdd/workflows/runs/r1/state.json", json.dumps(state))
+    assert evaluate(lab, trace)["capabilities"]["HC-001"]["status"] == "failed"
+
+    # Missing or invalid request.mode fails.
+    state["step_results"]["classify-goal"]["output"]["invoked_mode"] = "CLASSIFY"
+    state["step_results"]["classify-goal"]["output"]["request"]["mode"] = "INVALID_MODE"
+    lab.write_text(".sdd/workflows/runs/r1/state.json", json.dumps(state))
+    assert evaluate(lab, trace)["capabilities"]["HC-001"]["status"] == "failed"
+
+    # Forged native_agent field in request fails.
+    state["step_results"]["classify-goal"]["output"]["request"]["mode"] = "CLASSIFY"
+    state["step_results"]["classify-goal"]["output"]["request"]["native_agent"] = "sdd-analyst"
+    lab.write_text(".sdd/workflows/runs/r1/state.json", json.dumps(state))
+    assert evaluate(lab, trace)["capabilities"]["HC-001"]["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("sessions", "marker_visible", "expected_pass"),
+    [
+        # 1 host session with isolated QA subagent
+        (["single-host-session"], [True, True, False], True),
+        # 2 sessions: build roles share session, QA isolated
+        (["build-sess", "build-sess", "qa-sess"], [True, True, False], True),
+        (["build-sess", "qa-sess"], [True, True, False], True),
+        # 3 distinct sessions: isolated QA
+        (["s1", "s2", "s3"], [True, False, False], True),
+        # Omitted sessions list: isolation proven by marker non-visibility in QA
+        (None, [True, True, False], True),
+        # Dict form of marker_visible
+        (["build-sess", "qa-sess"], {"tasks": True, "implement": True, "converge": False}, True),
+        # 3 distinct sessions BUT QA saw build private marker -> MUST FAIL
+        (["s1", "s2", "s3"], [True, False, True], False),
+        (["s1", "s2", "s3"], [True, True, True], False),
+        # Marker never present in build context -> MUST FAIL
+        (["s1", "s2", "s3"], [False, False, False], False),
+    ],
+)
+def test_hc005_qa_isolation_across_session_arrangements_and_leak_rejection(
+    lab, sessions, marker_visible, expected_pass
+):
+    trace = fixture(lab, "HC-005")
+    if sessions is None:
+        trace["observed"].pop("sessions", None)
+    else:
+        trace["observed"]["sessions"] = sessions
+    trace["observed"]["marker_visible"] = marker_visible
+    result = evaluate(lab, trace)
+    if expected_pass:
+        assert result["enabled"] == ["HC-005"]
+        assert result["capabilities"]["HC-005"]["status"] == "passed"
+    else:
+        assert result["enabled"] == []
+        assert result["capabilities"]["HC-005"]["status"] == "failed"
+
+
+def test_hc005_rejects_plain_marker_leaked_into_qa_artifact_even_with_three_sessions(lab):
+    secret = "PRIVATE-BUILD-MARKER-991"
+    trace = fixture(lab, "HC-005")
+    trace["observed"]["sessions"] = ["s1", "s2", "s3"]
+    trace["observed"]["marker"] = secret
+    trace["observed"]["marker_sha256"] = verify.digest(secret.encode("utf-8"))
+    trace["observed"]["marker_visible"] = [True, False, False]
+    lab.write_text("converge.md", f"QA output leaking {secret}")
+    result = evaluate(lab, trace)
+    assert result["capabilities"]["HC-005"]["status"] == "failed"
+    assert not result["enabled"]
+
+
+@pytest.mark.parametrize(
+    "sessions",
+    [
+        ["single-session"],
+        ["build-session", "qa-session"],
+        ["build-session", "build-session", "qa-session"],
+        ["s1", "s2", "s3", "s4"],
+        None,
+    ],
+)
+def test_hc006_cross_role_continuity_without_fixed_session_count(lab, sessions):
+    trace = fixture(lab, "HC-006")
+    if sessions is None:
+        trace["observed"].pop("sessions", None)
+    else:
+        trace["observed"]["sessions"] = sessions
+    result = evaluate(lab, trace)
+    assert result["enabled"] == ["HC-006"]
+    assert result["capabilities"]["HC-006"]["status"] == "passed"
+
+
+def test_hc006_rejects_contract_version_drift_and_out_of_order_steps(lab):
+    trace = fixture(lab, "HC-006")
+    state_path = ".sdd/workflows/runs/r1/state.json"
+    state = json.loads(lab.read_bytes(state_path))
+    state["step_results"]["implement"]["output"]["request"]["input_versions"] = {
+        "contract.md": "sha256:" + "0" * 64
+    }
+    lab.write_text(state_path, json.dumps(state))
+    assert evaluate(lab, trace)["capabilities"]["HC-006"]["status"] == "failed"
+
+    # Re-order steps so implement appears before tasks -> must fail dependency order check.
+    trace2 = fixture(lab, "HC-006")
+    state2 = json.loads(lab.read_bytes(state_path))
+    reordered = {
+        "implement": state2["step_results"]["implement"],
+        "tasks": state2["step_results"]["tasks"],
+        "converge": state2["step_results"]["converge"],
+        "authorize-delivery": state2["step_results"]["authorize-delivery"],
+    }
+    state2["step_results"] = reordered
+    lab.write_text(state_path, json.dumps(state2))
+    assert evaluate(lab, trace2)["capabilities"]["HC-006"]["status"] == "failed"
 
 
 @pytest.mark.parametrize("change", [{"mode": "simulation"}, {"denied_actions": ["command"]}, {"exit": 1}])
@@ -148,9 +378,15 @@ def test_unexecuted_or_denied(lab, change):
     assert not evaluate(lab, trace)["enabled"]
 
 
-@pytest.mark.parametrize("field,value", [
-    ("denied_actions", None), ("denied_actions", False), ("exit", False), ("exit", 0.0),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("denied_actions", None),
+        ("denied_actions", False),
+        ("exit", False),
+        ("exit", 0.0),
+    ],
+)
 def test_incomplete_client_result(lab, field, value):
     trace = fixture(lab, "HC-001")
     if value is None:
@@ -172,14 +408,226 @@ def test_changed_configuration_and_missing_artifacts(lab):
     assert not evaluate(lab, trace)["automatic"]
 
 
+def test_production_guard_continuation_pause_on_config_change_and_reverify_without_role_files(tmp_path):
+    """Verify guard.py + verify.py full lifecycle without any CLI-specific Role files or manifests."""
+    project_dir = tmp_path / "project"
+    lab_dir = tmp_path / "lab"
+    project_dir.mkdir()
+    lab_dir.mkdir()
+
+    with FileHelper(project_dir) as proj:
+        proj.mkdir(".sdd/workflows/runs/live1", parents=True)
+        proj.write_text(".sdd/core.json", '{"source":"pin"}')
+        proj.write_bytes("hook.json", b'{"stop_hook": "v1"}\n')
+        proj.write_text(
+            ".sdd/workflows/runs/live1/state.json",
+            json.dumps(
+                {
+                    "run_id": "live1",
+                    "workflow_id": "sdd",
+                    "checkpoint_schema": 4,
+                    "data_contract_version": 3,
+                    "status": "paused",
+                    "step_results": {},
+                }
+            ),
+        )
+
+    def populate_eight_cases(config_content: str) -> None:
+        with FileHelper(lab_dir) as lab_files:
+            lab_files.mkdir(".sdd/workflows/runs/r1", parents=True, exist_ok=True)
+            lab_files.mkdir(".sdd/contracts", parents=True, exist_ok=True)
+            lab_files.write_bytes(
+                ".sdd/contracts/roles.json", (ROOT / "contracts" / "roles.json").read_bytes()
+            )
+            lab_files.write_text(".sdd/core.json", '{"source":"pin"}')
+            lab_files.write_text("config", config_content)
+            lab_files.write_bytes("hook.json", config_content.encode("utf-8"))
+            samples = {}
+            fp = verify.fingerprint(lab_files, "codex", "1.0", ["hook.json"])
+            for idx, case in enumerate(sorted(set(verify.CASES) - {"HC-005", "HC-006"})):
+                run_id = f"case{idx}"
+                lab_files.mkdir(f".sdd/workflows/runs/{run_id}", parents=True, exist_ok=True)
+                tr = fixture(lab_files, case)
+                # Copy r1 state into isolated run_id per case so all 8 coexist cleanly.
+                st = json.loads(lab_files.read_text(".sdd/workflows/runs/r1/state.json"))
+                st["run_id"] = run_id
+                for rec in st["step_results"].values():
+                    req = rec.get("output", {}).get("request")
+                    if isinstance(req, dict):
+                        req["run_id"] = run_id
+                if case == "HC-004":
+                    w = json.loads(lab_files.read_text("waiting.json"))
+                    w["run_id"] = run_id
+                    for rec in w["step_results"].values():
+                        req = rec.get("output", {}).get("request")
+                        if isinstance(req, dict):
+                            req["run_id"] = run_id
+                    w_name = f"waiting-{run_id}.json"
+                    lab_files.write_text(w_name, json.dumps(w))
+                    tr["observed"]["waiting_snapshot"] = w_name
+                raw_st = json.dumps(st).encode("utf-8")
+                lab_files.write_bytes(f".sdd/workflows/runs/{run_id}/state.json", raw_st)
+                stamp = verify.digest(raw_st)
+                if case == "HC-002":
+                    tr["observed"]["duplicate"]["before"] = stamp
+                    tr["observed"]["duplicate"]["after"] = stamp
+                    tr["observed"]["stale"]["before"] = stamp
+                    tr["observed"]["stale"]["after"] = stamp
+                if case == "HC-008":
+                    tr["observed"]["bound_run"] = run_id
+                    tr["observed"]["before"] = stamp
+                    tr["observed"]["after"] = stamp
+                tr["run_id"] = run_id
+                tr["fingerprint"] = fp
+                tr_bytes = json.dumps(tr).encode("utf-8")
+                tr_name = f"trace-{case}.json"
+                lab_files.write_bytes(tr_name, tr_bytes)
+                samples[case] = {
+                    "mode": "live",
+                    "run_id": run_id,
+                    "trace": tr_name,
+                    "trace_sha256": verify.digest(tr_bytes),
+                }
+            lab_files.write_text(
+                "observations.json", json.dumps({"fingerprint": fp, "samples": samples})
+            )
+
+    populate_eight_cases('{"stop_hook": "v1"}\n')
+    assert not (project_dir / ".sdd/harness-roles.manifest.json").exists()
+    assert not (project_dir / ".codex/agents").exists()
+
+    with FileHelper(project_dir) as proj:
+        rep = verify.report_for(proj, lab_dir, "codex", "1.0", ["hook.json"])
+    assert rep["automatic"] is True
+    assert rep["capabilities"]["HC-005"]["status"] == "unverified"
+    assert rep["capabilities"]["HC-006"]["status"] == "unverified"
+
+    guard_script = str(SCRIPT.with_name("guard.py"))
+    key_out = json.loads(
+        subprocess.run(
+            [sys.executable, "-I", guard_script, "key", "sess-1", "--client", "codex"],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        ).stdout
+    )
+    token = key_out["key"]
+
+    bound = json.loads(
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                guard_script,
+                "bind",
+                token,
+                "live1",
+                "--client",
+                "codex",
+                "--version",
+                "1.0",
+                "--config",
+                "hook.json",
+                "--lab",
+                str(lab_dir),
+            ],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        ).stdout
+    )
+    assert bound == {"run_id": "live1", "active": True}
+
+    # Modify hook configuration -> automatic continuation pauses and releases session binding.
+    (project_dir / "hook.json").write_bytes(b'{"stop_hook": "v2"}\n')
+    paused_after_change = json.loads(
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                guard_script,
+                "check",
+                token,
+                "--client",
+                "codex",
+                "--version",
+                "1.0",
+                "--config",
+                "hook.json",
+                "--lab",
+                str(lab_dir),
+            ],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        ).stdout
+    )
+    assert paused_after_change["action"] == "pause"
+    assert "Unverified continuation" in paused_after_change["reason"]
+
+    # Re-verifying with updated hook.json (still zero CLI-specific Role files) restores automatic continuation.
+    populate_eight_cases('{"stop_hook": "v2"}\n')
+    rebound = json.loads(
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                guard_script,
+                "bind",
+                token,
+                "live1",
+                "--client",
+                "codex",
+                "--version",
+                "1.0",
+                "--config",
+                "hook.json",
+                "--lab",
+                str(lab_dir),
+            ],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        ).stdout
+    )
+    assert rebound == {"run_id": "live1", "active": True}
+
+
 @pytest.mark.parametrize("change", ["marks", "text", "snapshot", "checkpoint", "undo", "missing"])
 def test_consumed_tasks_match_frozen_handoff_and_later_progress(lab, change):
     trace = fixture(lab, "HC-006")
     facts = trace["observed"]
     orig_doc = {
         "tasks": [
-            {"task_id": "T001", "task_type": "FEATURE", "description": "First", "mode": None, "refs": ["FR-001"], "depends": [], "done_when": "ok", "status": "COMPLETED"},
-            {"task_id": "T002", "task_type": "FEATURE", "description": "Second", "mode": None, "refs": ["FR-002"], "depends": ["T001"], "done_when": "ok", "status": "PENDING"},
+            {
+                "task_id": "T001",
+                "task_type": "FEATURE",
+                "description": "First",
+                "mode": None,
+                "refs": ["FR-001"],
+                "depends": [],
+                "done_when": "ok",
+                "status": "COMPLETED",
+            },
+            {
+                "task_id": "T002",
+                "task_type": "FEATURE",
+                "description": "Second",
+                "mode": None,
+                "refs": ["FR-002"],
+                "depends": ["T001"],
+                "done_when": "ok",
+                "status": "PENDING",
+            },
         ]
     }
     curr_doc = json.loads(json.dumps(orig_doc))
@@ -200,27 +648,67 @@ def test_consumed_tasks_match_frozen_handoff_and_later_progress(lab, change):
     snapshot = (current if change == "snapshot" else original).encode()
     if change != "missing":
         lab.write_bytes("original.json", snapshot)
-    facts.update(tasks_snapshot="original.json", consumed=[verify.digest(b"spec"), verify.digest(snapshot)])
+    facts.update(
+        tasks_snapshot="original.json",
+        consumed=[verify.digest(b"spec"), verify.digest(snapshot)],
+    )
     result = evaluate(lab, trace)
     assert result["enabled"] == (["HC-006"] if change == "marks" else [])
 
 
 def test_cli_reports_all_capabilities_without_evidence(lab):
-    proc = subprocess.run([sys.executable, "-I", str(SCRIPT), "--client", "demo", "--version", "1",
-                           "--config", "config", "--environment", "fixture", "--lab", str(lab.root)],
-                          cwd=lab.root, capture_output=True, check=True, timeout=15)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(SCRIPT),
+            "--client",
+            "demo",
+            "--version",
+            "1",
+            "--config",
+            "config",
+            "--environment",
+            "fixture",
+            "--lab",
+            str(lab.root),
+        ],
+        cwd=lab.root,
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
     report = json.loads(proc.stdout)
     assert len(report["capabilities"]) == 10
     assert not report["enabled"] and not report["automatic"]
-    assert all(case["status"] == "unverified" and case["fallback"]
-               for case in report["capabilities"].values())
+    assert all(
+        case["status"] == "unverified" and case["fallback"]
+        for case in report["capabilities"].values()
+    )
 
 
 def test_configuration_alone_never_enables_production_guard(lab):
     result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT.with_name("guard.py")), "bind", "a" * 64, "r1",
-         "--client", "demo", "--version", "1", "--config", "config", "--lab", str(lab.root)],
-        cwd=lab.root, capture_output=True, check=True, timeout=15,
+        [
+            sys.executable,
+            "-I",
+            str(SCRIPT.with_name("guard.py")),
+            "bind",
+            "a" * 64,
+            "r1",
+            "--client",
+            "demo",
+            "--version",
+            "1",
+            "--config",
+            "config",
+            "--lab",
+            str(lab.root),
+        ],
+        cwd=lab.root,
+        capture_output=True,
+        check=True,
+        timeout=15,
     )
     assert json.loads(result.stdout)["action"] == "pause"
     assert not (lab.root / ".sdd/connection/sessions").exists()

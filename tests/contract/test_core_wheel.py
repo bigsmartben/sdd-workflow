@@ -101,7 +101,6 @@ def test_wheel_contains_only_core(wheel):
     }
     assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
         "skills/sdd-init/SKILL.md",
-        "skills/sdd-init/adapt_roles.py",
         "skills/sdd-init/guard.py",
         "skills/sdd-init/verify.py",
     }
@@ -160,7 +159,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert list(project.iterdir()) == []
     init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
     assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
-    assert (global_skills / "sdd-init/adapt_roles.py").is_file()
+    assert not (global_skills / "sdd-init/adapt_roles.py").exists()
     assert (global_skills / "sdd-init/verify.py").is_file()
     assert (global_skills / "sdd-init/guard.py").is_file()
 
@@ -200,7 +199,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         ".sdd/scripts/python/contract_check.py", "--help", cwd=project, env=env,
     )
     assert not (project / ".sdd" / "templates" / "domain-template.md").exists()
-    assert {p.parent.name for p in (project / ".sdd" / "skills").glob("*/SKILL.md")} == {"sdd-workflow"}
+    assert not (project / ".sdd" / "skills").exists()
+    assert {p.parent.name for p in (project / ".agents" / "skills").glob("*/SKILL.md")} == {"sdd-workflow"}
     assert {p.stem for p in (project / ".sdd" / "roles").glob("*.md")} == ROLES
     assert {p.stem for p in (project / ".sdd" / "commands").glob("*.md")} == COMMANDS
     for guide in ("bugfix", "demo", "feature", "refactor", "research"):
