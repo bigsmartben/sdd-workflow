@@ -39,6 +39,11 @@ without re-initializing per CLI:
   without requiring a fixed 3-session count (still failing whenever QA sees
   build-role private context), and pauses automatic continuation for re-testing
   when local hook configuration changes.
+- **Recheck interruption recovery (HC-010)** after upgrading the verifier.
+  Earlier pause-only observations leave HC-010 unverified and automatic
+  continuation disabled. Keep matching evidence for other cases and repeat
+  the [interruption probes](workflows/scenarios.md#interruption-evidence-hc-010).
+  Manual recovery remains available.
 
 ## Clean cutover to SSOT JSON, 5 Roles & Engine-native persistence (`data_contract_version: 3`, `checkpoint_schema: 4`, Issue #97)
 

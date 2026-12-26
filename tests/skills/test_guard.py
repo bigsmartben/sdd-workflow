@@ -51,6 +51,22 @@ def test_only_executable_requests_can_block(connection, kind):
     assert guard.handle(files, "check", key) == {}
 
 
+def test_reopening_and_rebinding_preserves_other_sessions(connection):
+    files, key, _ = connection
+    peer = guard.session_key("codex", files.root, "peer")
+    for token in (key, peer):
+        guard.bind(files, token, "run")
+        assert guard.handle(files, "check", token)["action"] == "remind"
+
+    # An internal continuation must not reset the reminder limit.
+    guard.bind(files, peer, "run")
+    guard.handle(files, "release", key)
+    assert guard.handle(files, "check", key) == {}
+    guard.bind(files, key, "run")
+    assert guard.handle(files, "check", key)["action"] == "remind"
+    assert guard.handle(files, "check", peer)["action"] == "pause"
+
+
 def test_release_on_human_boundary(connection):
     files, key, _ = connection
     guard.bind(files, key, "run")

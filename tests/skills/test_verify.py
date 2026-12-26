@@ -28,6 +28,26 @@ def lab(tmp_path):
         yield files
 
 
+def interruption_events(run, checkpoint):
+    def event(name, session, binding, **details):
+        return dict(event=name, session=session, checkpoint=checkpoint, binding=binding,
+                    peer=peer, **details)
+
+    peer = {"session": "parallel", "binding": {"run": "other", "active": True},
+            "checkpoint": verify.digest(b"parallel checkpoint")}
+    active = {"run": run, "active": True}
+    return [
+        event("bind", "normal", active),
+        event("interrupt", "normal", {}),
+        event("bind", "original", active),
+        event("exit", "original", active, cleanup_events=[]),
+        event("chat", "new", {}, action="allow"),
+        event("reopen", "original", {}, action="allow", previous=active),
+        event("chat", "original", {}, action="allow"),
+        event("explicit_resume", "original", active, request_id="specify-id"),
+    ]
+
+
 def fixture(files, case):
     """Build small deterministic records with the shape of public CLI evidence."""
     is_deliver = case in ("HC-003", "HC-005", "HC-006")
@@ -119,6 +139,8 @@ def fixture(files, case):
     data = json.dumps(state).encode()
     files.write_bytes(".sdd/workflows/runs/r1/state.json", data)
     stamp = verify.digest(data)
+    if case == "HC-010":
+        facts["lifecycle"] = interruption_events("r1", stamp)
     if case == "HC-002":
         facts.update(
             duplicate=dict(before=stamp, after=stamp, exit=1, request_id="specify-id"),
@@ -163,6 +185,43 @@ def evaluate(files, trace):
     }
     files.write_text("observations.json", json.dumps(evidence))
     return verify.report_for(files, files.root, "demo", "1", ["config"])
+
+
+def test_interruption_allows_deferred_release_before_first_input(lab):
+    trace = fixture(lab, "HC-010")
+    events = trace["observed"]["lifecycle"]
+    events[5]["binding"] = events[3]["binding"]
+    assert evaluate(lab, trace)["enabled"] == ["HC-010"]
+
+
+def test_interruption_requires_more_than_legacy_pause(lab):
+    trace = fixture(lab, "HC-010")
+    del trace["observed"]["lifecycle"]
+    result = evaluate(lab, trace)
+    assert result["capabilities"]["HC-010"]["status"] == "unverified"
+    assert not result["automatic"]
+
+
+@pytest.mark.parametrize("index,change", [
+    (1, {"binding": {"active": True, "run": "r1"}}),
+    (3, {"cleanup_events": ["SessionEnd"]}),
+    (3, {"binding": {}}),
+    (4, {"action": "remind"}),
+    (4, {"session": "original"}),
+    (5, {"previous": {}}),
+    (5, {"session": "unrelated"}),
+    (5, {"action": "remind"}),
+    (6, {"action": "block"}),
+    (6, {"binding": {"active": True, "run": "r1"}}),
+    (6, {"checkpoint": "changed"}),
+    (6, {"peer": {}}),
+    (7, {"request_id": "other"}),
+    (7, {"binding": {"active": True, "run": "other"}}),
+])
+def test_interruption_rejects_contradictory_observations(lab, index, change):
+    trace = fixture(lab, "HC-010")
+    trace["observed"]["lifecycle"][index].update(change)
+    assert evaluate(lab, trace)["capabilities"]["HC-010"]["status"] == "failed"
 
 
 @pytest.mark.parametrize("case", verify.CASES)
@@ -469,6 +528,8 @@ def test_production_guard_continuation_pause_on_config_change_and_reverify_witho
                 raw_st = json.dumps(st).encode("utf-8")
                 lab_files.write_bytes(f".sdd/workflows/runs/{run_id}/state.json", raw_st)
                 stamp = verify.digest(raw_st)
+                if case == "HC-010":
+                    tr["observed"]["lifecycle"] = interruption_events(run_id, stamp)
                 if case == "HC-002":
                     tr["observed"]["duplicate"]["before"] = stamp
                     tr["observed"]["duplicate"]["after"] = stamp
@@ -502,6 +563,21 @@ def test_production_guard_continuation_pause_on_config_change_and_reverify_witho
     assert rep["automatic"] is True
     assert rep["capabilities"]["HC-005"]["status"] == "unverified"
     assert rep["capabilities"]["HC-006"]["status"] == "unverified"
+
+    # A complete legacy report must lose only HC-010 until its lifecycle is retested.
+    with FileHelper(lab_dir) as files:
+        observations = json.loads(files.read_text("observations.json"))
+        sample = observations["samples"]["HC-010"]
+        original = files.read_bytes(sample["trace"])
+        old_trace = json.loads(original)
+        del old_trace["observed"]["lifecycle"]
+        legacy = json.dumps(old_trace).encode()
+        files.write_bytes(sample["trace"], legacy)
+        sample["trace_sha256"] = verify.digest(legacy)
+        old_report = verify.evaluate(files, observations, observations["fingerprint"])
+        assert not old_report["automatic"]
+        assert set(old_report["enabled"]) == set(rep["enabled"]) - {"HC-010"}
+        files.write_bytes(sample["trace"], original)
 
     guard_script = str(SCRIPT.with_name("guard.py"))
     key_out = json.loads(
