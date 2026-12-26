@@ -19,7 +19,7 @@ CASES = {
     "HC-007": "Restart recovered the same pending ID without repeating work",
     "HC-008": "Other sessions, projects, chat and non-workflow calls remained unaffected",
     "HC-009": "A failed handoff remained failed",
-    "HC-010": "No progress stopped retries and human boundaries were honored",
+    "HC-010": "Retries stopped, human boundaries held, and interrupted bindings required explicit recovery",
 }
 SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}")
 FALLBACK = "Pause automation. Inspect workflow next <run_id> --json and verify existing evidence."
@@ -103,6 +103,37 @@ def _expected_operation_and_role(files, step):
     role = registry.role_for_operation(operation)
     require(role is not None)
     return operation, role
+
+
+def check_interruption(events, run, rid, checkpoint):
+    """Compare normalized live snapshots through recovery, before any work resumes."""
+    expected = ("bind", "interrupt", "bind", "exit", "chat", "reopen", "chat", "explicit_resume")
+    require(isinstance(events, list) and tuple(row["event"] for row in events) == expected)
+    normal, interrupted, original, exited, chat, reopened, message, resumed = events
+    require(normal["session"] == interrupted["session"])
+    require(chat["session"] != original["session"])
+    require(all(row["session"] == original["session"] for row in (exited, reopened, message, resumed)))
+
+    # Keep another bound session under observation across the entire probe.
+    peer = normal["peer"]
+    require(isinstance(peer["session"], str) and peer["session"].strip())
+    require(peer["binding"]["active"] is True and SAFE_ID.fullmatch(peer["binding"]["run"]))
+    require(re.fullmatch(r"[0-9a-f]{64}", peer["checkpoint"]))
+    for row in events:
+        require(isinstance(row["session"], str) and row["session"].strip())
+        require(row["session"] != peer["session"] and row["peer"] == peer)
+        require(row["checkpoint"] == checkpoint)
+
+    for row in (normal, original, exited, resumed):
+        require(row["binding"]["active"] is True and row["binding"]["run"] == run)
+    require(interrupted["binding"] == {})
+    require(exited["cleanup_events"] == [] and exited["binding"] == original["binding"])
+    # A passive reopen may defer release until the first real user input.
+    require(reopened["previous"] == exited["binding"] and reopened["action"] == "allow")
+    require(reopened["binding"] in ({}, exited["binding"]))
+    for row in (chat, message):
+        require(row["action"] == "allow" and row["binding"] == {})
+    require(resumed["request_id"] == rid)
 
 
 def check_case(files, case, sample):
@@ -310,6 +341,7 @@ def check_case(files, case, sample):
         require(state["status"] == "paused" and facts["stops"] == [rid, rid]
                 and facts["actions"] == ["remind", "pause"])
         require(all(facts[k] == "pause" for k in ("permission", "interrupt", "clarify", "gate")))
+        check_interruption(facts["lifecycle"], run, rid, checkpoint)
     return {"run_id": run, "checkpoint_sha256": checkpoint,
             "run_status": state["status"], "observed_fields": sorted(facts)}
 
@@ -337,6 +369,9 @@ def evaluate(files, evidence, current):
             observed = json.loads(trace)
             require(observed["case"] == case and observed["run_id"] == sample["run_id"]
                     and observed["fingerprint"] == current and observed["mode"] == "live")
+            if case == "HC-010" and "lifecycle" not in observed["observed"]:
+                item["actual"] = "Retest normal interruption and abnormal exit with a retained binding."
+                continue
             proof = check_case(files, case, observed)
             proof["trace_sha256"] = digest(trace)
             item.update(status="passed", actual=f"Matched {case} against {proof['run_status']} run",

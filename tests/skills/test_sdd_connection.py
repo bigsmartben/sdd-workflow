@@ -78,6 +78,18 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
 
     exit_fx = stage_deliver_exit(tmp_path)
     bind()
+    # No exit callback. A new Harness process must retire this session's
+    # stale binding before checking Stop for ordinary input.
+    before = state.read_bytes()
+    binding = local / "sessions" / f"{token}.json"
+    assert json.loads(binding.read_bytes()) == {"active": True, "run": run}
+    assert guard("check", guard("key", "new-chat")["key"]) == {}
+    assert guard("key", "test")["key"] == token
+    assert guard("release", token) == {}
+    assert guard("check", token) == {}
+    assert state.read_bytes() == before
+    assert workflow("next", run)["request"] == start["request"]
+    bind()
     check_stop(start["request"])
     # classify-goal with pre-authorized DELIVER contract -> verify-authorization passes -> tasks
     tasks = complete(

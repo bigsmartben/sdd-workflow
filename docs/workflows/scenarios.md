@@ -63,11 +63,39 @@ requiring a fixed session count), and produced artifacts. Missing or simulated o
 remain unverified; contradictory live evidence fails. When local hook configuration changes,
 `guard.py` automatically pauses continuation until `verify.py` re-verifies the updated setup.
 
+### Interruption evidence (HC-010)
+
+Keep the existing Stop, permission, interruption, clarification and gate observations.
+Include an ordered `observed.lifecycle` array in the same hashed live trace. These
+are normalized snapshots from scratch runs. The Harness maps its own events to them.
+Capture the pending Run before work resumes. Each row contains `event`, a stable
+redacted `session`, the Run's `state.json` SHA-256 in `checkpoint`, and the session's
+Guard `binding` after the event (empty object when released). Also record `peer`
+with the same three observation fields (`session`, `checkpoint`, `binding`) for
+another bound session kept idle throughout. Both checkpoints and the peer binding
+must stay unchanged.
+
+| Event | Observation |
+| --- | --- |
+| `bind`, `interrupt` | The active binding for the Run clears on normal interruption. |
+| `bind`, `exit` | Bind the Run again and interrupt without cleanup. Capture the active binding before and after exit and the empty `cleanup_events` list. |
+| `chat` | Ordinary input in a fresh session finishes freely. Leave the original binding untouched. |
+| `reopen` | Reopen the original session. Capture its stale binding as `previous` before the Harness handles reopening. A passive reopen may defer release until user input. Manual cleanup invalidates the probe. |
+| `chat` | Ordinary input in that original session finishes freely with the old binding released. |
+| `explicit_resume` | Explicitly request recovery there. Rebind the same Run and record the pending `request_id` returned by `workflow next` before execution. |
+
+Record `action` on both chat rows and reopen. Use `allow` only when the Harness
+neither reminded, blocked completion, nor initiated workflow work. Keep the
+native event log for diagnosis. Missing lifecycle evidence requires a new probe.
+
 ## What happens on Stop
 
 The shared `guard.py` maps a client and native session ID to a project-specific opaque key.
-Bind it only for an explicit start, recovery, or gate response, and release it on fresh
-user input, interruption, permissions, clarification, or cancellation. Its only Engine call
+The Harness must keep old bindings out of Stop checks on reopen or fresh input.
+Release stale bindings before ordinary chat and bind only for an explicit start,
+recovery, or gate response. Preserve reminder history during internal continuation.
+Release on interruption, permissions, clarification, cancellation, or session end.
+If this ordering cannot be guaranteed, use manual recovery. Guard's only Engine call
 is read-only `workflow next`, advising at most one reminder per `request_id` and never
 dispatching Roles or deciding human gates.
 
