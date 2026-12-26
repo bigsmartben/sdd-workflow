@@ -1,6 +1,6 @@
 [project]
 name = "sdd-workflow"
-version = "0.4.0"
+version = "0.4.1"
 description = "SDD Workflow Skills, installer, and resumable workflow engine."
 readme = "README.md"
 requires-python = ">=3.11"

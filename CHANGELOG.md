@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.1]
+
+- Require HC-010 evidence that normal interruption releases the session binding and that a binding left behind by an abrupt exit cannot trigger continuation during ordinary chat or session reopening. Verify explicit recovery of the pending request and isolation of other sessions. Retest HC-010 before enabling automatic continuation with older pause-only evidence (#100, #104).
+
 ## [0.4.0]
 
 - Align role boundaries across all five logical Roles, retire the `sdd.align` command and `.sdd/memory/domain.md` corpus, and refactor role/command prompts around Goal, What, What NOT, and How to Verify (#98).
