@@ -12,7 +12,6 @@ _PLAIN_SEGMENT = re.compile(r"^[\w-]+$")
 
 
 def _resolve_dot_path(obj: Any, path: str) -> Any:
-    """Resolve a dotted path like ``steps.specify.output.file`` against *obj*."""
     parts = path.split(".")
     current = obj
     for part in parts:
@@ -37,7 +36,6 @@ def _resolve_dot_path(obj: Any, path: str) -> Any:
 
 
 def _build_namespace(context: Any) -> dict[str, Any]:
-    """Build the variable namespace from a StepContext."""
     ns: dict[str, Any] = {}
     if hasattr(context, "inputs"):
         ns["inputs"] = context.inputs or {}
@@ -57,5 +55,4 @@ _NAMESPACE_ROOTS = ("inputs", "steps", "item", "fan_in", "context")
 
 
 def _is_path_segment(segment: str) -> bool:
-    """Whether _resolve_dot_path can walk *segment*: a name, or a name it indexes."""
     return bool(_PLAIN_SEGMENT.match(segment) or _INDEXED_SEGMENT.match(segment))

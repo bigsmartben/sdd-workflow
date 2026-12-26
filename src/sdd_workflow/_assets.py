@@ -1,8 +1,4 @@
-"""Bundle path resolution and version lookup for sdd_workflow.
-
-Stdlib-only; zero internal imports so it sits at the base of the dependency
-graph without risk of circular imports.
-"""
+"""Stdlib-only bundle paths and version lookup."""
 from __future__ import annotations
 
 import importlib.metadata
@@ -10,7 +6,6 @@ from pathlib import Path
 
 
 def _locate_core_pack() -> Path | None:
-    """Return the bundled core_pack directory in wheel installs, or None in source checkouts."""
     # Wheel install: core_pack is a sibling directory of this file
     candidate = Path(__file__).parent / "core_pack"
     if candidate.is_dir():
@@ -19,7 +14,6 @@ def _locate_core_pack() -> Path | None:
 
 
 def _repo_root() -> Path:
-    """Return the source checkout root used for editable installs."""
     return Path(__file__).parent.parent.parent
 
 

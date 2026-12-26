@@ -19,4 +19,4 @@ Fix authorized `F-###` root causes inside owning `SYS/SUB/CMP` modules with repr
 
 ## How to Verify
 
-- Set `status: "COMPLETED"` with `verified_evidence_refs` only with comparable version-bound `BEFORE_FIX` `FAILED` and `AFTER_FIX` `PASSED` regression proof (`REGRESSION_CHECK` `EVD-###.json` or JUnit XML reports) and zero regressions.
+- Set `status: "COMPLETED"` with `verified_evidence_refs` only with comparable version-bound `BEFORE_FIX` `FAILED` and `AFTER_FIX` `PASSED` regression proof (`REGRESSION_CHECK` `EVD-###.json` carrying `actual_result.before_after`, or structured `$defs.testReport` JUnit XML objects) and zero regressions; emit the passing `AFTER_FIX` `REGRESSION_CHECK` path in `evidence_records`.

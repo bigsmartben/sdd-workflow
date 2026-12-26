@@ -1,5 +1,3 @@
-"""Shared resume flow for ``workflow resume`` and ``workflow complete``."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any

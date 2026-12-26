@@ -1,5 +1,3 @@
-"""A persisted execution tree, traversed identically on first execution and resume."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -40,7 +38,6 @@ def unknown_step_error(kind):
 def _evaluate_loop_progress(
     config: dict[str, Any], context: StepContext, step_id: str
 ) -> tuple[str | None, str | None]:
-    """Evaluate a loop's ``progress_key`` to a canonical JSON fingerprint."""
     raw_expr = config.get("progress_key")
     if not isinstance(raw_expr, str) or "{{" not in raw_expr:
         return None, (
@@ -60,7 +57,6 @@ def _evaluate_loop_progress(
 def _summarize_remaining_state(
     step_results: dict[str, Any], next_step_id: str
 ) -> dict[str, Any]:
-    """Build a concise JSON-safe summary of unfinished work when budget expires."""
     summary: dict[str, Any] = {"next_step": next_step_id}
     eval_data = ((step_results.get("evaluate-cycle") or {}).get("output") or {}).get("data")
     if isinstance(eval_data, dict):
@@ -150,7 +146,6 @@ def shares_source(kind, index):
 
 
 def _branch_steps(config: dict[str, Any], node: dict[str, Any]) -> list[dict[str, Any]]:
-    """Resolve the active branch step list for an ``if`` or ``switch`` node from *config*."""
     kind = config.get("type")
     result = node.get("result")
     output = result.get("output") if isinstance(result, dict) else None
@@ -190,7 +185,6 @@ def _branch_steps(config: dict[str, Any], node: dict[str, Any]) -> list[dict[str
 
 
 def _uses_shared_source(kind, index, child):
-    """Whether *child* resolves its steps from the parent occurrence instead of its own source."""
     if shares_source(kind, index):
         return True
     return kind in {"if", "switch"} and isinstance(child, dict) and "source" not in child
@@ -540,7 +534,6 @@ def result_view(node):
 
 
 def _shutdown_workers(pool: ThreadPoolExecutor, pending: Any) -> None:
-    """Cancel queued fan-out work and wait for running workers."""
     for future in pending:
         future.cancel()
     pool.shutdown(wait=True)

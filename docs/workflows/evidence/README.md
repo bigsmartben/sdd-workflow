@@ -2,12 +2,38 @@
 
 ## Issue #97 SSOT JSON, 5-Role / 9-Command & Engine-Native Persistence Cutover
 
-Implementation baseline: `main @ 3e82931` on branch
-`feat/97-ssot-role-workflow-refactor` (`data_contract_version: 3`,
-`checkpoint_schema: 4`, sole `contracts/roles.json` v2.0, 5 native Roles, 9
-Commands, 5 on-demand `implement` guides, zero `shell`/`prompt` steps in
-`workflows/sdd/workflow.yml`, and Engine-native atomic persistence via
-`FileHelper`).
+Implementation baseline: `main @ 3e82931` (merged as `d7f0209` via PR #99) with
+live-acceptance follow-up fixes on branch `fix/live-codex-acceptance-friction`
+(`data_contract_version: 3`, `checkpoint_schema: 4`, sole `contracts/roles.json`
+v2.0, 5 native Roles, 9 Commands, 5 on-demand `implement` guides, zero
+`shell`/`prompt` steps in `workflows/sdd/workflow.yml`, and Engine-native atomic
+persistence via `FileHelper`).
+
+### Live Native Codex CLI Acceptance (Windows 11, Local Built Wheel, Disposable Git Repos)
+
+Executed on Windows 11 (`Python 3.14.5`, PowerShell 5.1) on 2026-12-26 using
+`codex-cli 0.180.0` (`gpt-6-luna` for `sdd-analyst` / `sdd-planner`,
+`gpt-6.1-terra` for `sdd-architect` / `sdd-implementer` / `sdd-qa`,
+`effort=medium`), with OS `-s read-only` sandboxing and separate threads for
+`sdd-qa`. Disposable Git repositories and built wheels were kept strictly
+outside this checkout and removed after verification; no raw local paths,
+transcripts, or credentials are committed.
+
+| Suite & Scenario | Run ID(s) | Turns / Threads | Input / Cached (Hit %) / Output Tokens | Verified Outcome & Observed Boundaries |
+| --- | --- | --- | --- | --- |
+| **Suite C: Real `v0.3.0` (`f0a00d5`) -> Issue #97 Upgrade Preflight & 5-Role Retirement** | `legacy-v3` | N/A (CLI / Wheel) | N/A | Unfinished `checkpoint_schema: 3` run blocked `sdd core install` (`UNFINISHED_LEGACY_RUN`, rc=1) and `sdd workflow resume` left files byte-identical. Post-close upgrade preserved historical `specs/001-hist/spec.md` and completed `done-v3/state.json` byte-identically; `adapt_roles.py apply --harness codex` retired `sdd-cleanup.toml` to 5 native Roles, synced `sdd-workflow/SKILL.md`, and preserved user-modified `.codex/skills/sdd-tasks/SKILL.md` as an explicit conflict. |
+| **Suite B-1: Read-Only `AUDIT`** (`src/limiter.py` off-by-one defect) | `e282664e` | `2` / `2` | `207,767` / `159,132` (`76.6%`) / `2,871` | `sdd-analyst` (`CLASSIFY`) routed `AUDIT`; isolated `-s read-only` `sdd-qa` organically reproduced `RateLimiter(2)` admitting 3 calls and honestly returned `BLOCKED` (no contract); `0` human gates; all watched files 100% byte-identical. |
+| **Suite B-2: Standalone `BUG` End-to-End** (`src/limiter.py` fix + regression tests) | `eed0491e` (incl. cross-process resume) | `13` / `13` | `3,198,641` / `2,887,199` (`90.3%`) / `37,248` | Completed `classify-goal -> bug-triage -> qa-bug-review (2 rounds) -> Gate review-bug-triage (DEC-001.json) -> tasks -> qa-task-review (PASS) -> implement (guides/bugfix.md only; BEFORE_FIX EVD-002 FAILED -> AFTER_FIX EVD-003 PASSED) -> converge (CONVERGED, EVD-004)` -> Engine-persisted `evidence/state/bug-exit.json` (`VERIFIED`). Real `pytest` passed `5/5`; `.sdd/feature.json`, `deliver-exit.json`, and `.md` data files absent (8/8 JSON artifacts). |
+| **Suite A-1: Feature `SPECIFY` + 3 Human Gates** (non-UI CLI `status --json`) | `49c8b5e5` | `9` / `9` | `1,897,149` / `1,662,181` (`87.6%`) / `31,047` | Completed Stages 01–04 with 2 QA repair cycles (`review-cycle:qa-spec-review:2 PASS`) and all 3 independent human gates (`DEC-001` `REQUIREMENT_CONFIRMATION`, `DEC-002` `REVIEW_APPROVAL` freezing `specs/001-svc-cli-status/contract.json` to `APPROVED`, `DEC-003` `DELIVERY_AUTHORIZATION` with canonical `scope: ["ALL"]`). Zero HTML prototype and zero `.md` data files. |
+| **Suite A-2: Feature `DELIVER` Re-Entry (Stages 05–07)** (on frozen `49c8b5e5` artifacts) | `6f472cff` (incl. resume) | `12` / `12` | `4,615,474` / `4,284,387` (`92.8%`) / `47,617` | `verify-deliver-auth` verified `DEC-003.json` (`AUTHORIZED`, zero extra gates) -> autonomous Stage 05 planning/QA loop -> `implement` (`guides/feature.md`) -> `converge` (`DELIVERABLE_READY`) -> Engine-persisted `evidence/state/deliver-exit.json` (`READY_FOR_ACCEPTANCE`, `evidence_records: ['EVD-002', 'EVD-001']`). Live CLI verified (`--version` rc=0, `status --json` rc=0, `--fail-check` rc=2); real `pytest` passed `10/10`. |
+| **Suite A-3: Stage 08 `ACCEPT` Release Signoff** (on delivered `6f472cff` build) | `51a0a320` | `1` / `1` | `156,129` / `132,355` (`84.8%`) / `1,762` | `classify-goal` routed `ACCEPT` -> `validate-accept-entry` -> Gate `collect-uat-feedback (pass-batch)` persisted `specs/001-svc-cli-status/acceptance.json` (`UAT-001..004 FEEDBACK_PASSED`) -> Gate `confirm-signoff (signoff-release)` persisted `decisions/DEC-004.json` (`ACCEPTANCE_SIGNOFF`, `RELEASE`) and `evidence/state/accept-exit.json` (`ACCEPTED`, `RELEASE`). |
+
+**Live-Discovered Production Defects Fixed & Regressed (`fix/live-codex-acceptance-friction`)**:
+
+- Added `--pre-authorization`, `--authorization PATH`, and `--no-persist` (plus `sys.dont_write_bytecode = True`) to `scripts/python/check_prerequisites.py`, `setup_tasks.py`, and `common.py:resolve_work_package_context`; ignored `__pycache__/` and `*.py[cod]` in `.sdd/.gitignore` so read-only `sdd-qa` never fails on pre-gate packages, `.sdd/feature.json` writes, or bytecode cache drift.
+- Added read-only `scope_snapshot` validate check and updated `workflows/sdd/workflow.yml` to skip `review-cycle` when `specify == 'BLOCKED'`, forward `scope_snapshot_digest`, `effective_context`, `prior_qa_coverage_gaps`, `qa_findings`, `stage05_violations`, `package_path`, and `authorization_path`, include `findings`/`contract_digest` in `review-cycle` `progress_key`, and persist canonical `included: ["ALL"], excluded: []` on full Gate 2/3 approvals (with canonical-ID inheritance guard in `src/sdd_workflow/core/data_contracts.py`) so Stage 05 (`UNAUTHORIZED_VERIFICATION_SOURCE`) and Stage 08 (`signoff-release`) never break on Stage 01 prose summaries.
+- Updated `scripts/python/contract_check.py` and `data_contracts.py` to tolerate explicitly paired `BEFORE_FIX` `FAILED` `REGRESSION_CHECK` evidence bound via `actual_result.before_after.before_evidence_ref`, merge `converge` and `deliverable` evidence on Engine exit persistence, normalize `work_kind` aliases (`BUG`/`BUGFIX`/`FEATURE`/`SPECIFY`/`RESEARCH`), tolerate unwritten `tasks_path` on non-ready `tasks` exit outcomes in `evaluate_cycle_state`, and list allowed `tasks.json` patch operations in `FIELD_OWNERSHIP_VIOLATION` errors.
+- Aligned `templates/spec-template.json` (`OBL-001.status: "UNCONDITIONAL"`), `skills/sdd-init/SKILL.md`, and command templates (`specify.md`, `analyze.md`, `bug.md`, `tasks.md`, `implement.md`, `converge.md`, `guides/bugfix.md`) for greenfield empty `boundaries: []`, in-place `FEATURE_DIR` authoring, `delivery_obligations[].kind` enum, `HUMAN` vs objective verification layers, `INTEGRATION` `depends[]`, `$defs.testReport` object format, and `verify-authorization --prerequisite` flags.
 
 Historical records below (`Issue #91`, `Issue #84`, `Epic #36`, and pre-`#36`
 archive) reflect their original pins and prior `checkpoint_schema: 3` / 6-Role

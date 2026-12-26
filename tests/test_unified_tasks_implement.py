@@ -1091,3 +1091,336 @@ def test_demo_evidence_requires_existing_regular_artifact_files(tmp_path: Path) 
             proj, inputs={"explore_dir": exp_dir, "tasks_path": tasks_rel, "written_paths": [ok_rel], "evidence_paths": [ok_rel]},
         )["violations"]
     }
+
+
+def test_setup_tasks_bug_external_authorization_and_paired_before_fix_evidence(tmp_path: Path) -> None:
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
+    contract_check = _load_contract_check()
+
+    proj = _init_project(tmp_path)
+    src_file = proj / "src" / "limiter.py"
+    src_file.parent.mkdir(parents=True)
+    src_file.write_text("def allow(u, l): return u <= l\n", encoding="utf-8")
+    before_digest = _digest(src_file)
+
+    bug_rel = "bugs/BUG-001/bug-package.json"
+    (proj / bug_rel).parent.mkdir(parents=True)
+    (proj / bug_rel).write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "artifact": "bug-package",
+                "package_id": "BUG-001",
+                "title": "Off by one",
+                "revision": "v1",
+                "lifecycle_state": "DRAFT",
+                "product_version": "1.0.0",
+                "contract": None,
+                "summary": "Reproduced off-by-one",
+                "scope": {"included": ["F-001"], "excluded": []},
+                "findings": [{"finding_id": "F-001", "finding_nature": "DEFECT", "disposition": "FIX", "summary": "Extra call"}],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    dec_rel = "decisions/DEC-001.json"
+    _write_fix_auth(proj, dec_rel, included=["ALL"], excluded=[], bound_rel=bug_rel)
+
+    before_feat = (proj / ".sdd" / "feature.json").read_bytes()
+    setup_res = _run(SETUP_TASKS, "--json", "--bug-package", bug_rel, "--authorization", dec_rel, cwd=proj)
+    assert setup_res.returncode == 0, setup_res.stderr
+    setup_payload = json.loads(setup_res.stdout)
+    assert setup_payload["FINDINGS"] == ["F-001"]
+    assert Path(setup_payload["AUTHORIZATION"]) == proj / dec_rel
+    assert (proj / ".sdd" / "feature.json").read_bytes() == before_feat
+
+    def _write_lim_ev(rel: str, *, eid: str, version: str, status: str, digest: str, before_after: dict | None = None) -> None:
+        ev = _write_typed_ev(
+            proj, rel, eid=eid, evidence_kind="REGRESSION_CHECK",
+            target_refs=["F-001", "src/limiter.py"], object_kind="finding", object_id="F-001",
+            version=version, status=status, before_after=before_after,
+        )
+        ev["version_binding"]["source_digests"] = {"src/limiter.py": digest}
+        (proj / rel).write_text(json.dumps(ev, indent=2) + "\n", encoding="utf-8")
+
+    # Write BEFORE_FIX failing evidence bound to pre-fix src/limiter.py, then apply fix.
+    before_ev_rel = "evidence/implement/EVD-001.json"
+    _write_lim_ev(before_ev_rel, eid="EVD-001", version="1.0.0-baseline", status="FAILED", digest=before_digest)
+    src_file.write_text("def allow(u, l): return u < l\n", encoding="utf-8")
+    after_digest = _digest(src_file)
+    after_ev_rel = "evidence/implement/EVD-002.json"
+    _write_lim_ev(
+        after_ev_rel, eid="EVD-002", version="1.0.0", status="PASSED", digest=after_digest,
+        before_after={
+            "before_status": "FAILED",
+            "after_status": "PASSED",
+            "before_product_version": "1.0.0-baseline",
+            "after_product_version": "1.0.0",
+            "before_evidence_ref": before_ev_rel,
+            "after_evidence_ref": after_ev_rel,
+            "finding_refs": ["F-001"],
+            "comparable_conditions": True,
+        },
+    )
+    tasks_rel = "bugs/BUG-001/tasks.json"
+    _write_tasks_json(
+        proj,
+        tasks_rel,
+        [
+            {
+                "task_id": "T001",
+                "task_type": "BUGFIX",
+                "phase_id": "P1",
+                "description": "Fix boundary",
+                "refs": ["F-001", "src/limiter.py"],
+                "depends": [],
+                "done_when": "Tests pass",
+                "status": "COMPLETED",
+                "verified_evidence_refs": [before_ev_rel, after_ev_rel],
+            }
+        ],
+        kind="bug",
+    )
+
+    # Paired BEFORE_FIX FAILED record + AFTER_FIX PASSED record passes completion check (including BUGFIX work_kind alias).
+    comp_ok = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUGFIX", product_version="1.0.0", evidence_records=[before_ev_rel, after_ev_rel],
+    )
+    assert comp_ok["valid"] is True, comp_ok["violations"]
+
+    # compute_task_assignment normalizes BUG/BUGFIX aliases to canonical BUG_FIX (and rejects unknown kinds).
+    for alias in ("BUGFIX", "BUG"):
+        assign_norm = contract_check.compute_task_assignment(proj, tasks_path=tasks_rel, work_kind=alias)
+        assert assign_norm["work_kind"] == "BUG_FIX"
+        assert assign_norm["outcome"] == "ALREADY_SATISFIED"
+    assign_bad = contract_check.compute_task_assignment(proj, tasks_path=tasks_rel, work_kind="NONSENSE")
+    assert assign_bad["valid"] is False
+    assert "UNKNOWN_WORK_KIND" in {v["code"] for v in assign_bad["violations"]}
+
+    # Controlled tasks update rejects raw field names and hints allowed patch operations.
+    from sdd_workflow.core.data_contracts import update_artifact
+    c_dst = proj / ".sdd" / "contracts"
+    c_dst.mkdir(parents=True, exist_ok=True)
+    for schema in (REPO_ROOT / "contracts").glob("*.json"):
+        (c_dst / schema.name).write_bytes(schema.read_bytes())
+    bad_patch = update_artifact(
+        proj, artifact_kind="tasks", rel_path=tasks_rel, actor="sdd.tasks", role="sdd-planner", mode="PLAN",
+        expected_revision=1, patch={"verification_coverage": []},
+    )
+    assert bad_patch["valid"] is False
+    assert any("set_verification_coverage" in v["message"] for v in bad_patch["violations"]), bad_patch["violations"]
+
+    # Unpaired FAILED record still fails closed with CONFLICTING_VERIFICATION_RESULTS.
+    stray_rel = "evidence/implement/EVD-099.json"
+    _write_lim_ev(stray_rel, eid="EVD-099", version="1.0.0", status="FAILED", digest=after_digest)
+    comp_bad = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[stray_rel, after_ev_rel],
+    )
+    assert comp_bad["valid"] is False
+    assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in comp_bad["violations"]}
+
+    # Referenced FAILED record with mismatched version or finding is NOT exempted in check_tasks or bug exit.
+    wrong_ver_rel = "evidence/implement/EVD-096.json"
+    _write_lim_ev(wrong_ver_rel, eid="EVD-096", version="1.0.0", status="FAILED", digest=after_digest)
+    wrong_f_rel = "evidence/implement/EVD-097.json"
+    ev_wf = _write_typed_ev(
+        proj, wrong_f_rel, eid="EVD-097", evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-002", "src/limiter.py"], object_kind="finding", object_id="F-002",
+        version="1.0.0-baseline", status="FAILED",
+    )
+    ev_wf["version_binding"]["source_digests"] = {"src/limiter.py": after_digest}
+    (proj / wrong_f_rel).write_text(json.dumps(ev_wf, indent=2) + "\n", encoding="utf-8")
+    wrong_f_cur_rel = "evidence/implement/EVD-093.json"
+    ev_wfc = _write_typed_ev(
+        proj, wrong_f_cur_rel, eid="EVD-093", evidence_kind="REGRESSION_CHECK",
+        target_refs=["F-002", "src/limiter.py"], object_kind="finding", object_id="F-002",
+        version="1.0.0", status="FAILED",
+    )
+    ev_wfc["version_binding"]["source_digests"] = {"src/limiter.py": after_digest}
+    (proj / wrong_f_cur_rel).write_text(json.dumps(ev_wfc, indent=2) + "\n", encoding="utf-8")
+    for bad_before_rel, expected_code in (
+        (wrong_ver_rel, "CONFLICTING_VERIFICATION_RESULTS"),
+        (wrong_f_rel, "VERSION_MISMATCH"),
+        (wrong_f_cur_rel, "CONFLICTING_VERIFICATION_RESULTS"),
+    ):
+        bad_after_rel = "evidence/implement/EVD-095.json"
+        _write_lim_ev(
+            bad_after_rel, eid="EVD-095", version="1.0.0", status="PASSED", digest=after_digest,
+            before_after={
+                "before_status": "FAILED",
+                "after_status": "PASSED",
+                "before_product_version": "1.0.0-baseline",
+                "after_product_version": "1.0.0",
+                "before_evidence_ref": bad_before_rel,
+                "after_evidence_ref": bad_after_rel,
+                "finding_refs": ["F-001"],
+                "comparable_conditions": True,
+            },
+        )
+        comp_mismatch = contract_check.check_tasks(
+            proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+            work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[bad_before_rel, bad_after_rel],
+        )
+        assert comp_mismatch["valid"] is False
+        assert expected_code in {v["code"] for v in comp_mismatch["violations"]}
+        exit_mismatch = contract_check.check_accept_repair_exit(
+            proj,
+            inputs={
+                "authorization": dec_rel,
+                "deliverable": {"product_version": "1.0.0", "evidence_records": [bad_before_rel, bad_after_rel]},
+                "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [bad_after_rel]},
+            },
+        )
+        assert any(e["evidence_id"] == Path(bad_before_rel).stem for e in exit_mismatch["state_payload"]["evidence_records"])
+        if bad_before_rel == wrong_ver_rel:
+            assert exit_mismatch["valid"] is False
+            assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in exit_mismatch["violations"]}
+
+    # An after-record bound to a different after_product_version cannot exempt a current-build failure.
+    fake_future_rel = "evidence/implement/EVD-094.json"
+    _write_lim_ev(
+        fake_future_rel, eid="EVD-094", version="1.0.1", status="PASSED", digest=after_digest,
+        before_after={
+            "before_status": "FAILED",
+            "after_status": "PASSED",
+            "before_product_version": "1.0.0",
+            "after_product_version": "1.0.1",
+            "before_evidence_ref": wrong_ver_rel,
+            "after_evidence_ref": fake_future_rel,
+            "finding_refs": ["F-001"],
+            "comparable_conditions": True,
+        },
+    )
+    exit_fake = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [wrong_ver_rel, after_ev_rel, fake_future_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [after_ev_rel]},
+        },
+    )
+    assert exit_fake["valid"] is False
+    assert any(e["evidence_id"] == "EVD-096" for e in exit_fake["state_payload"]["evidence_records"])
+    assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in exit_fake["violations"]}
+
+    # Malformed subject / finding_refs / evidence_id return structured INVALID_EVIDENCE_SCHEMA without crashing.
+    mal_after_rel = "evidence/implement/EVD-092.json"
+    mal_after = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    mal_after["evidence_id"] = "EVD-092"
+    mal_after["subject"] = "F-001"
+    mal_after["actual_result"]["before_after"].pop("finding_refs", None)
+    (proj / mal_after_rel).write_text(json.dumps(mal_after, indent=2) + "\n", encoding="utf-8")
+    mal_before_rel = "evidence/implement/EVD-091.json"
+    mal_before = json.loads((proj / before_ev_rel).read_text(encoding="utf-8"))
+    mal_before["evidence_id"] = ["EVD-091"]
+    mal_before["subject"] = "F-001"
+    (proj / mal_before_rel).write_text(json.dumps(mal_before, indent=2) + "\n", encoding="utf-8")
+    comp_mal_after = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[before_ev_rel, mal_after_rel],
+    )
+    assert comp_mal_after["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in comp_mal_after["violations"]}
+    comp_mal_before = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[mal_before_rel, after_ev_rel],
+    )
+    assert comp_mal_before["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in comp_mal_before["violations"]}
+    exit_mal = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [mal_before_rel, mal_after_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [mal_after_rel]},
+        },
+    )
+    assert exit_mal["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in exit_mal["violations"]}
+
+    # Referenced historical before-fix record with matching target_refs/version but invalid schema (list evidence_id, method=null) is NOT dropped before check_state.
+    bad_hist_rel = "evidence/implement/EVD-090.json"
+    bad_hist = json.loads((proj / before_ev_rel).read_text(encoding="utf-8"))
+    bad_hist["evidence_id"] = ["EVD-090"]
+    bad_hist["method"] = None
+    (proj / bad_hist_rel).write_text(json.dumps(bad_hist, indent=2) + "\n", encoding="utf-8")
+    after_for_bad_hist_rel = "evidence/implement/EVD-089.json"
+    _write_lim_ev(
+        after_for_bad_hist_rel, eid="EVD-089", version="1.0.0", status="PASSED", digest=after_digest,
+        before_after={
+            "before_status": "FAILED",
+            "after_status": "PASSED",
+            "before_product_version": "1.0.0-baseline",
+            "after_product_version": "1.0.0",
+            "before_evidence_ref": bad_hist_rel,
+            "after_evidence_ref": after_for_bad_hist_rel,
+            "finding_refs": ["F-001"],
+            "comparable_conditions": True,
+        },
+    )
+    exit_bad_hist = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [bad_hist_rel, after_for_bad_hist_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [after_for_bad_hist_rel]},
+        },
+    )
+    assert exit_bad_hist["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in exit_bad_hist["violations"]}
+
+    # Conflicting records sharing the same evidence_id are rejected regardless of order.
+    pass_rec = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    fail_same_id = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    fail_same_id["execution_status"] = "FAILED"
+    for pair in ([pass_rec, fail_same_id], [fail_same_id, pass_rec]):
+        exit_dup = contract_check.check_accept_repair_exit(
+            proj,
+            inputs={
+                "authorization": dec_rel,
+                "deliverable": {"product_version": "1.0.0", "evidence_records": pair},
+                "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": pair},
+            },
+        )
+        assert exit_dup["valid"] is False
+        assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in exit_dup["violations"]}
+
+    # Stale AFTER_FIX source_digests still fails closed with STALE_EVIDENCE.
+    stale_after_rel = "evidence/implement/EVD-098.json"
+    _write_lim_ev(
+        stale_after_rel, eid="EVD-098", version="1.0.0", status="PASSED", digest=before_digest,
+        before_after={
+            "before_status": "FAILED",
+            "after_status": "PASSED",
+            "before_product_version": "1.0.0-baseline",
+            "after_product_version": "1.0.0",
+            "before_evidence_ref": before_ev_rel,
+            "after_evidence_ref": stale_after_rel,
+            "finding_refs": ["F-001"],
+            "comparable_conditions": True,
+        },
+    )
+    comp_stale = contract_check.check_tasks(
+        proj, tasks_rel, mode="completion", assigned_tasks=["T001"], completed_tasks=["T001"],
+        work_kind="BUG_FIX", product_version="1.0.0", evidence_records=[before_ev_rel, stale_after_rel],
+    )
+    assert comp_stale["valid"] is False
+    assert "STALE_EVIDENCE" in {v["code"] for v in comp_stale["violations"]}
+
+    # Engine-native bug exit merges QA evidence + implementer before/after proof without tripping on paired BEFORE_FIX.
+    qa_ev_rel = "evidence/qa/EVD-003.json"
+    _write_lim_ev(qa_ev_rel, eid="EVD-003", version="1.0.0", status="PASSED", digest=after_digest)
+    bug_exit = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [before_ev_rel, after_ev_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [qa_ev_rel]},
+        },
+    )
+    assert bug_exit["valid"] is True, bug_exit["violations"]
+    assert {e["evidence_id"] for e in bug_exit["state_payload"]["evidence_records"]} == {"EVD-002", "EVD-003"}

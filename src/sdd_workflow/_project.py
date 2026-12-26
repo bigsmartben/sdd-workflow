@@ -27,7 +27,6 @@ class ProjectResolutionError(RuntimeError):
 
 
 def _resolve_init_dir_override_unrendered() -> Path | None:
-    """Resolve ``SDD_INIT_DIR`` without emitting user-facing output."""
     raw = os.environ.get("SDD_INIT_DIR", "")
     if not raw:
         return None
@@ -83,7 +82,6 @@ def preflight_project_policy(project_root: Path) -> bool:
 
 
 def _resolve_init_dir_override() -> Path | None:
-    """Resolve the ``SDD_INIT_DIR`` project override for the Python CLI."""
     try:
         return _resolve_init_dir_override_unrendered()
     except ProjectResolutionError as error:

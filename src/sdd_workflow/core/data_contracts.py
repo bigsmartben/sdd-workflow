@@ -586,10 +586,13 @@ def record_human_decision(
                                 if nrp not in content_digests:
                                     content_digests[nrp] = "sha256:" + hashlib.sha256(files.read_bytes(nrp)).hexdigest()
                     rev_scope = rev_doc.get("scope") if isinstance(rev_doc.get("scope"), Mapping) else {}
-                    if incl_list == ["ALL"] and isinstance(rev_scope.get("included"), list) and "ALL" not in rev_scope["included"]:
-                        incl_list = [x for x in rev_scope["included"] if isinstance(x, str) and x.strip()]
-                    if not excl_list and isinstance(rev_scope.get("excluded"), list):
-                        excl_list = [x for x in rev_scope["excluded"] if isinstance(x, str) and x.strip()]
+                    _id_pat = re.compile(r"^(?:(?:SCOPE|FR|SC|UAT|OBL|F|EXP|REF)-[0-9]+|US[0-9]+|proto:\S+)$")
+                    rev_inc = [x.strip() for x in (rev_scope.get("included") or ()) if isinstance(x, str) and x.strip()]
+                    if incl_list == ["ALL"] and rev_inc and "ALL" not in rev_inc and all(_id_pat.fullmatch(x) for x in rev_inc):
+                        incl_list = rev_inc
+                    rev_exc = [x.strip() for x in (rev_scope.get("excluded") or ()) if isinstance(x, str) and x.strip()]
+                    if not excl_list and rev_exc and all(_id_pat.fullmatch(x) for x in rev_exc):
+                        excl_list = rev_exc
 
             source: dict[str, Any] = {
                 "channel": "workflow_gate",

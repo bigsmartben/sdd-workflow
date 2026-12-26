@@ -1,5 +1,3 @@
-"""Transport-neutral validation of existing workflow storage boundaries."""
-
 import re
 from pathlib import Path
 
@@ -14,7 +12,6 @@ class WorkflowStorageError(ValueError):
 
 
 def _validate_directories(files: FileHelper) -> None:
-    """Check storage without creating directories or following child symlinks."""
     for suffix in (
         ".sdd",
         ".sdd/workflows",

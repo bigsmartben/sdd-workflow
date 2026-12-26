@@ -37,7 +37,6 @@ _POSIX_OPEN = os.open
 
 
 def _strip_extended_length_prefix(path: _PathType) -> _PathType:
-    """Normalize Windows extended drive/UNC spellings for comparison only."""
     raw = str(path)
     if raw.lower().startswith("\\\\?\\unc\\"):
         return type(path)("\\\\" + raw[len("\\\\?\\UNC\\"):])
@@ -63,7 +62,7 @@ class UnsupportedPathError(FileHelperError):
 
 
 class _SpecialFileError(UnsupportedPathError):
-    """An entry is neither a directory, regular file, nor symlink."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -533,7 +532,6 @@ class FileHelper:
 
     @contextmanager
     def _posix_directory(self, directory: Path, *, unsupported_message: str) -> Iterator[int]:
-        """Walk an already policy-resolved parent with bounded descriptor ownership."""
         parts = directory.relative_to(self._canonical_root).parts
         if not (
             getattr(os, "O_NOFOLLOW", 0)
@@ -554,7 +552,6 @@ class FileHelper:
 
     @contextmanager
     def _creation_directory(self, directory: Path) -> Iterator[int | Path]:
-        """Anchor an already policy-resolved parent without following new links."""
         if os.name == "nt":
             parts = directory.relative_to(self._canonical_root).parts
             with ExitStack() as stack:
@@ -752,7 +749,6 @@ class FileHelper:
 
     @contextmanager
     def _overwrite_descriptor(self, destination: Path) -> Iterator[int]:
-        """Anchor the resolved hierarchy before opening a non-truncating leaf."""
         with ExitStack() as stack:
             if os.name == "nt":
                 parts = destination.relative_to(self._canonical_root).parts
@@ -807,7 +803,6 @@ class FileHelper:
 
     @contextmanager
     def _deletion_root(self) -> Iterator[int | _WindowsDirectory]:
-        """Borrow the root pinned when this helper was established."""
         self._require_open()
         if self._root_anchor is None:
             if self._root_anchor_error is not None:

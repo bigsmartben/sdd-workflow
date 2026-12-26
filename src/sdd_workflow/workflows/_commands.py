@@ -26,7 +26,6 @@ workflow_app = typer.Typer(
 
 
 def _error_console(json_output: bool):
-    """Console for error text: stderr under ``--json`` so the JSON stdout"""
     return err_console if json_output else console
 
 

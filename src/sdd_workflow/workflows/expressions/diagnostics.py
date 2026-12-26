@@ -63,7 +63,6 @@ def format_condition_correction(condition: Any) -> str:
 
 
 def _has_unbalanced_quote(text: str) -> bool:
-    """True when a quote opened in *text* is never closed."""
     quote: str | None = None
     for ch in text:
         if quote is not None:
@@ -78,7 +77,6 @@ _BRACKET_PAIRS = {")": "(", "]": "[", "}": "{"}
 
 
 def _has_unbalanced_bracket(text: str) -> bool:
-    """True when brackets outside a quoted operand do not nest and match."""
     stack: list[str] = []
     quote: str | None = None
     for ch in text:
@@ -95,7 +93,6 @@ def _has_unbalanced_bracket(text: str) -> bool:
 
 
 def _unresolvable_leaf(leaf: str) -> str | None:
-    """Why the evaluator cannot resolve the name *leaf*, or ``None``."""
     segments = _split_top_level(leaf, ".")
     if not namespace._is_path_segment(segments[0].strip()):
         return f"{leaf!r} is not a name the evaluator can resolve"
@@ -115,7 +112,6 @@ def _unresolvable_leaf(leaf: str) -> str | None:
 
 
 def _unresolvable_term(text: str) -> str | None:
-    """The first name in *text* the evaluator cannot resolve, or ``None``."""
     stripped = text.strip()
     if not stripped:
         return "an operand is empty"
@@ -132,7 +128,6 @@ def _unresolvable_term(text: str) -> str | None:
 
 
 def _wrapping_would_not_repair(core: str) -> str | None:
-    """Why wrapping *core* in ``{{ }}`` would not yield the expression intended."""
     if not core:
         return "there is no expression here to wrap"
     if _has_unbalanced_quote(core):

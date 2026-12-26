@@ -23,7 +23,6 @@ def _validate_ownership_mode(mode: str) -> None:
 
 
 def _validate_rel_path(rel: Path, root: Path) -> Path:
-    """Reject absolute or escaping relative manifest paths."""
     if rel.is_absolute():
         raise ValueError(f"Absolute paths are not allowed in manifests: {rel}")
     if ".." in rel.parts:

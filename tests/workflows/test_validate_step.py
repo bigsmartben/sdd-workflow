@@ -1055,3 +1055,56 @@ def test_issue87_validate_contract_enforces_confirmed_requirements_and_exclusion
     )
     assert ok.status is StepStatus.COMPLETED, ok.error
     assert ok.output["data"]["confirmed_requirements_gate_id"] == req_gate_id
+
+
+def test_scope_snapshot_validate_check_is_deterministic_and_readonly(tmp_path: Path) -> None:
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
+    cc = _load_contract_check()
+
+    step = ValidateStep()
+    ctx = StepContext(project_root=str(tmp_path))
+    eff = {"outcome": "BUG", "scope_included": ["Fix rate limiter"], "matched_domains": ["DOM-CLI-SDK"]}
+    goal = "Fix off-by-one in src/limiter.py"
+
+    res = step.execute(
+        {
+            "id": "snap-scope",
+            "type": "validate",
+            "check": "scope_snapshot",
+            "inputs": {"effective_context": eff, "user_goal": goal, "clarification_decisions": []},
+        },
+        ctx,
+    )
+    assert res.status is StepStatus.COMPLETED, res.error
+    assert res.output["valid"] is True
+    expected = cc._compute_effective_context_digest(eff, user_goal=goal, clarification_decisions=[])
+    assert res.output["data"]["scope_snapshot_digest"] == expected
+    assert list(tmp_path.iterdir()) == []
+
+    bad = step.execute(
+        {"id": "snap-bad", "type": "validate", "check": "scope_snapshot", "inputs": {"unknown": 1}},
+        ctx,
+    )
+    assert bad.status is StepStatus.FAILED
+
+    # evaluate_cycle routes CONTRACT_CONFLICT to EXIT_TO_UPSTREAM even when tasks_path was not written.
+    ev = step.execute(
+        {
+            "id": "eval-conflict",
+            "type": "validate",
+            "check": "evaluate_cycle",
+            "inputs": {
+                "primary_outcome": "SPECIFY",
+                "work_kind": "DELIVER",
+                "tasks_path": "specs/001-unwritten/tasks.json",
+                "tasks_result": {"outcome": "CONTRACT_CONFLICT"},
+                "engineering_ran": True,
+                "stage06_ran": False,
+                "stage07_ran": False,
+            },
+        },
+        ctx,
+    )
+    assert ev.status is StepStatus.COMPLETED, ev.error
+    assert ev.output["data"]["outcome"] == "EXIT_TO_UPSTREAM"

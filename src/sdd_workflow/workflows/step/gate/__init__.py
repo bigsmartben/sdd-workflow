@@ -731,7 +731,6 @@ class GateStep(StepBase):
 
     @classmethod
     def _compose_prompt(cls, message: object, show_file: str | None) -> str:
-        """Build the gate's display text, folding in ``show_file`` when set."""
         text = str(message)
         if not show_file:
             return text
@@ -749,7 +748,6 @@ class GateStep(StepBase):
         allow_text: bool = False,
         strict_choice: bool = False,
     ) -> str:
-        """Display the gate message and prompt for a choice."""
         print("\n  ┌─ Gate ─────────────────────────────────────")
         for line in message.split("\n"):
             print(f"  │ {line}" if line else "  │")
@@ -797,7 +795,6 @@ class GateStep(StepBase):
 
     @staticmethod
     def _read_show_file(show_file: str) -> list[str]:
-        """Return sanitized lines of ``show_file`` capped at ``MAX_SHOW_FILE_LINES``."""
         lines: list[str] = []
         truncated = False
         try:

@@ -46,12 +46,13 @@ def _help_text(argv0: str) -> str:
             Use an isolated experiment directory (tests/explore/<EXP-###>-<slug>)
   --bug-package PATH
             Use a project-relative bug package (bugs/<id>/bug-package.json)
+  --authorization PATH
+            Use an Engine-persisted decision JSON path (decisions/DEC-###.json)
   --help    Show this help message
 """
 
 
 def _status_marker(ok: bool) -> str:
-    """Return the status glyph, downgraded to ASCII when stdout cannot encode it."""
     glyph = "✓" if ok else "✗"
     try:
         glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
@@ -70,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     refactor_in_progress = False
     explore_dir = None
     bug_package = None
+    authorization = None
     args = iter(argv if argv is not None else sys.argv[1:])
     for arg in args:
         if arg == "--json":
@@ -90,6 +92,11 @@ def main(argv: list[str] | None = None) -> int:
             bug_package = next(args, None)
             if bug_package is None:
                 print("ERROR: --bug-package requires a path", file=sys.stderr)
+                return 1
+        elif arg == "--authorization":
+            authorization = next(args, None)
+            if authorization is None:
+                print("ERROR: --authorization requires a path", file=sys.stderr)
                 return 1
         elif arg in {"--help", "-h"}:
             sys.stdout.write(_help_text(sys.argv[0]))
@@ -116,6 +123,7 @@ def main(argv: list[str] | None = None) -> int:
                 explore_dir=explore_dir,
                 bug_package=bug_package,
                 in_progress=refactor_in_progress,
+                authorization_path=authorization,
             )
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)

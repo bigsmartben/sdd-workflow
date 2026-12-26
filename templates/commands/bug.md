@@ -21,7 +21,7 @@ Convert defect reports into reproducible, version-bound 3D `F-###` findings stor
 1. Resolve `bug-template` (or `acceptance-template` when Feature-backed) via `{SCRIPT}`. Bind tested `product_version` to its exact matching `APPROVED` contract revision (when applicable; never substitute an unapproved draft or touch `.sdd/feature.json` for standalone bugs).
 2. Reproduce safely with desensitized samples and save baseline reproduction evidence under `evidence/architect/EVD-###.json`.
 3. Append new `F-###` records preserving prior history (never allocate `F-###` for passing scenarios), classified independently across `finding_nature` (`MISSING | DEFECT | SPEC_CONFORMING | UNSPECIFIED | CONTRACT_CONFLICT | ENVIRONMENT | PENDING`), `reproduction_evidence` (`REPORTED | REPRODUCED | NOT_REPRODUCED | BLOCKED`), and `disposition` (`FIX | CHANGE_REQUEST | CLARIFY | ENVIRONMENT_ACTION | DEFER | NO_CHANGE`).
-4. For every `FIX` candidate, record root cause (`path:line`), escape cause (`unknown` if absent), owning-module `scope.included` / `scope.excluded` boundaries (root-cause fix inside owner, not caller workaround), and lowest-layer agent-independent `BEFORE_FIX`/`AFTER_FIX` regression criteria.
+4. For every `FIX` candidate, record root cause (`path:line`), escape cause (`unknown` if absent), owning-module `scope.included` / `scope.excluded` boundaries (root-cause fix inside owner, not caller workaround), applicable `domain_assessments[]` from `.sdd/contracts/domain-rules.json` (when modifying observable interfaces/behavior), and lowest-layer agent-independent `BEFORE_FIX`/`AFTER_FIX` regression criteria.
 
 ## What NOT
 
@@ -30,5 +30,5 @@ Convert defect reports into reproducible, version-bound 3D `F-###` findings stor
 
 ## How to Verify
 
-- Confirm `bug-package.json` / `acceptance.json` validates against its JSON Schema, every `FIX` item cites `REPRODUCED` evidence in `evidence/architect/`, and `scope.included` / `scope.excluded` are disjoint and aligned with `.sdd/governance.json`.
+- Confirm `bug-package.json` / `acceptance.json` validates against `.sdd/contracts/work-package.schema.json` / `.sdd/contracts/acceptance-ledger.schema.json` (e.g. via `sdd core read --kind bug`), every `FIX` item cites `REPRODUCED` evidence in `evidence/architect/`, and `scope.included` / `scope.excluded` are disjoint and aligned with `.sdd/governance.json`.
 - Emit `FIX_REQUIRED`, `NO_FIX_REQUIRED`, `NEEDS_CLARIFICATION`, or `BLOCKED` with `findings`, `package_path` (when standalone), and concise `summary`.

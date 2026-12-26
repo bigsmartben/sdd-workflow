@@ -21,10 +21,6 @@ STEP_REGISTRY: dict[str, StepBase] = {}
 
 
 def _register_step(step: StepBase) -> None:
-    """Register a step type instance in the global registry.
-
-    Raises ``ValueError`` for falsy keys and ``KeyError`` for duplicates.
-    """
     key = step.type_key
     if not key:
         raise ValueError("Cannot register step type with an empty type_key.")
@@ -41,7 +37,6 @@ def get_step_type(type_key: str) -> StepBase | None:
 # -- Register built-in step types ----------------------------------------
 
 def _register_builtin_steps() -> None:
-    """Register all built-in step types."""
     from .step.command import CommandStep
     from .step.do_while import DoWhileStep
     from .step.fan_in import FanInStep

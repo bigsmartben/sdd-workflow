@@ -1,5 +1,3 @@
-"""Strict project configuration bootstrap and explicit FileHelper handoff."""
-
 from __future__ import annotations
 
 import json

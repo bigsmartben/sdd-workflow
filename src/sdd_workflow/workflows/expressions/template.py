@@ -43,7 +43,6 @@ def _find_block_close(text: str, start: int) -> int:
 
 
 def _first_unclosable_block(text: str) -> str | None:
-    """How ``_interpolate_expressions`` will fail on the first block it cannot"""
     i = 0
     while True:
         start = text.find("{{", i)
@@ -56,7 +55,6 @@ def _first_unclosable_block(text: str) -> str | None:
 
 
 def _split_top_level(text: str, sep: str) -> list[str]:
-    """Split *text* on each occurrence of *sep* that lies outside any quoted"""
     parts: list[str] = []
     start = 0
     while True:
@@ -69,7 +67,6 @@ def _split_top_level(text: str, sep: str) -> list[str]:
 
 
 def _find_top_level(text: str, token: str) -> int:
-    """Return the index of the first occurrence of *token* in *text* that lies"""
     quote: str | None = None
     depth = 0
     i = 0
@@ -92,7 +89,6 @@ def _find_top_level(text: str, token: str) -> int:
 
 
 def _collapse_whitespace(text: str) -> str:
-    """Strip *text* and turn each run of whitespace outside a quoted string into"""
     out: list[str] = []
     quote: str | None = None
     pending_space = False
