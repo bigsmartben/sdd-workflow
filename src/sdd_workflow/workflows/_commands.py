@@ -1,7 +1,4 @@
-"""Shared infrastructure and registration for ``sdd workflow`` commands.
-
-Decorated handlers live in command modules matching the CLI surface.
-"""
+"""Shared infrastructure and registration for ``sdd workflow`` commands."""
 from __future__ import annotations
 
 import contextlib
@@ -29,16 +26,13 @@ workflow_app = typer.Typer(
 
 
 def _error_console(json_output: bool):
-    """Console for error text: stderr under ``--json`` so the JSON stdout
-    stream stays parseable, the normal console otherwise.
-    """
+    """Console for error text: stderr under ``--json`` so the JSON stdout"""
     return err_console if json_output else console
 
 
 def _fail_workflow_execution(
     exc: Exception, *, json_output: bool, state: Any, resume: bool = False,
 ):
-    """Report execution failures with the actual, context-local run state."""
     if json_output:
         payload = _workflow_run_payload(state) if state is not None else {
             "run_id": None, "workflow_id": None,
@@ -55,15 +49,6 @@ def _fail_workflow_execution(
 def _fail_recorded_run(
     exc: Exception, *, json_output: bool, state: Any, resume: bool = False,
 ) -> None:
-    """Report *exc* as the run's outcome when the engine recorded it as one.
-
-    ``WorkflowEngine.execute``/``resume`` persist an exception raised while
-    steps run (an expression error, say) as the run's ``failed`` status and
-    error, and mark that exception on the in-memory state, before re-raising
-    it. Errors raised before that point, such as input validation or a refused
-    resume, are not marked even when a loaded failed run carries the same
-    message, so this returns and the caller reports them as before.
-    """
     if state is not None and getattr(state, "_recorded_exception", None) is exc:
         _fail_workflow_execution(
             exc, json_output=json_output, state=state, resume=resume
@@ -73,11 +58,6 @@ def _fail_recorded_run(
 def _parse_input_values(
     input_values: list[str] | None, *, json_output: bool = False
 ) -> dict[str, Any]:
-    """Parse repeated ``key=value`` CLI inputs into a dict.
-
-    Shared by ``workflow run`` and ``workflow resume``. Exits with an error
-    on any entry missing ``=``.
-    """
     inputs: dict[str, Any] = {}
     for kv in input_values or []:
         if "=" not in kv:
@@ -91,7 +71,6 @@ def _parse_input_values(
 
 
 def _reject_unsafe_workflow_storage(project_root: Path) -> None:
-    """Refuse symlinked workflow storage directories before workflow commands run."""
     from ._storage import WorkflowStorageError, validate_workflow_storage
 
     try:
@@ -113,19 +92,12 @@ def _require_sdd_project() -> Path:
 
 
 def _failed_step_error(state: Any) -> str | None:
-    """Terminal error for a failed/aborted run, if any.
-
-    Returns the run-level error persisted by the engine at the moment
-    the run terminated. Returns ``None`` for non-terminal statuses so
-    the caller can print unconditionally.
-    """
     if getattr(state.status, "value", state.status) not in ("failed", "aborted"):
         return None
     return getattr(state, "error", None)
 
 
 def _workflow_run_payload(state: Any) -> dict[str, Any]:
-    """Machine-readable summary of a run/resume outcome."""
     payload = {
         "run_id": state.run_id,
         "workflow_id": state.workflow_id,
@@ -160,14 +132,6 @@ def _workflow_run_payload(state: Any) -> dict[str, Any]:
 
 
 def _is_gate_step(step: dict[str, Any]) -> bool:
-    """Whether a recorded step result is a gate.
-
-    Prefers the persisted ``type`` field, but when it is absent — a run paused
-    by an older version, whose step record predates ``type`` being stored —
-    falls back to the gate's unique output signature: only ``GateStep`` writes
-    an ``on_reject`` key. A record carrying a *different* known ``type`` is not
-    a gate, so the fallback applies only when ``type`` is missing entirely.
-    """
     step_type = step.get("type")
     if step_type == "gate":
         return True
@@ -178,7 +142,6 @@ def _is_gate_step(step: dict[str, Any]) -> bool:
 
 
 def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
-    """Build gate metadata from the active step without checking top-level status."""
     step = (getattr(state, "step_results", None) or {}).get(state.current_step_id)
     step_id = state.current_step_id
     scope_path = None
@@ -194,10 +157,6 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
     if not isinstance(step, dict) or not _is_gate_step(step):
         return None
     output = step.get("output") or {}
-    # `message`, `options`, and `choice` may be non-string YAML literals in
-    # legacy or synthetic records, so
-    # normalise all three for a stable JSON schema: message → str, options →
-    # list[str] | None, choice → str | None (None means no decision yet).
     message = output.get("message")
     choice = output.get("choice")
     detail = {
@@ -212,14 +171,6 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
         detail["allow_text"] = True
     if output.get("strict_choice") is True:
         detail["strict_choice"] = True
-    if output.get("require_provenance") is True:
-        from .step.gate import ATTESTATION_NAMESPACE, is_gate_trust_anchor_configured
-
-        detail["require_provenance"] = True
-        detail["attestation_namespace"] = ATTESTATION_NAMESPACE
-        project_root = getattr(state, "project_root", None)
-        if project_root is not None:
-            detail["trust_anchor_configured"] = is_gate_trust_anchor_configured(project_root)
     if "prompt_digest" in output:
         detail["prompt_digest"] = output["prompt_digest"]
     if "binding" in output:
@@ -232,19 +183,6 @@ def _extract_gate_from_execution(state: Any) -> dict[str, Any] | None:
 
 
 def _gate_outcome(state: Any) -> dict[str, Any] | None:
-    """Gate detail for the structured outcome, when the run rests at a gate.
-
-    A paused or gate-aborted run is otherwise indistinguishable from any
-    other pause/abort in the machine-readable payload; surfacing the gate's
-    prompt, options, and (after an interactive choice) the decision lets
-    orchestrators drive review gates without parsing the human-facing stream.
-    """
-    # Two run states rest *on* a gate: `paused` (awaiting a decision) and
-    # `aborted` (a gate rejected with `on_reject: abort` — the only path that
-    # sets ABORTED, leaving current_step_id on that gate). Any other status —
-    # notably `completed`/`failed` — must be suppressed: current_step_id is
-    # not cleared when a run whose last executed step was a gate moves on, so
-    # without this guard it would surface stale detail (run/resume/status).
     if getattr(state.status, "value", state.status) not in ("paused", "aborted"):
         return None
     recovery = getattr(state, "recovery", None)
@@ -265,14 +203,6 @@ def _gate_outcome(state: Any) -> dict[str, Any] | None:
 
 
 def _normalize_gate_options(options: Any) -> list[str] | None:
-    """Normalise a gate's ``options`` to a stable ``list[str]`` (or ``None``).
-
-    A valid gate stores a list, but an unvalidated workflow could leave a
-    scalar or tuple. ``None`` stays ``None`` (no options); a list/tuple maps
-    each element through ``str``; any other scalar becomes a single-element
-    list — so the emitted JSON schema is always ``list[str] | None``. A bare
-    string is treated as one option, never iterated character-by-character.
-    """
     if options is None:
         return None
     if isinstance(options, (list, tuple)):
@@ -281,38 +211,19 @@ def _normalize_gate_options(options: Any) -> list[str] | None:
 
 
 def _run_outcome_exit_code(status_value: str) -> int:
-    """Exit code for a finished run/resume: non-zero on terminal failure.
-
-    ``failed`` and ``aborted`` map to 1 so scripts and orchestrators can
-    rely on the process exit code; ``completed`` and ``paused`` map to 0
-    (paused is a legitimate waiting state, not a failure).
-    """
     return 1 if status_value in ("failed", "aborted") else 0
 
 
-# Real workflow definitions are tiny (largest shipped: ~67 nodes); this leaves
-# >1000x headroom while capping the expansion of alias graphs. Callers that
-# emit user-authored definitions pass it as ``max_nodes``.
 _MAX_JSON_NODES = 100000
 
-# Byte cap on each emitted definition. Nodes do not bound size: one alias can
-# repeat a large scalar or deeply indented container many times, so the cap is
-# enforced on the encoded output itself rather than estimated per value type.
 _MAX_JSON_BYTES = 5 * 1024 * 1024
 
-# Response-wide cap across all definitions of one response. Generous on
-# purpose: many small bound workflow calls must pass, while a loop or fan-out
-# repeating a near-limit definition must not multiply into gigabytes.
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
-# Character cap on a non-string mapping key once stringified. Aliases rebuild
-# every mapping, so an oversized key would otherwise be re-created per alias
-# before the byte budget runs.
 _MAX_JSON_KEY_CHARS = 256
 
 
 class _ResponseBudget:
-    """Bytes a whole response may use across several converted payloads."""
 
     def __init__(self, max_bytes: int | None = None) -> None:
         self.max_bytes = _MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
@@ -322,13 +233,6 @@ class _ResponseBudget:
 def _check_json_byte_budget(
     plain: Any, response: _ResponseBudget | None = None
 ) -> None:
-    """Raise ``ValueError`` once *plain* encodes to more than the byte cap.
-
-    The encoding is streamed and discarded, so memory stays bounded even when
-    aliases expand a small input into a huge document, and no value type can
-    escape the budget. When *response* is given, the encoded size also counts
-    against that shared response-wide budget.
-    """
     total = 0
     for chunk in json.JSONEncoder(indent=2).iterencode(plain):
         total += len(chunk)
@@ -352,29 +256,7 @@ def _plain_workflow_json(
     max_nodes: int | None = None,
     response: _ResponseBudget | None = None,
 ) -> Any:
-    """Convert *payload* to plain JSON-representable values.
-
-    YAML-native scalars that JSON cannot represent (e.g. dates), mapping
-    keys, and non-finite floats are stringified, so output is always plain
-    JSON. Binary values are replaced by a ``<binary: N bytes>`` placeholder
-    rather than emitted, and sets become lists sorted so that output does
-    not depend on hash randomization.
-
-    JSON has no way to share a reference, so a YAML alias graph must be
-    duplicated into a tree; a non-recursive alias DAG can therefore expand
-    exponentially even though it is linear on disk. Cycle detection alone
-    lets that terminate, so a caller emitting user-authored definitions passes
-    ``max_nodes`` to bound the expansion instead of rejecting every reused
-    alias. The byte budget is measured by streaming the encoded output, so it
-    covers every value type. Each call has its own node and byte budget, so
-    independent definitions can be budgeted separately; an optional shared
-    ``response`` budget additionally caps their combined encoded size. The budget is opt-in:
-    payloads such as ``workflow status --json`` grow with the number of runs
-    and must not be capped. Excessive nesting depth is always reported as
-    ``ValueError``.
-    """
     remaining_nodes = max_nodes
-    # Set members are encoded once as sort keys; this total spans alias visits.
     set_key_bytes = 0
 
     def json_key(key: Any) -> str:
@@ -471,13 +353,6 @@ def _plain_workflow_json(
 def _emit_workflow_json(
     payload: dict[str, Any], *, max_nodes: int | None = None
 ) -> None:
-    """Write a workflow payload as machine-readable JSON to stdout.
-
-    Uses the builtin ``print`` rather than ``console.print`` so Rich
-    markup interpretation, syntax highlighting, and line-wrapping can
-    never alter the emitted JSON. See ``_plain_workflow_json`` for the
-    value conversion and the opt-in ``max_nodes`` budget.
-    """
     plain = _plain_workflow_json(payload, max_nodes=max_nodes)
     try:
         text = json.dumps(plain, indent=2)
@@ -489,7 +364,6 @@ def _emit_workflow_json(
 
 
 def _load_run_state(run_id: str, project_root: Path) -> RunState:
-    """Load a run's state; raise ValueError with a user-facing message on failure."""
     from .engine import RunState
 
     try:
@@ -499,8 +373,6 @@ def _load_run_state(run_id: str, project_root: Path) -> RunState:
     except OSError as exc:
         raise ValueError(str(exc)) from exc
     except json.JSONDecodeError as exc:
-        # Newer interpreters report pathological nesting as a decode error
-        # rather than RecursionError.
         raise ValueError(f"Invalid run state for {run_id}: {exc}") from None
     except RecursionError:
         raise ValueError(
@@ -510,19 +382,6 @@ def _load_run_state(run_id: str, project_root: Path) -> RunState:
 
 @contextlib.contextmanager
 def _stdout_to_stderr_when(active: bool):
-    """Redirect everything written to stdout onto stderr while *active*.
-
-    Suppressing the banner and the step-start callback is not enough to
-    keep a ``--json`` stream clean: individual steps may still write to
-    stdout while the engine runs — the gate step prints its prompt,
-    and the prompt step runs a subprocess that inherits the process's
-    stdout file descriptor. Either would corrupt the single JSON object.
-
-    Redirecting at the file-descriptor level (``dup2``) captures both
-    Python-level writes and inherited-fd subprocess output, so step
-    progress lands on stderr (still visible to a human) while stdout
-    carries only the emitted JSON. A no-op when *active* is false.
-    """
     if not active:
         yield
         return
@@ -541,7 +400,6 @@ def _stdout_to_stderr_when(active: bool):
 def register(app: typer.Typer) -> None:
     """Attach the workflow command group to the root Typer app."""
     from . import (  # noqa: F401 -- register handlers
-        command_attest,
         command_complete,
         command_definition,
         command_info,

@@ -1,8 +1,4 @@
-"""A persisted execution tree, traversed identically on first execution and resume.
-
-An occurrence owns its result and descendants. Authored names are only aliases
-in an expression context; tree positions distinguish repeated executions.
-"""
+"""A persisted execution tree, traversed identically on first execution and resume."""
 
 from __future__ import annotations
 
@@ -234,11 +230,7 @@ def walk_execution(
     steps=None,
     loop_alias=None,
 ):
-    """Yield execution occurrences with one shared path and ID rule.
-
-    Each item is ``(config, node, path, step_id)``; ``step_id`` is the
-    occurrence ID used by events, relative to the enclosing workflow scope.
-    """
+    """Yield execution occurrences with one shared path and ID rule."""
     steps = steps_of(seq) if steps is None else steps
     for index, (config, node) in enumerate(zip(steps, seq["nodes"])):
         if skip_done and node["phase"] == "done":
@@ -296,11 +288,7 @@ def check_sequence(seq, steps=None, *, shared=False):
 
 
 def check_node(step, node, *, changed=None, new_children=()):
-    """Validate one occurrence and its direct children without walking descendants.
-
-    On a transition, unchanged YAML sources and existing child shapes were
-    checked when they were created or loaded. Load checks everything.
-    """
+    """Validate one occurrence and its direct children without walking descendants."""
     if not isinstance(node, dict) or node.get("phase") not in {
         "ready", "children", "outputs", "blocked", "done",
     }:
@@ -479,10 +467,7 @@ def validate_execution(tree: Any, *, workflow_steps=None, current_step_index=Non
 
 
 def active_step(tree):
-    """First unfinished leaf in execution order, including nested workflow scopes.
-
-    Returns ``(path, node, step_id)``.
-    """
+    """First unfinished leaf in execution order, including nested workflow scopes."""
     for _, node, path, step_id in walk_execution(
         tree["sequence"], children_first=True, skip_done=True
     ):
@@ -498,11 +483,7 @@ def bound_scopes(tree):
 
 
 def scope_summaries(tree, run_status="running"):
-    """Report workflow boundaries without exposing private inputs or results.
-
-    Only an unfinished scope containing the active occurrence inherits a
-    terminal run status; completed scopes retain their recorded result.
-    """
+    """Report workflow boundaries without exposing private inputs or results."""
     summaries = []
     active = active_step(tree)
     active_path = active[0] if active is not None else ()
@@ -594,7 +575,6 @@ class Execution:
     def __init__(self, engine, state, registry, *, rebind=False, handoff=None, gate_response=None):
         self.engine, self.state, self.registry = engine, state, registry
         self.rebind = rebind
-        # A validated Harness outcome for the run's pending step request.
         self.handoff = handoff
         self.gate_response = gate_response
 
@@ -620,12 +600,7 @@ class Execution:
         publish=False,
         announce=True,
     ):
-        """The only writer of occurrence progress and its checkpointed views.
-
-        Phase is the continuation point; active marks entry into that continuation.
-        Own-step results and subtree outcomes deliberately remain distinct.
-        Validate the candidate before changing memory or writing anything.
-        """
+        """The only writer of occurrence progress and its checkpointed views."""
         node = occurrence.node
         with self.state._lock:
             if self.state._checkpoint_failed:
@@ -651,12 +626,6 @@ class Execution:
                     node["phase"] == "blocked"
                     and occurrence.config.get("type") == "workflow"
                 ):
-                    # A call's recorded result summarizes its previous attempt
-                    # and is stale once the call is re-entered, whether or not
-                    # that attempt bound it: a bound call continues at its
-                    # children, an unbound call binds again from ready. A leaf
-                    # step's record describes that same step (for example a
-                    # pending gate's prompt) and stays until finish replaces it.
                     for key in ("result", "outcome", "error"):
                         candidate.pop(key, None)
                     candidate["phase"] = (
@@ -671,7 +640,6 @@ class Execution:
                 new_children = tuple(
                     child for child in candidate["children"] if id(child) not in existing
                 )
-            # The same node rules are checked when a checkpoint is loaded.
             check_node(occurrence.config, candidate, changed=set(changes or ()),
                        new_children=new_children)
             node.clear()
@@ -686,9 +654,6 @@ class Execution:
                     public=occurrence.public,
                     qualified=occurrence.qualified,
                 )
-            # Leave is memory-only and best-effort; the run-level handler
-            # checkpoints the unwound tree on an exception.
-            # Do not insert a second checkpoint between completion and its event.
             if operation != "leave":
                 self.state.save()
         if announce:
@@ -816,8 +781,6 @@ class Execution:
                 )
             return "completed"
         if node.get("outcome") == "aborted":
-            # Replay the result the aborted occurrence projected when it ran, so
-            # its fan-out item keeps its published output (see run_item).
             if node.get("result") is not None:
                 self.project(
                     context, name, result_view(node), public=public, qualified=qualified
@@ -827,7 +790,6 @@ class Execution:
         occurrence = Occurrence(config, node, context, ancestry, path, public, qualified)
         calls = kind == "workflow"
         try:
-            # Workflow calls are announced on every entry, including resumed bound calls.
             self.transition(
                 "begin", occurrence,
                 announce=node["phase"] in {"ready", "blocked"} or calls,
@@ -851,8 +813,6 @@ class Execution:
         if node["phase"] in {"ready", "blocked"}:
             impl = self.registry.get(kind)
             if impl is None:
-                # Terminal: only step_failed, no projected result.
-                # The node keeps its result so resume can retry after reinstalling.
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
             budget = getattr(self.state, "budget", None)
@@ -933,14 +893,11 @@ class Execution:
                 gate_state = {"output": output}
                 if self.gate_response and output.get("gate_id") == self.gate_response.gate_id:
                     gate_state["choice"] = self.gate_response.choice
-                    if self.gate_response.provenance is not None:
-                        gate_state["provenance"] = self.gate_response.provenance
                     self.gate_response = None
                 config = {**config, GATE_STATE_KEY: gate_state}
             result = impl.execute(config, context)
             expansion = {}
             if kind == "fan-out":
-                # Definitions belong to the tree, never to JSON result records.
                 output = dict(result.output)
                 template = output.pop("step_template", {})
                 expansion["template"] = fast_safe_dump(template, sort_keys=False)
@@ -1060,7 +1017,6 @@ class Execution:
             "error": result.error,
         }
         if config.get("type") == "workflow":
-            # A call result does not expose the child's private inputs.
             data["input"] = {}
         return data
 
@@ -1178,8 +1134,6 @@ class Execution:
             workers = 1
         workers = min(workers, len(items))
         initial = deepcopy(context.steps)
-        # Children always consume the frozen expansion result. Aggregate outputs
-        # belong to the reporting view, never to the item execution context.
         for key in {config.get("id", "step-0"), qualified}:
             if key in initial:
                 initial[key] = deepcopy(node["result"])
@@ -1207,12 +1161,9 @@ class Execution:
             record = child["nodes"][0].get("result")
             if record is not None:
                 record = result_view(child["nodes"][0])
-            # Expose only results projected by the item traversal. Missing step
-            # implementations keep an internal retry record but publish nothing.
             if local.steps.get(local_name) is inherited:
                 record = None
             if record is not None:
-                # Projection only (E2): persisted by the next commit, rebuilt on replay.
                 with self.state._lock:
                     self.project_alias(
                         context,

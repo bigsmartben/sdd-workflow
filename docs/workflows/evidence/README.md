@@ -1,5 +1,18 @@
 # Workflow acceptance record
 
+## Issue #97 SSOT JSON, 5-Role / 9-Command & Engine-Native Persistence Cutover
+
+Implementation baseline: `main @ 3e82931` on branch
+`feat/97-ssot-role-workflow-refactor` (`data_contract_version: 3`,
+`checkpoint_schema: 4`, sole `contracts/roles.json` v2.0, 5 native Roles, 9
+Commands, 5 on-demand `implement` guides, zero `shell`/`prompt` steps in
+`workflows/sdd/workflow.yml`, and Engine-native atomic persistence via
+`FileHelper`).
+
+Historical records below (`Issue #91`, `Issue #84`, `Epic #36`, and pre-`#36`
+archive) reflect their original pins and prior `checkpoint_schema: 3` / 6-Role
+architecture and are retained strictly as historical evidence.
+
 Historical Windows runs used Windows 10.0.26200, PowerShell 7.7.0, and
 Python 3.13.18 on 2026-12-16. The native Codex runs below used Ubuntu in WSL.
 Each row describes a specific build and project. No report here authorizes

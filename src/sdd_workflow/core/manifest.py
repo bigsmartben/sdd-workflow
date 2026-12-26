@@ -1,10 +1,4 @@
-"""Hash-tracked installation manifest for SDD Workflow Core.
-
-Records the files installed by Core together with their SHA-256 hashes at
-``.sdd/core.manifest.json``. On uninstall or in-place upgrade only files whose
-hash still matches the recorded baseline are removed — user-modified files are
-left in place and reported to the caller.
-"""
+"""Hash-tracked installation manifest at .sdd/core.manifest.json."""
 
 from __future__ import annotations
 

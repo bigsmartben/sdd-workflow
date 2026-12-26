@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/acceptance-ledger.schema.json",
+  "title": "SDD Feature Acceptance Ledger",
+  "description": "Append-only structured JSON acceptance record (<FEATURE_DIR>/acceptance.json) replacing acceptance.md.",
+  "type": "object",
+  "required": ["schema_version", "artifact", "contract_id", "rounds"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "artifact": {"const": "acceptance-ledger"},
+    "contract_id": {"type": "string", "minLength": 1},
+    "rounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["round_id", "product_version", "contract_revision", "uat_progress", "findings"],
+        "properties": {
+          "round_id": {"type": "integer", "minimum": 1},
+          "gate_id": {"type": "string", "minLength": 1},
+          "product_version": {"type": "string", "minLength": 1},
+          "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+          "recorded_at": {"type": "string"},
+          "feedback_choice": {"type": "string"},
+          "uat_progress": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["uat_id", "status"],
+              "properties": {
+                "uat_id": {"type": "string", "pattern": "^UAT-[0-9]{3,}$"},
+                "status": {"enum": ["PENDING", "FEEDBACK_PASSED", "DEVIATION", "DEFERRED", "BLOCKED", "PENDING_REACCEPTANCE", "ACCEPTED"]},
+                "finding_ids": {"type": "array", "items": {"type": "string", "pattern": "^F-[0-9]{3,}$"}},
+                "note": {"type": "string"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "findings": {"type": "array", "items": {"type": "object"}},
+          "repair_verifications": {"type": "array", "items": {"type": "object"}},
+          "signoff_refs": {"type": "array", "items": {"type": "string", "pattern": "^DEC-[0-9]{3,}$"}}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,15 +1,4 @@
-"""Deterministic, Harness-neutral rendering of Core Commands, Roles, and Workflow Skill.
-
-Each ``templates/commands/<name>.md`` renders to ``.sdd/commands/<name>.md``
-(with nested on-demand guides such as ``.sdd/commands/implement/guides/*.md``),
-each native Role in ``contracts/roles.json`` renders to ``.sdd/roles/<role>.md``,
-and the unified workflow ``workflows/sdd/workflow.yml`` renders to the sole
-runtime project Skill ``.sdd/skills/sdd-workflow/SKILL.md``.
-
-Rendering never depends on a Harness: command references resolve to stable
-operation IDs (``sdd.<name>``), ``$ARGUMENTS`` stays the generic argument
-placeholder, and Command modules never declare static cross-Command ``handoffs``.
-"""
+"""Deterministic, Harness-neutral rendering of Core Commands, Roles, and Workflow Skill."""
 
 from __future__ import annotations
 

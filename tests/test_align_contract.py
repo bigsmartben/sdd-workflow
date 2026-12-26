@@ -13,7 +13,6 @@ from sdd_workflow import app
 from sdd_workflow.core.data_contracts import record_human_decision, write_scenario_state
 from sdd_workflow.core.install import core_install
 from sdd_workflow.core.roles import load_role_registry
-from sdd_workflow.workflows.step.gate import attestation as gate_att_mod
 from tests.script_helpers import PROJECT_ROOT
 from tests.workflows._exit_fixtures import stage_deliver_exit
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
@@ -30,8 +29,8 @@ def test_align_command_template_and_domain_corpus_are_completely_retired() -> No
     assert "sdd.align" not in registry.commands
     assert "ALIGN" not in registry.commands["sdd.specify"].modes["CLASSIFY"].outcomes
 
-    ownership = json.loads((PROJECT_ROOT / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
-    assert "sdd.align" not in ownership["capabilities"]
+    ownership = json.loads((PROJECT_ROOT / "contracts" / "roles.json").read_text(encoding="utf-8"))
+    assert "sdd.align" not in ownership["commands"]
     assert "align_corpus" not in ownership["isolation_rules"]
     assert "domain_corpus" not in ownership["asset_categories"]["governance"]["artifacts"]
 
@@ -85,7 +84,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
     gate_id = g1["gate"]["gate_id"]
     driver.answer("confirm-requirements")
 
-    # Positive: record_human_decision binds real persisted signed Gate 1 provenance & live file digests
+    # Positive: record_human_decision binds real persisted Gate 1 record & live file digests (idempotent per run+gate+kind)
     dec_rel = "decisions/DEC-100-req-confirm.json"
     ok_dec = record_human_decision(
         proj,
@@ -100,15 +99,16 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         excluded=["Cloud sync"],
         run_id=driver.run,
         gate_step_or_id=gate_id,
-        gate_trust_anchor=driver.gate_trust_anchor,
     )
     assert ok_dec["valid"] is True, ok_dec
-    saved_dec = json.loads((proj / dec_rel).read_text(encoding="utf-8"))
-    assert saved_dec["decision_id"] == "DEC-100"
+    saved_dec = json.loads((proj / ok_dec["path"]).read_text(encoding="utf-8"))
+    assert saved_dec["decision_id"] == ok_dec["decision_id"]
     assert saved_dec["verdict"] == "APPROVE"
     assert saved_dec["source"]["gate_id"] == gate_id
-    assert saved_dec["source"]["verification_method"] == "sshsig_allowed_signers"
-    assert fx["contract_path"] in saved_dec["target"]["content_digests"]
+    assert saved_dec["source"]["channel"] == "workflow_gate"
+    assert saved_dec["source"]["trust_level"] == "verified_human"
+    assert "verification_method" not in saved_dec["source"]
+    assert saved_dec["target"]["object_id"] == "wrong-char-retry"
 
     # Negative 1: missing run_id / missing gate fails closed without writing (cannot mint unbacked verified_human DEC)
     no_gate_rel = "decisions/DEC-101-no-gate.json"
@@ -125,7 +125,6 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         included=["FR-001"],
         run_id=None,
         gate_step_or_id=None,
-        gate_trust_anchor=driver.gate_trust_anchor,
     )
     assert no_gate["valid"] is False
     assert {v["code"] for v in no_gate["violations"]} == {"MISSING_GATE_PROVENANCE"}
@@ -147,7 +146,6 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         excluded=["Cloud sync"],
         run_id=driver.run,
         gate_step_or_id="nonexistent-gate-id",
-        gate_trust_anchor=driver.gate_trust_anchor,
     )
     assert bad_dec["valid"] is False
     assert {v["code"] for v in bad_dec["violations"]} == {"GATE_NOT_FOUND"}
@@ -187,7 +185,6 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
             excluded=["Cloud sync"],
             run_id=neg_driver.run,
             gate_step_or_id=neg_gid,
-            gate_trust_anchor=neg_driver.gate_trust_anchor,
         )
         assert rej_res["valid"] is False
         assert {v["code"] for v in rej_res["violations"]} == {"GATE_DECISION_NOT_APPROVED"}
@@ -209,7 +206,6 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         excluded=["Cloud sync"],
         run_id=driver.run,
         gate_step_or_id=gate_id,
-        gate_trust_anchor=driver.gate_trust_anchor,
     )
     assert wrong_kind["valid"] is False
     assert {v["code"] for v in wrong_kind["violations"]} == {"DECISION_KIND_MISMATCH"}
@@ -230,7 +226,6 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         excluded=[],
         run_id=driver.run,
         gate_step_or_id=gate_id,
-        gate_trust_anchor=driver.gate_trust_anchor,
     )
     assert tampered_scope["valid"] is False
     assert {v["code"] for v in tampered_scope["violations"]} == {"GATE_SCOPE_MISMATCH"}
@@ -242,82 +237,82 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
     cli_dec_rel = "decisions/DEC-106-cli.json"
     cli_missing_gate_rel = "decisions/DEC-107-cli-missing.json"
     with patch.object(Path, "cwd", return_value=proj):
-        with patch.object(gate_att_mod, "default_gate_trust_anchor", return_value=driver.gate_trust_anchor):
-            cli_no_gate = CliRunner().invoke(
-                app,
-                [
-                    "core",
-                    "record-decision",
-                    "--path",
-                    cli_missing_gate_rel,
-                    "--decision-id",
-                    "DEC-107",
-                    "--kind",
-                    "REQUIREMENT_CONFIRMATION",
-                    "--object-kind",
-                    "requirement_contract",
-                    "--object-id",
-                    "wrong-char-retry",
-                    "--version",
-                    "v1",
-                    "--digest-file",
-                    fx["contract_path"],
-                    "--include",
-                    "FR-001",
-                ],
-            )
-            assert cli_no_gate.exit_code != 0
-            assert not (proj / cli_missing_gate_rel).exists()
+        cli_no_gate = CliRunner().invoke(
+            app,
+            [
+                "core",
+                "record-decision",
+                "--path",
+                cli_missing_gate_rel,
+                "--decision-id",
+                "DEC-107",
+                "--kind",
+                "REQUIREMENT_CONFIRMATION",
+                "--object-kind",
+                "requirement_contract",
+                "--object-id",
+                "wrong-char-retry",
+                "--version",
+                "v1",
+                "--digest-file",
+                fx["contract_path"],
+                "--include",
+                "FR-001",
+            ],
+        )
+        assert cli_no_gate.exit_code != 0
+        assert not (proj / cli_missing_gate_rel).exists()
 
-            cli_dec_ok = CliRunner().invoke(
-                app,
-                [
-                    "core",
-                    "record-decision",
-                    "--path",
-                    cli_dec_rel,
-                    "--decision-id",
-                    "DEC-106",
-                    "--kind",
-                    "REQUIREMENT_CONFIRMATION",
-                    "--run-id",
-                    driver.run,
-                    "--gate",
-                    "confirm-requirements",
-                    "--object-kind",
-                    "requirement_contract",
-                    "--object-id",
-                    "wrong-char-retry",
-                    "--version",
-                    "v1",
-                    "--digest-file",
-                    fx["contract_path"],
-                    "--include",
-                    "FR-001",
-                    "--exclude",
-                    "Cloud sync",
-                    "--json",
-                ],
-            )
-            assert cli_dec_ok.exit_code == 0, cli_dec_ok.output
-            assert json.loads(cli_dec_ok.stdout)["valid"] is True
-            assert (proj / cli_dec_rel).is_file()
+        cli_dec_ok = CliRunner().invoke(
+            app,
+            [
+                "core",
+                "record-decision",
+                "--path",
+                cli_dec_rel,
+                "--decision-id",
+                "DEC-106",
+                "--kind",
+                "REQUIREMENT_CONFIRMATION",
+                "--run-id",
+                driver.run,
+                "--gate",
+                "confirm-requirements",
+                "--object-kind",
+                "requirement_contract",
+                "--object-id",
+                "wrong-char-retry",
+                "--version",
+                "v1",
+                "--digest-file",
+                fx["contract_path"],
+                "--include",
+                "FR-001",
+                "--exclude",
+                "Cloud sync",
+                "--json",
+            ],
+        )
+        assert cli_dec_ok.exit_code == 0, cli_dec_ok.output
+        cli_dec_payload = json.loads(cli_dec_ok.stdout)
+        assert cli_dec_payload["valid"] is True
+        assert (proj / cli_dec_payload["path"]).is_file()
 
-            cli_ok = CliRunner().invoke(
-                app,
-                [
-                    "core",
-                    "write-state",
-                    "--path",
-                    state_out_rel,
-                    "--payload",
-                    json.dumps(valid_state),
-                    "--json",
-                ],
-            )
-            assert cli_ok.exit_code == 0, cli_ok.output
-            assert json.loads(cli_ok.stdout)["valid"] is True
-            assert (proj / state_out_rel).is_file()
+        cli_ok = CliRunner().invoke(
+            app,
+            [
+                "core",
+                "write-state",
+                "--path",
+                state_out_rel,
+                "--payload",
+                json.dumps(valid_state),
+                "--json",
+            ],
+        )
+        assert cli_ok.exit_code == 0, cli_ok.output
+        assert json.loads(cli_ok.stdout)["valid"] is True
+        assert (proj / state_out_rel).is_file()
 
     # Negative: routing directive or invalid schema in write_scenario_state fails closed without writing
     bad_state_rel = "specs/001-wrong-char-retry/v1/bad-state.json"

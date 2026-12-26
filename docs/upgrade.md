@@ -1,6 +1,43 @@
 # Upgrade Core
 
-Core uses `sdd-init` and a pinned engine. Existing specs, constitutions,
+## Clean cutover to SSOT JSON, 5 Roles & Engine-native persistence (`data_contract_version: 3`, `checkpoint_schema: 4`, Issue #97)
+
+Issue #97 completes the convergence onto a single versioned JSON source of
+truth, five mutually exclusive native Roles, nine high-cohesion Commands, and
+Engine-native atomic persistence with zero security-theater attestation layers
+or dual Markdown fallbacks:
+
+- **Persisted non-JSON project artifacts**: strictly root `AGENTS.md` and
+  applicable `prototype.html` (`REQUIRED`). Governance merges into
+  `.sdd/governance.json` (`governance.schema.json`), specialist packages unify
+  on `work-package.schema.json`, acceptance records move to
+  `<FEATURE_DIR>/acceptance.json` (`acceptance-ledger.schema.json`), and QA
+  checklists move into `qa_coverage_report` + `evidence/qa/EVD-###.json`.
+  Retired `.md` templates (`constitution-template.md`, `acceptance-template.md`,
+  `checklist-template.md`, `refactor-template.md`, `research-*-template.md`,
+  and `explore/README.md`) are deleted.
+- **Sole authority registry & 5 Roles / 9 Commands**: `contracts/roles.json`
+  (`schema_version: "2.0"`) replaces the split `roles.json` +
+  `asset-ownership.json` (deleted). Retired Role `sdd-cleanup` and legacy
+  Commands (`sdd.align`, `sdd.clarify`, `sdd.checklist`, `sdd.constitution`,
+  `sdd.architect`, `sdd.cleanup`) are removed; `sdd-init`'s `adapt_roles.py`
+  cleans up unmodified retired agent files across Codex, AGY, CodeBuddy, and
+  GitHub Copilot CLI.
+- **Engine-native persistence & stripped security theater**: `workflow attest`,
+  `--gate-source`, `require_provenance`, `sshsig`, `--role-evidence`, and
+  proxy agent `prompt` transcription steps are removed. The Engine atomically
+  persists `decisions/DEC-###.json`, frozen `contract.json`, `acceptance.json`
+  rounds, and `evidence/state/*.json` via `FileHelper`.
+- **Unfinished pre-v4 runs**: rejected strictly read-only without conversion
+  or mutation; completed historical runs and frozen artifacts remain readable.
+  Start new work on `data_contract_version: 3` / `checkpoint_schema: 4`.
+
+> Historical upgrade milestones below (`data_contract_version: 2`,
+> `checkpoint_schema: 3`, `--gate-source`, `asset-ownership.json`, 6 Roles / 14
+> Commands) are preserved solely as release history and superseded by the v3/v4
+> cutover above.
+
+Core uses `sdd-init` and a pinned engine. Existing specs, governance records,
 evidence records, decisions, and custom YAML/Skills/Roles remain project files.
 Review `.sdd/` and your Harness configuration before changing the pin.
 

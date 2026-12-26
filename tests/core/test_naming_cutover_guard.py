@@ -92,6 +92,10 @@ def test_roles_contract_and_registry_enforce_sdd_implementer_and_retire_sdd_impl
     assert "sdd-implement" not in registry.roles
     assert "sdd-implement" in registry.retired_vertical_skills
     assert "sdd-implement" in FORBIDDEN_ROLE_NAMES
+    assert "sdd-cleanup" in FORBIDDEN_ROLE_NAMES
+    assert "sdd-cleanup" in registry.retired_vertical_skills
+    assert len(REQUIRED_ROLES) == 5
+    assert registry.role_for_operation("sdd.tasks") == "sdd-planner"
     assert registry.role_for_operation("sdd.implement") == "sdd-implementer"
     assert all(op.startswith("sdd.") for op in registry.commands)
 
@@ -205,7 +209,6 @@ def test_handoff_rejects_retired_sdd_implement_role(tmp_path: Path) -> None:
         "error": None,
         "invoked_role": "sdd-implement",
         "invoked_mode": "EXECUTE",
-        "role_evidence": f"native:sdd-implement:{req['request_id']}",
     }
     with pytest.raises(HandoffError):
         check_outcome(state, bad_outcome)

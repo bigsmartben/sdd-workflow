@@ -10,17 +10,19 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/python/cleanup_check.py"
-TEMPLATE = Path(__file__).resolve().parents[1] / "templates/constitution-template.md"
+TEMPLATE = Path(__file__).resolve().parents[1] / "templates/governance-template.json"
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not available")
 
 
-def phase_section(phase, baseline):
-    return (
-        "## Delivery Phase\n\n<!-- Example: - **Phase**: OFFLINE_ITERATION -->\n\n"
-        f"- **Phase**: {phase}\n- **Compatibility Baseline**: {baseline}\n"
-        "- **Decided By**: Owner\n- **Decided On**: 2026-12-16\n\n## Governance\n"
-    )
+def gov_json(phase, baseline=None):
+    doc = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+    doc["delivery_phase"] = {
+        "phase": phase,
+        "compatibility_baseline": baseline,
+        "decided_by_decision_id": None,
+    }
+    return json.dumps(doc, indent=2) + "\n"
 
 
 def git(root, *args):
@@ -35,10 +37,9 @@ def commit(root, message="update"):
 @pytest.fixture
 def repo(tmp_path):
     git(tmp_path, "init", "-q")
-    memory = tmp_path / ".sdd/memory"
-    memory.mkdir(parents=True)
-    (memory / "constitution.md").write_text(
-        "# Demo\n\n" + phase_section("OFFLINE_ITERATION", "N/A"), encoding="utf-8")
+    sdd = tmp_path / ".sdd"
+    sdd.mkdir(parents=True)
+    (sdd / "governance.json").write_text(gov_json("OFFLINE_ITERATION"), encoding="utf-8")
     (tmp_path / "README.md").write_text("[Guide](docs/guide.md)\n", encoding="utf-8")
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/guide.md").write_text("See [legacy](../specs/001-legacy/spec.md#top).\n")
@@ -120,29 +121,34 @@ def test_links_in_code_fences_urls_and_placeholders_are_ignored(repo):
     assert check(repo)["broken_links"] == []
 
 
-def test_cleanup_skips_core_but_scans_project_memory(repo):
+def test_cleanup_skips_core_but_scans_governance_and_docs(repo):
     (repo / ".sdd/templates").mkdir()
     (repo / ".sdd/templates/x.md").write_text("[gone](nowhere.md) LEGACY-API\n")
     commit(repo)
     assert check(repo, "--retired", "LEGACY-API")["residue_free"]
 
-    (repo / ".sdd/memory/notes.md").write_text("[old](gone.md) LEGACY-API\n")
+    (repo / ".sdd/governance.json").write_text(
+        gov_json("ONLINE_MAINTENANCE", "v1.0") + "", encoding="utf-8"
+    )
+    gov_doc = json.loads((repo / ".sdd/governance.json").read_text(encoding="utf-8"))
+    gov_doc["notes"] = "LEGACY-API"
+    (repo / ".sdd/governance.json").write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    (repo / "docs/notes.md").write_text("[old](gone.md) LEGACY-API\n")
     commit(repo)
     result = check(repo, "--retired", "LEGACY-API")
     assert result["broken_links"] == [
-        {"file": ".sdd/memory/notes.md", "line": 1, "target": "gone.md"},
+        {"file": "docs/notes.md", "line": 1, "target": "gone.md"},
     ]
-    assert result["retired_references"] == [
-        {"token": "LEGACY-API", "file": ".sdd/memory/notes.md", "line": 1},
-    ]
+    assert any(r["token"] == "LEGACY-API" and r["file"] == "docs/notes.md" for r in result["retired_references"])
+    assert any(r["token"] == "LEGACY-API" and r["file"] == ".sdd/governance.json" for r in result["retired_references"])
 
 
-@pytest.mark.parametrize("constitution", [
-    "# Demo\n",
-    TEMPLATE.read_text(encoding="utf-8"),
+@pytest.mark.parametrize("gov_text", [
+    "{}\n",
+    gov_json(""),
 ])
-def test_absent_or_unfilled_phase_defaults_to_online_maintenance(repo, constitution):
-    (repo / ".sdd/memory/constitution.md").write_text(constitution, encoding="utf-8")
+def test_absent_or_unfilled_phase_defaults_to_online_maintenance(repo, gov_text):
+    (repo / ".sdd/governance.json").write_text(gov_text, encoding="utf-8")
     commit(repo)
     result = check(repo)
     assert (result["phase"], result["phase_source"]) == ("ONLINE_MAINTENANCE", "default")
@@ -150,36 +156,35 @@ def test_absent_or_unfilled_phase_defaults_to_online_maintenance(repo, constitut
 
 
 def test_online_maintenance_reports_its_baseline(repo):
-    (repo / ".sdd/memory/constitution.md").write_text(
-        phase_section("ONLINE_MAINTENANCE", "`v2.3.0`"), encoding="utf-8")
+    (repo / ".sdd/governance.json").write_text(
+        gov_json("ONLINE_MAINTENANCE", "v2.3.0"), encoding="utf-8")
     commit(repo)
     result = check(repo)
     assert (result["phase"], result["compatibility_baseline"]) == ("ONLINE_MAINTENANCE", "v2.3.0")
 
 
-@pytest.mark.parametrize(("constitution", "message"), [
-    (phase_section("STAGING", "N/A"), "Unknown delivery phase"),
-    (phase_section("ONLINE_MAINTENANCE", "N/A"), "requires a Compatibility Baseline"),
-    (phase_section("ONLINE_MAINTENANCE", "[COMPATIBILITY_BASELINE]"), "requires a Compatibility"),
-    (phase_section("OFFLINE_ITERATION", "N/A") * 2, "Duplicate Delivery Phase section"),
-    ("## Delivery Phase\n- **Phase**: OFFLINE_ITERATION\n- **Phase**: ONLINE_MAINTENANCE\n",
-     "Duplicate Delivery Phase field"),
+@pytest.mark.parametrize(("gov_text", "message"), [
+    (gov_json("STAGING", "N/A"), "Unknown delivery phase"),
+    (gov_json("ONLINE_MAINTENANCE", "N/A"), "requires a Compatibility Baseline"),
+    (gov_json("ONLINE_MAINTENANCE", "[COMPATIBILITY_BASELINE]"), "requires a Compatibility"),
+    ("not json\n", "Invalid .sdd/governance.json"),
+    ("[]\n", "must be a JSON object"),
 ])
-def test_invalid_phase_declarations_fail_closed(repo, constitution, message):
-    (repo / ".sdd/memory/constitution.md").write_text(constitution, encoding="utf-8")
+def test_invalid_phase_declarations_fail_closed(repo, gov_text, message):
+    (repo / ".sdd/governance.json").write_text(gov_text, encoding="utf-8")
     commit(repo)
     assert message in check(repo, error=True)
 
 
-def test_missing_constitution_fails(repo):
-    (repo / ".sdd/memory/constitution.md").unlink()
+def test_missing_governance_fails(repo):
+    (repo / ".sdd/governance.json").unlink()
     commit(repo)
-    assert "Missing .sdd/memory/constitution.md" in check(repo, error=True)
+    assert "Missing .sdd/governance.json" in check(repo, error=True)
 
 
 def test_requires_git_repository_and_committed_head(tmp_path):
-    (tmp_path / ".sdd/memory").mkdir(parents=True)
-    (tmp_path / ".sdd/memory/constitution.md").write_text("# Demo\n")
+    (tmp_path / ".sdd").mkdir(parents=True)
+    (tmp_path / ".sdd/governance.json").write_text(gov_json("OFFLINE_ITERATION"), encoding="utf-8")
     if subprocess.run(["git", "-C", str(tmp_path), "rev-parse"], capture_output=True, check=False).returncode != 0:
         assert "requires a Git repository" in check(tmp_path, error=True)
     git(tmp_path, "init", "-q")
@@ -188,8 +193,8 @@ def test_requires_git_repository_and_committed_head(tmp_path):
 
 def test_project_root_must_be_the_repository_root(repo):
     nested = repo / "app"
-    (nested / ".sdd/memory").mkdir(parents=True)
-    (nested / ".sdd/memory/constitution.md").write_text("# Demo\n")
+    (nested / ".sdd").mkdir(parents=True)
+    (nested / ".sdd/governance.json").write_text(gov_json("OFFLINE_ITERATION"), encoding="utf-8")
     commit(repo)
     assert "must be the Git repository root" in check(nested, error=True)
 

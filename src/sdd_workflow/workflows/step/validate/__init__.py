@@ -1,9 +1,4 @@
-"""Restricted built-in validate step — allowlisted read-only contract checks.
-
-Runs deterministic contract validations directly from the packaged Core
-``contract_check.py`` without spawning a shell, resolving arbitrary script
-paths, or accepting dynamic check names.
-"""
+"""Restricted built-in validate step running packaged contract_check.py checks."""
 
 from __future__ import annotations
 
@@ -39,6 +34,9 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "reverify",
             "reverify_evidence",
             "reverify_prompt",
+            "authorization",
+            "deliverable",
+            "converge",
         }
     ),
     "accept_entry_readiness": frozenset(
@@ -60,58 +58,20 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "engineering_exit_path",
         }
     ),
-    "task_assignment": frozenset(
-        {
-            "tasks_path",
-            "assigned_tasks",
-            "excluded_tasks",
-            "work_kind",
-            "explore_dir",
-            "evidence_records",
-            "research_conclusions",
-            "authorized_refs",
-            "excluded_refs",
-            "allow_legacy_uat",
-            "allowed_legacy_uat_ids",
-        }
-    ),
-    "task_completion": frozenset(
-        {
-            "tasks_path",
-            "assigned_tasks",
-            "excluded_tasks",
-            "completed_tasks",
-            "work_kind",
-            "explore_dir",
-            "product_version",
-            "contract_id",
-            "contract_revision",
-            "evidence_records",
-            "test_reports",
-            "written_paths",
-            "research_conclusions",
-            "authorized_refs",
-            "excluded_refs",
-            "allow_legacy_uat",
-            "allowed_legacy_uat_ids",
-        }
-    ),
+    "task_assignment": frozenset({
+        "tasks_path", "assigned_tasks", "excluded_tasks", "work_kind", "explore_dir",
+        "evidence_records", "research_conclusions", "authorized_refs", "excluded_refs",
+    }),
+    "task_completion": frozenset({
+        "tasks_path", "assigned_tasks", "excluded_tasks", "completed_tasks", "work_kind",
+        "explore_dir", "product_version", "contract_id", "contract_revision",
+        "evidence_records", "test_reports", "written_paths", "research_conclusions",
+        "authorized_refs", "excluded_refs",
+    }),
     "experiment_exit": frozenset(
         {"explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
     "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
-    "remediation_exit": frozenset(
-        {
-            "primary_outcome",
-            "fix_auth",
-            "fix_auth_request_id",
-            "expanded_auth",
-            "deliverable",
-            "converge",
-            "handoff",
-            "handoff_evidence",
-        }
-    ),
     "stage05_review_snapshot": frozenset(
         {
             "tasks_path",
@@ -180,7 +140,6 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "expected_scope",
             "expected_excluded",
             "require_gate_binding",
-            "require_gate_provenance",
         }
     ),
     "evaluate_cycle": frozenset(
@@ -236,59 +195,25 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
             "bug_ran",
         }
     ),
-    "validate_contract": frozenset(
-        {
-            "contract_path",
-            "uat_path",
-            "previous_contract_path",
-            "strict",
-            "confirmed_requirements_gate",
-            "author_result",
-            "sync_result",
-            "repair_result",
-            "revise_result",
-            "previous_author_result",
-            "clarify_result",
-            "same_confirm_gate",
-            "sync_active",
-            "repair_active",
-            "revise_active",
-            "require_confirmed_requirements",
-        }
-    ),
-    "validate_qa_coverage": frozenset(
-        {
-            "target_kind",
-            "contract_path",
-            "uat_path",
-            "package_path",
-            "author_evidence",
-            "confirmed_requirements_gate",
-            "effective_context",
-            "user_goal",
-            "clarification_decisions",
-            "validate_contract_data",
-            "qa_checklist_design_result",
-            "qa_review_result",
-            "qa_review_evidence",
-            "qa_checklist_record_result",
-            "qa_checklist_record_evidence",
-            "require_checklist",
-            "require_coverage_report",
-            "require_confirmed_gate",
-            "allow_legacy_readonly",
-            "strict",
-        }
-    ),
-    "context_snapshot_digest": frozenset(
-        {
-            "effective_context",
-            "user_goal",
-            "clarification_decisions",
-        }
-    ),
+    "validate_contract": frozenset({
+        "contract_path", "uat_path", "previous_contract_path", "strict",
+        "confirmed_requirements_gate", "author_result", "repair_result", "revise_result",
+        "previous_author_result", "clarify_result", "same_confirm_gate",
+        "repair_active", "revise_active", "require_confirmed_requirements",
+    }),
+    "validate_qa_coverage": frozenset({
+        "target_kind", "contract_path", "uat_path", "package_path", "author_evidence",
+        "confirmed_requirements_gate", "effective_context", "user_goal",
+        "clarification_decisions", "validate_contract_data", "qa_review_result",
+        "qa_review_evidence", "require_coverage_report", "require_confirmed_gate", "strict",
+    }),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
 }
+
+#: Checks that allow declarative Engine state persistence on pass.
+_PERSIST_ALLOWED_CHECKS: frozenset[str] = frozenset(
+    {"deliver_exit", "refactor_exit", "accept_repair_exit", "accept_exit"}
+)
 
 #: Fields explicitly forbidden on ``type: validate`` steps to prevent arbitrary execution.
 FORBIDDEN_FIELDS: frozenset[str] = frozenset(
@@ -437,10 +362,6 @@ def _dispatch_check(
             ),
             authorized_refs=_coerce_list(resolved_inputs.get("authorized_refs"), "authorized_refs"),
             excluded_refs=_coerce_list(resolved_inputs.get("excluded_refs"), "excluded_refs"),
-            allow_legacy_uat=bool(resolved_inputs.get("allow_legacy_uat", False)),
-            allowed_legacy_uat_ids=_coerce_list(
-                resolved_inputs.get("allowed_legacy_uat_ids"), "allowed_legacy_uat_ids"
-            ),
         )
     if check_name == "stage05_review_snapshot":
         snap_inputs = dict(resolved_inputs)
@@ -513,10 +434,6 @@ def _dispatch_check(
             auth_inputs["require_gate_binding"] = _coerce_bool(
                 auth_inputs["require_gate_binding"], False
             )
-        if "require_gate_provenance" in auth_inputs:
-            auth_inputs["require_gate_provenance"] = _coerce_bool(
-                auth_inputs["require_gate_provenance"], False
-            )
         return module.verify_authorization_check(project_root, inputs=auth_inputs, run_id=run_id)
     if check_name == "evaluate_cycle":
         eval_inputs = dict(resolved_inputs)
@@ -556,25 +473,10 @@ def _dispatch_check(
         return module.evaluate_cycle_state(project_root, inputs=eval_inputs)
     if check_name == "validate_contract":
         vc_inputs = dict(resolved_inputs)
-        for bool_key in (
-            "strict",
-            "require_confirmed_requirements",
-            "same_confirm_gate",
-            "sync_active",
-            "repair_active",
-            "revise_active",
-        ):
+        for bool_key in ("strict", "require_confirmed_requirements", "same_confirm_gate", "repair_active", "revise_active"):
             if bool_key in vc_inputs:
                 vc_inputs[bool_key] = _coerce_bool(vc_inputs[bool_key], False)
-        for dict_key in (
-            "confirmed_requirements_gate",
-            "author_result",
-            "sync_result",
-            "repair_result",
-            "revise_result",
-            "previous_author_result",
-            "clarify_result",
-        ):
+        for dict_key in ("confirmed_requirements_gate", "author_result", "repair_result", "revise_result", "previous_author_result", "clarify_result"):
             if dict_key in vc_inputs:
                 vc_inputs[dict_key] = _coerce_dict(vc_inputs[dict_key], dict_key)
         return module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)
@@ -582,10 +484,8 @@ def _dispatch_check(
         qa_inputs = dict(resolved_inputs)
         for bool_key, default_val in (
             ("strict", False),
-            ("require_checklist", False),
             ("require_coverage_report", True),
             ("require_confirmed_gate", False),
-            ("allow_legacy_readonly", False),
         ):
             if bool_key in qa_inputs:
                 qa_inputs[bool_key] = _coerce_bool(qa_inputs[bool_key], default_val)
@@ -593,32 +493,18 @@ def _dispatch_check(
             "confirmed_requirements_gate",
             "effective_context",
             "validate_contract_data",
-            "qa_checklist_design_result",
             "qa_review_result",
-            "qa_checklist_record_result",
         ):
             if dict_key in qa_inputs:
                 qa_inputs[dict_key] = _coerce_dict(qa_inputs[dict_key], dict_key)
         for list_key in (
             "qa_review_evidence",
-            "qa_checklist_record_evidence",
             "author_evidence",
             "clarification_decisions",
         ):
             if list_key in qa_inputs:
                 qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
         return module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
-    if check_name == "context_snapshot_digest":
-        ctx_inputs = dict(resolved_inputs)
-        if "effective_context" in ctx_inputs:
-            ctx_inputs["effective_context"] = _coerce_dict(
-                ctx_inputs["effective_context"], "effective_context"
-            )
-        if "clarification_decisions" in ctx_inputs:
-            ctx_inputs["clarification_decisions"] = _coerce_list(
-                ctx_inputs["clarification_decisions"], "clarification_decisions"
-            )
-        return module.compute_context_snapshot_digest_check(project_root, inputs=ctx_inputs)
     if check_name == "cleanup_plan_check":
         cp_inputs = dict(resolved_inputs)
         if "planned_paths" in cp_inputs:
@@ -632,8 +518,6 @@ def _dispatch_check(
         return module.check_experiment_exit(project_root, inputs=exp_inputs)
     if check_name == "refactor_exit":
         return module.check_refactor_exit(project_root, inputs=resolved_inputs)
-    if check_name == "remediation_exit":
-        return module.check_remediation_exit(project_root, inputs=resolved_inputs)
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 
@@ -685,6 +569,14 @@ class ValidateStep(StepBase):
                         prefix
                         + f"unknown input key(s) {unknown_keys!r} for check {check_name!r}."
                     )
+        if "persist" in config:
+            persist = config["persist"]
+            if check_name not in _PERSIST_ALLOWED_CHECKS:
+                errors.append(
+                    prefix + f"'persist' is only supported on {sorted(_PERSIST_ALLOWED_CHECKS)}."
+                )
+            elif not isinstance(persist, dict) or not isinstance(persist.get("state_path"), str) or not persist["state_path"].strip():
+                errors.append(prefix + "'persist' must be a mapping with non-empty string 'state_path'.")
         return errors
 
     def execute(self, config: dict[str, Any], context: StepContext) -> StepResult:
@@ -757,15 +649,67 @@ class ValidateStep(StepBase):
 
         violations = list(payload.get("violations") or [])
         if payload.get("valid") is True:
-            return StepResult(
-                status=StepStatus.COMPLETED,
-                output={
-                    "valid": True,
-                    "check": check_name,
-                    "data": payload,
-                    "violations": [],
-                },
-            )
+            persisted: dict[str, Any] = {}
+            persist_cfg = config.get("persist")
+            if isinstance(persist_cfg, dict):
+                from sdd_workflow.core.data_contracts import write_scenario_state
+
+                state_path_raw = persist_cfg["state_path"]
+                state_path = str(
+                    evaluate_expression(state_path_raw, context)
+                    if "{{" in state_path_raw
+                    else state_path_raw
+                ).strip()
+                scenario = str(persist_cfg.get("scenario") or "sdd")
+                out_outcome = str(
+                    persist_cfg.get("outcome")
+                    or payload.get("outcome")
+                    or (resolved_inputs.get("converge") or {}).get("outcome")
+                    or "READY_FOR_ACCEPTANCE"
+                )
+                product_version = str(
+                    (
+                        evaluate_expression(persist_cfg["product_version"], context)
+                        if isinstance(persist_cfg.get("product_version"), str) and "{{" in persist_cfg["product_version"]
+                        else persist_cfg.get("product_version")
+                    )
+                    or payload.get("product_version")
+                    or (resolved_inputs.get("converge") or {}).get("product_version")
+                    or "v0.1.0"
+                )
+                hds = str(persist_cfg.get("human_decision_state") or payload.get("human_decision_state") or "PENDING")
+                raw_state_payload = persist_cfg.get("payload")
+                if isinstance(raw_state_payload, str) and "{{" in raw_state_payload:
+                    raw_state_payload = evaluate_expression(raw_state_payload, context)
+                if not isinstance(raw_state_payload, dict) and isinstance(payload.get("state_payload"), dict):
+                    raw_state_payload = payload["state_payload"]
+                write_res = write_scenario_state(
+                    project_root,
+                    rel_path=state_path,
+                    scenario=scenario,
+                    outcome=out_outcome,
+                    product_version=product_version,
+                    human_decision_state=hds,
+                    payload=raw_state_payload if isinstance(raw_state_payload, dict) else None,
+                )
+                if not write_res.get("valid"):
+                    wviols = write_res.get("violations") or []
+                    wmsg = f"{wviols[0].get('code')}: {wviols[0].get('message')}" if wviols else "write_scenario_state failed"
+                    return StepResult(
+                        status=StepStatus.FAILED,
+                        output={"valid": False, "check": check_name, "data": payload, "violations": wviols},
+                        error=f"Validate step {config.get('id', '?')!r} persist failed: {wmsg}",
+                    )
+                persisted = {"state_path": write_res["path"], "state_digest": write_res["digest"]}
+            out_dict: dict[str, Any] = {
+                "valid": True,
+                "check": check_name,
+                "data": payload,
+                "violations": [],
+            }
+            if persisted:
+                out_dict["persisted"] = persisted
+            return StepResult(status=StepStatus.COMPLETED, output=out_dict)
         summary = (
             f"{violations[0].get('code')}: {violations[0].get('message')}"
             if violations

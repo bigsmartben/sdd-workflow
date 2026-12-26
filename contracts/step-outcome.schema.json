@@ -198,11 +198,6 @@
       "type": ["string", "null"],
       "minLength": 1,
       "description": "Controlled operation mode executed (`--mode`), validated against `request.mode`."
-    },
-    "role_evidence": {
-      "type": ["string", "null"],
-      "minLength": 1,
-      "description": "Harness-produced Role invocation provenance reference (`--role-evidence`), never self-claimed model prose."
     }
   },
   "additionalProperties": false

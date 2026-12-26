@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "artifact": "explore-package",
+  "package_id": "EXP-001",
+  "title": "Replace with experiment or demo title",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "level": "TECH",
+  "summary": "Replace with hypothesis and experiment goal",
+  "scope": {
+    "included": ["tests/explore/EXP-001-example/"],
+    "excluded": []
+  },
+  "domain_rules_version": "1.0.0",
+  "domain_assessments": [],
+  "cross_domain_conditions": [],
+  "open_decisions": [],
+  "obligation_types": ["RESEARCH"],
+  "experiment_spec": {
+    "hypothesis": "",
+    "variables": [],
+    "controls": [],
+    "safe_samples": [],
+    "measurement_method": "",
+    "budget": "",
+    "stop_conditions": [],
+    "judgment_criteria": ""
+  },
+  "demo_spec": null,
+  "evaluation": null,
+  "content_digests": {}
+}

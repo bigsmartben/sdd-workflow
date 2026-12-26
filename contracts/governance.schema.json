@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/governance.schema.json",
+  "title": "SDD Repository Governance Contract",
+  "description": "Single versioned JSON authority (.sdd/governance.json) replacing constitution.md, blueprint.md, and user-case.md machine-consumed contracts.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "artifact",
+    "version",
+    "delivery_phase",
+    "verification_obligations",
+    "principles",
+    "boundaries",
+    "invariants"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "artifact": {"const": "governance"},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "ratified_at": {"type": ["string", "null"]},
+    "updated_at": {"type": ["string", "null"]},
+    "delivery_phase": {
+      "type": "object",
+      "required": ["phase", "compatibility_baseline"],
+      "properties": {
+        "phase": {"enum": ["OFFLINE_ITERATION", "ONLINE_MAINTENANCE"]},
+        "compatibility_baseline": {"type": "string", "minLength": 1},
+        "decided_by_decision_id": {"type": ["string", "null"], "pattern": "^DEC-[0-9]{3,}$"}
+      },
+      "additionalProperties": false
+    },
+    "verification_obligations": {
+      "type": "object",
+      "required": ["require_test_first", "require_agent_independent_tests", "layers"],
+      "properties": {
+        "require_test_first": {"type": "boolean"},
+        "require_agent_independent_tests": {"type": "boolean"},
+        "layers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE", "HUMAN"]}
+        },
+        "standard_test_entry": {"type": ["string", "null"]},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "principles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "statement"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^PRN-[0-9]{3,}$"},
+          "title": {"type": "string", "minLength": 1},
+          "statement": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "boundaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "responsibility", "owned_paths", "allowed_dependencies"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^(?:SYS|SUB|CMP)-[A-Z0-9-]+$"},
+          "kind": {"enum": ["SYS", "SUB", "CMP"]},
+          "parent_id": {"type": ["string", "null"], "pattern": "^(?:SYS|SUB)-[A-Z0-9-]+$"},
+          "responsibility": {"type": "string", "minLength": 1},
+          "owned_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "allowed_dependencies": {"type": "array", "items": {"type": "string", "pattern": "^(?:SYS|SUB|CMP)-[A-Z0-9-]+$"}},
+          "retired": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "statement"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^INV-[0-9]{3,}$"},
+          "statement": {"type": "string", "minLength": 1},
+          "enforced_by": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "approved_decisions": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "deferred_intents": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  },
+  "additionalProperties": false
+}

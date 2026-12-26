@@ -95,7 +95,11 @@ def test_record_mutation_does_not_corrupt_cached_yaml_source(tmp_path: Path) -> 
     first_after_cmd = engine.resume(
         first.run_id,
         outcome=handoff.build_outcome(
-            first_req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
+            first_req["request_id"],
+            "completed",
+            result={"outcome": "DRAFT_READY"},
+            invoked_role=first_req["role"],
+            invoked_mode=first_req["mode"],
         ),
     )
     assert first_after_cmd.status is RunStatus.PAUSED
@@ -109,7 +113,11 @@ def test_record_mutation_does_not_corrupt_cached_yaml_source(tmp_path: Path) -> 
     second_after_cmd = engine.resume(
         second.run_id,
         outcome=handoff.build_outcome(
-            second_req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
+            second_req["request_id"],
+            "completed",
+            result={"outcome": "DRAFT_READY"},
+            invoked_role=second_req["role"],
+            invoked_mode=second_req["mode"],
         ),
     )
     assert second_after_cmd.step_results["review"]["output"]["options"] == [
@@ -237,7 +245,11 @@ def test_resume_validates_execution_tree_once(
     resumed = engine.resume(
         state.run_id,
         outcome=handoff.build_outcome(
-            req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
+            req["request_id"],
+            "completed",
+            result={"outcome": "DRAFT_READY"},
+            invoked_role=req["role"],
+            invoked_mode=req["mode"],
         ),
     )
     assert resumed.status is RunStatus.PAUSED
@@ -274,7 +286,11 @@ def test_check_outcome_completed_walks_active_step_once(
     req = handoff.pending_request(state)
     assert req is not None
     outcome = handoff.build_outcome(
-        req["request_id"], "completed", result={"outcome": "DRAFT_READY"}
+        req["request_id"],
+        "completed",
+        result={"outcome": "DRAFT_READY"},
+        invoked_role=req["role"],
+        invoked_mode=req["mode"],
     )
 
     active_calls = 0

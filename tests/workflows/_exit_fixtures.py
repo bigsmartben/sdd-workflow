@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -713,9 +714,18 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
     uat_rel = "specs/001-wrong-char-retry/v1/uat.json"
 
     scope = state["domain_result"]["scope"]
+    dec_dir = project / "decisions"
+    used_nums = [
+        int(m.group(1))
+        for p in (dec_dir.glob("DEC-*.json") if dec_dir.is_dir() else ())
+        if (m := re.match(r"^DEC-(\d+)", p.name))
+    ]
+    next_num = max(used_nums, default=0) + 1
+    rev_id = f"DEC-{next_num:03d}"
+    auth_id = f"DEC-{next_num + 1:03d}"
     review_rel = stage_human_decision(
         project,
-        decision_id="DEC-001",
+        decision_id=rev_id,
         decision_kind="REVIEW_APPROVAL",
         object_kind="requirement_contract",
         object_id=scope["object_id"],
@@ -725,11 +735,11 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
         target_files=[contract_rel, proto_rel, uat_rel],
         included=scope["included"],
         excluded=scope["excluded"],
-        rel_path="decisions/DEC-001-review.json",
+        rel_path=f"decisions/{rev_id}-review.json",
     )
     auth_rel = stage_human_decision(
         project,
-        decision_id="DEC-002",
+        decision_id=auth_id,
         decision_kind="DELIVERY_AUTHORIZATION",
         object_kind="requirement_contract",
         object_id=scope["object_id"],
@@ -739,8 +749,8 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
         target_files=[contract_rel, proto_rel, uat_rel],
         included=scope["included"],
         excluded=scope["excluded"],
-        prerequisites=["DEC-001"],
-        rel_path="decisions/DEC-002-delivery.json",
+        prerequisites=[rev_id],
+        rel_path=f"decisions/{auth_id}-delivery.json",
     )
 
     required_conditions = [
@@ -763,6 +773,9 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
             "outcome": "CONVERGED",
             "product_version": state["product_version"],
             "required_conditions": required_conditions,
+            "required_verifications": deepcopy(state["domain_result"]["required_verifications"]),
+            "test_reports": deepcopy(state["test_reports"]),
+            "evidence_records": deepcopy(state["evidence_records"]),
         },
         "handoff": {
             "outcome": "READY_FOR_ACCEPTANCE",

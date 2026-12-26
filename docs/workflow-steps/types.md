@@ -9,8 +9,8 @@ Core has eleven step types. Each step has an `id`; omitting `type` selects
 | --- | --- | --- |
 | `command` | `command`, `input`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request a logical operation from the Harness |
 | `prompt` | `prompt`, `require_evidence`, `evidence_optional_for`, `outcomes` | Request free-form work from the Harness |
-| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `strict_choice`, `require_provenance`, `binding`, `on_reject` | Wait for an operator's decision |
-| `validate` | `check`, `inputs` | Run an allowlisted read-only deterministic contract check |
+| `gate` | `message`, `options`, `verdict_input`, `record_decisions`, `strict_choice`, `binding`, `persist`, `on_reject` | Wait for an operator's decision and atomically persist bound records |
+| `validate` | `check`, `inputs`, `persist` | Run an allowlisted read-only deterministic contract check (optional exit state persistence) |
 | `if` | `condition`, `then`, `else` | Execute the selected branch |
 | `switch` | `expression`, `cases`, `default`, `on_unmatched` | Select a branch by matching the expression's value |
 | `while` | `condition`, `steps`, `max_iterations`, `on_exhausted`, `progress_key` | Repeat while a condition holds |
@@ -90,19 +90,15 @@ For mandatory human confirmation or authorization gates, add:
   exact, case-sensitive match against `options` (rejecting natural language,
   empty replies, numeric indices, and multi-value strings in both CLI and
   interactive terminal prompts).
-- `require_provenance: true` (requires `record_decisions: true`): always pauses
-  rather than reading raw TTY/PTY stdin, and requires `--gate-source
-  <attestation.json>` pointing to a canonical project-relative
-  `sdd_gate_attestation` JSON envelope signed via OpenSSH `sshsig` (namespace
-  `sdd-workflow-gate-v1`) and verified against the external OS-home
-  `gate-allowed-signers` trust anchor outside the project root. Self-asserted
-  inline tokens, unsigned workspace JSON files, untrusted keys, and raw TTY
-  input are rejected without mutating `state.json`.
 - `binding`: optional structured mapping persisted with the gate alongside
   `binding_digest` (`sha256:...`) and folded into `prompt_digest` (`sha256:...`),
-  cryptographically signed in the attestation payload and cross-checked by
-  downstream `validate` steps against recorded `DEC-###` decisions.
-  At most one `--gate-response` is accepted per `workflow resume` call.
+  cross-checked by downstream `validate` steps and Engine persistence against
+  recorded `DEC-###` decisions.
+- `persist`: optional list of declarative Engine-native persistence actions
+  (`record_decision`, `freeze_contract`, `record_uat_round`,
+  `parse_scope_selection`) executed atomically via `FileHelper` upon gate
+  settlement. At most one `--gate-response` is accepted per `workflow resume`
+  call.
 
 ## Validate step
 

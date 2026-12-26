@@ -10,15 +10,7 @@ from pathlib import Path
 
 
 def _locate_core_pack() -> Path | None:
-    """Return the filesystem path to the bundled core_pack directory, or None.
-
-    Only present in wheel installs: hatchling's force-include copies
-    templates/, scripts/ etc. into sdd_workflow/core_pack/ at build time.
-
-    Source-checkout and editable installs do NOT have this directory.
-    Callers that need to work in both environments must check the repo-root
-    trees (templates/, scripts/) as a fallback when this returns None.
-    """
+    """Return the bundled core_pack directory in wheel installs, or None in source checkouts."""
     # Wheel install: core_pack is a sibling directory of this file
     candidate = Path(__file__).parent / "core_pack"
     if candidate.is_dir():

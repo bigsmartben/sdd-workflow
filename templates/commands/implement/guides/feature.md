@@ -1,23 +1,23 @@
 # Implement Guide: `FEATURE` Tasks
 
-Load on demand only when `assigned_tasks` includes `[FEATURE]` tasks.
+Load only when `assigned_tasks` includes `FEATURE` tasks.
 
 ## Goal
 
-Deliver production feature capabilities in place within owning `SYS/SUB/CMP` modules, strictly matching frozen `contract.json`, `uat.json`, and applicable `prototype.html` with test-first automated verification.
+Deliver production feature capabilities in place within owning `SYS/SUB/CMP` modules matching frozen `contract.json`, `uat.json`, and applicable `prototype.html` with test-first automated verification.
 
 ## What
 
-1. **Ground scope & delivery phase**: Read the assigned task (`sdd core read --kind tasks`), referenced `contract.json` / `uat.json` items, applicable `prototype.html` (`REQUIRED`), and `.sdd/memory/constitution.md` (`## Verification Obligations` & `## Delivery Phase`). Under `OFFLINE_ITERATION`, replace obsolete logic in place without legacy compatibility shims; under `ONLINE_MAINTENANCE`, preserve the `Compatibility Baseline`.
-2. **Write failing automated tests first**: Write unit and applicable cross-boundary integration tests wired into the standard test entry (running without an Agent session) and observe them fail because the target behavior is missing.
-3. **Implement in place**: Reuse existing module abstractions and realize normal, edge, error, and state-transition behavior. When `prototype.html` is `REQUIRED`, reproduce its visual styling, layout, component hierarchy, interactions, responsive behavior, and states verbatim (skip HTML for justified `NOT_APPLICABLE`).
-4. **Verify across layers**: Pass Unit, real-boundary Integration (asserting return values, state, persistence, and forbidden side effects without boundary-bypassing doubles), real rendered UI checks against prototype anchors, and Deliverable startup in the acceptance environment.
+1. Read assigned task (`sdd core read --kind tasks`), referenced `contract.json` / `uat.json` items, applicable `prototype.html`, and `.sdd/governance.json` (`verification_obligations`, `delivery_phase`).
+2. Write failing standard-entry unit and real-boundary integration tests first (agent-independent).
+3. Implement in place reusing existing abstractions (no shims under `OFFLINE_ITERATION`; honor `compatibility_baseline` under `ONLINE_MAINTENANCE`). Match `prototype.html` styling, layout, interactions, and states verbatim when `REQUIRED`.
+4. Verify Unit, Integration (real boundaries, side effects asserted), rendered UI against anchors, and Deliverable startup.
 
 ## What NOT
 
-- Never stack parallel duplicate components alongside existing modules or alter `contract.json`, `prototype.html`, `uat.json`, `decisions/`, or `evidence/qa/`.
-- Never substitute exploratory, baseline, or manual-only records for current-build automated `test_reports` (digest-checked JUnit XML, zero failures) or reproducible `PASSED` `UAT_EXECUTION` / `REGRESSION_CHECK` `EVD-###` records.
+- Never add parallel duplicate modules or edit `contract.json`, `prototype.html`, `uat.json`, `DEC-###.json`, or `evidence/qa/`.
+- Never substitute manual-only or exploratory records for current-build `test_reports` (JUnit XML) or reproducible `PASSED` `UAT_EXECUTION`/`REGRESSION_CHECK` `EVD-###.json`.
 
 ## How to Verify
 
-- Mark `status: "COMPLETED"` with `verified_evidence_refs` via `sdd core update` only when `done_when` holds on the current `product_version`, standard-entry automated tests pass with zero skips/failures on required cases, rendered UI matches `prototype.html` anchors, and no obsolete local dead paths remain. Otherwise leave `PENDING` and report `PARTIAL`, `NEEDS_PREREQUISITES`, `NEEDS_DECISION`, `SCOPE_EXCEEDED`, or `BLOCKED`.
+- Set `status: "COMPLETED"` with `verified_evidence_refs` via `sdd core update` only when `done_when` passes on current `product_version` with zero required skips/failures and no obsolete local dead paths.

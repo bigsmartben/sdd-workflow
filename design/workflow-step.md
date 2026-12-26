@@ -16,10 +16,11 @@ can register step types or expression functions.
   `command` steps statically validate `command` and `mode` against
   `contracts/roles.json`, emit canonical `operation`, `role`, `mode`, and
   `args` (never legacy `skill` dispatch), and enforce per-step `max_attempts`.
-  They settle from a validated Harness outcome carrying execution status
-  (`completed` or `failed`), real `--role`, `--mode`, and `--role-evidence`
-  from the actual Harness Role invocation (for built-in `command` steps), raw
-  `output` text, `evidence` paths, and an optional structured domain `result`
+  The bundled `workflows/sdd/workflow.yml` uses zero `prompt` steps and zero
+  `shell` steps. They settle from a validated Harness outcome carrying execution
+  status (`completed` or `failed`), matching `--role` and `--mode` (for built-in
+  `command` steps), raw `output` text, `evidence` paths (verified on disk
+  whenever supplied), and an optional structured domain `result`
   (`{"outcome": "<CODE>", ...}`). Steps may declare `outcomes` to require a
   specific set of domain outcome codes, and the handoff layer rejects routing
   instructions (including `next_role` / `target_role`) disguised as domain
@@ -27,24 +28,22 @@ can register step types or expression functions.
   selected declared outcomes to settle without an artifact. `gate` prompts only
   in interactive mode or reads a declared verdict input / `--gate-response`
   (zero `gate` steps are permitted inside Stages 05–07 of
-  `workflows/sdd/workflow.yml`); mandatory gates can declare
-  `strict_choice: true` (exact case-sensitive option matching only, incompatible
-  with `allow_text: true`), `require_provenance: true` (always pausing rather
-  than accepting raw TTY/PTY stdin, requiring a cryptographically signed
-  `sdd_gate_attestation` JSON file via `--gate-source` verified via OpenSSH
-  `ssh-keygen -Y verify` in namespace `sdd-workflow-gate-v1` against the
-  external OS-home `gate-allowed-signers` trust anchor outside `project_root`,
-  and persisting `prompt_digest`, `binding`, `binding_digest`, and `provenance`
-  in `state.json`), and at most one `--gate-response` per `resume`. `validate`
-  executes a fixed allowlist of read-only deterministic checks reusing the
-  packaged `contract_check.py` (including `verify_authorization`,
-  `stage05_review_snapshot`, `validate_stage05_review`,
-  `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
-  `cleanup_plan_check`, `engineering_governance`, `task_assignment`,
-  `task_completion`, and exit guards — never arbitrary commands, script paths,
-  or dynamic check expressions). It has no external side effects, is safe across
-  concurrent workers and retries, and fails explicitly with structured
-  `violations` when a gate precondition or exit contract fails. `shell` is
+  `workflows/sdd/workflow.yml`); mandatory gates declare `strict_choice: true`
+  (exact case-sensitive option matching only, incompatible with
+  `allow_text: true`), persist `prompt_digest`, `binding`, and `binding_digest`
+  in `state.json`, accept at most one `--gate-response` per `resume`, and
+  support declarative `persist` actions (`record_decision`, `freeze_contract`,
+  `record_uat_round`, `parse_scope_selection`) executed atomically by the
+  Engine via `FileHelper` upon settlement. `validate` executes a fixed allowlist
+  of read-only deterministic checks reusing the packaged `contract_check.py`
+  (including `verify_authorization`, `stage05_review_snapshot`,
+  `validate_stage05_review`, `compute_task_assignment`, `evaluate_cycle`,
+  `validate_contract`, `validate_qa_coverage`, `cleanup_plan_check`,
+  `engineering_governance`, `task_assignment`, `task_completion`, and exit
+  guards — never arbitrary commands, script paths, or dynamic check
+  expressions). Exit checks (`deliver_exit`, `refactor_exit`,
+  `accept_repair_exit`, `accept_exit`) also support declarative Engine
+  `persist` writes to `evidence/state/*.json` via `FileHelper`. `shell` is
   retired and explicitly rejected on validation, execution, and unfinished-run
   resume (completed historical runs remain readable). Core must not add
   Harness-specific command building, dispatch, or SDD business rules.

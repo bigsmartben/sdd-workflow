@@ -9,14 +9,7 @@ from sdd_workflow.workflows.expressions import evaluate_expression
 
 
 class FanOutStep(StepBase):
-    """Dispatch a step template for each item in a collection.
-
-    The engine executes the nested ``step:`` template once per item,
-    setting ``context.item`` for each iteration.  ``max_concurrency``
-    controls parallelism: ``<= 1`` (the default) runs items
-    sequentially, while ``> 1`` runs up to that many items concurrently
-    on a bounded thread pool.
-    """
+    """Dispatch a step template for each item in a collection."""
 
     type_key = "fan-out"
 
@@ -26,15 +19,6 @@ class FanOutStep(StepBase):
         max_concurrency = config.get("max_concurrency", 1)
         step_template = config.get("step", {})
 
-        # The engine does not auto-validate step config (see
-        # ``WorkflowEngine.load_workflow``). On a COMPLETED fan-out it reads the
-        # ``step_template`` back out and calls ``template.get("id", ...)`` while
-        # expanding items. A truthy non-mapping ``step`` (a scalar or list
-        # authoring mistake) would crash the whole run with AttributeError there.
-        # ``validate`` already rejects a non-mapping ``step``; fail this step loudly on
-        # unvalidated run instead, mirroring the ``items`` guard below. An empty
-        # or absent ``step`` defaults to ``{}`` (falsy) and the engine's
-        # ``if template and items`` skips fan-out, so it stays valid here.
         if not isinstance(step_template, dict):
             return StepResult(
                 status=StepStatus.FAILED,
@@ -52,9 +36,6 @@ class FanOutStep(StepBase):
             )
 
         if not isinstance(items, list):
-            # A non-list here is a wiring error (the expression did not
-            # resolve to a collection); silently fanning out over zero
-            # items hides it. An explicit empty list remains valid input.
             return StepResult(
                 status=StepStatus.FAILED,
                 error=(
@@ -93,12 +74,6 @@ class FanOutStep(StepBase):
                 f"'step' field (nested step template)."
             )
         elif not isinstance(config["step"], dict):
-            # A present-but-non-mapping ``step`` (including an explicit
-            # ``step: null``) is an authoring mistake. ``config.get("step", {})``
-            # in ``execute`` only substitutes the ``{}`` default for an *absent*
-            # key, so an explicit ``None`` reaches the runtime guard and FAILS
-            # the step. Reject it here too so a workflow cannot pass validation
-            # and then fail during execution.
             errors.append(
                 f"Fan-out step {config.get('id', '?')!r}: 'step' must be a mapping."
             )

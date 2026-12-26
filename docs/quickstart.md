@@ -2,12 +2,12 @@
 
 [Install the global Skill](installation.md), then invoke `sdd-init` in
 your project's Harness. After onboarding, your project exposes one runtime
-Skill (`sdd-workflow`), six native Harness Roles (`sdd-analyst`,
-`sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`, `sdd-cleanup`),
-and fourteen on-demand Command modules (`sdd.*`). Start with
-`sdd-workflow` (`sdd --input goal=...`) to record principles, freeze a
-requirement contract, deliver an approved contract, research/prototype,
-refactor, triage bugs, or run human acceptance.
+Skill (`sdd-workflow`), five native Harness Roles (`sdd-analyst`,
+`sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`), and nine
+on-demand Command modules (`sdd.*`). Start with `sdd-workflow`
+(`sdd --input goal=...`) to update governance, freeze a requirement contract,
+deliver an approved contract, research/prototype, refactor, triage bugs, run
+human acceptance, audit, or execute explicit cleanup.
 
 The Harness starts the engine using the `source` value in
 `.sdd/core.json`:
@@ -19,16 +19,18 @@ uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Add a keyboard s
 `sdd-workflow` runs `sdd.specify(CLASSIFY)` via `sdd-analyst` and pauses
 at **Requirement Confirmation** (`confirm-requirements`) so you confirm the
 concise requirement summary before any specification or prototype is written.
-After you confirm, `sdd-analyst` authors the internal structured JSON specification contract
+After you confirm, `sdd-architect` evaluates governance (`sdd.govern(PROPOSE)`),
+`sdd-analyst` authors the internal structured JSON requirement contract
 (`contract.json`, expectation-only `uat.json`, and applicable
-`prototype.html`) and `sdd-qa` reviews it independently (`sdd.checklist`
-and `sdd.analyze`). The workflow then pauses at **Prototype / Non-UI Spec
-Review** (`review-prototype` or `review-spec-summary`) so you experience the
-prototype or review the concise summary and **freeze the specification only**
-(`REVIEW_APPROVAL`) — without having to read internal engineering files. When
-engineering is requested, a third separate gate (`authorize-post-freeze-delivery`)
-asks for independent **Delivery Authorization** (full scope, two-step partial
-scope, or defer). To deliver an already frozen contract in a later session:
+`prototype.html`), and `sdd-qa` reviews it independently
+(`sdd.analyze(SPEC_REVIEW)`). The workflow then pauses at **Prototype / Non-UI
+Spec Review** (`review-prototype` or `review-spec-summary`) so you experience
+the prototype or review the concise summary and **freeze the specification only**
+(`REVIEW_APPROVAL`, persisted atomically by the Engine) — without having to
+read internal engineering files. When engineering is requested, a third separate
+gate (`authorize-delivery`) asks for independent **Delivery Authorization**
+(full scope, two-step partial scope, or defer). To deliver an already frozen
+contract in a later session:
 
 ```bash
 uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/contract.json' --json
@@ -38,13 +40,15 @@ uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/00
 file (separate from `REVIEW_APPROVAL`), dispatches `sdd.tasks`
 (`sdd-planner`) and `sdd.implement` (`sdd-implementer`), runs independent
 `sdd.converge(VERIFY)` (`sdd-qa`) into isolated `evidence/qa/` records,
-converges remaining gaps, and hands off `READY_FOR_ACCEPTANCE`.
+converges remaining gaps, and persists `evidence/state/deliver-exit.json`
+(`READY_FOR_ACCEPTANCE`).
 
 If interrupted, use `workflow next <run-id> --json` with the same pin.
 The [CLI reference](workflows/cli.md) shows how the Harness reports each result
-(including structured `--role-evidence`) and resumes strict-choice gates with
-`--gate-response` and `--gate-source`. Retired vertical Skills (such as
-`sdd-tasks`, `sdd-checklist`, and `sdd-analyze`) are no longer distributed; invoke
+(`--role` and `--mode`) and resumes strict-choice gates with `--gate-response`.
+Retired vertical Skills and legacy Commands (such as `sdd-tasks`,
+`sdd-cleanup`, `sdd.clarify`, `sdd.checklist`, `sdd.constitution`,
+`sdd.architect`, and `sdd.cleanup`) are no longer distributed; invoke
 capabilities through `sdd-workflow` or the owning native Role with its
 `sdd.*` Command module.
 

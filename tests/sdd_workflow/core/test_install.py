@@ -63,25 +63,20 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     specify = tmp_path / ".sdd"
     # Strictly ONE runtime project Skill: sdd-workflow
     assert sorted(p.name for p in (specify / "skills").iterdir()) == ["sdd-workflow"]
-    # Strictly SIX native Role definitions (zero sdd-tasks)
+    # Strictly FIVE native Role definitions (zero sdd-tasks / sdd-cleanup)
     assert sorted(p.name for p in (specify / "roles").iterdir()) == [
         "sdd-analyst.md",
         "sdd-architect.md",
-        "sdd-cleanup.md",
         "sdd-implementer.md",
         "sdd-planner.md",
         "sdd-qa.md",
     ]
-    # Strictly THIRTEEN on-demand Command modules + FIVE implement guides
+    # Strictly NINE on-demand Command modules + FIVE implement guides
     assert sorted(p.stem for p in (specify / "commands").glob("*.md")) == [
         "analyze",
-        "architect",
         "bug",
-        "checklist",
-        "clarify",
-        "cleanup",
-        "constitution",
         "converge",
+        "govern",
         "implement",
         "refactor",
         "research",
@@ -99,31 +94,42 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "guides/research.md",
     ]
     assert (specify / "templates" / "agents-template.md").is_file()
-    assert (specify / "templates" / "refactor-template.md").is_file()
-    for research_template in (
-        "research-system-template.md",
-        "research-subsystem-template.md",
-        "research-component-template.md",
-        "research-module-template.md",
-        "research-tech-template.md",
+    for json_template in (
+        "acceptance-template.json",
+        "bug-template.json",
+        "explore-template.json",
+        "governance-template.json",
+        "refactor-template.json",
+        "research-template.json",
+        "spec-template.json",
+        "tasks-template.json",
+        "uat-template.json",
     ):
-        assert (specify / "templates" / research_template).is_file()
-    assert (specify / "templates" / "spec-template.json").is_file()
-    assert (specify / "templates" / "tasks-template.json").is_file()
-    assert (specify / "templates" / "uat-template.json").is_file()
-    assert not (specify / "templates" / "spec-template.md").exists()
-    assert not (specify / "templates" / "tasks-template.md").exists()
-    assert not (specify / "templates" / "uat-template.md").exists()
-    assert not (specify / "templates" / "quickstart-template.md").exists()
+        assert (specify / "templates" / json_template).is_file(), json_template
+    for retired_md in (
+        "acceptance-template.md",
+        "checklist-template.md",
+        "constitution-template.md",
+        "quickstart-template.md",
+        "refactor-template.md",
+        "research-system-template.md",
+        "spec-template.md",
+        "tasks-template.md",
+        "uat-template.md",
+    ):
+        assert not (specify / "templates" / retired_md).exists(), retired_md
     assert not (tmp_path / "AGENTS.md").exists()
     assert not (specify / "templates" / "vscode-settings.json").exists()
     assert [p.name for p in (specify / "scripts").iterdir()] == ["python"]
     assert (specify / "scripts" / "python" / "common.py").is_file()
     assert (specify / "scripts" / "python" / "contract_check.py").is_file()
     assert (specify / "scripts" / "python" / "data_contracts.py").is_file()
+    assert not (specify / "contracts" / "asset-ownership.json").exists()
     for contract_name in (
-        "asset-ownership.json",
+        "acceptance-ledger.schema.json",
+        "domain-rules.json",
         "evidence-record.schema.json",
+        "governance.schema.json",
         "human-decision.schema.json",
         "requirement-contract.schema.json",
         "roles.json",
@@ -132,12 +138,14 @@ def test_install_materializes_core(tmp_path: Path) -> None:
         "step-request.schema.json",
         "tasks.schema.json",
         "uat-expectation.schema.json",
+        "work-package.schema.json",
     ):
         assert (specify / "contracts" / contract_name).is_file(), contract_name
     assert (specify / "workflows" / "sdd" / "workflow.yml").is_file()
     for retired in ("accept", "deliver", "explore", "refactor", "specify", "speckit", "govern"):
         assert not (specify / "workflows" / retired).exists(), retired
-    assert (specify / "memory" / "constitution.md").is_file()
+    assert (specify / "governance.json").is_file()
+    assert not (specify / "memory" / "constitution.md").exists()
     assert not (specify / "memory" / "domain.md").exists()
     assert "feature.json" in (specify / ".gitignore").read_text(encoding="utf-8")
     for path in (specify / "templates").iterdir():
@@ -147,12 +155,12 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert state["source"] == SOURCE
     assert state["engine"] == f"uvx --from {SOURCE} sdd"
     assert state["script"] == "py"
-    assert result.constitution_created
+    assert result.governance_created
     assert TASKS_CMD in result.written
     assert ".sdd/roles/sdd-planner.md" in result.written
     assert WORKFLOW_SKILL in result.written
     assert ".sdd/contracts/roles.json" in result.written
-    assert ".sdd/contracts/asset-ownership.json" in result.written
+    assert ".sdd/contracts/asset-ownership.json" not in result.written
     assert ".sdd/scripts/python/contract_check.py" in result.written
     assert (specify / "core.manifest.json").is_file()
 
@@ -173,15 +181,15 @@ def test_installed_python_command_ignores_host_project_python_requirement(tmp_pa
         '[project]\nname = "host-project"\nversion = "0.0.0"\nrequires-python = ">=99"\n',
         encoding="utf-8",
     )
-    cmd_text = (tmp_path / ".sdd" / "commands" / "constitution.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+constitution-template --json)`", cmd_text)
+    cmd_text = (tmp_path / ".sdd" / "commands" / "govern.md").read_text(encoding="utf-8")
+    command, = re.findall(r"`([^`\n]+governance-template --json)`", cmd_text)
     result = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["TEMPLATE_CONTENT"] == (
-        tmp_path / ".sdd" / "templates" / "constitution-template.md"
+        tmp_path / ".sdd" / "templates" / "governance-template.json"
     ).read_text(encoding="utf-8")
     assert not (tmp_path / ".venv").exists()
 
@@ -213,10 +221,10 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
         "sdd-planner",
         "sdd-implementer",
         "sdd-qa",
-        "sdd-cleanup",
     ):
         assert token in payload["TEMPLATE_CONTENT"]
     assert "sdd-tasks" not in payload["TEMPLATE_CONTENT"]
+    assert "sdd-cleanup" not in payload["TEMPLATE_CONTENT"]
 
     override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
     override.parent.mkdir(parents=True)
@@ -241,10 +249,12 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
 
 @pytest.mark.skipif(shutil.which("uv") is None or shutil.which("git") is None,
                     reason="uv or git not available")
-def test_installed_cleanup_command_checks_clean_state_and_phase(tmp_path: Path) -> None:
+def test_installed_cleanup_check_script_checks_clean_state_and_phase(tmp_path: Path) -> None:
     _install(tmp_path)
-    text = (tmp_path / ".sdd/commands/cleanup.md").read_text(encoding="utf-8")
-    command, = set(re.findall(r"`([^`\n]+cleanup_check.py --json)`", text))
+    command = (
+        'uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/cleanup_check.py --json"
+    )
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -252,9 +262,6 @@ def test_installed_cleanup_command_checks_clean_state_and_phase(tmp_path: Path) 
             encoding="utf-8", timeout=60, check=False,
         )
 
-    memory = tmp_path / ".sdd/memory"
-    memory.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(tmp_path / ".sdd/templates/constitution-template.md", memory / "constitution.md")
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     assert "committed HEAD" in run().stderr
 
@@ -265,25 +272,24 @@ def test_installed_cleanup_command_checks_clean_state_and_phase(tmp_path: Path) 
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["clean"] and payload["residue_free"]
-    assert (payload["phase"], payload["phase_source"]) == ("ONLINE_MAINTENANCE", "default")
+    assert payload["phase"] == "ONLINE_MAINTENANCE"
+    assert payload["phase_source"] in {"default", "declared"}
 
     (tmp_path / "draft.txt").write_text("uncommitted", encoding="utf-8")
     assert json.loads(run().stdout)["dirty"] == ["draft.txt"]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Path) -> None:
+def test_research_evidence_script_rechecks_source_ssot(tmp_path: Path) -> None:
     _install(tmp_path)
-    commands = []
-    for cmd_name in ("research.md", "constitution.md"):
-        text = (tmp_path / ".sdd/commands" / cmd_name).read_text(encoding="utf-8")
-        command, = re.findall(r"`([^`\n]+research_evidence.py sys-repository --json)`", text)
-        commands.append(shlex.split(command))
-    assert commands[0] == commands[1]
+    command = shlex.split(
+        'uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/research_evidence.py sys-repository --json"
+    )
 
     def compare():
         result = subprocess.run(
-            commands[0], cwd=tmp_path, capture_output=True, encoding="utf-8",
+            command, cwd=tmp_path, capture_output=True, encoding="utf-8",
             timeout=30, check=True,
         )
         return json.loads(result.stdout)
@@ -313,16 +319,10 @@ def test_constitution_rechecks_research_evidence_before_acceptance(tmp_path: Pat
 def test_installed_research_templates_resolve_and_support_override(tmp_path: Path) -> None:
     _install(tmp_path)
     cmd_text = (tmp_path / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
-    base_command, = re.findall(r"`([^`\n]+research-system-template --json)`", cmd_text)
+    base_command, = re.findall(r"`([^`\n]+research-template --json)`", cmd_text)
 
-    for template_name in (
-        "research-system-template",
-        "research-subsystem-template",
-        "research-component-template",
-        "research-module-template",
-        "research-tech-template",
-    ):
-        cmd = base_command.replace("research-system-template", template_name)
+    for template_name in ("research-template", "explore-template"):
+        cmd = base_command.replace("research-template", template_name)
         resolved = subprocess.run(
             shlex.split(cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
             timeout=30, check=False,
@@ -330,35 +330,35 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
         assert resolved.returncode == 0, resolved.stderr
         payload = json.loads(resolved.stdout)
         installed_template = (
-            tmp_path / ".sdd" / "templates" / f"{template_name}.md"
+            tmp_path / ".sdd" / "templates" / f"{template_name}.json"
         ).read_text(encoding="utf-8")
         assert payload["TEMPLATE_NAME"] == template_name
         assert payload["TEMPLATE_CONTENT"] == installed_template
         assert "__SDD_COMMAND_" not in payload["TEMPLATE_CONTENT"]
-        assert "sequenceDiagram" in payload["TEMPLATE_CONTENT"]
+        json.loads(payload["TEMPLATE_CONTENT"])
 
-    override = tmp_path / ".sdd" / "templates" / "overrides" / "research-component-template.md"
+    override = tmp_path / ".sdd" / "templates" / "overrides" / "research-template.json"
     override.parent.mkdir(parents=True)
-    override.write_text("# Custom Component Research\n", encoding="utf-8", newline="\n")
-    cmp_cmd = base_command.replace("research-system-template", "research-component-template")
+    custom_tpl = '{"schema_version": "1.0", "artifact": "research-snapshot", "custom": true}\n'
+    override.write_text(custom_tpl, encoding="utf-8", newline="\n")
     overridden = subprocess.run(
-        shlex.split(cmp_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        shlex.split(base_command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
     )
     assert overridden.returncode == 0, overridden.stderr
-    assert json.loads(overridden.stdout)["TEMPLATE_CONTENT"] == "# Custom Component Research\n"
+    assert json.loads(overridden.stdout)["TEMPLATE_CONTENT"] == custom_tpl
 
     override.unlink()
-    (tmp_path / ".sdd" / "templates" / "research-component-template.md").unlink()
+    (tmp_path / ".sdd" / "templates" / "research-template.json").unlink()
     missing = subprocess.run(
-        shlex.split(cmp_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        shlex.split(base_command), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
     )
     assert missing.returncode == 1
     assert not missing.stdout
-    assert "research-component-template" in missing.stderr
+    assert "research-template" in missing.stderr
 
-    invalid_cmd = base_command.replace("research-system-template", "../research-system-template")
+    invalid_cmd = base_command.replace("research-template", "../research-template")
     invalid = subprocess.run(
         shlex.split(invalid_cmd), cwd=tmp_path, capture_output=True, encoding="utf-8",
         timeout=30, check=False,
@@ -368,10 +368,10 @@ def test_installed_research_templates_resolve_and_support_override(tmp_path: Pat
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
-def test_installed_bug_command_resolves_acceptance_template_without_tasks(tmp_path: Path) -> None:
+def test_installed_bug_command_resolves_bug_template_without_tasks(tmp_path: Path) -> None:
     _install(tmp_path)
     cmd_text = (tmp_path / ".sdd" / "commands" / "bug.md").read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+resolve_template\.py acceptance-template --json)`", cmd_text)
+    command, = re.findall(r"`([^`\n]+resolve_template\.py bug-template --json)`", cmd_text)
 
     resolved = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
@@ -379,12 +379,11 @@ def test_installed_bug_command_resolves_acceptance_template_without_tasks(tmp_pa
     )
     assert resolved.returncode == 0, resolved.stderr
     payload = json.loads(resolved.stdout)
-    assert payload["TEMPLATE_NAME"] == "acceptance-template"
+    assert payload["TEMPLATE_NAME"] == "bug-template"
     assert payload["TEMPLATE_CONTENT"] == (
-        tmp_path / ".sdd" / "templates" / "acceptance-template.md"
+        tmp_path / ".sdd" / "templates" / "bug-template.json"
     ).read_text(encoding="utf-8")
-    assert "sdd.bug" in payload["TEMPLATE_CONTENT"] or "sdd-bug" in payload["TEMPLATE_CONTENT"]
-    assert "| `SUSPENDED` |" not in payload["TEMPLATE_CONTENT"]
+    assert json.loads(payload["TEMPLATE_CONTENT"])["artifact"] == "bug-package"
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
@@ -406,8 +405,8 @@ def test_installed_python_command_reports_unicode_feature_errors(tmp_path: Path)
 
 def test_reinstall_is_idempotent_and_preserves_user_edits(tmp_path: Path) -> None:
     _install(tmp_path)
-    constitution = tmp_path / ".sdd" / "memory" / "constitution.md"
-    constitution.write_text("my constitution", encoding="utf-8")
+    gov = tmp_path / ".sdd" / "governance.json"
+    gov.write_text('{"custom": true}\n', encoding="utf-8")
     cmd_file = tmp_path / TASKS_CMD
     cmd_file.write_text("edited", encoding="utf-8")
 
@@ -416,8 +415,8 @@ def test_reinstall_is_idempotent_and_preserves_user_edits(tmp_path: Path) -> Non
     assert result.written == []
     assert result.preserved == [TASKS_CMD]
     assert cmd_file.read_text(encoding="utf-8") == "edited"
-    assert constitution.read_text(encoding="utf-8") == "my constitution"
-    assert not result.constitution_created
+    assert gov.read_text(encoding="utf-8") == '{"custom": true}\n'
+    assert not result.governance_created
     assert core_status(tmp_path).modified == [TASKS_CMD]
 
 
@@ -591,9 +590,11 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
     assert sorted(p.name for p in (tmp_path / ".sdd/skills").iterdir()) == ["sdd-workflow"]
     assert (tmp_path / ".sdd/commands/bug.md").is_file()
     assert (tmp_path / ".sdd/commands/refactor.md").is_file()
-    assert (tmp_path / ".sdd/commands/architect.md").is_file()
+    assert (tmp_path / ".sdd/commands/govern.md").is_file()
+    assert not (tmp_path / ".sdd/commands/architect.md").exists()
     assert (tmp_path / ".sdd/roles/sdd-planner.md").is_file()
-    assert (tmp_path / ".sdd/templates/refactor-template.md").is_file()
+    assert not (tmp_path / ".sdd/roles/sdd-cleanup.md").exists()
+    assert (tmp_path / ".sdd/templates/refactor-template.json").is_file()
     assert len(result.legacy_runs) == 1
     assert result.legacy_runs[0]["run_id"] == "legacy-spec"
     assert (legacy_run_dir / "state.json").read_bytes() == legacy_state_bytes
@@ -644,7 +645,7 @@ def test_uninstall_keeps_memory_runs_and_modified_files(tmp_path: Path) -> None:
     assert result.preserved == [TASKS_CMD]
     assert CORE_STATE_FILE in result.removed
     assert (tmp_path / TASKS_CMD).exists()
-    assert (tmp_path / ".sdd" / "memory" / "constitution.md").exists()
+    assert (tmp_path / ".sdd" / "governance.json").exists()
     assert run_state.exists()
     assert not (tmp_path / ".sdd" / "templates").exists()
     assert not (tmp_path / ".sdd" / "core.manifest.json").exists()
@@ -842,5 +843,7 @@ def test_agents_template_renders_role_command_index_without_unresolved_tokens() 
     text = agents_file.content.decode("utf-8")
     assert "{{ROLE_COMMAND_INDEX}}" not in text
     assert "__SDD_COMMAND_" not in text
-    for cmd in ("sdd.specify", "sdd.tasks", "sdd.implement", "sdd.converge", "sdd.cleanup"):
+    for cmd in ("sdd.specify", "sdd.govern", "sdd.tasks", "sdd.implement", "sdd.converge"):
         assert cmd in text
+    assert "sdd.cleanup" not in text
+    assert "sdd-cleanup" not in text

@@ -44,14 +44,15 @@ def test_apply_and_check_harness_roles_idempotent_across_all_four_harnesses(
     chosen_model = "flash" if harness == "agy" else "tier-standard"
     first = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high")
     assert first["ok"] is True
-    assert len(first["written"]) == 6
+    assert len(first["written"]) == 5
     assert first["unchanged"] == []
     assert first["conflicts"] == []
 
-    # Check all 6 native Role files exist, zero sdd-tasks, thin index only
+    # Check all 5 native Role files exist, zero sdd-tasks / sdd-cleanup, thin index only
     generated = sorted((tmp_path / role_dir).glob(f"*{ext}"))
     assert [p.stem for p in generated] == sorted(REQUIRED_ROLES)
     assert not (tmp_path / role_dir / f"sdd-tasks{ext}").exists()
+    assert not (tmp_path / role_dir / f"sdd-cleanup{ext}").exists()
 
     for role_id in REQUIRED_ROLES:
         text = (tmp_path / role_dir / f"{role_id}{ext}").read_text(encoding="utf-8")
@@ -87,11 +88,23 @@ def test_apply_and_check_harness_roles_idempotent_across_all_four_harnesses(
     second = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high")
     assert second["ok"] is True
     assert second["written"] == []
-    assert len(second["unchanged"]) == 6
+    assert len(second["unchanged"]) == 5
 
     check = adapt.check_harness_roles(tmp_path, harness)
     assert check["ok"] is True, check
-    assert len(check["checked_roles"]) == 6
+    assert len(check["checked_roles"]) == 5
+
+    # Retired sdd-cleanup agent file is flagged without --force and removed with --force
+    retired_cleanup = tmp_path / role_dir / f"sdd-cleanup{ext}"
+    retired_cleanup.write_text("# retired sdd-cleanup\n", encoding="utf-8")
+    conflict = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high")
+    assert conflict["ok"] is False
+    assert f"{role_dir}/sdd-cleanup{ext}" in conflict["conflicts"]
+    assert retired_cleanup.exists()
+    forced = adapt.apply_harness_roles(tmp_path, harness, model=chosen_model, effort="high", force=True)
+    assert forced["ok"] is True
+    assert not retired_cleanup.exists()
+    assert adapt.check_harness_roles(tmp_path, harness)["ok"] is True
 
 
 def _record_retired_hash(root: Path, rel_key: str, content: bytes) -> None:
@@ -319,7 +332,7 @@ def test_adapt_roles_cli_apply_and_check_json(tmp_path: Path) -> None:
     )
     assert apply_proc.returncode == 0, apply_proc.stderr
     payload = json.loads(apply_proc.stdout)
-    assert payload["ok"] is True and payload["harness"] == "agy" and len(payload["written"]) == 6
+    assert payload["ok"] is True and payload["harness"] == "agy" and len(payload["written"]) == 5
     assert payload["warnings"]
 
     check_proc = subprocess.run(

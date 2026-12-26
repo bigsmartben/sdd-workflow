@@ -1,22 +1,21 @@
 # Scenario Contracts Reference
 
-This reference defines the shared Role/Command registry (`contracts/roles.json`),
-artifact ownership (`contracts/asset-ownership.json` v2.0), authorization, state,
-and evidence contracts for the unified `sdd` workflow. All rules are backed by
-`.sdd/contracts/` and checked deterministically by
-`.sdd/scripts/python/contract_check.py`.
+This reference defines the sole Role/Command and ownership registry
+(`contracts/roles.json` v2.0), authorization, state, and evidence contracts for
+the unified `sdd` workflow. All rules are backed by `.sdd/contracts/` and
+checked deterministically by `.sdd/scripts/python/contract_check.py`.
 
 ## 1. Role/Command Capability Inventory and Six Asset Categories
 
-`contracts/roles.json` and `contracts/asset-ownership.json` (v2.0) define six
-native Harness Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
-`sdd-implementer`, `sdd-qa`, `sdd-cleanup`), thirteen Command modules
-(`sdd.specify`, `sdd.clarify`, `sdd.research`,
-`sdd.bug`, `sdd.refactor`, `sdd.constitution`, `sdd.architect`,
-`sdd.tasks`, `sdd.implement`, `sdd.checklist`, `sdd.analyze`,
-`sdd.converge`, `sdd.cleanup`), and controlled modes alongside
-`workflow-engine`, `human`, `explore-experiment`, and `external-producer`.
-Retired actors such as `sdd-tasks` and `sdd.align` are explicitly rejected.
+`contracts/roles.json` (v2.0; retired `asset-ownership.json` is merged and
+deleted) defines five native Harness Roles (`sdd-analyst`, `sdd-architect`,
+`sdd-planner`, `sdd-implementer`, `sdd-qa`), nine Command modules
+(`sdd.specify`, `sdd.govern`, `sdd.research`, `sdd.bug`, `sdd.refactor`,
+`sdd.tasks`, `sdd.implement`, `sdd.analyze`, `sdd.converge`), and controlled
+modes alongside `workflow-engine`, `human`, `explore-experiment`, and
+`external-producer`. Retired actors such as `sdd-tasks`, `sdd-cleanup`, and
+legacy commands (`sdd.align`, `sdd.clarify`, `sdd.checklist`,
+`sdd.constitution`, `sdd.architect`, `sdd.cleanup`) are explicitly rejected.
 
 Effective write permission for every request is the **intersection** of:
 Role permission ceiling ∩ Command & mode allowlist ∩ human authorization (when
@@ -25,18 +24,18 @@ required) ∩ request scope (plus non-empty Engine assignment for
 
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
-| `governance` | `.sdd/memory/constitution.md`, `AGENTS.md`, `user-case.md`, `blueprint.md`, `.sdd/contracts/*.json` | `sdd-architect` (`APPLY` with `GOVERNANCE_DECISION`) maintains upper-tier governance; `sdd-init` mechanically maintains managed `AGENTS.md` entrypoints; `.sdd/contracts/` is read-only Core policy | Governance modifications require verified `GOVERNANCE_DECISION` and Engine re-baselining |
-| `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0), `checklists/` | `sdd-analyst` authors drafts & author self-check; `sdd-qa` (`checklist`) owns independent QA review checklists; authoritative once human `REVIEW_APPROVAL` binds revision + SHA-256 digests | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
-| `product_implementation` | Target repository source, config, build, and migration paths | Written exclusively by `sdd-implementer` on non-empty Engine assignments (plus `sdd-cleanup(APPLY)` deletion of approved wholly retired items) | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
+| `governance` | `.sdd/governance.json`, `AGENTS.md`, `.sdd/contracts/*.json` | `sdd-architect` (`sdd.govern(APPLY)` with `GOVERNANCE_DECISION`) maintains upper-tier governance; `sdd-init` mechanically maintains managed `AGENTS.md` entrypoints; `.sdd/contracts/` is read-only Core policy | Governance modifications require verified `GOVERNANCE_DECISION` and Engine re-baselining |
+| `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0) | `sdd-analyst` (`sdd.specify`) authors drafts and resolves clarifications atomically; authoritative once Engine persists human `REVIEW_APPROVAL` binding revision + SHA-256 digests and freezes `contract.json` | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
+| `product_implementation` | Target repository source, config, build, and migration paths | Written exclusively by `sdd-implementer` on non-empty Engine assignments (plus `sdd.implement(CLEANUP_APPLY)` deletion of approved wholly retired items) | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
 | `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests written by `sdd-implementer` (`sdd-qa` never mutates code/tests); experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
-| `delivery_acceptance_records` | `tasks.json` (v1.0), `DEC-###`, `EVD-###`, `acceptance.md` (`F-###`), `REF-###`, `bugs/` | Version-bound execution records, QA verification evidence, human decisions, and triage history | Separate from `uat.json` expectations; `tasks.json` forbids runtime continuation pointers |
-| `engine_runtime_state` | `.sdd/workflows/runs/<run_id>/state.json` and `.sdd/workflows/.*.lock` | Single source of truth for workflow execution (`checkpoint_schema: 3`, `data_contract_version: 2`), budgets, and deduplication | Writable exclusively by `workflow-engine`; Roles never read/write run state |
+| `delivery_acceptance_records` | `tasks.json` (v1.0), `DEC-###`, `EVD-###`, `acceptance.json` (`F-###`), `refactors/.../work-package.json`, `bugs/.../bug-package.json` | Version-bound execution records, QA verification evidence (`evidence/qa/`), human decisions (Engine-persisted), and triage history | Separate from `uat.json` expectations; `tasks.json` forbids runtime continuation pointers |
+| `engine_runtime_state` | `.sdd/workflows/runs/<run_id>/state.json` and `.sdd/workflows/.*.lock` | Single source of truth for workflow execution (`checkpoint_schema: 4`, `data_contract_version: 3`), budgets, and deduplication | Writable exclusively by `workflow-engine`; Roles never read/write run state |
 
 ### Field-Level Write Ownership on Shared Artifacts
 
 - **`specs/<feature>/contract.json`** (`contracts/requirement-contract.schema.json` v2.0):
   single authoritative structured requirement contract (replaces `spec.md` + v1 metadata wrapper);
-  writable only by `sdd-analyst` (`sdd.specify(AUTHOR)` / `sdd.clarify`) in `DRAFT` or `IN_REVIEW`.
+  writable only by `sdd-analyst` (`sdd.specify(AUTHOR|CLARIFY)`) in `DRAFT` or `IN_REVIEW`.
   `content_digests` hashes ONLY external sibling artifacts (`uat.json` and applicable `prototype.html`);
   self-hashing `contract.json` is rejected (`SELF_REFERENTIAL_DIGEST`).
 - **`specs/<feature>/uat.json`** (`contracts/uat-expectation.schema.json` v1.0):
@@ -60,13 +59,14 @@ required) ∩ request scope (plus non-empty Engine assignment for
   `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`;
   `APPROVED` contract freeze transitions are exclusively handled via pinned Core `sdd core update --kind contract ... --gate-id <gate2_id>` with cryptographic Gate 2 signature and live digest verification),
   and scoped reads use by-ID projection (`sdd core read` or `contract_check.py read-artifact`).
-- **`specs/<feature>/acceptance.md`**: Main Agent transcribes verbatim human
-  feedback; `sdd-analyst` (`sdd.bug(TRIAGE)`) appends `F-###` findings,
-  reproductions, root/escape causes, and fix packages without rewriting history;
-  `sdd-implementer` appends repair verification links; only a verified `human`
-  records fix authorizations and signoffs; `sdd-qa` (`sdd.converge(VERIFY)`)
-  writes only isolated QA verification evidence records without editing history,
-  expectations, or signoffs.
+- **`specs/<feature>/acceptance.json`** (`contracts/acceptance-ledger.schema.json` v1.0):
+  append-only JSON acceptance ledger. Engine atomically appends UAT rounds on
+  `collect-uat-feedback`; `sdd-architect` (`sdd.bug(TRIAGE)`) records `F-###`
+  findings without rewriting history; `sdd-implementer` appends repair
+  verification links; only Engine-persisted human decisions record fix
+  authorizations and signoffs; `sdd-qa` (`sdd.converge(VERIFY)`) writes only
+  isolated `evidence/qa/EVD-###.json` without editing history, expectations, or
+  signoffs.
 
 ## 2. Single UAT Expectation Contract and Test Promotion
 
@@ -135,13 +135,11 @@ decision kinds:
   never unlocks feature engineering).
 
 Both `actor.actor_kind == "human"` and `source.trust_level == "verified_human"`
-are mandatory. For workflow-gate decisions under Issue #87, `source` also
-carries Engine provenance fields (`gate_id`, `choice`, `selection_channel` in
-`native_select` / `text_code` / `human_cli`, `harness`, `prompt_digest`,
-`binding_digest`, `verification_method` = `sshsig_allowed_signers`, `signer`,
-and `attestation_sha256`), and `verify_authorization` cross-checks the
-`DEC-###` record against the persisted Engine `state.json` gate record
-(rejecting forged, unsigned, stale, combined, or out-of-scope decisions). Matching
+are mandatory. For workflow-gate decisions under Engine-native persistence,
+`source` also carries Engine fields (`run_id`, `gate_id`, `step_id`, `choice`,
+`prompt_digest`, and `binding_digest`), and `verify_authorization` cross-checks
+the `DEC-###` record against the persisted Engine `state.json` gate record
+(rejecting forged, stale, combined, or out-of-scope decisions). Matching
 `content_digests` proves artifact bytes did not change, but **never** grants
 authority when the actor is an agent, script, CI job, or silent default.
 Modifying any byte of `contract.json`, `prototype.html`, or `uat.json` immediately
@@ -378,11 +376,12 @@ repair state files to authorized `F-###` scope and contract revision; and
 (`confirm-and-signoff`) signoffs. Bare outcomes, ordinary feedback, mismatched
 target IDs, or missing decisions block exit without re-running tests.
 
-`acceptance.md` is append-only: Triage and a human append `scenario_progress`,
-Triage and Implement append `repair_verification_links`, only a human records
-`fix_authorization` and `acceptance_signoff`, deletion and
-`runtime_continuation_pointers` are forbidden (the engine owns the run cursor),
-and earlier versions and rounds stay in the history.
+`acceptance.json` is append-only: Engine appends UAT rounds, `sdd.bug(TRIAGE)`
+appends findings, `sdd-implementer` appends `repair_verification_links`, only
+Engine-persisted human decisions record `fix_authorization` and
+`acceptance_signoff`, deletion and `runtime_continuation_pointers` are
+forbidden (the engine owns the run cursor), and earlier versions and rounds stay
+in the history.
 
 **Compatibility**: Accept workflow `3.0.0` adds `prepare-acceptance`, the
 `acceptance-rounds` loop (present, collect, triage, repair, verify, re-accept),
@@ -454,11 +453,9 @@ executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
   (`SCOPE-###`), `domain_assessments[]`, `cross_domain_conditions[]`,
   `open_decisions[]` (`OPEN-###`), and obligation dependency/type links
   (`depends_on`, `scope_refs`, `domain_ids`, `external_artifact_refs`).
-  `sdd.clarify` remains limited to Clarify-authorized `contract.json` fields
-  (using `session_date` and `sync_status: "PENDING_SPECIFY_SYNC"`), while the
-  Engine schedules `sdd.specify(AUTHOR)` whenever dependent artifacts
-  (`prototype.html`, `uat.json`, `delivery_obligations`, `content_digests`)
-  require synchronization.
+  `sdd.specify(CLARIFY)` atomically updates editable draft `contract.json`,
+  `prototype.html`, `uat.json`, and external `content_digests` in one pass
+  (no separate `sync-after-clarify` step).
 - **Deterministic pre-gate QA coverage (`validate_qa_coverage` / `check-qa-coverage`)**:
   enforces Layer 1/2 non-override, checklist `DESIGN`/`RECORD_REVIEW` non-BLOCKED
   status, non-empty QA evidence, live `target_digest`/`target_revision`/

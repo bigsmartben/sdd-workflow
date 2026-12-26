@@ -240,7 +240,11 @@ class TestWorkflowStartupArtifacts:
             req_id = original["request"]["request_id"]
             complete_code, complete_stdout, complete_stderr = self._invoke(
                 project_dir,
-                ["complete", original["run_id"], "--request", req_id, "--status", "completed", "--json"],
+                [
+                    "complete", original["run_id"], "--request", req_id,
+                    "--role", original["request"]["role"], "--mode", original["request"]["mode"],
+                    "--status", "completed", "--json",
+                ],
                 transport,
             )
             assert complete_code == 0, (complete_stdout, complete_stderr)

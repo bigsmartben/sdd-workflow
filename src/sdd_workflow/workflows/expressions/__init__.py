@@ -1,20 +1,4 @@
-"""Sandboxed expression evaluator for workflow templates.
-
-Provides a safe Jinja2 subset for evaluating expressions in workflow YAML.
-Templates cannot perform file I/O, import modules, or run arbitrary code —
-the evaluator only walks the namespace and applies a fixed set of filters.
-
-This package is split by responsibility:
-
-- ``namespace``/``filters``/``operators``/``template`` — shared leaves;
-- ``engine`` — the Lark (LALR) expression parser and evaluator;
-- ``api`` — the public evaluation entry points;
-- ``diagnostics`` — condition validation and remediation.
-
-This ``__init__`` is a logic-free facade that keeps the historical
-``sdd_workflow.workflows.expressions`` surface — including the private names the
-tests import — working unchanged.
-"""
+"""Sandboxed Jinja2-subset expression evaluator facade for workflow templates."""
 
 from __future__ import annotations
 

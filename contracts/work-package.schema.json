@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/work-package.schema.json",
+  "title": "SDD Unified Specialist Work-Package Envelope",
+  "description": "Shared JSON envelope for research snapshots, explore packages, refactor work packages, bug packages, and cleanup plans.",
+  "type": "object",
+  "required": ["schema_version", "artifact", "package_id", "revision", "lifecycle_state", "scope", "content_digests"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "artifact": {
+      "enum": ["research-snapshot", "explore-package", "refactor-package", "bug-package", "cleanup-plan"]
+    },
+    "package_id": {"type": "string", "minLength": 1},
+    "title": {"type": "string", "minLength": 1},
+    "revision": {"type": "string", "minLength": 1},
+    "lifecycle_state": {"enum": ["DRAFT", "IN_REVIEW", "APPROVED", "SUPERSEDED", "ABANDONED"]},
+    "level": {"enum": ["SYS", "SUB", "CMP", "MOD", "TECH"]},
+    "summary": {"type": "string"},
+    "product_version": {"type": "string", "minLength": 1},
+    "domain_rules_version": {"type": "string", "minLength": 1},
+    "scope": {
+      "type": "object",
+      "required": ["included", "excluded"],
+      "properties": {
+        "included": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "excluded": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "scope_items": {"type": "array", "items": {"type": "object"}},
+        "delivery_obligations": {"type": "array", "items": {"type": "object"}}
+      },
+      "additionalProperties": false
+    },
+    "domain_assessments": {"type": "array", "items": {"type": "object"}},
+    "cross_domain_conditions": {"type": "array", "items": {"type": "object"}},
+    "open_decisions": {"type": "array", "items": {"type": "object"}},
+    "content_digests": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    },
+    "sources": {"type": "array", "items": {"type": "object"}},
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "obligation_types": {"type": "array", "items": {"enum": ["FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"]}},
+    "experiment_spec": {"type": ["object", "null"]},
+    "demo_spec": {"type": ["object", "null"]},
+    "evaluation": {"type": ["object", "null"]},
+    "refactor_type": {"enum": ["RESPONSIBILITY_ALIGNMENT", "DATA_FLOW_ALIGNMENT", "ALGORITHM_OPTIMIZATION", "INFRASTRUCTURE_MIGRATION", "COMPOSITE"]},
+    "composite_types": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "baseline_product_version": {"type": "string", "minLength": 1},
+    "baseline_records": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "contracts": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "contract": {"type": ["string", "null"]},
+    "targets": {"type": "object"},
+    "migration_stages": {"type": "array", "items": {"type": "object"}},
+    "stop_conditions": {"type": "array", "items": {"type": "string"}},
+    "recovery_plan": {"type": ["string", "object", "null"]},
+    "base_commit": {"type": "string", "minLength": 7},
+    "delivery_phase": {"enum": ["OFFLINE_ITERATION", "ONLINE_MAINTENANCE"]},
+    "compatibility_baseline": {"type": "string"},
+    "planned_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "specify_revisions": {"type": "array", "items": {"type": "string"}},
+    "undecided": {"type": "array", "items": {"type": "string"}},
+    "authorization": {"type": ["object", "string", "null"]}
+  },
+  "additionalProperties": false
+}

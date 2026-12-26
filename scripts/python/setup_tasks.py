@@ -51,14 +51,7 @@ def _help_text(argv0: str) -> str:
 
 
 def _status_marker(ok: bool) -> str:
-    """Return the status glyph, downgraded to ASCII when stdout cannot encode it.
-
-    On Windows sys.stdout falls back to the ANSI code page whenever it is not a
-    console - a pipe or a file redirect, which is how agents and workflow steps
-    invoke these scripts - and U+2713 is unencodable in cp1252, so printing it
-    raised UnicodeEncodeError and aborted the report mid-listing.
-    Fall back to "[OK]"/"[FAIL]" for those streams.
-    """
+    """Return the status glyph, downgraded to ASCII when stdout cannot encode it."""
     glyph = "✓" if ok else "✗"
     try:
         glyph.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
@@ -112,30 +105,18 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
         return 1
 
-    if package is not None:
-        from refactor_package import refactor_context
+    if package is not None or explore_dir is not None or bug_package is not None:
+        from common import resolve_work_package_context
 
         repo_root = get_repo_root(script_file=Path(__file__))
         try:
-            payload = refactor_context(repo_root, package, in_progress=refactor_in_progress)
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-    elif explore_dir is not None:
-        from refactor_package import explore_context
-
-        repo_root = get_repo_root(script_file=Path(__file__))
-        try:
-            payload = explore_context(repo_root, explore_dir)
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-    elif bug_package is not None:
-        from refactor_package import bug_context
-
-        repo_root = get_repo_root(script_file=Path(__file__))
-        try:
-            payload = bug_context(repo_root, bug_package)
+            payload = resolve_work_package_context(
+                repo_root,
+                refactor_package=package,
+                explore_dir=explore_dir,
+                bug_package=bug_package,
+                in_progress=refactor_in_progress,
+            )
         except (OSError, ValueError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

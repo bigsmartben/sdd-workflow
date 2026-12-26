@@ -1113,7 +1113,7 @@ class TestExpressions:
         from sdd_workflow.workflows.expressions import _REGISTERED_FILTERS
 
         assert set(_REGISTERED_FILTERS) == {
-            "default", "get",
+            "default", "when", "get",
             "join",
             "map",
             "contains",
@@ -7948,7 +7948,7 @@ steps:
 
 
 class TestStrictGateEngine:
-    """Issue #87 engine-level validation and replay checks for strict_choice and require_provenance."""
+    """Issue #97 engine-level validation and replay checks for strict_choice without sshsig."""
 
     def test_strict_choice_validation_and_engine_resume_semantics(self, project_dir):
         from sdd_workflow.workflows.base import RunStatus
@@ -7983,7 +7983,7 @@ steps:
     options: [approve, reject]
 """
         )
-        assert any("require_provenance" in err and "record_decisions" in err for err in validate_workflow(bad_prov))
+        assert any("require_provenance" in err for err in validate_workflow(bad_prov))
 
         valid_strict = WorkflowDefinition.from_string(
             """
@@ -7994,7 +7994,6 @@ steps:
     type: gate
     record_decisions: true
     strict_choice: true
-    require_provenance: true
     binding: {stage: requirement_confirmation, version_basis: v1}
     message: "Confirm requirements"
     options: [confirm-requirements, pause, reject]
@@ -8006,46 +8005,19 @@ steps:
 """
         )
         assert validate_workflow(valid_strict) == []
-        from tests.workflows._exit_fixtures import get_test_gate_authority
-
-        authority = get_test_gate_authority()
-        engine = WorkflowEngine(
-            project_dir,
-            allow_gate_prompt=False,
-            gate_trust_anchor=authority.trust_anchor,
-        )
+        engine = WorkflowEngine(project_dir, allow_gate_prompt=False)
         st = engine.execute(valid_strict)
         assert st.status is RunStatus.PAUSED
-        g1 = st.step_results["g1"]["output"]
-        gid1 = g1["gate_id"]
-        att1 = authority.attest(project_dir, st.run_id, g1, "confirm-requirements")
-        src1 = att1["attestation_path"]
+        gid1 = st.step_results["g1"]["output"]["gate_id"]
 
         for bad_val in ("CONFIRM-REQUIREMENTS", "1", "没问题", ""):
             with pytest.raises(ValueError):
-                engine.resume(st.run_id, gate_response=GateResponse(gid1, bad_val, source=src1))
-        with pytest.raises(ValueError):
-            engine.resume(st.run_id, gate_response=GateResponse(gid1, "confirm-requirements"))
-        # Self-asserted inline token is strictly rejected
-        with pytest.raises(ValueError):
-            engine.resume(
-                st.run_id,
-                gate_response=GateResponse(
-                    gid1, "confirm-requirements", source=f"harness:codex:native_select:{gid1}:turn-1"
-                ),
-            )
+                engine.resume(st.run_id, gate_response=GateResponse(gid1, bad_val))
 
-        st2 = engine.resume(
-            st.run_id,
-            gate_response=GateResponse(gid1, "confirm-requirements", source=src1),
-        )
+        st2 = engine.resume(st.run_id, gate_response=GateResponse(gid1, "confirm-requirements"))
         assert st2.status is RunStatus.PAUSED
-        prov1 = st2.step_results["g1"]["output"]["last_decision"]["provenance"]
-        assert prov1["channel"] == "native_select"
-        assert prov1["verification_method"] == "sshsig_allowed_signers"
-        assert prov1["signer"] == authority.signer
+        assert st2.step_results["g1"]["output"]["choice"] == "confirm-requirements"
         gid2 = st2.step_results["g2"]["output"]["gate_id"]
-        # Ordinary gate remains backward-compatible: case-insensitive match without --gate-source
         st3 = engine.resume(st.run_id, gate_response=GateResponse(gid2, "APPROVE"))
         assert st3.status is RunStatus.COMPLETED
         assert st3.step_results["g2"]["output"]["choice"] == "approve"

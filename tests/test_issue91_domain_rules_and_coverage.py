@@ -247,7 +247,7 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
         assert wres["valid"] is False
         assert "OWNERSHIP_VIOLATION" in {v["code"] for v in wres["violations"]}
 
-    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "roles.json").read_text(encoding="utf-8"))
     own_res = cc.check_ownership(
         matrix, actor="sdd.specify", path=".sdd/contracts/domain-rules.json", operation="write"
     )
@@ -308,7 +308,7 @@ def test_align_domain_corpus_never_read_by_regular_domain_flows(tmp_path: Path) 
     assert align_file.read_bytes() == sentinel_bytes
 
     # Ownership check rejects retired sdd.align actor deterministically
-    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "asset-ownership.json").read_text(encoding="utf-8"))
+    matrix = json.loads((tmp_path / ".sdd" / "contracts" / "roles.json").read_text(encoding="utf-8"))
     chk = cc.check_ownership(matrix, actor="sdd.align", path=".sdd/memory/domain.md", operation="read")
     assert chk["valid"] is False
     assert "UNKNOWN_ACTOR" in {v["code"] for v in chk["violations"]}
@@ -786,15 +786,12 @@ def test_independent_qa_catches_omitted_domain_and_cross_domain_masking_and_dedu
                 },
             },
             "qa_review_evidence": ["evidence/qa/empty.md"],
-            "qa_checklist_record_result": {"outcome": "REVIEW_RECORDED", "review_outcome": "ISSUES_FOUND"},
-            "qa_checklist_record_evidence": [ev_rel],
         },
     )
     assert neg_res["outcome"] == "GAPS_FOUND"
     codes = {d["code"] for d in neg_res["details"]}
     for expected_code in (
         "STRUCTURAL_TEST",
-        "QA_OUTCOME_MISMATCH",
         "EMPTY_QA_EVIDENCE",
         "STALE_QA_REVIEW",
         "STALE_DOMAIN_RULES_VERSION",
@@ -910,7 +907,6 @@ def test_specialist_packages_validation_and_legacy_contract_compatibility(tmp_pa
             str(tmp_path),
             "--contract",
             legacy_contract,
-            "--no-require-checklist",
             "--json",
         ],
         capture_output=True,
@@ -1016,14 +1012,10 @@ def test_confirmed_obligation_kind_alias_normalizes_without_weakening_distinct_k
         "provenance": {
             "trust_level": "verified_human",
             "channel": "native_select",
-            "verification_method": cc.GATE_ATTESTATION_METHOD,
-            "namespace": cc.GATE_ATTESTATION_NAMESPACE,
             "gate_id": "gate-alias-001",
-            "signer": "tester@local",
             "reference": "gate:gate-alias-001",
             "harness": "codex",
             "interaction_id": "int-001",
-            "attestation_sha256": "sha256:" + "a" * 64,
         },
         "binding": {
             "scope_included": ["JSON health CLI output"],
@@ -1165,12 +1157,10 @@ def test_p1_1_legacy_shaped_draft_and_specialist_cannot_bypass_coverage_while_fr
             "contract_path": frozen_rel,
             "qa_review_result": {"outcome": "PASS"},
             "qa_review_evidence": [ev_rel],
-            "require_checklist": False,
             "require_coverage_report": False,
-            "allow_legacy_readonly": True,
         },
     )
-    assert res_frozen_ro["outcome"] == "VALID_LEGACY_UNVERIFIED"
+    assert res_frozen_ro["outcome"] == "GAPS_FOUND"
     assert res_frozen_ro["domain_coverage_status"] == "UNVERIFIED_LEGACY"
     assert (tmp_path / frozen_rel).read_bytes() == frozen_before
 
@@ -1585,3 +1575,89 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
         },
     )
     assert res_fresh_spec["outcome"] == "VALID", res_fresh_spec
+
+
+def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_path: Path) -> None:
+    core_install(tmp_path, source="test-pin-nested-scope")
+    ev_rel = "evidence/qa/EVD-001.json"
+    ev_path = tmp_path / ev_rel
+    ev_path.parent.mkdir(parents=True, exist_ok=True)
+    ev_path.write_text(json.dumps({"evidence_id": "EVD-001", "status": "PASSED"}), encoding="utf-8")
+
+    pkg_rel = "refactors/REF-100/v1/work-package.json"
+    pkg_doc = {
+        "schema_version": "1.0",
+        "artifact": "refactor-package",
+        "package_id": "REF-100",
+        "revision": "v1",
+        "lifecycle_state": "IN_REVIEW",
+        "refactor_type": "RESPONSIBILITY_ALIGNMENT",
+        "baseline_records": ["EVD-001", "EVD-002"],
+        "scope": {
+            "included": ["src/mod.py"],
+            "excluded": [],
+            "scope_items": [{"scope_id": "SCOPE-001", "status": "INCLUDED", "summary": "Decouple adapter"}],
+            "delivery_obligations": [{"obligation_id": "OBL-001", "kind": "REFACTOR", "status": "UNCONDITIONAL"}],
+        },
+        "targets": {"TGT-001": {"metric": "coupling"}},
+        "content_digests": {},
+    }
+    assert dc.validate_schema(pkg_doc, dc.load_contract_schema(tmp_path, "refactor")) == []
+    pkg_path = tmp_path / pkg_rel
+    pkg_path.parent.mkdir(parents=True, exist_ok=True)
+    pkg_path.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
+    pkg_digest = _sha256_file(pkg_path)
+    ctx = {"outcome": "REFACTOR", "requirement_summary": {"goal": "Decouple adapter"}}
+    ctx_digest = cc._compute_effective_context_digest(ctx, user_goal="Decouple adapter")
+
+    def _run_cov(items: list[dict]) -> dict:
+        return cc.validate_qa_coverage(
+            tmp_path,
+            inputs={
+                "target_kind": "refactor",
+                "package_path": pkg_rel,
+                "effective_context": ctx,
+                "user_goal": "Decouple adapter",
+                "qa_review_result": {
+                    "outcome": "PASS",
+                    "qa_coverage_report": {
+                        "rules_version": "1.0.0",
+                        "target_digest": pkg_digest,
+                        "target_revision": "v1",
+                        "scope_snapshot_digest": ctx_digest,
+                        "independent_domains": [],
+                        "coverage_items": items,
+                    },
+                },
+                "qa_review_evidence": [ev_rel],
+                "require_checklist": False,
+                "require_coverage_report": True,
+            },
+        )
+
+    # Negative: citing only package_id REF-100 while omitting nested OBL-001 must fail with non-empty gap_fingerprint
+    neg = _run_cov([
+        {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-100", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-100"], "basis": "Incomplete", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert neg["outcome"] == "GAPS_FOUND", neg
+    assert "MISSING_OBLIGATION_COVERAGE_CHECK" in {d["code"] for d in neg["details"]}, neg
+    assert isinstance(neg["gap_fingerprint"], str) and neg["gap_fingerprint"].startswith("sha256:"), neg
+
+    # Distinct gaps (omitting both SCOPE-001 and OBL-001) must emit a distinct gap_fingerprint
+    neg2 = _run_cov([
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert neg2["outcome"] == "GAPS_FOUND", neg2
+    assert isinstance(neg2["gap_fingerprint"], str) and neg2["gap_fingerprint"].startswith("sha256:"), neg2
+    assert neg2["gap_fingerprint"] != neg["gap_fingerprint"], (neg["gap_fingerprint"], neg2["gap_fingerprint"])
+
+    # Positive: referencing nested SCOPE-001, OBL-001, and object-keyed TGT-001 succeeds with empty gap_fingerprint
+    pos = _run_cov([
+        {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "OBL-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["OBL-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+    ])
+    assert pos["outcome"] == "VALID", pos
+    assert pos["gap_fingerprint"] == "", pos

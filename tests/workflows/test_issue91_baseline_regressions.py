@@ -145,6 +145,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
     )
     assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
     driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
     # Analyst mistakenly delivers ONLY the 3rd item (001-api-health/v1)
     driver.reply(
@@ -183,14 +184,13 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
 # ---------------------------------------------------------------------------
 
 
-def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(tmp_path: Path) -> None:
-    """Clarify must remain forbidden from writing uat.json or prototype/obligations/digests,
-    clarify.md must not instruct direct writes to those artifacts, and Engine must schedule
-    sdd.specify(AUTHOR) sync after clarify flags sync needed."""
-    core_install(tmp_path, source="issue91-pin")
+def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_path: Path) -> None:
+    """Under Issue #97, sdd.clarify is retired and absorbed into sdd.specify(CLARIFY),
+    which atomically updates contract.json, prototype.html, and uat.json without a separate sync step."""
+    core_install(tmp_path, source="issue97-pin")
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
-    # 1. Write boundary enforcement stays intact
+    # 1. Retired sdd.clarify actor is blocked on both uat.json and contract.json
     uat_res = update_artifact(
         tmp_path,
         artifact_kind="uat",
@@ -202,35 +202,22 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
         patch={"remove_scenarios": ["UAT-001"]},
     )
     assert uat_res["valid"] is False
-    assert "UAT_EXPECTATION_WRITE_VIOLATION" in {v["code"] for v in uat_res["violations"]}
 
-    contract_res = update_artifact(
-        tmp_path,
-        artifact_kind="contract",
-        rel_path=contract_rel,
-        actor="sdd.clarify",
-        role="sdd-analyst",
-        mode="CLARIFY",
-        expected_digest=_sha256_file(tmp_path / contract_rel),
-        patch={"content_digests": {uat_rel: _sha256_file(tmp_path / uat_rel)}},
-    )
-    assert contract_res["valid"] is False
-    assert "FIELD_OWNERSHIP_VIOLATION" in {v["code"] for v in contract_res["violations"]}
+    # 2. sdd.specify(CLARIFY) template uses session_date and absorbs clarification cleanly (no separate clarify.md)
+    assert not (REPO_ROOT / "templates" / "commands" / "clarify.md").exists()
+    specify_md = (REPO_ROOT / "templates" / "commands" / "specify.md").read_text(encoding="utf-8")
+    assert "CLARIFY" in specify_md and "no separate sync step" in specify_md
 
-    # 2. clarify.md must not instruct Clarify to directly write prototype.html, uat.json, or content_digests
-    clarify_md = (REPO_ROOT / "templates" / "commands" / "clarify.md").read_text(encoding="utf-8")
-    assert "Update `uat.json` via controlled atomic update" not in clarify_md
-    assert "before updating `prototype.html`" not in clarify_md
-    assert 'refresh `contract.json.content_digests["uat.json"]`' not in clarify_md
-
-    # 3. Workflow Engine must schedule sdd.specify(AUTHOR) sync before QA review
-    driver = UnifiedDriver(tmp_path, "Clarify then sync prototype and UAT", auto_qa_coverage=False)
+    # 3. Workflow Engine routes NEEDS_CLARIFICATION -> clarify-gate -> clarify-apply (sdd.specify CLARIFY) -> validate-draft-contract
+    driver = UnifiedDriver(tmp_path, "Clarify atomically in sdd.specify", auto_qa_coverage=False)
     driver.reply(
         "classify-goal",
         result={
             "outcome": "SPECIFY",
             "context_kind": "feature",
             "requires_engineering": False,
+            "scope_included": ["JSON health CLI output"],
+            "scope_excluded": ["Visual dashboard"],
             "requirement_summary": {
                 "background": "Clarify sync test",
                 "goal": "JSON CLI health output",
@@ -245,6 +232,7 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
         },
     )
     driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
         result={
@@ -256,20 +244,16 @@ def test_p1_clarify_write_boundary_preserved_and_engine_schedules_specify_sync(t
     )
     driver.answer("Yes, include numeric error_code in JSON output and UAT")
     after_clarify = driver.reply(
-        "clarify",
+        "clarify-apply",
         result={
             "outcome": "CLARIFIED",
             "contract_path": contract_rel,
-            "requires_specify_sync": True,
-            "sync_targets": ["uat", "delivery_obligations", "content_digests"],
-            "summary": "Recorded clarification in contract.json; UAT and digests need Specify sync.",
+            "summary": "Updated contract.json, uat.json, and content_digests atomically.",
         },
     )
     assert after_clarify["type"] == "request"
-    assert after_clarify["request"]["operation"] == "sdd.specify", (
-        f"Expected Engine to schedule sdd.specify(AUTHOR) sync after clarify, got {after_clarify['request']}"
-    )
-    assert after_clarify["request"]["mode"] == "AUTHOR"
+    assert after_clarify["request"]["step_id"].endswith("qa-spec-review")
+    assert after_clarify["request"]["operation"] == "sdd.analyze"
 
 
 # ---------------------------------------------------------------------------
@@ -361,10 +345,8 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     spec-template.json schema validity, and summary.version_basis + obligation_id mapping."""
     core_install(tmp_path, source="issue91-pin")
 
-    # 1. clarify.md must use session_date (not date:)
-    clarify_md = (REPO_ROOT / "templates" / "commands" / "clarify.md").read_text(encoding="utf-8")
-    assert '{date: "YYYY-MM-DD"' not in clarify_md
-    assert "session_date" in clarify_md
+    # 1. clarify.md is retired and absorbed into specify.md
+    assert not (REPO_ROOT / "templates" / "commands" / "clarify.md").exists()
 
     # 2. specify.md must omit forbidden non-UI prototype fields instead of setting path: null / anchors: []
     specify_md = (REPO_ROOT / "templates" / "commands" / "specify.md").read_text(encoding="utf-8")
@@ -391,9 +373,10 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     assert bad["valid"] is False
     assert "VERSION_BASIS_MISMATCH" in {v["code"] for v in bad["violations"]}
 
-    # 5. workflow.yml uses canonical obligation_id & verification_layers
+    # 5. Canonical schema & workflow avoid legacy obligation/layer field wording
     wf_text = (REPO_ROOT / "workflows" / "sdd" / "workflow.yml").read_text(encoding="utf-8")
+    schema_text = (REPO_ROOT / "contracts" / "requirement-contract.schema.json").read_text(encoding="utf-8")
     assert "delivery_obligations (with id," not in wf_text
     assert "verification_layer," not in wf_text
-    assert "obligation_id" in wf_text
-    assert "verification_layers" in wf_text
+    assert "obligation_id" in schema_text
+    assert "verification_layers" in schema_text

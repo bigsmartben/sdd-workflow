@@ -329,6 +329,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
     assert g1["gate"]["step_id"] == "confirm-requirements"
     driver.answer("confirm-requirements")
     g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
     # First draft delivers Feature only -> must loop to repair-draft even if QA returns PASS!
     driver.reply(
@@ -524,27 +525,18 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
     )
     driver.answer("confirm-requirements")
     g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
-    # Specify requests clarification -> Clarify sets requires_specify_sync -> Engine dispatches sync-after-clarify!
+    # Specify requests clarification -> Clarify atomically updates contract/prototype/uat in Issue #97!
     driver.reply(
         "specify",
         result={"outcome": "NEEDS_CLARIFICATION", "contract_path": c_rel, "uat_path": u_rel, "question": "离线仅暂存还是立即生效？重连撤权如何处理？重复回调怎么收敛？"},
     )
     driver.answer("离线仅暂存；重连实时复核权限被撤则拒绝；重复回调按幂等键去重绝不重复退款")
-    sync_req = driver.reply(
-        "clarify",
+    driver.reply(
+        "clarify-apply",
         result={
             "outcome": "CLARIFIED",
-            "contract_path": c_rel,
-            "requires_specify_sync": True,
-            "sync_targets": ["prototype", "uat", "delivery_obligations", "content_digests"],
-        },
-    )
-    assert sync_req["request"]["step_id"].endswith("sync-after-clarify")
-    driver.reply(
-        "sync-after-clarify",
-        result={
-            "outcome": "DRAFT_READY",
             "contract_path": c_rel,
             "uat_path": u_rel,
             "prototype_applicability": "REQUIRED",
@@ -687,6 +679,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
     )
     driver.answer("confirm-requirements")
     g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
         result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "REQUIRED", "prototype_path": "specs/003-order-export/v1/prototype.html"},
@@ -747,9 +740,9 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
 
     driver = UnifiedDriver(tmp_path, "修复旧版登录锁定缺陷，顺带调整新规则并重构", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": "BUG", "summary": "Triage login lockout defect first"})
-    driver.reply("bug", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001", "F-002"]})
+    driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001", "F-002"]})
     # Even if QA mistakenly returns PASS, validate-bug-qa-coverage catches SPEC_CHANGE_IN_FIX_SCOPE and loops to bug-revise!
-    revise = driver.reply("qa-bug-spec-review", result={"outcome": "PASS"})
+    revise = driver.reply("qa-bug-review", result={"outcome": "PASS"})
     assert revise["type"] == "request" and revise["request"]["step_id"].endswith("bug-revise")
     assert "SPEC_CHANGE_IN_FIX_SCOPE" in revise["request"]["args"]
 
@@ -770,13 +763,18 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
     )
     bug_digest = _sha256_file(bug_pkg_path)
     qa_bug_req = driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_package": bug_pkg_rel, "findings": ["F-001"]})
-    assert qa_bug_req["type"] == "request" and "qa-bug-spec-review" in qa_bug_req["request"]["step_id"]
-    import re as _re
-    m_ctx = _re.search(r"scope_snapshot_digest=(sha256:[0-9a-f]{64})", qa_bug_req["request"]["args"])
-    assert m_ctx, f"Expected scope_snapshot_digest exposed in qa-bug-spec-review args: {qa_bug_req['request']['args']}"
-    bug_ctx_digest = m_ctx.group(1)
+    assert qa_bug_req["type"] == "request" and "qa-bug-review" in qa_bug_req["request"]["step_id"]
+    import sys as _sys
+    if str(REPO_ROOT / "scripts" / "python") not in _sys.path:
+        _sys.path.insert(0, str(REPO_ROOT / "scripts" / "python"))
+    import contract_check as _cc
+    bug_ctx_digest = _cc._compute_effective_context_digest(
+        {"outcome": "BUG", "summary": "Triage login lockout defect first"},
+        user_goal="修复旧版登录锁定缺陷，顺带调整新规则并重构",
+        clarification_decisions=[],
+    )
     gate = driver.reply(
-        "qa-bug-spec-review",
+        "qa-bug-review",
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
@@ -883,6 +881,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
     )
     driver.answer("confirm-requirements")
     g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
         result={
@@ -945,6 +944,7 @@ def test_stage03_qa_spec_review_blocked_never_opens_gate2(tmp_path: Path) -> Non
         },
     )
     driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
         result={
@@ -998,6 +998,7 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
         },
     )
     d_spec.answer("confirm-requirements")
+    d_spec.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     d_spec.reply(
         "specify",
         result={
@@ -1096,6 +1097,7 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
     )
     driver.answer("confirm-requirements")
     old_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     assert (
         driver.reply(
@@ -1142,6 +1144,7 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
     driver.answer("confirm-requirements")
     new_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
     assert new_g1 != old_g1
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     # QA tries to reuse prior review by omitting confirmed_gate_id -> MUST BE BLOCKED!
     omitted_blocked = driver.reply(
@@ -1195,7 +1198,7 @@ def test_specialist_qa_spec_review_blocked_never_opens_authorization_gate(
     driver.reply("classify-goal", result={"outcome": branch})
     if branch == "RESEARCH":
         driver.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": "tests/explore/EXP-001-x"})
-        end = driver.reply("qa-research-spec-review", result={"outcome": "BLOCKED", "blockers": ["Unreadable package"]})
+        end = driver.reply("qa-research-review", result={"outcome": "BLOCKED", "blockers": ["Unreadable package"]})
         assert "authorize-research-delivery" not in driver.gates_by_step
     else:
         driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
@@ -1259,6 +1262,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     )
     driver.answer("confirm-requirements")
     old_g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     g2_first = driver.reply(
         "qa-spec-review",
@@ -1303,7 +1307,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     driver.answer("confirm-requirements")
     new_g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     assert new_g1_id != old_g1_id
-
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     # Stale QA citing old_g1_id MUST be rejected by validate-stage03-qa-coverage -> routes to repair-draft!
     stale_blocked = driver.reply(
@@ -1398,6 +1402,7 @@ def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
         },
     )
     driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     # Iteration 1: QA flags CRITICAL_ISSUES -> repair-draft
     driver.reply("qa-spec-review", result={"outcome": "CRITICAL_ISSUES", "summary": "Omitted DOM-CLI-SDK", "gap_fingerprint": "omit-cli"})
