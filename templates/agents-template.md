@@ -12,17 +12,17 @@
 
 - **Global entrypoint**: `AGENTS.md` (this file) — repository entrypoint and index.
 - **Governance & boundaries**: `.sdd/governance.json` — single JSON authority for delivery phase (`OFFLINE_ITERATION` / `ONLINE_MAINTENANCE`), verification obligations, principles, `SYS/SUB/CMP` boundaries, and invariants (managed via `__SDD_COMMAND_GOVERN__`).
-- **Role & Command registry**: `.sdd/contracts/roles.json`, `.sdd/roles/*.md`, and `.sdd/commands/*.md` — single source of truth for the five native Roles, nine Command modules, asset ownership, and five Implement Guides.
+- **Role & Command registry**: `.sdd/contracts/roles.json`, `.sdd/roles/*.md`, and `.sdd/commands/*.md` — single source of truth for the five logical Roles, nine Command modules, asset ownership, and five Implement Guides.
 - **Core pin & engine**: `.sdd/core.json` — pinned `source` and `engine` invocation (`uvx --from <source> sdd`).
 - **Authoritative docs**: [REPOSITORY_DOC_INDEX]
 
 ## Agent Collaboration & Responsibility Boundaries
 
-- **Single runtime entry**: Users invoke only `sdd-workflow` (`.sdd/workflows/sdd/workflow.yml`, input `goal`). The Core Engine owns orchestration, deterministic persistence (`DEC-###.json`, contract freezes, acceptance rounds, scenario state), checks, task assignment, and human gates.
-- **Five Native Roles (9 Commands, fixed mapping)**:
+- **Single runtime entry**: Users invoke only `sdd-workflow` (`.agents/skills/sdd-workflow/SKILL.md`, backed by `.sdd/workflows/sdd/workflow.yml`, input `goal`). The Core Engine owns orchestration, deterministic persistence (`DEC-###.json`, contract freezes, acceptance rounds, scenario state), checks, task assignment, and human gates.
+- **Five Logical Roles (9 Commands, fixed mapping; Harness chooses execution mechanism while preserving role boundaries & QA isolation)**:
 {{ROLE_COMMAND_INDEX}}
 - **Human gates**: Three independent upstream decisions (requirement confirmation, spec/prototype freeze, delivery/specialist authorization) plus cleanup confirmation and Stage 08 acceptance signoff. Stages 05–07 have zero human business decision gates.
-- **Managed assets & overrides**: Never hand-edit Core-managed files under `.sdd/`. Put project template overrides under `.sdd/templates/overrides/`.
+- **Managed assets & overrides**: Never hand-edit Core-managed files under `.sdd/` or `.agents/skills/sdd-workflow/SKILL.md`. Put project template overrides under `.sdd/templates/overrides/`.
 - **Agent & Harness rules**: [AGENT_COLLABORATION_AND_HARNESS_NOTES]
 
 ## Repository Operations

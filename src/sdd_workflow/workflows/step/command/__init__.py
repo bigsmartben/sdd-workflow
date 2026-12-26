@@ -1,4 +1,4 @@
-"""Command steps request an operation from the mapped native Role in the Harness."""
+"""Command steps request an operation from the mapped logical Role through the Harness."""
 
 from __future__ import annotations
 

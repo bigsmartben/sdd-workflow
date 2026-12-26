@@ -20,7 +20,7 @@ def workflow_complete(
     role: str | None = cli.typer.Option(
         None,
         "--role",
-        help="Native Role actually invoked by the Harness (validated against pending request.role).",
+        help="Logical Role executed for the request (validated against pending request.role).",
     ),
     mode: str | None = cli.typer.Option(
         None,

@@ -3,7 +3,7 @@ workflow:
   id: sdd
   name: Unified SDD workflow
   version: "3.0.0"
-  description: "Unified SDD workflow: five orthogonal native Roles, nine high-cohesion Commands, versioned JSON SSOT contracts, Engine-native deterministic persistence, autonomous Stages 05-07 engineering loop, and zero shell or prompt steps."
+  description: "Unified SDD workflow: five orthogonal logical Roles, nine high-cohesion Commands, versioned JSON SSOT contracts, Engine-native deterministic persistence, autonomous Stages 05-07 engineering loop, and zero shell or prompt steps."
   entry_input: goal
   entry_skill: sdd-workflow
   max_steps: 200

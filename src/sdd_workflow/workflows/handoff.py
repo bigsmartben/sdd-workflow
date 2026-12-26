@@ -694,7 +694,7 @@ def check_outcome(
             )
         if is_builtin and invoked_role != expected_role:
             raise HandoffError(
-                f"Step {request['step_id']!r} requires --role {expected_role!r} matching the mapped native Role."
+                f"Step {request['step_id']!r} requires --role {expected_role!r} matching the mapped logical Role."
             )
         if is_builtin and expected_mode is not None and invoked_mode != expected_mode:
             raise HandoffError(

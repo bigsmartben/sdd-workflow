@@ -82,7 +82,7 @@ def core_update(
     kind: str = typer.Option(..., "--kind", help="Artifact kind: governance, tasks, uat, contract, research, explore, refactor, bug, or cleanup."),
     artifact_path: str = typer.Option(..., "--path", help="Project-relative path to JSON artifact."),
     actor: str = typer.Option(..., "--actor", help="Canonical operation ID (e.g. sdd.tasks, sdd.implement)."),
-    role: str | None = typer.Option(None, "--role", help="Native Role name (e.g. sdd-planner, sdd-implementer)."),
+    role: str | None = typer.Option(None, "--role", help="Logical Role ID (e.g. sdd-planner, sdd-implementer)."),
     mode: str | None = typer.Option(None, "--mode", help="Controlled operation mode (e.g. PLAN, EXECUTE)."),
     patch_json: str | None = typer.Option(None, "--patch", help="Inline JSON patch object."),
     patch_file: str | None = typer.Option(None, "--patch-file", help="Project-relative path to JSON patch file."),
