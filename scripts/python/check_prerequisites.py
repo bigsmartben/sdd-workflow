@@ -8,6 +8,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 try:
     from common import (
         FeaturePaths,
@@ -54,6 +56,10 @@ OPTIONS:
                       Require this revision's existing migration task plan (compatibility option)
   --explore-dir PATH  Use an isolated experiment directory (tests/explore/<EXP-###>-<slug>)
   --bug-package PATH  Use a project-relative bug package (bugs/<id>/bug-package.json)
+  --authorization PATH
+                      Use an Engine-persisted decision JSON path (decisions/DEC-###.json)
+  --pre-authorization Allow pre-gate SPEC_REVIEW of draft work packages without authorization
+  --no-persist        Never write .sdd/feature.json (required for read-only sdd-qa)
   --help, -h          Show this help message
 
 EXAMPLES:
@@ -82,6 +88,9 @@ class Args:
     refactor_in_progress: bool = False
     explore_dir: str | None = None
     bug_package: str | None = None
+    authorization: str | None = None
+    pre_authorization: bool = False
+    no_persist: bool = False
 
 
 def _parse_args(argv: list[str]) -> Args:
@@ -96,6 +105,9 @@ def _parse_args(argv: list[str]) -> Args:
     refactor_in_progress = False
     explore_dir = None
     bug_package = None
+    authorization = None
+    pre_authorization = False
+    no_persist = False
 
     index = 0
     while index < len(argv):
@@ -141,6 +153,16 @@ def _parse_args(argv: list[str]) -> Args:
                 print("ERROR: --bug-package requires a path", file=sys.stderr)
                 raise SystemExit(1)
             bug_package = argv[index]
+        elif arg == "--authorization":
+            index += 1
+            if index >= len(argv):
+                print("ERROR: --authorization requires a path", file=sys.stderr)
+                raise SystemExit(1)
+            authorization = argv[index]
+        elif arg == "--pre-authorization":
+            pre_authorization = True
+        elif arg == "--no-persist":
+            no_persist = True
         elif arg in {"--help", "-h"}:
             sys.stdout.write(HELP_TEXT)
             raise SystemExit(0)
@@ -164,6 +186,9 @@ def _parse_args(argv: list[str]) -> Args:
         refactor_in_progress=refactor_in_progress,
         explore_dir=explore_dir,
         bug_package=bug_package,
+        authorization=authorization,
+        pre_authorization=pre_authorization,
+        no_persist=no_persist,
     )
 
 
@@ -241,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
         return 1
 
+    if args.pre_authorization and (args.require_tasks or args.require_contract):
+        print("ERROR: --pre-authorization cannot be combined with --require-tasks or --require-contract", file=sys.stderr)
+        return 1
     if args.refactor_package is not None or args.explore_dir is not None or args.bug_package is not None:
         from common import resolve_work_package_context
 
@@ -253,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
                 bug_package=args.bug_package,
                 require_tasks=args.require_tasks,
                 in_progress=args.refactor_in_progress,
+                authorization_path=args.authorization,
+                require_authorization=not args.pre_authorization,
             )
             if not args.include_tasks:
                 payload["AVAILABLE_DOCS"] = []
@@ -275,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         paths = get_feature_paths(
-            no_persist=args.paths_only,
+            no_persist=args.paths_only or args.pre_authorization or args.no_persist,
             script_file=Path(__file__),
         )
     except SystemExit as exc:

@@ -18,7 +18,6 @@ _ALLOWED_BINDING_KEYS = frozenset({"input_files", "authorization", "scope", "ass
 
 
 def _load_registry(project_root: Path | None = None) -> RoleRegistry:
-    """Load roles.json from the project's .sdd/contracts when installed, else packaged Core."""
     if project_root is not None:
         try:
             with FileHelper(project_root) as files:
@@ -101,7 +100,6 @@ class CommandStep(StepBase):
         project_root: Path | None = None,
         registry: RoleRegistry | None = None,
     ) -> tuple[str, str | None, RoleRegistry | None]:
-        """Resolve canonical ``(role, effective_mode, registry)`` for *command*."""
         if command.startswith("sdd."):
             reg = registry if registry is not None else _load_registry(project_root)
             mode = raw_mode if isinstance(raw_mode, str) and raw_mode.strip() else None

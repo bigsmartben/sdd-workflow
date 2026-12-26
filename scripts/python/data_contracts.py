@@ -1556,7 +1556,7 @@ def _apply_tasks_patch(
         allowed_ops = {"upsert_tasks", "set_phases", "set_verification_coverage", "upsert_research_evidence_planning", "update_context",
             "set_planning_metadata"}
         if bad_ops := sorted(set(patch) - allowed_ops):
-            return cand, applied, [_violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"sdd.tasks cannot perform {bad_ops!r}.")]
+            return cand, applied, [_violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"sdd.tasks cannot perform {bad_ops!r}; allowed: {sorted(allowed_ops)}.")]
         if "set_planning_metadata" in patch:
             meta = patch["set_planning_metadata"]
             if not isinstance(meta, dict) or not meta:
@@ -1673,7 +1673,7 @@ def _apply_tasks_patch(
         if not assigned_set:
             return cand, applied, [_violation("EMPTY_TASK_ASSIGNMENT", "assigned_tasks", "Non-empty assigned_tasks required.")]
         if bad_ops := sorted(set(patch) - {"mark_task_status", "update_research_evidence_verified"}):
-            return cand, applied, [_violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"Implementer cannot perform {bad_ops!r}.")]
+            return cand, applied, [_violation("FIELD_OWNERSHIP_VIOLATION", "patch", f"Implementer cannot perform {bad_ops!r}; allowed: ['mark_task_status', 'update_research_evidence_verified'].")]
         by_id = {t["task_id"]: t for t in (cand.get("tasks") or []) if isinstance(t, dict) and "task_id" in t}
         if "mark_task_status" in patch:
             upds = [patch["mark_task_status"]] if isinstance(patch["mark_task_status"], dict) else patch["mark_task_status"]

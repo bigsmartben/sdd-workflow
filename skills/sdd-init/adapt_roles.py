@@ -73,7 +73,6 @@ def _yaml_quote(value: str) -> str:
 
 
 def _role_instruction_body(role: RoleSpec, registry: RoleRegistry) -> str:
-    """Thin role instruction body: identity, boundaries, and operation index only."""
     has_guides = any(bool(registry.commands[op].guides) for op in role.commands)
     lines = [
         f"You are the SDD native Role `{role.role_id}` ({role.display_name} — {role.title}).",
@@ -289,7 +288,6 @@ def _known_hashes_for_retired_file(
 
 
 def _unlink_symlink_safely(project_root: Path, rel_path: str) -> None:
-    """Unlink a leaf symlink without following it using a scoped FileHelper."""
     with FileHelper(project_root, allow_symlinks=True) as sym_files:
         sym_files.delete(rel_path, directory=False)
 
@@ -306,7 +304,6 @@ def _retire_legacy_harness_skills(
     harness_retired: dict[str, str],
     force: bool = False,
 ) -> tuple[list[str], list[str], dict[str, str]]:
-    """Retire strictly hash-verified unmodified Harness-side copies of retired vertical Skills."""
     removed: list[str] = []
     conflicts: list[str] = []
     recorded_hashes = dict(harness_retired)
@@ -445,7 +442,6 @@ def _sync_entry_skill_copies(
     core_previous: dict[str, list[str]],
     force: bool,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Keep existing Harness copies of sdd-workflow/SKILL.md synchronized with Core."""
     written: list[str] = []
     unchanged: list[str] = []
     conflicts: list[str] = []

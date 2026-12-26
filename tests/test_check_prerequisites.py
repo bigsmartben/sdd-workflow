@@ -157,3 +157,109 @@ def test_checkout_script_finds_project_from_outside_working_directory(repo, tmp_
 
     assert result.returncode == 0, result.stderr
     assert Path(json_stdout(result)["FEATURE_DIR"]) == repo / "specs" / "001-功能"
+
+
+def test_no_persist_does_not_write_feature_json(repo):
+    feature = repo / "specs" / "002-ro"
+    feature.mkdir()
+    state = repo / ".sdd" / "feature.json"
+    before = state.read_bytes()
+    env = {**clean_env(), "SDD_FEATURE_DIRECTORY": "specs/002-ro"}
+    result = invoke(repo, "--json", "--no-persist", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert Path(json_stdout(result)["FEATURE_DIR"]) == feature
+    assert state.read_bytes() == before
+
+
+def test_bug_package_pre_authorization_and_external_decision(repo):
+    import hashlib
+    import json
+
+    install_scripts(repo, "contract-check")
+    bug_dir = repo / "bugs" / "BUG-001"
+    bug_dir.mkdir(parents=True)
+    pkg = bug_dir / "bug-package.json"
+    pkg.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "artifact": "bug-package",
+                "package_id": "BUG-001",
+                "title": "Off by one",
+                "revision": "v1",
+                "lifecycle_state": "DRAFT",
+                "product_version": "1.0.0",
+                "contract": None,
+                "summary": "Reproduced off-by-one.",
+                "scope": {"included": ["F-001"], "excluded": []},
+                "findings": [
+                    {
+                        "finding_id": "F-001",
+                        "finding_nature": "DEFECT",
+                        "disposition": "FIX",
+                        "summary": "Extra request allowed",
+                    }
+                ],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    state = repo / ".sdd" / "feature.json"
+    before = state.read_bytes()
+
+    # Without --pre-authorization or --authorization, bug package fails closed.
+    missing_auth = invoke(repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json")
+    assert missing_auth.returncode == 1
+    assert "FIX_AUTHORIZATION" in missing_auth.stderr
+
+    # With --pre-authorization, draft review succeeds without writing .sdd/feature.json.
+    pre_ok = invoke(repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json", "--pre-authorization")
+    assert pre_ok.returncode == 0, pre_ok.stderr
+    pre_payload = json_stdout(pre_ok)
+    assert pre_payload["CONTEXT_KIND"] == "bug"
+    assert pre_payload["AUTHORIZATION"] == ""
+    assert pre_payload["FINDINGS"] == ["F-001"]
+    assert state.read_bytes() == before
+
+    # --pre-authorization is rejected when combined with --require-tasks or --require-contract.
+    bad_combo = invoke(repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json", "--pre-authorization", "--require-tasks")
+    assert bad_combo.returncode == 1
+    assert "--pre-authorization cannot be combined" in bad_combo.stderr
+
+    # External Engine-persisted DEC-001.json with included=["ALL"] authorizes post-gate checks.
+    dec_dir = repo / "decisions"
+    dec_dir.mkdir(parents=True)
+    dec = dec_dir / "DEC-001.json"
+    pkg_digest = "sha256:" + hashlib.sha256(pkg.read_bytes()).hexdigest()
+    dec.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "decision_id": "DEC-001",
+                "decision_kind": "FIX_AUTHORIZATION",
+                "verdict": "APPROVE",
+                "actor": {"actor_id": "human", "actor_kind": "human", "role": "owner"},
+                "source": {"channel": "workflow_gate", "trust_level": "verified_human", "reference": "gate:1"},
+                "target": {
+                    "object_kind": "bug_package",
+                    "object_id": "BUG-001",
+                    "version": "1.0.0",
+                    "content_digests": {"bugs/BUG-001/bug-package.json": pkg_digest},
+                },
+                "scope": {"included": ["ALL"], "excluded": []},
+                "decided_at": "2026-12-26T00:00:00Z",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    post_ok = invoke(
+        repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json", "--authorization", "decisions/DEC-001.json"
+    )
+    assert post_ok.returncode == 0, post_ok.stderr
+    post_payload = json_stdout(post_ok)
+    assert post_payload["FINDINGS"] == ["F-001"]
+    assert Path(post_payload["AUTHORIZATION"]) == repo / "decisions" / "DEC-001.json"
+    assert state.read_bytes() == before

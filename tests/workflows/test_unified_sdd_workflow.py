@@ -2725,3 +2725,126 @@ def test_unified_sdd_refactor_qa_loop_resolves_distinct_gaps_across_three_iterat
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-refactor-plan"
     fp3 = json.loads(driver.state_path.read_text(encoding="utf-8"))["step_results"]["validate-refactor-qa-coverage"]["output"]["data"]["gap_fingerprint"]
     assert fp3 == ""
+
+
+def test_unified_sdd_specify_blocked_skips_qa_spec_review(project: Path) -> None:
+    driver = UnifiedDriver(project, "Add CLI status --json")
+    gate1 = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "requires_govern_proposal": False,
+            "requirement_summary": "Add CLI status --json",
+            "scope_included": ["Add status --json"],
+            "scope_excluded": [],
+            "matched_domains": ["DOM-CLI-SDK"],
+            "domain_rules_version": "1.0.0",
+            "prototype_applicability": "NOT_APPLICABLE",
+        },
+    )
+    assert gate1["type"] == "gate" and gate1["gate"]["step_id"] == "confirm-requirements"
+    nxt = driver.answer("confirm-requirements")
+    assert nxt["request"]["step_id"] == "govern-propose"
+    spec_req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    assert spec_req["request"]["step_id"] == "specify"
+    done = driver.reply("specify", result={"outcome": "BLOCKED", "summary": "Cannot author draft yet."})
+    assert done["type"] == "done"
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    assert "qa-spec-review" not in state["step_results"]
+
+
+def test_unified_sdd_forwards_scope_snapshot_and_qa_findings_across_loops(project: Path) -> None:
+    goal = "Fix rate limiter off-by-one"
+    driver = UnifiedDriver(project, goal)
+    triage_req = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "BUG",
+            "requirement_summary": goal,
+            "scope_included": ["Fix src/limiter.py"],
+            "scope_excluded": [],
+            "matched_domains": ["DOM-CLI-SDK"],
+            "domain_rules_version": "1.0.0",
+        },
+    )
+    assert triage_req["request"]["step_id"] == "bug-triage"
+    pkg_rel = "bugs/BUG-001/bug-package.json"
+    (project / pkg_rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / pkg_rel).write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "artifact": "bug-package",
+                "package_id": "BUG-001",
+                "title": "Off-by-one",
+                "revision": "v1",
+                "lifecycle_state": "DRAFT",
+                "product_version": "1.0.0",
+                "contract": None,
+                "summary": "Reproduced",
+                "scope": {"included": ["F-001"], "excluded": []},
+                "findings": [{"finding_id": "F-001", "finding_nature": "DEFECT", "disposition": "FIX", "summary": "Bug"}],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    qa_req = driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "package_path": pkg_rel})
+    assert qa_req["request"]["step_id"] == "qa-bug-review"
+    qa_args = json.loads(qa_req["request"]["args"])
+    assert qa_args["scope_snapshot_digest"].startswith("sha256:")
+    assert qa_args["effective_context"]["outcome"] == "BUG"
+    assert qa_args["prior_qa_coverage_gaps"] == []
+
+    finding = [{"severity": "HIGH", "description": "Missing boundary domain assessment"}]
+    rev_req = driver.reply("qa-bug-review", result={"outcome": "CRITICAL_ISSUES", "findings": finding, "summary": "Add domain assessment"})
+    assert rev_req["request"]["step_id"].endswith("bug-revise")
+    rev_args = json.loads(rev_req["request"]["args"])
+    assert rev_args["qa_findings"] == finding
+    assert rev_args["qa_summary"] == "Add domain assessment"
+
+
+def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(project: Path) -> None:
+    goal = "Add non-UI CLI status --json command"
+    prose_inc = ["Add status --json subcommand in src/cli.py."]
+    prose_exc = ["UI or HTML prototype work."]
+    driver = UnifiedDriver(project, goal)
+    g1 = driver.reply(
+        "classify-goal",
+        result={
+            "outcome": "SPECIFY",
+            "requires_govern_proposal": False,
+            "requirement_summary": goal,
+            "scope_included": prose_inc,
+            "scope_excluded": prose_exc,
+            "matched_domains": ["DOM-CLI-SDK"],
+            "domain_rules_version": "1.0.0",
+            "prototype_applicability": "NOT_APPLICABLE",
+        },
+    )
+    assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
+    driver.answer("confirm-requirements")
+    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "contract_id": "fixture",
+            "contract_revision": "v1",
+            "prototype_applicability": "NOT_APPLICABLE",
+            "scope_included": prose_inc,
+            "scope_excluded": prose_exc,
+        },
+    )
+    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert g2["type"] == "gate" and g2["gate"]["step_id"].endswith("review-spec-summary")
+    g3 = driver.answer("confirm-spec")
+    assert g3["type"] == "gate" and g3["gate"]["step_id"] == "authorize-delivery"
+    tasks_req = driver.answer("authorize-delivery")
+    assert tasks_req["request"]["step_id"] == "tasks"
+    tasks_args = json.loads(tasks_req["request"]["args"])
+    dec_path = tasks_args["authorization_path"]
+    assert dec_path
+    dec = json.loads((project / dec_path).read_text(encoding="utf-8"))
+    assert dec["decision_kind"] == "DELIVERY_AUTHORIZATION"
+    assert dec["scope"] == {"included": ["ALL"], "excluded": []}

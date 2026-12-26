@@ -49,6 +49,10 @@ locks/
 # Local Harness identity and continuation state.
 connection/
 workflows/.*.lock
+
+# Python bytecode from running bundled scripts.
+__pycache__/
+*.py[cod]
 """
 _SKIPPED_TEMPLATES = frozenset({"vscode-settings.json"})
 _JSON_DATA_TEMPLATES = {
@@ -441,7 +445,6 @@ def _strict_json_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
-    """Inspect .sdd/workflows/runs/*/state.json read-only for pre-upgrade or legacy-protocol runs."""
     from ..workflows.engine import _find_legacy_data_refs_in_payload
 
     runs_rel = Path(".sdd/workflows/runs")
@@ -514,7 +517,6 @@ def _find_legacy_runs(files: FileHelper) -> list[dict[str, str]]:
 
 
 def _scan_mixed_contract_dirs(files: FileHelper) -> list[dict[str, str]]:
-    """Detect directories that mix legacy Markdown and structured JSON for the same artifact."""
     issues: list[dict[str, str]] = []
     roots_to_scan = ("specs", "bugs", "refactors", "tests/explore")
     for top in roots_to_scan:
@@ -598,7 +600,6 @@ def _scan_mixed_contract_dirs(files: FileHelper) -> list[dict[str, str]]:
 
 
 def _check_template_overrides(files: FileHelper) -> list[dict[str, str]]:
-    """Verify .sdd/templates/overrides/ contains no incompatible Markdown or invalid JSON overrides."""
     issues: list[dict[str, str]] = []
     overrides = Path(".sdd/templates/overrides")
     try:
@@ -658,7 +659,6 @@ def _check_template_overrides(files: FileHelper) -> list[dict[str, str]]:
 
 
 def _collect_compatibility_issues(files: FileHelper) -> list[dict[str, str]]:
-    """Collect blocking data-protocol compatibility issues strictly read-only before write/replay."""
     issues: list[dict[str, str]] = []
     issues.extend(_check_template_overrides(files))
     for run in _find_legacy_runs(files):

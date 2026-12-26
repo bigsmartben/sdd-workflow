@@ -3407,6 +3407,27 @@ def load_tasks_snapshot(
     return snapshot, []
 
 
+def _norm_work_kind(work_kind: str | None) -> str:
+    w = (work_kind or "").strip().upper()
+    return {"BUG": "BUG_FIX", "BUGFIX": "BUG_FIX", "FEATURE": "DELIVER", "SPECIFY": "DELIVER", "RESEARCH": "EXPERIMENT"}.get(w, w)
+
+
+def _linked_before_refs(records: list[Any]) -> set[str]:
+    refs: set[str] = set()
+    for ev in records:
+        ba = (ev.get("actual_result") or {}).get("before_after") if isinstance(ev, dict) and isinstance(ev.get("actual_result"), dict) else None
+        if isinstance(ev, dict) and ev.get("execution_status") == "PASSED" and ev.get("evidence_kind") == "REGRESSION_CHECK" and isinstance(ba, dict) and ba.get("before_status") == "FAILED" and ba.get("after_status") == "PASSED":
+            bref = ba.get("before_evidence_ref")
+            if isinstance(bref, str) and bref.strip():
+                bn = bref.strip().replace("\\", "/")
+                refs.update((bn, Path(bn).stem))
+    return refs
+
+
+def _is_linked_before_ev(ev: Any, raw_ref: str | None, before_refs: set[str]) -> bool:
+    return bool(before_refs and isinstance(ev, dict) and ev.get("evidence_kind") == "REGRESSION_CHECK" and ev.get("execution_status") == "FAILED" and ((raw_ref and raw_ref in before_refs) or ev.get("evidence_id") in before_refs))
+
+
 def check_tasks_document(project_root: Path, rel_path: str, doc: Any, **kwargs: Any) -> dict[str, Any]:
     """Validate an already-parsed ``tasks.json`` dict in memory without re-reading disk."""
     tasks, by_id, parse_violations = _parse_tasks_document(project_root, rel_path, doc)
@@ -3533,16 +3554,21 @@ def _validate_tasks_snapshot(
 
     passed_ev, falsified_ev, unexec_ev = {}, {}, {}
     if mode == "completion" or (mode == "assignment" and evidence_records):
+        loaded_evs: list[tuple[int, str | None, Any]] = []
         for idx, raw_ev in enumerate(evidence_records or ()):
-            ev = raw_ev
             if isinstance(raw_ev, str):
                 try:
-                    ev = load_strict_json(checked_cli_file(project_root, raw_ev))
+                    loaded_evs.append((idx, raw_ev.strip().replace("\\", "/"), load_strict_json(checked_cli_file(project_root, raw_ev))))
                 except (OSError, ValueError, ContractIOError) as exc:
                     bad("INVALID_EVIDENCE_SCHEMA", f"evidence_records[{idx}]", str(exc))
-                    continue
-            er = check_evidence(project_root, ev, product_version=product_version, contract_id=contract_id, contract_revision=contract_revision,
-                verify_files=True)
+            else:
+                loaded_evs.append((idx, None, raw_ev))
+        bf_ctx = mode == "completion" and any(t in by_id and by_id[t]["task_type"] == "BUGFIX" for t in (completed_tasks or assigned_tasks or ()))
+        before_refs = _linked_before_refs([ev for _, _, ev in loaded_evs]) if bf_ctx else set()
+        for idx, raw_ref, ev in loaded_evs:
+            is_bf_before = _is_linked_before_ev(ev, raw_ref, before_refs)
+            er = check_evidence(project_root, ev, product_version=None if is_bf_before else product_version, contract_id=contract_id, contract_revision=contract_revision,
+                verify_files=True, verify_source_digests=not is_bf_before)
             if not er["valid"]:
                 for v in er["violations"]:
                     bad(v["code"], f"evidence_records[{idx}].{v['path']}", v["message"])
@@ -3551,7 +3577,8 @@ def _validate_tasks_snapshot(
             elif isinstance(ev, dict):
                 st, eid = ev.get("execution_status"), ev["evidence_id"]
                 if st == "FAILED":
-                    bad("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {eid!r} failed.")
+                    if not is_bf_before:
+                        bad("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {eid!r} failed.")
                 elif st == "PASSED":
                     passed_ev[eid] = ev
                 elif st == "FALSIFIED":
@@ -3580,8 +3607,9 @@ def _validate_tasks_snapshot(
         if tid not in by_id:
             return
         t, tt = by_id[tid], by_id[tid]["task_type"]
-        if work_kind in _WORK_KIND_ALLOWED_TASK_TYPES and tt in _VALID_TASK_TYPES and tt not in _WORK_KIND_ALLOWED_TASK_TYPES[work_kind]:
-            bad("OUT_OF_AUTHORIZED_SCOPE", f"{lp}.{tid}", f"Task {tid!r} type [{tt}] disallowed for {work_kind!r}.")
+        wk = _norm_work_kind(work_kind)
+        if wk in _WORK_KIND_ALLOWED_TASK_TYPES and tt in _VALID_TASK_TYPES and tt not in _WORK_KIND_ALLOWED_TASK_TYPES[wk]:
+            bad("OUT_OF_AUTHORIZED_SCOPE", f"{lp}.{tid}", f"Task {tid!r} type [{tt}] disallowed for {wk!r}.")
         if is_exp and tt in _VALID_TASK_TYPES and tt not in {"RESEARCH", "DEMO"}:
             bad("OUT_OF_AUTHORIZED_SCOPE", f"{lp}.{tid}", f"Experiment allows only RESEARCH/DEMO, got [{tt}].")
         if excl_refs_s and (hit := sorted(set(t["refs"]) & excl_refs_s)):
@@ -3852,18 +3880,27 @@ def _build_engine_state_payload(
     human_decision: dict[str, Any] | None = None,
     engineering_exit_ref: str | None = None,
 ) -> dict[str, Any]:
-    raw_ev: list[Any] = list(converge.get("evidence_records") or (deliverable or {}).get("evidence_records") or ())
+    raw_ev: list[Any] = [*(converge.get("evidence_records") or ()), *((deliverable or {}).get("evidence_records") or ())]
     if not raw_ev:
-        raw_ev = list(converge.get("evidence_refs") or (deliverable or {}).get("evidence_refs") or ())
-    ev_records: list[Any] = []
+        raw_ev = [*(converge.get("evidence_refs") or ()), *((deliverable or {}).get("evidence_refs") or ())]
+    loaded_pairs: list[tuple[str | None, Any]] = []
+    seen_ids: set[str] = set()
     for er in raw_ev:
-        if isinstance(er, dict):
-            ev_records.append(er)
-        elif isinstance(er, str) and er.strip().endswith(".json"):
+        raw_ref, rec = (None, er) if isinstance(er, dict) else (er.strip().replace("\\", "/"), None) if isinstance(er, str) and er.strip().endswith(".json") else (None, None)
+        if raw_ref is not None:
             try:
-                ev_records.append(load_strict_json(checked_cli_file(project_root, er.strip())))
+                rec = load_strict_json(checked_cli_file(project_root, raw_ref))
             except (OSError, ValueError, ContractIOError):
-                pass
+                rec = None
+        if isinstance(rec, dict):
+            eid = rec.get("evidence_id")
+            if isinstance(eid, str) and eid in seen_ids:
+                continue
+            if isinstance(eid, str):
+                seen_ids.add(eid)
+            loaded_pairs.append((raw_ref, rec))
+    brefs = _linked_before_refs([rec for _, rec in loaded_pairs])
+    ev_records: list[Any] = [rec for ref, rec in loaded_pairs if not _is_linked_before_ev(rec, ref, brefs)]
     dr: dict[str, Any] = {"outcome": outcome, "human_decision_state": human_decision_state}
     if scope:
         dr["scope"] = scope
@@ -4438,7 +4475,7 @@ def _stage05_source_info(
     ctx = snapshot.doc.get("context") if (snapshot is not None and isinstance(snapshot.doc, dict) and isinstance(snapshot.doc.get("context"),
         dict)) else {}
     ctx_kind = str(ctx.get("kind") or "").strip().lower()
-    norm_work_kind = (work_kind or "").strip().upper()
+    norm_work_kind = _norm_work_kind(work_kind)
     if ctx_kind == "experiment" or norm_work_kind == "EXPERIMENT":
         source_kind = "experiment"
     elif ctx_kind == "bug" or norm_work_kind == "BUG_FIX":
@@ -5738,7 +5775,7 @@ def compute_task_assignment(
     require_coverage_check: bool = False,
 ) -> dict[str, Any]:
     """Deterministically compute the next dependency-ordered task batch."""
-    norm_wk = (work_kind or "").strip().upper()
+    norm_wk = _norm_work_kind(work_kind)
     def _ret(viols: list[dict[str, str]], outcome: str, tp: str, **kw: Any) -> dict[str, Any]:
         return _result(viols, outcome=outcome, tasks_path=tp, work_kind=norm_wk, **kw)
 
@@ -6050,7 +6087,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     rem_ob = sorted(_coerce_str_list(ro, "remaining_obligations"))
     rem_cnt: int | None = None
     tasks_path = str(inputs.get("tasks_path") or "").strip()
-    if tasks_path:
+    if tasks_path and tasks_out not in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED", "NEEDS_CLARIFICATION", "BLOCKED"}:
         snap, lv = load_tasks_snapshot(project_root, tasks_path)
         if snap is None:
             return _result(lv, outcome="BLOCKED", work_kind=work_kind, tasks_path=tasks_path, product_version=pver, completed_tasks=[],

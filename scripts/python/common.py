@@ -454,6 +454,8 @@ def resolve_work_package_context(
     bug_package: str | None = None,
     require_tasks: bool = False,
     in_progress: bool = False,
+    authorization_path: str | None = None,
+    require_authorization: bool = True,
 ) -> dict[str, object]:
     """Unified non-Feature context resolver for refactor, explore, and bug packages."""
     from pathlib import PurePosixPath
@@ -533,48 +535,53 @@ def resolve_work_package_context(
         if len(baselines) != 2:
             raise ValueError("Work package requires one record for each of its two baselines")
         d = PurePosixPath(refactor_package).parent
-        auth_ref = (d / "authorization.json").as_posix()
-        auth = _doc(auth_ref)
-        _ok(verify_authorization(root, auth, required_kind="REFACTOR_AUTHORIZATION", object_id=rid, version=rev))
-        if set(auth["scope"]["included"]) != set(incl) or set(auth["scope"]["excluded"]) != set(excl):
-            raise ValueError("REFACTOR_AUTHORIZATION scope must match the reviewed work package scope")
-        if auth["target"].get("object_kind") not in ("refactor_proposal", "work_package"):
-            raise ValueError("REFACTOR_AUTHORIZATION must target the refactor proposal")
-        if not {refactor_package, *baselines, *contracts} <= auth["target"]["content_digests"].keys():
-            raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
+        auth_ref = ""
+        if require_authorization:
+            auth_ref = (authorization_path or (pkg.get("authorization") if isinstance(pkg.get("authorization"), str) else "") or (d / "authorization.json").as_posix()).strip()
+            auth = _doc(auth_ref)
+            _ok(verify_authorization(root, auth, required_kind="REFACTOR_AUTHORIZATION", object_id=rid, version=rev))
+            auth_inc = auth["scope"]["included"]
+            if (auth_inc != ["ALL"] and set(auth_inc) != set(incl)) or set(auth["scope"]["excluded"]) != set(excl):
+                raise ValueError("REFACTOR_AUTHORIZATION scope must match the reviewed work package scope")
+            if auth["target"].get("object_kind") not in ("refactor_proposal", "work_package"):
+                raise ValueError("REFACTOR_AUTHORIZATION must target the refactor proposal")
+            req_digs = {refactor_package} if auth_ref.startswith("decisions/") else {refactor_package, *baselines, *contracts}
+            if not req_digs <= auth["target"]["content_digests"].keys():
+                raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
         recs = [_doc(b) for b in baselines]
         smaps = [r["version_binding"]["source_digests"] if isinstance(r.get("version_binding"), dict) and isinstance(r["version_binding"].get("source_digests"), dict) else {} for r in recs]
         confirmed: dict[str, str] = {}
         mw_ref = (d / "migration-writes.json").as_posix()
-        try:
-            mw = _doc(mw_ref)
-            if mw.get("authorization_digest") != sha256_digest(checked_regular_file(root, auth_ref)):
-                raise ValueError(f"STALE_EVIDENCE: {mw_ref} does not bind the current authorization")
-            writes = mw.get("writes")
-            if not isinstance(writes, dict) or not writes:
-                raise ValueError(f"INVALID_MIGRATION_WRITES: {mw_ref} requires a non-empty writes map")
-            for wp, tr in writes.items():
-                if not isinstance(tr, dict) or tr.keys() != {"before", "after"}:
-                    raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} requires before and after digests")
-                bef, aft = tr["before"], tr["after"]
-                if not isinstance(bef, str) or not DIGEST_RE.fullmatch(bef) or (aft is not None and (not isinstance(aft, str) or not DIGEST_RE.fullmatch(aft))) or bef == aft:
-                    raise ValueError(f"INVALID_MIGRATION_WRITES: invalid digest transition for {wp!r}")
-                if not any(sm.get(wp) == bef for sm in smaps):
-                    raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} does not match an approved source baseline")
-                norm_w = wp.casefold() if sys.platform == "win32" else wp
-                def _match(sc: list[str]) -> bool:
-                    return any(e == "ALL" or norm_w == (e.casefold() if sys.platform == "win32" else e).rstrip("/") or norm_w.startswith((e.casefold() if sys.platform == "win32" else e).rstrip("/") + "/") for e in sc)
-                if not _match(incl) or _match(excl):
-                    raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {wp!r}")
-                try:
-                    live = sha256_digest(checked_regular_file(root, wp))
-                except FileNotFoundError:
-                    live = None
-                if aft != live:
-                    raise ValueError(f"STALE_EVIDENCE: {wp!r} does not match its recorded migration write")
-                confirmed[wp] = bef
-        except FileNotFoundError:
-            pass
+        if require_authorization:
+            try:
+                mw = _doc(mw_ref)
+                if mw.get("authorization_digest") != sha256_digest(checked_regular_file(root, auth_ref)):
+                    raise ValueError(f"STALE_EVIDENCE: {mw_ref} does not bind the current authorization")
+                writes = mw.get("writes")
+                if not isinstance(writes, dict) or not writes:
+                    raise ValueError(f"INVALID_MIGRATION_WRITES: {mw_ref} requires a non-empty writes map")
+                for wp, tr in writes.items():
+                    if not isinstance(tr, dict) or tr.keys() != {"before", "after"}:
+                        raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} requires before and after digests")
+                    bef, aft = tr["before"], tr["after"]
+                    if not isinstance(bef, str) or not DIGEST_RE.fullmatch(bef) or (aft is not None and (not isinstance(aft, str) or not DIGEST_RE.fullmatch(aft))) or bef == aft:
+                        raise ValueError(f"INVALID_MIGRATION_WRITES: invalid digest transition for {wp!r}")
+                    if not any(sm.get(wp) == bef for sm in smaps):
+                        raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} does not match an approved source baseline")
+                    norm_w = wp.casefold() if sys.platform == "win32" else wp
+                    def _match(sc: list[str]) -> bool:
+                        return any(e == "ALL" or norm_w == (e.casefold() if sys.platform == "win32" else e).rstrip("/") or norm_w.startswith((e.casefold() if sys.platform == "win32" else e).rstrip("/") + "/") for e in sc)
+                    if not _match(incl) or _match(excl):
+                        raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {wp!r}")
+                    try:
+                        live = sha256_digest(checked_regular_file(root, wp))
+                    except FileNotFoundError:
+                        live = None
+                    if aft != live:
+                        raise ValueError(f"STALE_EVIDENCE: {wp!r} does not match its recorded migration write")
+                    confirmed[wp] = bef
+            except FileNotFoundError:
+                pass
         kinds, eids = set(), set()
         for b, r, sm in zip(baselines, recs, smaps, strict=True):
             if confirmed and sm:
@@ -592,7 +599,7 @@ def resolve_work_package_context(
             if cd.get("lifecycle_state") != "APPROVED":
                 raise ValueError(f"{c} must describe an approved requirement contract")
         tp, avail = _tasks_info(d, require_tasks or in_progress)
-        return {"REFACTOR_ID": rid, "REFACTOR_PACKAGE": str(root / refactor_package), "AUTHORIZATION": str(root / auth_ref), "BASELINES": [str(root / p) for p in baselines], "CONTRACTS": [str(root / p) for p in contracts], "TASKS": str(tp), "AVAILABLE_DOCS": avail}
+        return {"REFACTOR_ID": rid, "REFACTOR_PACKAGE": str(root / refactor_package), "AUTHORIZATION": str(root / auth_ref) if auth_ref else "", "BASELINES": [str(root / p) for p in baselines], "CONTRACTS": [str(root / p) for p in contracts], "TASKS": str(tp), "AVAILABLE_DOCS": avail}
 
     assert bug_package is not None
     m = re.fullmatch(r"(?:bugs/([A-Za-z0-9][A-Za-z0-9_-]*)|specs/[a-z0-9][a-z0-9-]*(?:/v[1-9][0-9]*)?)/bug-package\.json", bug_package)
@@ -614,13 +621,16 @@ def resolve_work_package_context(
     excl = _refs(scope_obj.get("excluded"), "excluded")
     if set(incl) & set(excl):
         raise ValueError("CONFLICTING_AUTHORIZATION_SCOPE: included and excluded overlap")
-    auth_ref = pkg.get("authorization")
-    if not isinstance(auth_ref, str) or not auth_ref.strip():
-        raise ValueError("bug-package.json requires an authorization JSON path (FIX_AUTHORIZATION)")
-    auth = _doc(auth_ref)
-    _ok(verify_authorization(root, auth, required_kind="FIX_AUTHORIZATION", requested_scope=tuple(findings)))
-    if any(i in auth["scope"]["excluded"] for i in findings):
-        raise ValueError("OUT_OF_AUTHORIZED_SCOPE: finding is excluded by FIX_AUTHORIZATION")
+    auth_ref = ""
+    if require_authorization:
+        raw_auth = authorization_path or pkg.get("authorization")
+        if not isinstance(raw_auth, str) or not raw_auth.strip():
+            raise ValueError("bug-package.json requires an authorization JSON path (FIX_AUTHORIZATION)")
+        auth_ref = raw_auth.strip()
+        auth = _doc(auth_ref)
+        _ok(verify_authorization(root, auth, required_kind="FIX_AUTHORIZATION", requested_scope=tuple(findings)))
+        if any(i in auth["scope"]["excluded"] for i in findings):
+            raise ValueError("OUT_OF_AUTHORIZED_SCOPE: finding is excluded by FIX_AUTHORIZATION")
     contracts_out = []
     if pkg.get("contract") is not None:
         rc = pkg["contract"]
@@ -632,4 +642,4 @@ def resolve_work_package_context(
             raise ValueError(f"{rc} must describe an approved requirement contract")
         contracts_out.append(str(root / rc))
     tp, avail = _tasks_info(PurePosixPath(bug_package).parent, require_tasks)
-    return {"CONTEXT_KIND": "bug", "BUG_ID": bid, "FINDINGS": findings, "PRODUCT_VERSION": pver, "BUG_PACKAGE": str(root / bug_package), "AUTHORIZATION": str(root / auth_ref), "CONTRACTS": contracts_out, "TASKS": str(tp), "AVAILABLE_DOCS": avail}
+    return {"CONTEXT_KIND": "bug", "BUG_ID": bid, "FINDINGS": findings, "PRODUCT_VERSION": pver, "BUG_PACKAGE": str(root / bug_package), "AUTHORIZATION": str(root / auth_ref) if auth_ref else "", "CONTRACTS": contracts_out, "TASKS": str(tp), "AVAILABLE_DOCS": avail}

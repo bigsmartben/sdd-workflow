@@ -24,7 +24,6 @@ from .step.gate import GateResponse, resolve_choice
 
 
 def _safe_yaml_load(source: Any, label: str) -> Any:
-    """``fast_safe_load`` that reports every parse failure as ``ValueError``."""
     try:
         return fast_safe_load(source)
     except yaml.YAMLError as exc:
@@ -34,7 +33,6 @@ def _safe_yaml_load(source: Any, label: str) -> Any:
 
 
 def _safe_cached_yaml_load(source: str, label: str) -> Any:
-    """``load_cached_yaml`` that reports every parse failure as ``ValueError``."""
     try:
         return load_cached_yaml(source)
     except yaml.YAMLError as exc:
@@ -44,7 +42,6 @@ def _safe_cached_yaml_load(source: str, label: str) -> Any:
 
 
 def _safe_json_load(stream: Any, label: str) -> Any:
-    """``json.load`` that reports excessive nesting as ``ValueError``."""
     try:
         return json.load(stream)
     except RecursionError:
@@ -136,7 +133,6 @@ def _is_valid_workflow_version(value: object) -> bool:
 _RECOGNIZED_REQUIRES_KEYS = frozenset({"sdd_version"})
 
 def _get_valid_step_types() -> set[str]:
-    """Return the explicitly registered step types."""
     from . import STEP_REGISTRY
 
     return set(STEP_REGISTRY)
@@ -281,7 +277,6 @@ def _validate_steps(
     input_defs: dict[str, Any] | None = None,
     inside_fan_out: bool = False,
 ) -> None:
-    """Recursively validate a list of steps."""
     from . import STEP_REGISTRY
 
     for step_config in steps:
@@ -460,7 +455,6 @@ _DATA_CONTRACT_REF_KEYS = frozenset({"tasks_path", "uat_path", "contract_path", 
 
 
 def _steps_contain_step_type(steps: Any, target_type: str) -> bool:
-    """Return True if *steps* (or any nested branch/loop/fan-out) contains *target_type*."""
     if not isinstance(steps, list):
         return False
     for step in steps:
@@ -483,7 +477,6 @@ def _steps_contain_step_type(steps: Any, target_type: str) -> bool:
 
 
 def _execution_contains_step_type(execution: Any, target_type: str) -> bool:
-    """Return True if a persisted execution tree references *target_type*."""
     if not isinstance(execution, dict):
         return False
     seq = execution.get("sequence")
@@ -530,7 +523,6 @@ def checkpoint_uses_retired_shell(state: RunState) -> bool:
 
 
 def _find_legacy_data_refs_in_payload(payload: Any) -> tuple[list[str], list[str]]:
-    """Collect (legacy_md_paths, contract_json_paths) from persisted run inputs/step_results."""
     legacy_md: list[str] = []
     contract_paths: list[str] = []
     stack: list[Any] = [payload]
@@ -654,7 +646,6 @@ class RunState:
 
     @classmethod
     def _validate_run_id(cls, run_id: str) -> None:
-        """Raise ``ValueError`` if ``run_id`` is not a safe path component."""
         if not isinstance(run_id, str) or not cls._RUN_ID_PATTERN.fullmatch(run_id):
             raise ValueError(
                 f"Invalid run_id {run_id!r}: must be alphanumeric with "
@@ -667,7 +658,6 @@ class RunState:
         installed_workflow_id: str | None,
         installed_registry_root: str | None,
     ) -> None:
-        """Validate persisted installed-workflow ownership metadata."""
         if installed_workflow_id is not None:
             if not isinstance(installed_workflow_id, str):
                 raise ValueError(
@@ -825,7 +815,6 @@ class RunState:
 
     @staticmethod
     def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
-        """Write *data* as indented JSON to *path* atomically (temp + ``os.replace``)."""
         fd, tmp = tempfile.mkstemp(
             dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
         )
@@ -1517,7 +1506,6 @@ class WorkflowEngine:
         handoff: dict[str, Any] | None = None,
         gate_response: GateResponse | None = None,
     ) -> None:
-        """Execute or resume the persisted tree (legacy indices adapt once)."""
         from ._execution import Execution, active_step, new_execution
         from copy import deepcopy
 
@@ -1601,7 +1589,6 @@ class WorkflowEngine:
         definition: WorkflowDefinition,
         provided: dict[str, Any],
     ) -> dict[str, Any]:
-        """Resolve workflow inputs against definitions and provided values."""
         resolved: dict[str, Any] = {}
         if not isinstance(definition.inputs, dict):
             return {}
@@ -1627,14 +1614,12 @@ class WorkflowEngine:
         previous: dict[str, Any],
         updates: dict[str, Any],
     ) -> dict[str, Any]:
-        """Resolve updates over an existing input snapshot."""
         return self._resolve_inputs(definition, {**previous, **updates})
 
     @staticmethod
     def _coerce_input(
         name: str, value: Any, input_def: dict[str, Any]
     ) -> Any:
-        """Coerce a provided input value to the declared type."""
         input_type = input_def.get("type", "string")
         enum_values = input_def.get("enum")
 

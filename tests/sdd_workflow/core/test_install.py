@@ -148,6 +148,9 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     assert not (specify / "memory" / "constitution.md").exists()
     assert not (specify / "memory" / "domain.md").exists()
     assert "feature.json" in (specify / ".gitignore").read_text(encoding="utf-8")
+    gitignore_text = (specify / ".gitignore").read_text(encoding="utf-8")
+    assert "__pycache__/" in gitignore_text
+    assert "*.py[cod]" in gitignore_text
     for path in (specify / "templates").iterdir():
         assert "__SDD_COMMAND_" not in path.read_text(encoding="utf-8")
 

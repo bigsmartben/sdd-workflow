@@ -208,6 +208,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         "qa_review_evidence", "require_coverage_report", "require_confirmed_gate", "strict",
     }),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
+    "scope_snapshot": frozenset({"effective_context", "user_goal", "clarification_decisions"}),
 }
 
 #: Checks that allow declarative Engine state persistence on pass.
@@ -518,6 +519,11 @@ def _dispatch_check(
         return module.check_experiment_exit(project_root, inputs=exp_inputs)
     if check_name == "refactor_exit":
         return module.check_refactor_exit(project_root, inputs=resolved_inputs)
+    if check_name == "scope_snapshot":
+        ctx = _coerce_dict(resolved_inputs.get("effective_context"), "effective_context") or {}
+        goal = str(resolved_inputs.get("user_goal") or "").strip()
+        clars = _coerce_list(resolved_inputs.get("clarification_decisions"), "clarification_decisions") or []
+        return {"valid": True, "violations": [], "scope_snapshot_digest": module._compute_effective_context_digest(ctx, user_goal=goal, clarification_decisions=clars)}
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 

@@ -58,7 +58,6 @@ def _open_windows_child(
     parent: int, name: str, *, directory: bool | None, access: int,
     sharing: int, allow_reparse: bool = False,
 ) -> int:
-    """Open one component relative to an already validated directory handle."""
     if PureWindowsPath(name).parts != (name,) or PureWindowsPath(name).anchor or name == ".." or "\0" in name:
         raise ValueError(f"Expected a single relative Windows path component: {name!r}")
     encoded_length = len(name.encode("utf-16-le", errors="surrogatepass"))
@@ -98,7 +97,6 @@ def _open_windows_child(
 
 @contextmanager
 def _windows_entry(parent: int, name: str, *, deleting: bool = False) -> Iterator[int]:
-    """Open the leaf itself relative to its directory, including allowed links."""
     handle = _open_windows_child(
         parent, name, directory=None, access=0x80 | (0x10000 if deleting else 0),
         sharing=0x7, allow_reparse=True,
@@ -190,7 +188,6 @@ def _windows_directory_names(handle: int) -> list[str]:
 
 
 def _windows_delete(handle: int) -> None:
-    """Mark the opened object for removal, never reopen its pathname."""
     import ctypes
 
     dispose = _windows_set_file_info(ctypes.WinDLL)
@@ -372,7 +369,6 @@ def _windows_handle(
     path: Path, *, directory: bool, parent: int | None = None, traverse: bool = False,
     pin: bool = True,
 ) -> Iterator[int]:
-    """Open a non-reparse object, optionally relative to a retained parent."""
     if not pin:
         handle = _open_windows_handle(
             path, directory=directory, parent=parent, traverse=traverse, pin=False
@@ -388,7 +384,6 @@ def _windows_handle(
 
 
 def _windows_filesystem(handle: int) -> str:
-    """Query the opened volume, including network filesystems, without a pathname."""
     import ctypes
     from . import _windows_abi as abi
 
@@ -416,7 +411,6 @@ def _windows_filesystem(handle: int) -> str:
 
 
 def _windows_legacy_file_id(handle: int) -> _WindowsFileIdentity:
-    """Query a live legacy identity only on filesystems with usable 64-bit IDs."""
     import ctypes
 
     filesystem = _windows_filesystem(handle).upper()
@@ -449,7 +443,6 @@ def _windows_legacy_file_id(handle: int) -> _WindowsFileIdentity:
 def _windows_file_id(
     handle: int, *, kind: _IdentityKind | None = None
 ) -> _WindowsFileIdentity:
-    """Select a supported identity once, or query the already selected scheme."""
     if kind == "legacy64":
         return _windows_legacy_file_id(handle)
     import ctypes
@@ -476,7 +469,6 @@ def _windows_file_id(
 
 
 def _windows_stat(handle: int) -> os.stat_result:
-    """Get Python's native metadata without taking ownership of a borrowed handle."""
     import _winapi
     import msvcrt
 
@@ -518,7 +510,6 @@ def windows_read_fd(handle: int) -> Iterator[int]:
 
 @contextmanager
 def _windows_overwrite_fd(path: Path, *, create: bool = True) -> Iterator[int]:
-    """Open/create without following a new leaf or changing the CRT mask."""
     try:
         handle = _open_windows_handle(path, directory=False, overwrite=True)
     except FileNotFoundError:
@@ -543,7 +534,6 @@ def _windows_overwrite_fd(path: Path, *, create: bool = True) -> Iterator[int]:
 
 @contextmanager
 def _windows_lock_fd(path: Path, *, create: bool = True) -> Iterator[int]:
-    """Create or open a writable non-reparse regular-file descriptor for locking."""
     if create:
         try:
             handle = _open_windows_handle(
@@ -567,7 +557,6 @@ def _windows_lock_fd(path: Path, *, create: bool = True) -> Iterator[int]:
 
 
 def _windows_creation_attributes() -> int:
-    """Capture CRT-masked permissions in independent runtime-owned storage."""
     with tempfile.TemporaryDirectory(prefix="specify-mode-") as directory:
         parent = Path(directory)
         with _windows_handle(parent, directory=True):

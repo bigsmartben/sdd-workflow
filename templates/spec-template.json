@@ -81,7 +81,7 @@
         "SC-001",
         "UAT-001"
       ],
-      "status": "UNAUTHORIZED"
+      "status": "UNCONDITIONAL"
     }
   ],
   "domain_assessments": [
