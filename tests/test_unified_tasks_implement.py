@@ -1342,6 +1342,53 @@ def test_setup_tasks_bug_external_authorization_and_paired_before_fix_evidence(t
     assert exit_mal["valid"] is False
     assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in exit_mal["violations"]}
 
+    # Referenced historical before-fix record with matching target_refs/version but invalid schema (list evidence_id, method=null) is NOT dropped before check_state.
+    bad_hist_rel = "evidence/implement/EVD-090.json"
+    bad_hist = json.loads((proj / before_ev_rel).read_text(encoding="utf-8"))
+    bad_hist["evidence_id"] = ["EVD-090"]
+    bad_hist["method"] = None
+    (proj / bad_hist_rel).write_text(json.dumps(bad_hist, indent=2) + "\n", encoding="utf-8")
+    after_for_bad_hist_rel = "evidence/implement/EVD-089.json"
+    _write_lim_ev(
+        after_for_bad_hist_rel, eid="EVD-089", version="1.0.0", status="PASSED", digest=after_digest,
+        before_after={
+            "before_status": "FAILED",
+            "after_status": "PASSED",
+            "before_product_version": "1.0.0-baseline",
+            "after_product_version": "1.0.0",
+            "before_evidence_ref": bad_hist_rel,
+            "after_evidence_ref": after_for_bad_hist_rel,
+            "finding_refs": ["F-001"],
+            "comparable_conditions": True,
+        },
+    )
+    exit_bad_hist = contract_check.check_accept_repair_exit(
+        proj,
+        inputs={
+            "authorization": dec_rel,
+            "deliverable": {"product_version": "1.0.0", "evidence_records": [bad_hist_rel, after_for_bad_hist_rel]},
+            "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": [after_for_bad_hist_rel]},
+        },
+    )
+    assert exit_bad_hist["valid"] is False
+    assert "INVALID_EVIDENCE_SCHEMA" in {v["code"] for v in exit_bad_hist["violations"]}
+
+    # Conflicting records sharing the same evidence_id are rejected regardless of order.
+    pass_rec = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    fail_same_id = json.loads((proj / after_ev_rel).read_text(encoding="utf-8"))
+    fail_same_id["execution_status"] = "FAILED"
+    for pair in ([pass_rec, fail_same_id], [fail_same_id, pass_rec]):
+        exit_dup = contract_check.check_accept_repair_exit(
+            proj,
+            inputs={
+                "authorization": dec_rel,
+                "deliverable": {"product_version": "1.0.0", "evidence_records": pair},
+                "converge": {"outcome": "CONVERGED", "product_version": "1.0.0", "evidence_records": pair},
+            },
+        )
+        assert exit_dup["valid"] is False
+        assert "CONFLICTING_VERIFICATION_RESULTS" in {v["code"] for v in exit_dup["violations"]}
+
     # Stale AFTER_FIX source_digests still fails closed with STALE_EVIDENCE.
     stale_after_rel = "evidence/implement/EVD-098.json"
     _write_lim_ev(

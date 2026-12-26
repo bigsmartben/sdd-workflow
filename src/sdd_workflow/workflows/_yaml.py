@@ -16,8 +16,6 @@ try:
     from yaml.resolver import Resolver as _Resolver
 
     class _BoundedCLoader(_Composer, _CParser, _SafeConstructor, _Resolver):
-        """libyaml-backed safe loader with a Python-enforced nesting depth cap."""
-
         _MAX_DEPTH = _MAX_YAML_DEPTH
 
         def __init__(self, stream: Any) -> None:

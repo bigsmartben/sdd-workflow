@@ -3918,7 +3918,8 @@ def _build_engine_state_payload(
     if not raw_ev:
         raw_ev = [*(converge.get("evidence_refs") or ()), *((deliverable or {}).get("evidence_refs") or ())]
     loaded_pairs: list[tuple[str | None, Any]] = []
-    seen_ids: set[str] = set()
+    seen_by_id: dict[str, dict[str, Any]] = {}
+    conflict_ids: set[str] = set()
     for er in raw_ev:
         raw_ref, rec = (None, er) if isinstance(er, dict) else (er.strip().replace("\\", "/"), None) if isinstance(er, str) and er.strip().endswith(".json") else (None, None)
         if raw_ref is not None:
@@ -3928,13 +3929,23 @@ def _build_engine_state_payload(
                 rec = None
         if isinstance(rec, dict):
             eid = rec.get("evidence_id")
-            if isinstance(eid, str) and eid in seen_ids:
-                continue
             if isinstance(eid, str):
-                seen_ids.add(eid)
+                if eid in seen_by_id:
+                    if seen_by_id[eid] == rec:
+                        continue
+                    conflict_ids.add(eid)
+                else:
+                    seen_by_id[eid] = rec
             loaded_pairs.append((raw_ref, rec))
     brefs = _linked_before_refs([rec for _, rec in loaded_pairs], product_version)
-    ev_records: list[Any] = [rec for ref, rec in loaded_pairs if not _is_linked_before_ev(rec, ref, brefs)]
+    ev_records: list[Any] = [
+        rec for ref, rec in loaded_pairs
+        if not (
+            (not isinstance(rec.get("evidence_id"), str) or rec["evidence_id"] not in conflict_ids)
+            and _is_linked_before_ev(rec, ref, brefs)
+            and check_evidence(project_root, rec, product_version=None, verify_files=True, verify_source_digests=False)["valid"]
+        )
+    ]
     dr: dict[str, Any] = {"outcome": outcome, "human_decision_state": human_decision_state}
     if scope:
         dr["scope"] = scope
@@ -4101,7 +4112,11 @@ def check_state(
             for v in ev_res["violations"]:
                 _v(violations, v["code"], f"evidence_records[{idx}].{v['path']}", v["message"])
         else:
-            valid_by_id[ev["evidence_id"]] = ev
+            eid = ev["evidence_id"]
+            if eid in valid_by_id and valid_by_id[eid] != ev:
+                _v(violations, "CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Conflicting duplicate evidence_id {eid!r}.")
+                continue
+            valid_by_id[eid] = ev
             if ev_status == "PASSED":
                 passed_by_id[ev["evidence_id"]] = ev
             elif ev_status == "FALSIFIED" and ev_kind == "EXPERIMENT_RUN":

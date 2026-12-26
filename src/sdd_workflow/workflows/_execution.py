@@ -1,5 +1,3 @@
-"""A persisted execution tree, traversed identically on first execution and resume."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence

@@ -1,8 +1,4 @@
-"""Bundle path resolution and version lookup for sdd_workflow.
-
-Stdlib-only; zero internal imports so it sits at the base of the dependency
-graph without risk of circular imports.
-"""
+"""Stdlib-only bundle paths and version lookup."""
 from __future__ import annotations
 
 import importlib.metadata

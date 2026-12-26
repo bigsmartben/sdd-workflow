@@ -1,5 +1,3 @@
-"""Transport-neutral validation of existing workflow storage boundaries."""
-
 import re
 from pathlib import Path
 

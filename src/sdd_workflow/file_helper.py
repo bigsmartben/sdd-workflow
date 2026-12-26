@@ -62,7 +62,7 @@ class UnsupportedPathError(FileHelperError):
 
 
 class _SpecialFileError(UnsupportedPathError):
-    """An entry is neither a directory, regular file, nor symlink."""
+    pass
 
 
 @dataclass(frozen=True)

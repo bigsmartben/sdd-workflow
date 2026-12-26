@@ -1,5 +1,3 @@
-"""Discover workflow definitions from project files, without a registry."""
-
 from pathlib import Path
 
 from ._storage import local_workflow_ids

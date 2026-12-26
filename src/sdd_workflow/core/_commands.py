@@ -1,9 +1,4 @@
-"""Shared infrastructure and registration for ``sdd core`` commands.
-
-Command handlers live in ``command_*.py`` modules. Installation behavior lives
-in the Typer-free :mod:`sdd_workflow.core.install` module, following
-``design/cli.md``.
-"""
+"""Shared registration for ``sdd core`` commands."""
 
 from __future__ import annotations
 
