@@ -621,17 +621,17 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     proj.mkdir()
     core_install(proj, source="old-pin")
 
-    # Seed legacy managed vertical skill in manifest + unrelated custom skill + pre-v3 checkpoint
+    # Seed legacy managed command in manifest + unrelated custom skill + pre-v3 checkpoint
     manifest = CoreManifest.load_project(proj)
-    legacy_rel = ".sdd/skills/sdd-tasks/SKILL.md"
+    legacy_rel = ".sdd/commands/align.md"
     legacy_path = proj / legacy_rel
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
-    legacy_bytes = b"legacy managed vertical skill\n"
+    legacy_bytes = b"legacy managed command\n"
     legacy_path.write_bytes(legacy_bytes)
     manifest.record_installed_file(legacy_rel, hashlib.sha256(legacy_bytes).hexdigest(), written=True)
     manifest.save()
 
-    custom_skill = proj / ".sdd" / "skills" / "custom-helper" / "SKILL.md"
+    custom_skill = proj / ".agents" / "skills" / "custom-helper" / "SKILL.md"
     custom_skill.parent.mkdir(parents=True, exist_ok=True)
     custom_skill.write_text("# Custom user skill\n", encoding="utf-8")
 
@@ -674,7 +674,8 @@ def test_e2e_08_in_place_upgrade_retires_legacy_skills_preserves_custom_and_reje
     assert legacy_rel in res.removed
     assert not legacy_path.exists()
     assert custom_skill.read_text(encoding="utf-8") == "# Custom user skill\n"
-    assert (proj / ".sdd" / "skills" / "sdd-workflow" / "SKILL.md").is_file()
+    assert not (proj / ".sdd" / "skills").exists()
+    assert (proj / ".agents" / "skills" / "sdd-workflow" / "SKILL.md").is_file()
     assert sorted(p.stem for p in (proj / ".sdd" / "roles").glob("*.md")) == sorted(REQUIRED_ROLES)
 
     # Restore paused pre-v3 checkpoint to verify read-only resume rejection without mutating a single byte

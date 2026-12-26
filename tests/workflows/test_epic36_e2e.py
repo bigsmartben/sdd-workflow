@@ -354,7 +354,9 @@ def test_e2e_02_fresh_install_yields_single_skill_five_roles_and_nine_commands(t
     status = core_status(proj)
     assert not status.missing and not status.modified
     assert [p.name for p in (proj / ".sdd/workflows").iterdir() if p.name != "runs"] == ["sdd"]
-    assert sorted(p.name for p in (proj / ".sdd/skills").iterdir()) == ["sdd-workflow"]
+    assert not (proj / ".sdd/skills").exists()
+    assert sorted(p.name for p in (proj / ".agents/skills").iterdir()) == ["sdd-workflow"]
+    assert (proj / ".agents/skills/sdd-workflow/SKILL.md").is_file()
     assert sorted(p.stem for p in (proj / ".sdd/roles").glob("*.md")) == [
         "sdd-analyst",
         "sdd-architect",

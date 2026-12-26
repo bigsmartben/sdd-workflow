@@ -84,6 +84,14 @@ _LEGACY_DATA_BASENAMES = frozenset({"spec.md", "uat.md", "tasks.md", "acceptance
 RETIRED_BUNDLED_WORKFLOW_IDS = frozenset({"accept", "deliver", "explore", "refactor", "specify"})
 REQUIRED_WORKFLOW_ID = "sdd"
 REQUIRED_ENTRY_SKILL = "sdd-workflow"
+SHARED_SKILLS_DIR = ".agents/skills"
+ENTRY_SKILL_PATH = f"{SHARED_SKILLS_DIR}/{REQUIRED_ENTRY_SKILL}/SKILL.md"
+_PROTECTED_PRUNE_DIRS = frozenset({
+    Path("."),
+    Path(".sdd"),
+    Path(".agents"),
+    Path(".agents/skills"),
+})
 _CURRENT_CHECKPOINT_SCHEMA = 4
 
 
@@ -305,11 +313,11 @@ def plan_core_files(
         raise CoreInstallError(str(exc)) from exc
     for skill in skills:
         planned.append(
-            PlannedFile(f".sdd/skills/{skill.name}/SKILL.md", skill.content.encode("utf-8"))
+            PlannedFile(f"{SHARED_SKILLS_DIR}/{skill.name}/SKILL.md", skill.content.encode("utf-8"))
         )
         for rel, content in skill.supporting_files:
             planned.append(
-                PlannedFile(f".sdd/skills/{skill.name}/{rel}", content.encode("utf-8"))
+                PlannedFile(f"{SHARED_SKILLS_DIR}/{skill.name}/{rel}", content.encode("utf-8"))
             )
 
     planned.append(PlannedFile(".sdd/.gitignore", SDD_GITIGNORE.encode("utf-8")))
@@ -362,13 +370,82 @@ def _current_hash(files: FileHelper, path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _prune_empty_parents(files: FileHelper, directory: Path, stop: Path) -> None:
-    while directory != stop and stop in directory.parents:
+def _prune_empty_parents(files: FileHelper, directory: Path, stop: Path | None = None) -> None:
+    stop_dirs = set(_PROTECTED_PRUNE_DIRS)
+    if stop is not None:
+        stop_dirs.add(stop)
+    while directory not in stop_dirs and directory != directory.parent:
+        if any(directory == s or directory in s.parents for s in stop_dirs if s != Path(".")):
+            return
         try:
             files.delete(directory, directory=True)
         except (OSError, FileHelperError):
             return
         directory = directory.parent
+
+
+def _is_shared_entry_skill(rel: str) -> bool:
+    return rel == ENTRY_SKILL_PATH or rel.startswith(f"{SHARED_SKILLS_DIR}/")
+
+
+def _check_entry_skill_conflicts(
+    files: FileHelper, planned: list[PlannedFile], *, force: bool
+) -> None:
+    previous = _load_manifest(files)
+    prior = previous.files if previous is not None else {}
+    for item in planned:
+        if not _is_shared_entry_skill(item.rel):
+            continue
+        path = Path(item.rel)
+        ancestors: list[Path] = []
+        cur = path.parent
+        while cur != Path(".") and cur != cur.parent:
+            ancestors.append(cur)
+            cur = cur.parent
+        for anc in reversed(ancestors):
+            try:
+                anc_mode = files.stat(anc).st_mode
+            except FileNotFoundError:
+                break
+            except (FileHelperError, OSError) as exc:
+                raise CoreInstallError(
+                    f"Shared project Skill conflict at {item.rel!r}: unsafe directory {anc.as_posix()!r} ({exc})"
+                ) from exc
+            if not stat.S_ISDIR(anc_mode):
+                raise CoreInstallError(
+                    f"Shared project Skill conflict at {item.rel!r}: {anc.as_posix()!r} is not a directory."
+                )
+        try:
+            st = files.stat(path)
+        except FileNotFoundError:
+            continue
+        except (FileHelperError, OSError) as exc:
+            raise CoreInstallError(
+                f"Shared project Skill conflict at {item.rel!r}: {exc}"
+            ) from exc
+        if not stat.S_ISREG(st.st_mode):
+            raise CoreInstallError(
+                f"Shared project Skill conflict at {item.rel!r}: existing path is not a regular file."
+            )
+        try:
+            current = _current_hash(files, path)
+        except (FileHelperError, OSError) as exc:
+            raise CoreInstallError(
+                f"Shared project Skill conflict at {item.rel!r}: cannot read existing file ({exc})"
+            ) from exc
+        owned = previous is not None and item.rel in prior and previous.owns_file(item.rel)
+        if not owned:
+            if not force:
+                raise CoreInstallError(
+                    f"Shared project Skill conflict at {item.rel!r}: existing file is not managed by "
+                    "SDD Workflow Core (resolve the conflict or pass --force to overwrite)."
+                )
+            continue
+        if current != prior[item.rel] and not force:
+            raise CoreInstallError(
+                f"Shared project Skill conflict at {item.rel!r}: managed file was modified locally "
+                "(preserve/merge your edits or pass --force to overwrite)."
+            )
 
 
 def _ensure_governance(files: FileHelper) -> bool:
@@ -419,6 +496,7 @@ def core_install(
             if preflight_issues:
                 summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in preflight_issues)
                 raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
+            _check_entry_skill_conflicts(files, planned, force=force)
             result = CoreInstallResult(root, pinned, version)
             files.mkdir(".sdd", exist_ok=True)
             with files.exclusive_lock(LOCK_FILE):
@@ -427,6 +505,7 @@ def core_install(
                 if locked_issues:
                     summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in locked_issues)
                     raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
+                _check_entry_skill_conflicts(files, planned, force=force)
                 _install_files(files, planned, result, force=force)
     except CoreInstallError:
         raise
@@ -689,30 +768,47 @@ def _install_files(
     for item in planned:
         path = Path(item.rel)
         digest = hashlib.sha256(item.content).hexdigest()
+        is_entry = _is_shared_entry_skill(item.rel)
         try:
             mode = files.stat(path).st_mode
         except FileNotFoundError:
             mode = None
-        except (FileHelperError, NotADirectoryError):
+        except (FileHelperError, NotADirectoryError) as exc:
+            if is_entry:
+                raise CoreInstallError(f"Shared project Skill conflict at {item.rel!r}: {exc}") from exc
             result.skipped.append(item.rel)
             continue
         if mode is not None:
             if not stat.S_ISREG(mode):
+                if is_entry:
+                    raise CoreInstallError(
+                        f"Shared project Skill conflict at {item.rel!r}: existing path is not a regular file."
+                    )
                 result.skipped.append(item.rel)
                 continue
             try:
                 current = _current_hash(files, path)
-            except OSError:
+            except OSError as exc:
+                if is_entry:
+                    raise CoreInstallError(
+                        f"Shared project Skill conflict at {item.rel!r}: cannot read existing file ({exc})"
+                    ) from exc
                 current = None
-            except FileHelperError:
+            except FileHelperError as exc:
+                if is_entry:
+                    raise CoreInstallError(f"Shared project Skill conflict at {item.rel!r}: {exc}") from exc
                 result.skipped.append(item.rel)
                 continue
-            if current == digest:
+            tracked = item.rel in prior and manifest.owns_file(item.rel)
+            if current == digest and (tracked or not (force and is_entry)):
                 manifest.record_installed_file(item.rel, digest, written=False)
                 result.unchanged.append(item.rel)
                 continue
-            tracked = item.rel in prior and manifest.owns_file(item.rel)
             if not force and not (tracked and current == prior[item.rel]):
+                if is_entry:
+                    raise CoreInstallError(
+                        f"Shared project Skill conflict at {item.rel!r}: existing file cannot be overwritten without --force."
+                    )
                 (result.preserved if item.rel in prior else result.skipped).append(item.rel)
                 continue
         try:
@@ -723,7 +819,9 @@ def _install_files(
                 files.write_bytes(path, item.content, mode=0o666, respect_umask=True)
             else:
                 files.write_bytes(path, item.content, mode=mode & 0o777)
-        except (FileHelperError, IsADirectoryError, NotADirectoryError):
+        except (FileHelperError, IsADirectoryError, NotADirectoryError) as exc:
+            if is_entry:
+                raise CoreInstallError(f"Shared project Skill conflict at {item.rel!r}: {exc}") from exc
             result.skipped.append(item.rel)
             continue
         if mode is not None and item.rel in prior and current is not None and current != digest:
@@ -741,13 +839,13 @@ def _install_files(
             elif not force and _current_hash(files, path) != prior[rel]:
                 result.stale_preserved.append(rel)
             else:
-                if rel.startswith((".sdd/skills/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
+                if rel.startswith((f"{SHARED_SKILLS_DIR}/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
                     manifest.record_retired_hash(rel, prior[rel])
                 files.delete(path, directory=False)
                 result.removed.append(rel)
-                _prune_empty_parents(files, path.parent, Path(".sdd"))
+                _prune_empty_parents(files, path.parent)
         except FileNotFoundError:
-            if rel.startswith((".sdd/skills/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
+            if rel.startswith((f"{SHARED_SKILLS_DIR}/", ".sdd/roles/", ".sdd/commands/", ".sdd/templates/")):
                 manifest.record_retired_hash(rel, prior[rel])
         except (OSError, FileHelperError):
             result.stale_preserved.append(rel)
@@ -820,7 +918,13 @@ def core_uninstall(project_root: Path, *, force: bool = False) -> CoreUninstallR
                 if manifest is None:
                     raise CoreInstallError("Core is not installed in this project.")
                 removed, skipped = manifest.uninstall(
-                    root, force=force, stop_dirs=(root / ".sdd",)
+                    root,
+                    force=force,
+                    stop_dirs=(
+                        root / ".sdd",
+                        root / ".agents",
+                        root / ".agents" / "skills",
+                    ),
                 )
                 result.removed = sorted(p.relative_to(root).as_posix() for p in removed)
                 result.preserved = sorted(p.relative_to(root).as_posix() for p in skipped)

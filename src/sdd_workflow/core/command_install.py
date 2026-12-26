@@ -26,7 +26,7 @@ def install(
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit a JSON result."),
 ) -> None:
-    """Install or refresh Core assets and Skills under .sdd/."""
+    """Install or refresh Core assets under .sdd/ and the shared project Skill under .agents/skills/."""
     try:
         pinned = resolve_pinned_source(source)
         result = core_install(

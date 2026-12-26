@@ -26,7 +26,7 @@ from tests.script_helpers import clean_env, write_feature_json
 
 SOURCE = "git+https://github.com/bigsmartben/sdd-workflow@0123456789abcdef"
 TASKS_CMD = ".sdd/commands/tasks.md"
-WORKFLOW_SKILL = ".sdd/skills/sdd-workflow/SKILL.md"
+WORKFLOW_SKILL = ".agents/skills/sdd-workflow/SKILL.md"
 
 
 def _install(root: Path, **kwargs):
@@ -61,9 +61,11 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     result = _install(tmp_path)
 
     specify = tmp_path / ".sdd"
-    # Strictly ONE runtime project Skill: sdd-workflow
-    assert sorted(p.name for p in (specify / "skills").iterdir()) == ["sdd-workflow"]
-    # Strictly FIVE native Role definitions (zero sdd-tasks / sdd-cleanup)
+    # Strictly ONE runtime project Skill installed at .agents/skills/sdd-workflow/SKILL.md (zero .sdd/skills/)
+    assert not (specify / "skills").exists()
+    assert sorted(p.name for p in (tmp_path / ".agents" / "skills").iterdir()) == ["sdd-workflow"]
+    assert (tmp_path / WORKFLOW_SKILL).is_file()
+    # Strictly FIVE logical Role definitions (zero sdd-tasks / sdd-cleanup)
     assert sorted(p.name for p in (specify / "roles").iterdir()) == [
         "sdd-analyst.md",
         "sdd-architect.md",
@@ -474,29 +476,30 @@ def test_upgrade_removes_only_unmodified_managed_legacy_scripts(tmp_path: Path) 
     assert not status.missing
 
 
-def test_upgrade_retires_legacy_vertical_skills_without_discarding_customizations(tmp_path: Path) -> None:
+def test_upgrade_retires_legacy_commands_without_discarding_customizations(tmp_path: Path) -> None:
     _install(tmp_path)
-    old_tasks = ".sdd/skills/sdd-tasks/SKILL.md"
     old_align_cmd = ".sdd/commands/align.md"
-    old_align = ".sdd/skills/sdd-align/SKILL.md"
-    _track_legacy_files(tmp_path, old_tasks, old_align_cmd, old_align)
-    (tmp_path / old_align).write_text("customized", encoding="utf-8")
-    untracked = tmp_path / ".sdd/skills/custom-user-skill/SKILL.md"
+    old_cleanup_role = ".sdd/roles/sdd-cleanup.md"
+    old_checklist_cmd = ".sdd/commands/checklist.md"
+    _track_legacy_files(tmp_path, old_align_cmd, old_cleanup_role, old_checklist_cmd)
+    (tmp_path / old_checklist_cmd).write_text("customized", encoding="utf-8")
+    untracked = tmp_path / ".agents/skills/custom-user-skill/SKILL.md"
     untracked.parent.mkdir(parents=True)
     untracked.write_text("untracked", encoding="utf-8")
 
     result = _install(tmp_path)
 
-    assert old_tasks in result.removed
     assert old_align_cmd in result.removed
-    assert old_align in result.stale_preserved
-    assert not (tmp_path / old_tasks).exists()
+    assert old_cleanup_role in result.removed
+    assert old_checklist_cmd in result.stale_preserved
     assert not (tmp_path / old_align_cmd).exists()
-    assert (tmp_path / old_align).read_text(encoding="utf-8") == "customized"
+    assert not (tmp_path / old_cleanup_role).exists()
+    assert (tmp_path / old_checklist_cmd).read_text(encoding="utf-8") == "customized"
     assert untracked.read_text(encoding="utf-8") == "untracked"
     assert (tmp_path / ".sdd/commands/tasks.md").is_file()
     assert (tmp_path / ".sdd/roles/sdd-planner.md").is_file()
-    assert (tmp_path / ".sdd/skills/sdd-workflow/SKILL.md").is_file()
+    assert (tmp_path / WORKFLOW_SKILL).is_file()
+    assert not (tmp_path / ".sdd/skills").exists()
 
 
 def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
@@ -509,14 +512,11 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
         ".sdd/workflows/explore/workflow.yml",
         ".sdd/workflows/refactor/workflow.yml",
         ".sdd/workflows/specify/workflow.yml",
-        ".sdd/skills/sdd-wf-accept/SKILL.md",
-        ".sdd/skills/sdd-wf-deliver/SKILL.md",
-        ".sdd/skills/sdd-wf-explore/SKILL.md",
-        ".sdd/skills/sdd-wf-refactor/SKILL.md",
-        ".sdd/skills/sdd-wf-specify/SKILL.md",
-        ".sdd/skills/sdd-triage/SKILL.md",
-        ".sdd/skills/sdd-tasks/SKILL.md",
-        ".sdd/skills/sdd-specify/SKILL.md",
+        ".sdd/commands/align.md",
+        ".sdd/commands/clarify.md",
+        ".sdd/commands/checklist.md",
+        ".sdd/commands/constitution.md",
+        ".sdd/roles/sdd-cleanup.md",
         ".sdd/templates/quickstart-template.md",
     )
     _track_legacy_files(tmp_path, *legacy_paths)
@@ -590,7 +590,8 @@ def test_upgrade_to_unified_sdd_removes_retired_entries_and_reports_legacy_runs(
     assert (tmp_path / "refactors/REF-001/v1/work-package.json").is_file()
     assert (tmp_path / "tests/explore/EXP-001-demo/notes.md").is_file()
     assert [p.name for p in (tmp_path / ".sdd/workflows").iterdir() if p.name != "runs"] == ["sdd"]
-    assert sorted(p.name for p in (tmp_path / ".sdd/skills").iterdir()) == ["sdd-workflow"]
+    assert not (tmp_path / ".sdd/skills").exists()
+    assert sorted(p.name for p in (tmp_path / ".agents/skills").iterdir()) == ["sdd-workflow"]
     assert (tmp_path / ".sdd/commands/bug.md").is_file()
     assert (tmp_path / ".sdd/commands/refactor.md").is_file()
     assert (tmp_path / ".sdd/commands/govern.md").is_file()
@@ -701,11 +702,14 @@ def test_upgrade_preserves_preexisting_file_no_longer_shipped(tmp_path: Path, mo
 def test_uninstall_force_removes_modified_files(tmp_path: Path) -> None:
     _install(tmp_path)
     (tmp_path / TASKS_CMD).write_text("edited", encoding="utf-8")
+    (tmp_path / WORKFLOW_SKILL).write_text("edited skill", encoding="utf-8")
 
     result = core_uninstall(tmp_path, force=True)
 
     assert result.preserved == []
-    assert not (tmp_path / ".sdd" / "skills").exists()
+    assert not (tmp_path / ".agents" / "skills" / "sdd-workflow").exists()
+    assert (tmp_path / ".agents" / "skills").is_dir()
+    assert (tmp_path / ".agents").is_dir()
     assert not (tmp_path / ".sdd" / "commands").exists()
     assert not (tmp_path / ".sdd" / "roles").exists()
 
@@ -730,11 +734,19 @@ def test_symlinked_managed_directory_is_never_written(tmp_path: Path) -> None:
     outside.mkdir()
     project = tmp_path / "project"
     (project / ".sdd").mkdir(parents=True)
-    (project / ".sdd" / "skills").symlink_to(outside, target_is_directory=True)
+    (project / ".sdd" / "commands").symlink_to(outside, target_is_directory=True)
 
     result = _install(project)
 
-    assert WORKFLOW_SKILL in result.skipped
+    assert TASKS_CMD in result.skipped
+    assert list(outside.iterdir()) == []
+
+    # Symlinked .agents/skills must fail closed without writing outside or misreporting success.
+    project_entry = tmp_path / "project_entry"
+    (project_entry / ".agents").mkdir(parents=True)
+    (project_entry / ".agents" / "skills").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(CoreInstallError, match="Shared project Skill conflict"):
+        _install(project_entry)
     assert list(outside.iterdir()) == []
 
 
@@ -813,14 +825,14 @@ def test_upgrade_persists_previous_and_retired_hashes_in_manifest(tmp_path: Path
     _install(tmp_path)
     manifest_path = tmp_path / ".sdd" / "core.manifest.json"
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    entry_rel = ".sdd/skills/sdd-workflow/SKILL.md"
+    entry_rel = WORKFLOW_SKILL
     old_entry_bytes = b"old sdd-workflow content\n"
     old_entry_hash = hashlib.sha256(old_entry_bytes).hexdigest()
     (tmp_path / entry_rel).write_bytes(old_entry_bytes)
     data["files"][entry_rel] = old_entry_hash
 
-    legacy_rel = ".sdd/skills/sdd-tasks/SKILL.md"
-    legacy_bytes = b"old retired sdd-tasks\n"
+    legacy_rel = ".sdd/roles/sdd-cleanup.md"
+    legacy_bytes = b"old retired sdd-cleanup\n"
     legacy_hash = hashlib.sha256(legacy_bytes).hexdigest()
     legacy_path = tmp_path / legacy_rel
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
@@ -836,6 +848,78 @@ def test_upgrade_persists_previous_and_retired_hashes_in_manifest(tmp_path: Path
     updated = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert updated.get("retired_hashes", {}).get(legacy_rel) == legacy_hash
     assert old_entry_hash in updated.get("previous_hashes", {}).get(entry_rel, [])
+
+
+def test_shared_entry_lifecycle_repair_conflict_and_parent_protection(tmp_path: Path) -> None:
+    from sdd_workflow._assets import get_sdd_version
+    from sdd_workflow.core.install import _prune_empty_parents
+    from sdd_workflow.file_helper import FileHelper
+
+    # 1. Pre-existing unmanaged .agents/skills/sdd-workflow/SKILL.md blocks install (even if identical bytes!).
+    planned_entry = next(
+        item for item in plan_core_files(version=get_sdd_version()) if item.rel == WORKFLOW_SKILL
+    )
+    conflict_proj = tmp_path / "conflict_proj"
+    conflict_entry = conflict_proj / WORKFLOW_SKILL
+    conflict_entry.parent.mkdir(parents=True)
+    conflict_entry.write_bytes(planned_entry.content)
+    with pytest.raises(CoreInstallError, match="not managed by SDD Workflow Core"):
+        _install(conflict_proj)
+    assert not (conflict_proj / ".sdd").exists()
+    assert conflict_entry.read_bytes() == planned_entry.content
+
+    # Forced install claims whole ownership and subsequent install is idempotent.
+    forced = _install(conflict_proj, force=True)
+    assert WORKFLOW_SKILL in forced.written
+    assert CoreManifest.load_project(conflict_proj).owns_file(WORKFLOW_SKILL)
+    repeat = _install(conflict_proj)
+    assert repeat.written == []
+    assert WORKFLOW_SKILL in repeat.unchanged
+
+    # 2. Missing shared entry is detected by status and repaired by core_install.
+    conflict_entry.unlink()
+    assert core_status(conflict_proj).missing == [WORKFLOW_SKILL]
+    repaired = _install(conflict_proj)
+    assert repaired.written == [WORKFLOW_SKILL]
+    assert conflict_entry.read_bytes() == planned_entry.content
+    assert core_status(conflict_proj).missing == []
+
+    # 3. User modification is detected by status, blocks non-forced install without overwriting, and survives uninstall.
+    conflict_entry.write_text("# Custom user edits\n", encoding="utf-8")
+    assert core_status(conflict_proj).modified == [WORKFLOW_SKILL]
+    with pytest.raises(CoreInstallError, match="modified locally"):
+        _install(conflict_proj)
+    assert conflict_entry.read_text(encoding="utf-8") == "# Custom user edits\n"
+
+    sibling_skill = conflict_proj / ".agents/skills/user-own-skill/SKILL.md"
+    sibling_skill.parent.mkdir(parents=True)
+    sibling_skill.write_text("# Sibling skill\n", encoding="utf-8")
+    agents_note = conflict_proj / ".agents/README.md"
+    agents_note.write_text("# User agents dir note\n", encoding="utf-8")
+
+    uninst_keep = core_uninstall(conflict_proj)
+    assert WORKFLOW_SKILL in uninst_keep.preserved
+    assert conflict_entry.read_text(encoding="utf-8") == "# Custom user edits\n"
+    assert sibling_skill.read_text(encoding="utf-8") == "# Sibling skill\n"
+    assert agents_note.read_text(encoding="utf-8") == "# User agents dir note\n"
+
+    # 4. Clean install + uninstall preserves sibling skills, user files, and empty .agents/.agents/skills parents.
+    clean_proj = tmp_path / "clean_proj"
+    clean_proj.mkdir()
+    _install(clean_proj)
+    uninst_clean = core_uninstall(clean_proj)
+    assert WORKFLOW_SKILL in uninst_clean.removed
+    assert not (clean_proj / ".agents/skills/sdd-workflow").exists()
+    assert (clean_proj / ".agents/skills").is_dir()
+    assert (clean_proj / ".agents").is_dir()
+
+    # Direct _prune_empty_parents also stops at .agents/skills and .agents.
+    (clean_proj / ".agents/skills/temp-empty").mkdir(parents=True)
+    with FileHelper(clean_proj) as files:
+        _prune_empty_parents(files, Path(".agents/skills/temp-empty"))
+    assert not (clean_proj / ".agents/skills/temp-empty").exists()
+    assert (clean_proj / ".agents/skills").is_dir()
+    assert (clean_proj / ".agents").is_dir()
 
 
 def test_agents_template_renders_role_command_index_without_unresolved_tokens() -> None:

@@ -233,7 +233,11 @@ class CoreManifest:
         with FileHelper(target_root) as files:
             root = files.canonical_root
             stop_set = {Path(d).absolute() for d in stop_dirs}
-            stop_set.add(root)
+            stop_set.update({
+                root,
+                root / ".agents",
+                root / ".agents" / "skills",
+            })
             stop_rels = set()
             for sd in stop_set:
                 try:
