@@ -1,15 +1,17 @@
 # Core assets
 
-Core installs the following Harness-neutral assets under `.sdd/`:
+Core installs the following Harness-neutral assets in a project:
 
-- **Sole project runtime Skill** (`.sdd/skills/sdd-workflow/SKILL.md`): rendered
-  from `workflows/entry.md`, `workflows/sdd/workflow.yml`, and the
+- **Sole shared project runtime Skill** (`.agents/skills/sdd-workflow/SKILL.md`):
+  rendered from `workflows/entry.md`, `workflows/sdd/workflow.yml`, and the
   Command-to-Role mapping in `contracts/roles.json` (`workflow.id: sdd`,
-  `entry_input: goal`). Legacy vertical Skills (including `sdd-tasks`) are
-  retired and no longer distributed.
-- **Five native Role definitions** (`.sdd/roles/`): `sdd-analyst`,
+  `entry_input: goal`). Managed directly by Core in `.sdd/core.manifest.json`
+  with no `.sdd/` duplicate copy and no per-CLI Skill or Role copies. Legacy
+  vertical Skills (including `sdd-tasks`) are retired and no longer distributed.
+- **Five logical Role definitions** (`.sdd/roles/`): `sdd-analyst`,
   `sdd-architect`, `sdd-planner`, `sdd-implementer`, and `sdd-qa` (retired
-  `sdd-cleanup` is removed).
+  `sdd-cleanup` is removed). SDD defines responsibilities, permission ceilings,
+  and `sdd-qa` context isolation; the Harness decides how Roles execute.
 - **Nine on-demand Command modules & five Guides** (`.sdd/commands/` and
   `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`):
   loaded on demand by their owning Role rather than registered as separate
@@ -22,8 +24,10 @@ Core installs the following Harness-neutral assets under `.sdd/`:
   `.sdd/workflows/sdd/workflow.yml`.
 
 The installer tracks managed files by SHA-256 hash; use `core status --json` to
-inspect modified, missing, or pre-v4 `legacy_runs`. Install and uninstall
-preserve user-modified files by default. The project owns its root `AGENTS.md`
+inspect modified, missing, or pre-v4 `legacy_runs`. `core install` repairs
+missing managed files, blocks explicitly when `.agents/skills/sdd-workflow/SKILL.md`
+is unmanaged or locally modified (unless `--force` is given), and `core uninstall`
+preserves user-modified files, sibling Skills, and the shared `.agents/` and
+`.agents/skills/` parent directories. The project owns its root `AGENTS.md`
 (mechanically initialized or merged by `sdd-init` from `agents-template.md`;
-governed ongoing by `sdd-architect`), and `sdd-init` generates native Harness
-Role configurations outside Core.
+governed ongoing by `sdd-architect`).

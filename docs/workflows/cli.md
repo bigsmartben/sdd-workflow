@@ -9,19 +9,20 @@ Every command below runs through `uvx --from <pinned-source> sdd`, where
 | `workflow info <id>` | Inspect a local definition and step graph. |
 | `workflow run <id-or-yaml> --input key=value --json` | Start a new run. Repeat `--input` as needed. |
 | `workflow next <run-id> --json` | Read the next action without advancing the run. |
-| `workflow complete <run-id> --request <id> --status completed [--role <role>] [--mode <mode>] --json` | Record the current Harness Role result and advance. |
+| `workflow complete <run-id> --request <id> --status completed [--role <role>] [--mode <mode>] --json` | Record the current logical Role result and advance. |
 | `workflow resume <run-id> --gate-response "<gate_id>=<choice>" --json` | Continue a paused run (single gate response, or deliberate retry). |
 | `workflow status [run-id] --json` | Inspect one run (including persistent `budget`) or list known runs. |
 | `workflow definition <run-id> --json` | Read the saved definition and bound child scopes. |
 
 `next` reports `request`, `gate`, `resume`, `done`, or `none`. For a `command`
 request, verify `operation`, `role`, and `mode` against the fixed Command-to-Role
-mapping in `.sdd/skills/sdd-workflow/SKILL.md` (rendered from the sole
-`contracts/roles.json` v2.0 registry) and invoke that exact native Role with
-`operation`, `mode`, and `args` (legacy `skill` dispatch is retired). The
-bundled `sdd` workflow uses zero `prompt` and zero `shell` steps. Return the
-exact `request_id`. For built-in `sdd.*` command requests, supply the actual
-`--role <invoked_role>` and `--mode <invoked_mode>` along with optional
+mapping in `.agents/skills/sdd-workflow/SKILL.md` (rendered from the sole
+`contracts/roles.json` v2.0 registry) and hand off the request's full logical
+Role responsibilities, Command module, `mode`, scope, authorization, inputs, and
+evidence requirements using the Harness's execution carrier (legacy `skill`
+dispatch is retired). The bundled `sdd` workflow uses zero `prompt` and zero
+`shell` steps. Return the exact `request_id`. For built-in `sdd.*` command
+requests, supply the executed `--role <invoked_role>` and `--mode <invoked_mode>` along with optional
 `--output-file`, `--result <json>` / `--result-file <file>`, and repeatable
 `--evidence <path>` (every explicit `--evidence` path is verified on disk even
 when `require_evidence` is `false`). Output and result files must be regular

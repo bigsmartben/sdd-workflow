@@ -1,6 +1,6 @@
 # SDD Workflow
 
-Express your goal through one unified project Skill — `sdd-workflow` — without choosing Roles, memorizing commands, or juggling separate vertical Skills. Five orthogonal native Harness Roles execute nine high-cohesion Command modules across eight logical stages backed by versioned JSON SSOT contracts and an Engine-native deterministic persistence layer. See [Core overview](docs/overview/core.md), [artifact contracts](docs/reference/scenario-contracts.md), and [Roles & Commands reference](docs/reference/agentic-sdd.md).
+Express your goal through one unified project Skill — `sdd-workflow` — without choosing Roles, memorizing commands, or juggling separate vertical Skills. Five orthogonal logical Roles execute nine high-cohesion Command modules across eight logical stages backed by versioned JSON SSOT contracts and an Engine-native deterministic persistence layer. See [Core overview](docs/overview/core.md), [artifact contracts](docs/reference/scenario-contracts.md), and [Roles & Commands reference](docs/reference/agentic-sdd.md).
 
 [Set up the project](#installation-and-setup) first, then invoke `sdd-workflow` in your coding agent (Harness) with your goal.
 
@@ -8,9 +8,9 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 
 | Layer | Responsibility |
 | --- | --- |
-| **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, maintains managed `AGENTS.md` entrypoints, registers native Harness Roles, and verifies handoff. |
-| **Sole project runtime Skill (`sdd-workflow`)** | The single user-facing entry (`workflow run sdd --input "goal=..."`). Drives the Engine loop, dispatches requests to mapped native Roles (`--role` / `--mode`), and surfaces strict-choice human confirmation gates. |
-| **Five native Harness Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), and `sdd-qa` (context-isolated QA). |
+| **User-level bootstrap (`sdd-init`)** | Installed once via `uvx --from <approved-source> sdd install`. Onboards projects, installs Core and the shared project Skill, maintains managed `AGENTS.md` entrypoints, and optionally configures continuation hooks. |
+| **Sole project runtime Skill (`sdd-workflow`)** | Installed directly at `.agents/skills/sdd-workflow/SKILL.md` (`workflow run sdd --input "goal=..."`). Drives the Engine loop, hands off each request's full logical Role contract (`--role` / `--mode`), and surfaces strict-choice human confirmation gates. |
+| **Five logical Roles** | `sdd-analyst` (Analyst), `sdd-architect` (Architect), `sdd-planner` (Planner), `sdd-implementer` (Implementer), and `sdd-qa` (context-isolated QA). SDD defines responsibilities and boundaries; the Harness chooses the execution carrier. |
 | **Nine on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
 | **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 4`, `data_contract_version: 3`), persists `DEC-###.json`, frozen `contract.json` (`APPROVED`/`ABANDONED`), `acceptance.json` UAT rounds, and scenario state atomically via `FileHelper`, enforces strict-choice human gates and read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), with zero `shell` steps, zero `prompt` steps, and zero human decision gates inside Stages 05–07. |
 
@@ -79,16 +79,16 @@ With `uv` and Git available, install the global `sdd-init` onboarding Skill from
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-Open your repository in your Harness (Codex, AGY, CodeBuddy, or GitHub Copilot CLI) and invoke `sdd-init`. It:
+Open your repository in your Harness (Codex CLI, agy CLI, or GitHub Copilot CLI) and invoke `sdd-init`. Once initialized from any supported CLI, all three natively discover and share the exact same `.agents/skills/sdd-workflow/SKILL.md` without re-initializing, copying Skills, or maintaining per-CLI Role files. `sdd-init`:
 
-1. Installs Core assets into `.sdd/` (`.sdd/roles/`, `.sdd/commands/`, `.sdd/contracts/`, `.sdd/scripts/`, `.sdd/templates/`, and the sole project Skill `.sdd/skills/sdd-workflow/SKILL.md`).
+1. Installs Core assets into `.sdd/` (`.sdd/roles/`, `.sdd/commands/`, `.sdd/contracts/`, `.sdd/scripts/`, `.sdd/templates/`) and installs the sole shared project Skill directly at `.agents/skills/sdd-workflow/SKILL.md` (tracked in `.sdd/core.manifest.json`).
 2. Mechanically initializes or updates the managed SDD entrypoint block in `AGENTS.md` (preserving user content; ongoing architectural governance belongs to `sdd-architect`).
-3. Generates native Harness Role definitions for the five Roles from `contracts/roles.json`, retires unmodified legacy vertical Skill copies (including `sdd-tasks` and `sdd-cleanup`), and verifies discovery and handoff.
+3. Verifies shared Skill discovery and Core workflow readiness (optional continuation hooks `guard.py` and `verify.py` remain bundled with `sdd-init` and are configured independently only when requested).
 
 Use `--dest <directory>` at bootstrap if your Harness does not read global Skills from `~/.agents/skills/`.
 
 ```text
-Initialize SDD Workflow in this repository. Register the sole `sdd-workflow` Skill and the five native Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`, `sdd-qa`), retire legacy vertical Skill copies, and verify discovery and handoff.
+Initialize SDD Workflow in this repository: install pinned Core assets and the shared `.agents/skills/sdd-workflow/SKILL.md` entry, update the mechanical `AGENTS.md` index, and verify workflow readiness.
 ```
 
 ## About the project

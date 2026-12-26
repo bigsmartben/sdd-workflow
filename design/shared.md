@@ -7,11 +7,11 @@ scope and the frozen SDD semantics.
 - `core/` owns Role/Command/Workflow rendering (from the sole authoritative
   `contracts/roles.json` v2.0 registry), pinned source resolution, managed-file
   manifests, and install/status/uninstall. It materializes `.sdd/roles/` (five
-  native Role definitions), `.sdd/commands/` (nine Command modules plus five
-  on-demand `implement` guides), and the sole runtime project Skill
-  `.sdd/skills/sdd-workflow/SKILL.md` identically from either an editable
-  checkout or the installed wheel. It does not read or write Harness-managed
-  files.
+  logical Role definitions), `.sdd/commands/` (nine Command modules plus five
+  on-demand `implement` guides), and the sole shared runtime project Skill
+  `.agents/skills/sdd-workflow/SKILL.md` identically from either an editable
+  checkout or the installed wheel. It does not read or write per-CLI
+  Harness-specific config files.
 - `workflows/` owns YAML validation, typed inputs, run state (rejecting
   pre-v4 checkpoints read-only without conversion or continuation),
   deterministic step execution (keeping the built-in step types,
@@ -32,9 +32,8 @@ scope and the frozen SDD semantics.
   of coupling private APIs to CLI context.
 - The Harness is a client of the CLI and the
   [request/outcome contracts](../contracts/). It owns native permissions,
-  prompting cadence, native Role execution (configured by `sdd-init` from
-  `contracts/roles.json`), session reuse/QA isolation, and placement of any
-  local mapping. Neither the Harness nor any Role decides cross-Role
+  prompting cadence, logical Role execution carrier selection, and session
+  reuse/QA isolation. Neither the Harness nor any Role decides cross-Role
   routing; only saved workflow definitions and the engine do.
 
 Keep queries read-only. Validate every completion against the pending

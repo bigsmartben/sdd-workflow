@@ -1,12 +1,12 @@
-# Agentic SDD: Native Roles and Command Modules
+# Agentic SDD: Logical Roles and Command Modules
 
-SDD Workflow exposes **one runtime project Skill** (`sdd-workflow`) and organizes
-all professional capabilities into **five native Harness Roles** and **nine
-on-demand Command modules** (sole authoritative registry declared in
-`contracts/roles.json` v2.0, installed under `.sdd/roles/` and `.sdd/commands/`,
-with five `implement` guides under `.sdd/commands/implement/guides/`). For a
-guided workflow run, see the [quickstart](../quickstart.md),
-[Core overview](../overview/core.md), and
+SDD Workflow exposes **one shared runtime project Skill** (`sdd-workflow` at
+`.agents/skills/sdd-workflow/SKILL.md`) and organizes all professional
+capabilities into **five logical Roles** and **nine on-demand Command modules**
+(sole authoritative registry declared in `contracts/roles.json` v2.0, installed
+under `.sdd/roles/` and `.sdd/commands/`, with five `implement` guides under
+`.sdd/commands/implement/guides/`). For a guided workflow run, see the
+[quickstart](../quickstart.md), [Core overview](../overview/core.md), and
 [workflow scenarios](../workflows/scenarios.md).
 
 Users express goals through `sdd-workflow` without picking Roles or vertical
@@ -16,10 +16,12 @@ Skills. The Workflow Engine orchestrates eight logical stages (`01` Intent →
 Execution, QA Verification & Exit → `08` Independent Human Acceptance), plus
 explicit standalone `CLEANUP` and read-only `AUDIT` branches.
 
-## Native Roles and Command Modules
+## Logical Roles and Command Modules
 
-After `sdd-init`, the Harness registers these five native Roles and maps the
-nine on-demand Command modules exclusively as follows:
+SDD defines the five logical Roles, their permission ceilings, and independent
+QA isolation; the active Harness chooses how each Role executes (current
+context, separate session, or subagent) and maps the nine on-demand Command
+modules exclusively as follows:
 
 | Command (`sdd.*`) | Owning Role | Controlled Modes | Core Responsibility |
 | --- | --- | --- | --- |
