@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.2]
+
+- Define model tiers and reasoning effort for all five Roles. Run `sdd-init` once per Harness to confirm local models and generate native agents for Codex, Antigravity or GitHub Copilot. Re-run it to refresh bindings after upgrades. The shared project Skill uses the confirmed instances and preserves independent QA isolation (#106).
+
 ## [0.4.1]
 
 - Require HC-010 evidence that normal interruption releases the session binding and that a binding left behind by an abrupt exit cannot trigger continuation during ordinary chat or session reopening. Verify explicit recovery of the pending request and isolation of other sessions. Retest HC-010 before enabling automatic continuation with older pause-only evidence (#100, #104).
