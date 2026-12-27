@@ -1,5 +1,14 @@
 # Upgrade Core
 
+## Bind local models after the shared-entry cutover
+
+Refresh the global `sdd-init` Skill and approve the matching project pin.
+Run it once per client to confirm [native Role instances](installation.md#shared-entry-across-harnesses).
+Older pins retain logical handoff until the contract upgrade. Back up and
+reconcile existing unowned Role files if a target conflicts. Remove obsolete
+duplicate agent names before verifying native discovery. The shared entry and
+existing workflow checkpoints carry across this change.
+
 ## Clean cutover to shared `.agents/skills/sdd-workflow/SKILL.md`, logical Role handoff, and Hook compatibility (Issue #100)
 
 Issue #100 performs an **in-place Clean Cutover** (no backward-compatibility
@@ -16,7 +25,7 @@ without re-initializing per CLI:
   unless `--force` is passed. `sdd core uninstall` and parent-directory pruning
   treat `.agents` and `.agents/skills` as protected stop boundaries so sibling
   Skills, user files, and shared parent directories are never removed.
-- **Retired per-CLI Role adapter distribution**: global `sdd install` writes
+- **Retired per-CLI Role adapter distribution**: at the #100 cutover, global `sdd install` wrote
   strictly `SKILL.md`, `guard.py`, and `verify.py` under `<dest>/sdd-init/`.
   Per-CLI agent file generation, model/reasoning-effort adapter flags, and
   Role-adapter manifests are removed with no host takeover protocol. Users

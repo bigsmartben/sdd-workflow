@@ -79,11 +79,12 @@
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-在目标 Harness（Codex CLI、agy CLI 或 GitHub Copilot CLI）中打开仓库并调用一次 `sdd-init`，三个 CLI 即可原生发现并共用同一份 `.agents/skills/sdd-workflow/SKILL.md`，切换 CLI 时无需重复初始化、复制 Skill 或维护各自的专属 Role 文件。`sdd-init` 将：
+在每个要接入的 Harness（Codex CLI、agy CLI 或 GitHub Copilot CLI）中打开仓库并调用 `sdd-init`。三个 CLI 共用同一份 `.agents/skills/sdd-workflow/SKILL.md`，分别确认本地模型映射。模型升级后，重新运行 `sdd-init` 刷新当前 Harness 的角色实例。
 
 1. 安装锁定版本 Core 资产至 `.sdd/`（`.sdd/roles/`、`.sdd/commands/`、`.sdd/contracts/`、`.sdd/scripts/`、`.sdd/templates/`），并将唯一项目 Skill 直接安装至 `.agents/skills/sdd-workflow/SKILL.md`（由 `.sdd/core.manifest.json` 追踪）。
 2. 机械初始化或增量更新 `AGENTS.md` 中的受管入口段落（保留用户自有内容；后续上位架构与治理维护归 `sdd-architect`）。
-3. 验证共享入口与工作流可用性（可选续跑 Hook `guard.py` 与 `verify.py` 随 `sdd-init` 分发，按需独立启用，不影响基础初始化）。
+3. 按确认的模型档位和推理强度生成并校验五个原生角色实例。
+4. 验证共享入口与工作流可用性（可选续跑 Hook `guard.py` 与 `verify.py` 随 `sdd-init` 分发，按需独立启用，不影响基础初始化）。
 
 ```text
 请在当前仓库初始化 SDD Workflow：安装锁定版本 Core 资产与共享入口 `.agents/skills/sdd-workflow/SKILL.md`，更新 `AGENTS.md` 机械索引，并报告验证结果。

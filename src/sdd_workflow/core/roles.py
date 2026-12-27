@@ -58,6 +58,8 @@ class RoleSpec:
     display_name: str
     title: str
     summary: str
+    model_tier: str
+    reasoning_effort: str
     isolation: str
     explicit_only: bool
     commands: tuple[str, ...]
@@ -124,11 +126,11 @@ def load_role_registry(contracts_dir: Path | None = None) -> RoleRegistry:
     directory = _locate_contracts_dir(contracts_dir)
     with FileHelper(directory) as files:
         raw_text = files.read_text(ROLES_CONTRACT_FILE)
-    return _parse_role_registry(raw_text)
+    return parse_role_registry(raw_text)
 
 
 @lru_cache(maxsize=16)
-def _parse_role_registry(raw_text: str) -> RoleRegistry:
+def parse_role_registry(raw_text: str) -> RoleRegistry:
     raw = json.loads(raw_text)
     if not isinstance(raw, dict):
         raise ValueError("contracts/roles.json must be a JSON object")
@@ -164,6 +166,12 @@ def _parse_role_registry(raw_text: str) -> RoleRegistry:
     for role_id, entry in raw_roles.items():
         if not isinstance(entry, dict):
             raise ValueError(f"Role {role_id!r} must be a mapping")
+        tier = entry.get("model_tier")
+        effort = entry.get("reasoning_effort")
+        if tier not in ("flagship", "standard", "fast"):
+            raise ValueError(f"Role {role_id!r} has missing or invalid model_tier")
+        if effort not in ("low", "medium", "high", "xhigh"):
+            raise ValueError(f"Role {role_id!r} has missing or invalid reasoning_effort")
         ceiling = entry.get("permission_ceiling") or {}
         if not isinstance(ceiling, dict):
             raise ValueError(f"Role {role_id!r} 'permission_ceiling' must be a mapping")
@@ -175,6 +183,8 @@ def _parse_role_registry(raw_text: str) -> RoleRegistry:
             raise ValueError(f"Role {role_id!r} must own at least one Command")
         roles[role_id] = RoleSpec(
             role_id=role_id,
+            model_tier=tier,
+            reasoning_effort=effort,
             display_name=str(entry.get("display_name") or role_id),
             title=str(entry.get("title") or role_id),
             summary=str(entry.get("summary") or "").strip(),
@@ -295,6 +305,8 @@ def render_role_markdown(
         f'name: "{role.role_id}"',
         f'display_name: "{role.display_name}"',
         f'title: "{role.title}"',
+        f'model_tier: "{role.model_tier}"',
+        f'reasoning_effort: "{role.reasoning_effort}"',
         f'isolation: "{role.isolation}"',
         f"explicit_only: {'true' if role.explicit_only else 'false'}",
         "commands:",

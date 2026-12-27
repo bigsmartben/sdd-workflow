@@ -29,11 +29,11 @@ Five logical Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`,
 
 ## Connect the client
 
-Run `sdd-init` once in any supported Harness (Codex CLI, agy CLI, or GitHub Copilot CLI).
+Run `sdd-init` once per supported Harness (Codex CLI, agy CLI, or GitHub Copilot CLI).
 `sdd-init` installs `.sdd/` Core assets and the sole shared project Skill
 `.agents/skills/sdd-workflow/SKILL.md`, maintains the mechanical `AGENTS.md` index, and
-leaves Role execution carrier selection to the active Harness without generating per-CLI
-Role files or host takeover configs. Optional local stop-check hooks (`guard.py` and
+creates five native Role instances using the confirmed local model mapping.
+The Harness uses these bindings for command requests. Optional local stop-check hooks (`guard.py` and
 `verify.py`) remain private under `.sdd/connection/` and are independent of base onboarding.
 Never grant trust on behalf of the user.
 
