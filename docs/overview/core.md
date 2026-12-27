@@ -6,12 +6,14 @@ Core installs the following Harness-neutral assets in a project:
   rendered from `workflows/entry.md`, `workflows/sdd/workflow.yml`, and the
   Command-to-Role mapping in `contracts/roles.json` (`workflow.id: sdd`,
   `entry_input: goal`). Managed directly by Core in `.sdd/core.manifest.json`
-  with no `.sdd/` duplicate copy and no per-CLI Skill or Role copies. Legacy
+  as the single runtime Skill. Legacy
   vertical Skills (including `sdd-tasks`) are retired and no longer distributed.
 - **Five logical Role definitions** (`.sdd/roles/`): `sdd-analyst`,
   `sdd-architect`, `sdd-planner`, `sdd-implementer`, and `sdd-qa` (retired
   `sdd-cleanup` is removed). SDD defines responsibilities, permission ceilings,
-  and `sdd-qa` context isolation; the Harness decides how Roles execute.
+  model tiers, reasoning effort and QA isolation. The global `sdd-init`
+  Skill binds these requirements to [local instances](../installation.md#shared-entry-across-harnesses)
+  independently for each Harness.
 - **Nine on-demand Command modules & five Guides** (`.sdd/commands/` and
   `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`):
   loaded on demand by their owning Role rather than registered as separate

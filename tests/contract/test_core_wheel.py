@@ -102,6 +102,7 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("skills/sdd-init/")} == {
         "skills/sdd-init/SKILL.md",
         "skills/sdd-init/guard.py",
+        "skills/sdd-init/instances.py",
         "skills/sdd-init/verify.py",
     }
     assert "templates/agents-template.md" in assets
@@ -160,6 +161,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     init_skill = (global_skills / "sdd-init" / "SKILL.md").read_text(encoding="utf-8")
     assert f"ENGINE = uvx --from {PIN} sdd\n" in init_skill
     assert not (global_skills / "sdd-init/adapt_roles.py").exists()
+    assert (global_skills / "sdd-init/instances.py").is_file()
     assert (global_skills / "sdd-init/verify.py").is_file()
     assert (global_skills / "sdd-init/guard.py").is_file()
 
@@ -169,6 +171,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
     assert not (project / "AGENTS.md").exists()
+    helper = global_skills / "sdd-init/instances.py"
+    preview = json.loads(run(
+        "uv", "run", "--no-project", "--with", str(wheel), "python", "-I", str(helper),
+        "plan", "--client", "codex", "--tier", "flagship=primary", "--tier", "standard=main",
+        "--inventory", '{"primary":["high","xhigh"],"main":["high"]}', cwd=project, env=env,
+    ))
+    assert set(preview["instances"]["roles"]) == ROLES
+    assert not (project / ".codex").exists()
     core_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert core_state["engine"] == f"uvx --from {PIN} sdd"
     agents_cmd, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)

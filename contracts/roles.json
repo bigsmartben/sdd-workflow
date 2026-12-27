@@ -35,6 +35,8 @@
   ],
   "roles": {
     "sdd-analyst": {
+      "model_tier": "flagship",
+      "reasoning_effort": "high",
       "display_name": "Analyst",
       "title": "Problem-Space and Acceptance Analyst",
       "summary": "Owns problem-space intent classification, requirement clarification, business requirement contracts, interactive UI prototypes, and expectation-only UAT baselines anchored to ratified SYS/SUB/CMP boundaries.",
@@ -68,6 +70,8 @@
       ]
     },
     "sdd-architect": {
+      "model_tier": "flagship",
+      "reasoning_effort": "xhigh",
       "display_name": "Architect",
       "title": "System Architecture and Technical Diagnosis Architect",
       "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json, AGENTS.md governance section), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
@@ -102,6 +106,8 @@
       ]
     },
     "sdd-planner": {
+      "model_tier": "flagship",
+      "reasoning_effort": "high",
       "display_name": "Planner",
       "title": "Engineering Evolution Planner",
       "summary": "Sole owner of typed engineering task graphs (tasks.json planning fields and planning-stage research citations), decomposing authorized obligations into module-anchored FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR DAGs with layered verification coverage.",
@@ -129,6 +135,8 @@
       ]
     },
     "sdd-implementer": {
+      "model_tier": "standard",
+      "reasoning_effort": "high",
       "display_name": "Implementer",
       "title": "Software Engineer",
       "summary": "Sole writer of product code, formal automated tests, isolated experiment/demo code, confirmed retired-asset deletions, task execution status/evidence fields, and implement self-check evidence strictly within non-empty Engine task assignments or confirmed cleanup plans.",
@@ -164,6 +172,8 @@
       ]
     },
     "sdd-qa": {
+      "model_tier": "flagship",
+      "reasoning_effort": "xhigh",
       "display_name": "QA",
       "title": "Independent Quality and Architecture Compliance Engineer",
       "summary": "Context-isolated independent verifier auditing pre-freeze specs and domain coverage (SPEC_REVIEW), post-planning task DAGs (TASK_REVIEW), read-only gaps (AUDIT), and current-build deliverables and architectural compliance (VERIFY).",

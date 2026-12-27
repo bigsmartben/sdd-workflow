@@ -12,13 +12,13 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 ```
 
 This single `uvx` command installs ONLY the global `sdd-init` onboarding Skill
-and its optional continuation helpers (`guard.py`, `verify.py`) to
+with `instances.py` and optional continuation helpers (`guard.py`, `verify.py`) to
 `~/.agents/skills/sdd-init/` (pass `--dest <directory>` if your Harness reads
 global Skills elsewhere). No global CLI command is added to `PATH`. The
 installer embeds the reviewed Git URL and resolved commit so project commands
 remain tied to the intended engine.
 
-Open the target project in your Harness and invoke `sdd-init` once. It:
+Open the target project in your Harness and invoke `sdd-init` once per client. It:
 
 1. Installs Core assets into `.sdd/`: `.sdd/roles/` (five logical Role
    definitions), `.sdd/commands/` (nine Command modules + five `implement`
@@ -30,8 +30,7 @@ Open the target project in your Harness and invoke `sdd-init` once. It:
 2. Installs the **sole shared project runtime Skill** directly at
    `.agents/skills/sdd-workflow/SKILL.md`, tracked by SHA-256 and ownership in
    `.sdd/core.manifest.json`. At the same pin with no missing managed files, the
-   installation is reused without duplicating Skills or generating per-CLI Role
-   files. If an unmanaged or locally modified
+   Core installation is reused. If an unmanaged or locally modified
    `.agents/skills/sdd-workflow/SKILL.md` already exists, `sdd core install`
    blocks with an explicit conflict error (unless `--force` is passed) rather
    than overwriting user files or misreporting success.
@@ -41,6 +40,10 @@ Open the target project in your Harness and invoke `sdd-init` once. It:
    governance content belongs to `sdd-architect` (`sdd.govern`, persisting
    `.sdd/governance.json` and the governance section of `AGENTS.md`).
 
+4. Proposes flagship, standard and fast model mappings from the local picker.
+   Confirm or edit them together. Fast is optional until a Role requires it.
+   Unsupported effort requires an explicit exception or a different model.
+
 The project stores its pin and engine invocation (`uvx --from <pinned-source> sdd`)
 in `.sdd/core.json`. Project scripts run Python 3.11+ via `uv run --no-project`,
 without modifying the host project's Python environment.
@@ -49,13 +52,35 @@ without modifying the host project's Python environment.
 
 | Harness | Shared project Skill discovery | Role execution & boundaries |
 | --- | --- | --- |
-| Codex CLI | `.agents/skills/sdd-workflow/SKILL.md` | Harness chooses execution carrier (current context, session, or subagent) while honoring `.sdd/roles/*.md` boundaries and independent `sdd-qa` isolation |
-| agy CLI | `.agents/skills/sdd-workflow/SKILL.md` | Same shared entry and logical Role handoff without per-CLI agent config files |
-| GitHub Copilot CLI | `.agents/skills/sdd-workflow/SKILL.md` | Same shared entry and logical Role handoff without per-CLI agent config files |
+| Codex CLI | `.agents/skills/sdd-workflow/SKILL.md` | `.codex/agents/<role>.toml` binds `model` and `model_reasoning_effort` |
+| agy CLI | `.agents/skills/sdd-workflow/SKILL.md` | `.agents/agents/<role>.md` inherits the model of the dedicated `agy --agent` session launched with saved model and effort arguments |
+| GitHub Copilot CLI | `.agents/skills/sdd-workflow/SKILL.md` | `.github/agents/<role>.agent.md` binds `model` and `reasoning-effort` |
 
-Initialize once from any of the supported CLIs and switch freely between them
-without re-running `sdd-init`. Re-running `sdd-init` repairs missing managed
-files idempotently and preserves user-owned CLI configurations. Uninstalling via
+The onboarding Skill uses Codex's visible model cache or groups the output of
+`agy models` by effort suffix. For Copilot it supplies the IDs and levels
+observed in `/model` as an inventory. When discovery is incomplete, inspect
+the active picker. Confirm the proposed tiers based on available models.
+Changing the main chat model does not refresh a saved binding.
+
+The bundled helper runs from the project root with the pinned package.
+For example, set `PIN` to the approved package source and `SCRIPT` to the
+installed `sdd-init/instances.py`. Preview a Codex mapping with local IDs:
+
+```bash
+uv run --no-project --python ">=3.11" --with "$PIN" python -I "$SCRIPT" discover --client codex
+uv run --no-project --python ">=3.11" --with "$PIN" python -I "$SCRIPT" plan --client codex --tier flagship="$LARGE" --tier standard="$MAIN"
+```
+
+Use `apply` in place of `plan` after confirmation, then `check --client codex`.
+For a user-approved exception, include e.g. `--effort sdd-qa=high` in both
+plan and apply. For picker inventory use `--inventory -` with a JSON object
+such as `{"local-id":["high","xhigh"]}` on stdin. Confirm actual discovery of
+all five agents in the client. Preserve independent QA isolation.
+
+Re-run `sdd-init` after model or contract upgrades. Each client's local
+choices and file digests live under `.sdd/connection/<client>.instances.json`.
+Use `remove --client <client>` for each binding before Core uninstall.
+Modified and unmanaged files block replacement and removal. Uninstalling via
 `sdd core uninstall` removes unmodified managed files while protecting sibling
 Skills, user-modified files, and the shared `.agents/` and `.agents/skills/`
 directories. See [scenarios, review gates, and recovery](workflows/scenarios.md)

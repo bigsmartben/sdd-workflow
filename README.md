@@ -79,11 +79,12 @@ With `uv` and Git available, install the global `sdd-init` onboarding Skill from
 uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd install
 ```
 
-Open your repository in your Harness (Codex CLI, agy CLI, or GitHub Copilot CLI) and invoke `sdd-init`. Once initialized from any supported CLI, all three natively discover and share the exact same `.agents/skills/sdd-workflow/SKILL.md` without re-initializing, copying Skills, or maintaining per-CLI Role files. `sdd-init`:
+Open your repository in your Harness (Codex CLI, agy CLI, or GitHub Copilot CLI) and invoke `sdd-init`. All three share `.agents/skills/sdd-workflow/SKILL.md`. Run `sdd-init` once per Harness to confirm local models and again to refresh them. `sdd-init`:
 
 1. Installs Core assets into `.sdd/` (`.sdd/roles/`, `.sdd/commands/`, `.sdd/contracts/`, `.sdd/scripts/`, `.sdd/templates/`) and installs the sole shared project Skill directly at `.agents/skills/sdd-workflow/SKILL.md` (tracked in `.sdd/core.manifest.json`).
 2. Mechanically initializes or updates the managed SDD entrypoint block in `AGENTS.md` (preserving user content; ongoing architectural governance belongs to `sdd-architect`).
-3. Verifies shared Skill discovery and Core workflow readiness (optional continuation hooks `guard.py` and `verify.py` remain bundled with `sdd-init` and are configured independently only when requested).
+3. Binds five native Roles to confirmed model tiers and reasoning efforts.
+4. Verifies shared Skill discovery and Core workflow readiness (optional continuation hooks `guard.py` and `verify.py` remain bundled with `sdd-init` and are configured independently only when requested).
 
 Use `--dest <directory>` at bootstrap if your Harness does not read global Skills from `~/.agents/skills/`.
 

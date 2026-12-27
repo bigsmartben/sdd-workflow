@@ -185,9 +185,8 @@ Pre-v4 checkpoints (`checkpoint_schema < 4`, including v1–v3 runs) are
 rejected read-only without conversion or continuation. User-authored custom
 YAML workflows, custom Skills, and custom Roles remain preserved independently.
 
-The global `sdd-init` Skill distributes optional client continuation helpers
-(`guard.py`, `verify.py`) outside Core installation and orchestration without
-generating per-CLI Role files or host takeover configurations. Core directly
+The global `sdd-init` Skill owns native Role instances and optional client
+continuation helpers outside Core installation and orchestration. Core directly
 installs and manages the shared `.agents/skills/sdd-workflow/SKILL.md` entry in
 `.sdd/core.manifest.json`, remains 100% Harness-neutral, and leaves Role
 execution carrier selection to the active Harness. [Scenarios](../docs/workflows/scenarios.md)
@@ -810,7 +809,7 @@ pinned engine invocation `uvx --from <source> sdd` defined in
    `prompt` step uses `kind: prompt` and a resolved `prompt` field instead of
    `operation`, `role`, and `mode`.
 3. The Harness executes the requested logical Role (`request.role`) using its
-   own execution carrier (current context, isolated session, or subagent) with
+   confirmed native instance when connected, preserving
    full Role boundaries, `operation`, `mode`, and `args`, then records the
    outcome:
 
@@ -970,12 +969,45 @@ before replacing conflicting guidance.
 
 Harnesses that read `.agents/skills/` (such as Codex CLI, agy CLI, and GitHub
 Copilot CLI) discover `.agents/skills/sdd-workflow/SKILL.md` directly with zero
-duplicate Skill copies, per-CLI Role files, or host takeover configuration.
+duplicate Skill copies. Each client binds the shared Roles independently.
 Keep `AGENTS.md` as the single top-level instruction source: do not duplicate it
 into Harness-specific instruction files, and add only a minimal bridge pointing
 to `AGENTS.md` if the Harness does not read `AGENTS.md` automatically. Preserve
 unrelated instructions and obtain approval before replacing existing
 customizations.
+
+### Role contract and local instances
+
+The versioned source of truth is each Role entry in `contracts/roles.json`.
+Core validates `model_tier` (flagship, standard, fast) and `reasoning_effort`
+(low, medium, high, xhigh) and renders both in the logical Role. Analyst and
+Planner require flagship/high, Architect and QA flagship/xhigh, Implementer
+standard/high. Fast is available for future contracts. These are capability
+requirements. Only the user can settle ambiguous local tier assignments.
+
+On each client's first connection the onboarding Skill inspects local model
+IDs and supported efforts, recommends recent available models per tier and
+obtains one editable confirmation. Reuse verified choices when unchanged.
+The global `instances.py` helper validates every required binding against the
+observed inventory. A missing model or effort blocks application. Explicit
+per-Role effort exceptions retain both the requested and confirmed levels.
+Model upgrades are opt-in refreshes through `sdd-init`.
+
+One client owns five native files and one project-local record under
+`.sdd/connection/<client>.instances.json`. The record holds the confirmed
+tier selections, exceptions, resolved bindings, native file digests and any
+required launch arguments. It belongs to the instance, outside the Core
+manifest. See [native formats](../docs/installation.md#shared-entry-across-harnesses).
+Plan and check are read-only. Apply and remove serialize writers per client,
+preflight all five paths, reject unmanaged or changed files, and roll back
+completed writes on failure. Remove instances before Core uninstall.
+
+The active Harness uses the named instance for each command request. A client
+with inheritance-only agents starts a separate session with its recorded model
+and effort. Keep QA context separate from every build Role. Pause on unavailable
+or inconsistent bindings. Older installations without model tiers in their contracts
+retain normal logical handoff. No model catalog, selector or launch code enters
+the Engine, workflow YAML or checkpoints.
 
 Every onboarding checks Skill visibility, Core file status, workflow loading,
 and `AGENTS.md` validity. An unchanged, previously verified setup needs only
@@ -1038,6 +1070,7 @@ skills/
   sdd-init/
     SKILL.md
     guard.py
+    instances.py
     verify.py
 ```
 
@@ -1049,7 +1082,7 @@ They map to repository paths as follows:
 | `sdd` entry point, Core operations | `src/sdd_workflow/` (`command_install.py`, `command_check.py`, `command_version.py`, `core/`) |
 | `workflows/sdd/` | `workflows/sdd/` (single built-in workflow, rendered as `sdd-workflow`) |
 | `skills/<command>/` | `templates/commands/*.md`, rendered by Core at installation |
-| `skills/sdd-init/` | `skills/sdd-init/SKILL.md`, `guard.py`, `verify.py` |
+| `skills/sdd-init/` | `skills/sdd-init/SKILL.md`, `instances.py`, `guard.py`, `verify.py` |
 | `templates/` | Versioned JSON templates (`spec-template.json`, `uat-template.json`, `tasks-template.json`, `governance-template.json`, `research-template.json`, `explore-template.json`, `refactor-template.json`, `bug-template.json`, `acceptance-template.json`) plus `agents-template.md` and `prototype-template.md` |
 | `scripts/` | `scripts/python/` |
 | `contracts/` | Step request/outcome schemas, six-category asset ownership matrix, requirement/UAT/decision/evidence/state schemas, Core manifest format |
@@ -1143,7 +1176,7 @@ The restructuring is complete only when:
 - Core import and packaging succeed without extension, preset, bundle,
   integration, catalog, authentication, MCP, or self-upgrade modules;
 - a target Harness can install the package through `sdd-init` without
-  requiring SDD Workflow to contain Harness-specific Python code;
+  requiring the Engine to contain Harness-specific Python code;
 - onboarding never requires modifying or overwriting unrelated user
   configuration silently;
 - no community or Harness-specific implementation is required to execute the
@@ -1155,7 +1188,7 @@ The restructuring is complete only when:
 | --- | --- | --- |
 | D1 | Harness drives execution through the handoff protocol; Core never launches agent processes. | *confirmed* |
 | D2 | The freeze covers SDD semantics; hook blocks, preset/extension template layers, workflow integration fields, and recovery hints naming removed commands may be removed. | *confirmed* |
-| D3 | Core renders one Harness-neutral Skill set; `sdd-init` only places it. | *confirmed* |
+| D3 | Core renders one Harness-neutral Skill set; `sdd-init` binds native Role instances. | *confirmed* |
 | D4 | No system command. `uvx --from <source> sdd install` writes the global `sdd-init` Skill (default `~/.agents/skills/`); the same `sdd` entry point serves `version`, `check`, `core`, and `workflow`. | *confirmed* |
 | D5 | Core ships one built-in workflow (`workflows/sdd/workflow.yml`, rendered as `sdd-workflow`, `entry_input: goal`) and the 11 explicit built-in step types listed above, including the allowlisted read-only `validate` step. `ShellStep` (`type: shell`) is retired (#78) and explicitly rejected for definitions and unfinished runs; completed history remains readable. | *confirmed* |
 | D6 | SDD Workflow is maintained and released independently. | *confirmed* |

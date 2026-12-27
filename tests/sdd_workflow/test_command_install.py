@@ -46,12 +46,13 @@ def test_writes_skill_to_default_location(tmp_path: Path, monkeypatch: pytest.Mo
     assert "resolve_template.py agents-template --json" in content
     assert ".agents/skills/sdd-workflow/SKILL.md" in content
     assert "AGENTS.md" in content
+    assert "instances.py" in content and "--tier flagship=ID" in content
     assert "adapt_roles" not in content
     assert (init_dir / "SKILL.md").is_file()
     assert (init_dir / "guard.py").is_file()
     assert (init_dir / "verify.py").is_file()
     assert not (init_dir / "adapt_roles.py").exists()
-    assert sorted(p.name for p in init_dir.iterdir()) == ["SKILL.md", "guard.py", "verify.py"]
+    assert sorted(p.name for p in init_dir.iterdir()) == ["SKILL.md", "guard.py", "instances.py", "verify.py"]
     meta = yaml.safe_load(content.split("---")[1])
     assert meta["name"] == "sdd-init"
     assert meta["metadata"]["pinned-source"] == SOURCE
