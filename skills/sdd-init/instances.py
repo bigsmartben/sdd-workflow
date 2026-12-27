@@ -148,7 +148,12 @@ def replace(files, path, old, new):
     if new is None:
         files.delete(path, directory=False)
     elif old is None:
-        files.create_bytes(path, new)
+        # A failed write can leave a partial file. Publish only a complete
+        # file and preserve any destination created during staging.
+        with files.temporary_directory(path.parent) as staging:
+            staged = staging / path.name
+            files.create_bytes(staged, new)
+            files.move_noreplace(staged, path)
     else:
         files.write_bytes(path, new)
 

@@ -157,3 +157,43 @@ def test_roll_back_partial_refresh(tmp_path, invoke, monkeypatch):
         helper["update"](files, "codex", "apply", dict(MODELS, new=["high", "xhigh"]),
                          {"flagship": "new", "standard": "main"}, {})
     assert invoke("check")["changed"] == []
+
+
+@pytest.mark.parametrize("target", ["sdd-planner.toml", "codex.instances.json"])
+def test_partial_initial_write_can_be_retried(tmp_path, invoke, monkeypatch, target):
+    helper = runpy.run_path(str(SCRIPT))
+    original = FileHelper.create_bytes
+
+    def partial_write(self, path, data, **kwargs):
+        if Path(path).name == target:
+            original(self, path, data[:8], **kwargs)
+            raise OSError("simulated short write")
+        return original(self, path, data, **kwargs)
+
+    monkeypatch.setattr(FileHelper, "create_bytes", partial_write)
+    with FileHelper(tmp_path) as files:
+        files.mkdir(".sdd/connection", exist_ok=True)
+        with pytest.raises(OSError, match="simulated short write"):
+            helper["update"](files, "codex", "apply", MODELS,
+                             {"flagship": "large", "standard": "main"}, {})
+    assert not list((tmp_path / ".codex/agents").iterdir())
+    assert not (tmp_path / ".sdd/connection/codex.instances.json").exists()
+    invoke("apply", "codex", *CHOICES)
+    assert invoke("check")["changed"] == []
+
+
+def test_preserve_destination_created_during_staging(tmp_path, monkeypatch):
+    helper = runpy.run_path(str(SCRIPT))
+    original = FileHelper.move_noreplace
+    target = Path("sdd-qa.toml")
+
+    def concurrent_create(self, source, destination):
+        self.create_bytes(destination, b"user content")
+        original(self, source, destination)
+
+    monkeypatch.setattr(FileHelper, "move_noreplace", concurrent_create)
+    with FileHelper(tmp_path) as files:
+        with pytest.raises(FileExistsError):
+            helper["replace"](files, target, None, b"generated")
+        assert files.read_bytes(target) == b"user content"
+    assert list(tmp_path.iterdir()) == [tmp_path / target]
