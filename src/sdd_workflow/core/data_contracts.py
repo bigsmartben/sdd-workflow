@@ -15,6 +15,7 @@ import stat
 import sys
 import threading
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
@@ -423,6 +424,25 @@ def _allocate_decision_target(
     return rel_path or f"decisions/{did}.json", did
 
 
+def _signed_ledger(raw: bytes, entry: dict, feedback: dict, gate_id: str, decision_id: str, selected: set[str]) -> bytes:
+    """Prepare the final bytes without exposing acceptance before the decision."""
+    ledger = json.loads(raw)
+    current = ledger["rounds"][-1]
+    if (not isinstance(current, dict) or not isinstance(current.get("uat_progress"), list)
+            or current.get("product_version") != entry["product_version"]
+            or current.get("contract_revision") != entry["contract_revision"]
+            or (current.get("round_id") != feedback.get("round_id") if feedback else current.get("gate_id") != gate_id)
+            or current.get("signoff_refs") not in ([], [decision_id])):
+        raise ValueError("STALE_GATE_DIGEST: the reviewed round is no longer current.")
+    rows = {row.get("uat_id"): row for row in current["uat_progress"] if isinstance(row, dict)}
+    for uid in selected:
+        if rows.get(uid, {}).get("status") not in {"FEEDBACK_PASSED", "ACCEPTED"}:
+            raise ValueError("UNRESOLVED_ACCEPTANCE_ITEMS: sign off only passed scenarios.")
+        rows[uid]["status"] = "ACCEPTED"
+    current["signoff_refs"] = [decision_id]
+    return (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def record_human_decision(
     project_root: Path,
     *,
@@ -458,7 +478,7 @@ def record_human_decision(
         return _err(str(rel_path or "decisions/"), "MISSING_GATE_PROVENANCE", "gate", "Recording a DEC record requires a valid workflow run_id and completed approving gate.")
 
     try:
-        with FileHelper(project_root) as files:
+        with FileHelper(project_root) as files, ExitStack() as locks:
             root = files.canonical_root
             if gate_decision is not None:
                 matched_decision = dict(gate_decision)
@@ -520,6 +540,13 @@ def record_human_decision(
             if not norm.startswith("decisions/") or not norm.lower().endswith(".json"):
                 return _err(norm, "INVALID_DECISION_PATH", norm, "Human decision records must live under decisions/*.json.")
 
+            entry = (binding or {}).get("acceptance") if decision_kind == "ACCEPTANCE_SIGNOFF" else None
+            signed = None
+            if entry:
+                ledger_path = dc.validate_rel_path(entry["acceptance_path"])
+                lock = dc.artifact_lock_relpath(ledger_path)
+                files.mkdir(Path(lock).parent, parents=True, exist_ok=True)
+                locks.enter_context(files.exclusive_lock(lock))
             content_digests: dict[str, str] = {}
             for d in digest_paths:
                 nd = dc.validate_rel_path(d)
@@ -548,8 +575,7 @@ def record_human_decision(
                 if (binding["review_context"] != cc.review_context(root)
                         or list(content_digests.values()) != [binding["target_digest"]]):
                     return _err(norm, "STALE_GATE_DIGEST", "target", "Repeat QA against the current package and policy.")
-            if decision_kind == "ACCEPTANCE_SIGNOFF" and (binding or {}).get("acceptance"):
-                entry = binding["acceptance"]
+            if entry:
                 if ((object_id, contract_id, contract_revision, version)
                         != (entry["contract_id"], entry["contract_id"], entry["contract_revision"], entry["product_version"])):
                     return _err(norm, "STALE_GATE_DIGEST", "acceptance", "Signoff target changed.")
@@ -557,10 +583,14 @@ def record_human_decision(
                     if dc.sha256_bytes(files.read_bytes(rel)) != expected:
                         return _err(norm, "STALE_GATE_DIGEST", rel, "Repeat acceptance against the current build.")
                     content_digests[rel] = expected
-                previous = binding.get("round", {}).get("ledger_digest")
-                if previous and previous != content_digests.get(entry["acceptance_path"]):
+                feedback = binding.get("round", {})
+                selected = cc.validate_uat_signoff(
+                    root, entry, persisted_choice, incl_list, excl_list, effective_granularity, content_digests,
+                )
+                raw = files.read_bytes(ledger_path)
+                signed = _signed_ledger(raw, entry, feedback, gid, eff_dec_id, selected)
+                if feedback and feedback.get("ledger_digest") != dc.sha256_bytes(raw) and raw != signed:
                     return _err(norm, "STALE_GATE_DIGEST", "acceptance", "Feedback changed before signoff.")
-                cc.validate_uat_signoff(root, entry, persisted_choice, incl_list, excl_list, effective_granularity, content_digests)
             if binding is not None:
                 b_contract = binding.get("contract_path") if object_kind != "governance" else None
                 if isinstance(b_contract, str) and b_contract.strip():
@@ -702,6 +732,10 @@ def record_human_decision(
             if not check.get("valid"):
                 return {"valid": False, "path": norm, "violations": check.get("violations", [])}
 
+            # Verify against live feedback first. Bind the decision to the bytes
+            # published immediately afterwards, under the same ledger lock.
+            if signed is not None:
+                content_digests[ledger_path] = dc.sha256_bytes(signed)
             encoded = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             lock_rel = dc.artifact_lock_relpath(norm)
             files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
@@ -710,13 +744,18 @@ def record_human_decision(
                 try:
                     original = files.read_bytes(norm)
                 except FileNotFoundError:
+                    if signed is not None and raw == signed:
+                        return _err(norm, "STALE_GATE_DIGEST", "acceptance", "Finalized round lacks its decision.")
                     files.write_bytes(norm, encoded, mode=0o644)
                 else:
                     prior = json.loads(original)
                     if not isinstance(prior, dict) or {**prior, "decided_at": doc["decided_at"]} != doc:
                         return _err(norm, "DECISION_CONFLICT", norm, "A different decision already owns this record.")
                     encoded = original
+                if signed is not None and signed != raw:
+                    files.write_bytes(ledger_path, signed, mode=0o644)
             return {
+                **({"ledger_digest": content_digests[ledger_path]} if signed is not None else {}),
                 "valid": True, "path": norm, "decision_id": eff_dec_id, "decision_kind": decision_kind,
                 "verdict": effective_verdict, "digest": "sha256:" + hashlib.sha256(encoded).hexdigest(), "violations": [],
             }

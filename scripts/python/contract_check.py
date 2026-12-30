@@ -3258,7 +3258,7 @@ def _reconcile_acceptance_ledger(
 
 
 def validate_uat_signoff(root: Path, entry: dict, choice: str, included: list[str], excluded: list[str],
-                         granularity: str, content: dict) -> None:
+                         granularity: str, content: dict) -> set[str]:
     """Check the reviewed build, selected IDs and prior progress before publishing a decision."""
     _, selected, omitted, gran = uat_response(choice)
     if not gran or gran != granularity:
@@ -3281,6 +3281,7 @@ def validate_uat_signoff(root: Path, entry: dict, choice: str, included: list[st
     )
     if violations or gran == "RELEASE" and (pending or deferred or blocked):
         raise ValueError("UNRESOLVED_ACCEPTANCE_ITEMS: unresolved scenarios or findings prevent signoff.")
+    return (set(selected) or allowed) - set(excluded)
 
 
 def _check_signoff_choice_scope(

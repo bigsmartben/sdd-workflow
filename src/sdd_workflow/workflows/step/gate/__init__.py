@@ -319,7 +319,7 @@ def _execute_record_uat_round(
             }
             for uid in uat_ids:
                 item = progress.setdefault(uid, {"uat_id": uid, "status": "PENDING"})
-                if status and uid in active:
+                if status and uid in active and not (status == "FEEDBACK_PASSED" and item["status"] == "ACCEPTED"):
                     progress[uid] = {**item, "status": status}
             round_id = (max((int(r.get("round_id", 0)) for r in rounds), default=0)) + 1
             entry: dict[str, Any] = {
@@ -430,6 +430,8 @@ def _execute_persist_actions(
                 persisted["decision_id"] = dec_res["decision_id"]
                 persisted["decision_path"] = dec_res["path"]
                 persisted["decision_digest"] = dec_res["digest"]
+            if "ledger_digest" in dec_res:
+                persisted["ledger_digest"] = dec_res["ledger_digest"]
             persisted["verdict"] = dec_res["verdict"]
         else:
             raise ValueError(f"Unknown gate persist action kind: {kind!r}")
