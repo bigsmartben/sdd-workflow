@@ -288,6 +288,8 @@ def test_lint_blocks_stale_and_failed_routes_and_orphaned_inputs(checkout):
     workflow["inputs"]["unauthorized"] = {"type": "string"}
     steps["recheck-governance-completion"]["inputs"]["require_ratified"] = False
     steps["completion-after-gov-check"]["condition"] = "{{ true }}"
+    steps["evaluate-experiment-branch"]["condition"] = "{{ true }}"
+    steps["evaluate-cycle"]["inputs"].pop("experiment_exit")
     steps["evaluate-cycle"]["inputs"]["has_new_version_exit"] = True
     steps["evaluate-cycle"]["inputs"]["verified_exit"] = "{{ steps.persist-deliver-exit.output.persisted }}"
     steps["persist-refactor-exit"]["inputs"].pop("verification_request")
@@ -311,6 +313,7 @@ def test_lint_blocks_stale_and_failed_routes_and_orphaned_inputs(checkout):
     assert result.returncode == 1
     for diagnostic in ("SDD101", "SDD501", "SDD601", "inputs: require goal", "has_new_version_exit", "handoff_outcome",
                        "evaluate-cycle: verified_exit", "persist-refactor-exit: verification_request",
+                       "evaluate-cycle: experiment_exit", "validate-experiment-exit: must be gated by converge",
                        "snapshot-prereq-review: acceptance_version", "review-prototype: review_context",
                        "review-bug-triage: rule_decisions", "persist-deliver-exit: repair_entry",
                        "validate-task-completion: test_reports", "stage07-verify-and-exit: condition",

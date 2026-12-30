@@ -879,7 +879,8 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
     assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REVIEW_APPROVAL"}
 
 
-def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolation(project: Path) -> None:
+@pytest.mark.parametrize("qa_outcome", ["DELIVERABLE_READY", "BLOCKED", "NEEDS_EVIDENCE"])
+def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolation(project: Path, qa_outcome: str) -> None:
     exp_dir = "tests/explore/EXP-001-demo"
     tasks_rel = _write_tasks_file(
         project,
@@ -945,7 +946,13 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     )["request"]
     assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
 
-    eval_req = driver.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [ev_rel]})["request"]
+    response = driver.reply("converge", result={"outcome": qa_outcome, "evidence_refs": [ev_rel]})
+    if qa_outcome != "DELIVERABLE_READY":
+        steps = json.loads(driver.state_path.read_bytes())["step_results"]
+        assert "evaluate-experiment" not in steps
+        assert steps["evaluate-cycle"]["output"]["data"]["outcome"] == "BLOCKED"
+        return
+    eval_req = response["request"]
     assert eval_req["role"] == "sdd-architect" and eval_req["operation"] == "sdd.research" and eval_req["mode"] == "EVALUATE"
 
     done = driver.reply(
@@ -955,6 +962,8 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     )
     assert done["type"] == "done" and done["status"] == "completed"
     assert not (project / ".sdd" / "feature.json").exists()
+    steps = json.loads(driver.state_path.read_bytes())["step_results"]
+    assert steps["evaluate-cycle"]["output"]["data"]["outcome"] == "FEASIBLE"
 
 
 @pytest.mark.parametrize("owner", ["implement", "split", "qa"])

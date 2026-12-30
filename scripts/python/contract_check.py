@@ -2582,6 +2582,11 @@ def _verify_engineering_exit_prerequisite(
 
     exit_included = set(exit_scope.get("included") or ())
     exit_excluded = set(exit_scope.get("excluded") or ())
+    # A partial authorization may name the requirement, while the human signs
+    # a verified scenario derived from it. Never widen a historical exit.
+    if isinstance(acceptance := exit_data.get("acceptance"), dict):
+        exit_included.update(row["source_id"] for row in acceptance.get("conditions", [])
+                             if isinstance(row, dict) and str(row.get("source_id", "")).startswith("UAT-"))
     for item in requested_included:
         if item in exit_excluded or (exit_included and "ALL" not in exit_included and item not in exit_included):
             _v(violations, "OUT_OF_AUTHORIZED_SCOPE", "engineering_exit.domain_result.scope.included",
@@ -4590,7 +4595,10 @@ def check_experiment_exit(
     ):
         _v(violations, "DEMO_NOT_RUNNABLE", "evidence_paths",
             "Experiment contains a completed DEMO task (or requires runnable demo), but no valid PASSED runnable demo evidence record with existing artifacts inside explore_dir was supplied.")
-    return _result(violations, explore_dir=explore_dir, require_runnable_demo=require_demo)
+    return _result(violations, explore_dir=explore_dir, require_runnable_demo=require_demo,
+                   verification_request=(inputs or {}).get("verification_request"),
+                   run_id=(inputs or {}).get("run_id"), tasks_path=candidate_tasks_rel,
+                   tasks_digest=snap.digest if explicit_tasks_path and snap else None)
 
 
 def _load_auth_or_dict(project_root: Path, raw: Any, violations: list[dict[str, str]], label: str) -> dict[str, Any] | None:
@@ -7491,6 +7499,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
         ro = cv_res.get("remaining_obligations") if eng_ran and s7_ran else im_res.get("remaining_obligations") if eng_ran and s6_ran else None
     comp_tasks = sorted(_coerce_str_list(rc if use_res and rc is not None else ct, "completed_tasks"), key=_task_sort_key)
     rem_ob = sorted(_coerce_str_list(ro, "remaining_obligations"))
+    snap = None
     rem_cnt: int | None = None
     tasks_path = str(inputs.get("tasks_path") or "").strip()
     if tasks_path and tasks_out not in {"CONTRACT_CONFLICT", "SCOPE_EXPANSION_REQUIRED", "NEEDS_CLARIFICATION", "BLOCKED"}:
@@ -7567,7 +7576,18 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
         else:
             outcome = "PAUSED"
     elif work_kind == "EXPERIMENT" and res_out in {"FEASIBLE", "CONDITIONALLY_FEASIBLE", "INFEASIBLE", "INCONCLUSIVE"}:
-        outcome = "MORE_TASKS_REMAINING" if (res_out == "FEASIBLE" and rem_ob) else res_out
+        proof = d("experiment_exit")
+        if eng_ran and inputs.get("acceptance_version") and (
+                not s7_ran or s5_out != "VALID" or conv_out not in {"CONVERGED", "DELIVERABLE_READY"}
+                or not inputs.get("verification_request") or not inputs.get("run_id")
+                or proof.get("valid") is not True or proof.get("run_id") != inputs["run_id"]
+                or proof.get("verification_request") != inputs["verification_request"]
+                or not tasks_path or snap is None or proof.get("tasks_path") != tasks_path or proof.get("tasks_digest") != snap.digest):
+            outcome = "BLOCKED"
+        elif rem_ob or rem_cnt:
+            outcome = "MORE_TASKS_REMAINING"
+        else:
+            outcome = res_out
     elif primary == "RESEARCH" and str(inputs.get("confirm_explore_choice") or "").strip() == "defer":
         outcome = "DEFERRED"
     elif (work_kind == "REFACTOR" or primary == "REFACTOR") and conv_out in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:

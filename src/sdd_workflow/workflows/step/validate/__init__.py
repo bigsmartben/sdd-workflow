@@ -71,7 +71,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         "authorized_refs", "excluded_refs",
     }),
     "experiment_exit": frozenset(
-        {"explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
+        {"verification_request", "explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
     "refactor_exit": frozenset({"verification_request", "acceptance_version", "authorization", "plan_review", "closeout", "closeout_evidence", "deliverable"}),
     "stage05_review_snapshot": frozenset(
@@ -147,7 +147,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     ),
     "evaluate_cycle": frozenset(
         {
-            "verification_request", "verified_exit",
+            "verification_request", "verified_exit", "experiment_exit",
             "acceptance_version",
             "primary_outcome",
             "work_kind",
@@ -472,6 +472,7 @@ def _dispatch_check(
                 eval_inputs[bool_key] = _coerce_bool(eval_inputs[bool_key], False)
         for dict_key in (
             "verified_exit",
+            "experiment_exit",
             "tasks_result",
             "qa_task_review_result",
             "qa_prereq_review_result",
@@ -536,7 +537,7 @@ def _dispatch_check(
             cp_inputs["planned_paths"] = _coerce_list(cp_inputs["planned_paths"], "planned_paths")
         return module.cleanup_plan_check(project_root, inputs=cp_inputs)
     if check_name == "experiment_exit":
-        exp_inputs = dict(resolved_inputs)
+        exp_inputs = dict(resolved_inputs, run_id=run_id)
         for key in ("written_paths", "evidence_paths"):
             if key in exp_inputs:
                 exp_inputs[key] = _coerce_list(exp_inputs[key], key)

@@ -152,3 +152,14 @@ whether a displayed calculation was requested. We stopped this candidate
 without approving it. Analyze now asks QA to trace each action, computed
 result and permission back to a requested rule. Independent judgment
 remains necessary even when all structural checks pass.
+
+Run `b069c68a` exercised the repaired prototype in a fresh native 5.0.0
+session. The prototype digest matched the repaired draft in the table.
+Independent QA passed all eight visual and behavioral checks in offline
+Chrome. Stage 03 returned VALID and VERIFIED. At both viewports a separate
+browser check exercised all 16 subsets of the four eligible orders.
+An empty selection blocked export. Each nonempty selection returned
+exactly the selected IDs. After a failed export, retry preserved the two
+orders. Changing the selection cleared the error and exported only the new
+selection. The Harness opened the prototype review gate without granting
+development authority or signing off a product.

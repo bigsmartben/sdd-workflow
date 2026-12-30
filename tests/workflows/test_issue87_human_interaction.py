@@ -148,6 +148,20 @@ def test_ui_feature_single_review_full_delivery(project: Path) -> None:
     assert cc._verified_cycle_exit(project, proof, "READY_FOR_ACCEPTANCE", state["product_version"])
     for key in ("run_id", "verification_request"):
         assert not cc._verified_cycle_exit(project, {**proof, key: "previous"}, "READY_FOR_ACCEPTANCE", state["product_version"])
+    # A partial requirement grant covers the verified child scenario only.
+    subset = json.loads((project / persisted["state_path"]).read_bytes())
+    subset["domain_result"]["scope"]["included"] = ["FR-001"]
+    baseline = subset["acceptance"]
+    baseline["included"] = ["FR-001"]
+    baseline["conditions"] = [item for item in baseline["conditions"] if item["source_id"] in {"FR-001", "UAT-002"}]
+    for selected, permitted in [("UAT-002", True), ("UAT-001", False)]:
+        errors = []
+        cc._verify_engineering_exit_prerequisite(
+            project, exit_path=None, exit_state_inline=subset, requested_included=[selected], violations=errors,
+            expected_version=state["product_version"], expected_contract_id=baseline["contract_id"],
+            expected_revision=baseline["contract_revision"],
+        )
+        assert (not errors) is permitted, errors
     uat = project / "specs/001-wrong-char-retry/v1/uat.json"
     original = uat.read_bytes()
     modified = json.loads(original)

@@ -526,6 +526,12 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
     verified_exit = "'{}'"
     request = "steps.converge.output.request.request_id | default('')"
     bound("evaluate-cycle", "verification_request", cycle.get("verification_request"), request)
+    bound("validate-experiment-exit", "verification_request", experiment.get("verification_request"), request)
+    guarded("validate-experiment-exit", "converge",
+            "(steps.converge.output.result.outcome | default('')) in ['CONVERGED', 'DELIVERABLE_READY']")
+    bound("evaluate-cycle", "experiment_exit", cycle.get("experiment_exit"),
+          f"(steps.validate-experiment-exit.output.data | when({stage07} and {ran('stage07-exit-after-gov-check')} "
+          f"and {ran('evaluate-experiment-branch')})) | default('{{}}')")
     for name, guard in (("persist-refactor-exit", "validate-refactor-exit-branch"),
                         ("persist-bug-exit", "validate-bug-exit-branch"),
                         ("persist-deliver-exit", "validate-deliver-exit")):
