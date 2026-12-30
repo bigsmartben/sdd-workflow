@@ -30,5 +30,6 @@ Bridge frozen contracts/work packages and `.sdd/governance.json` `SYS/SUB/CMP` b
 
 ## How to Verify
 
+- For each authorized UI journey, bind the UAT ID and its `proto:<anchor>` refs to a responsible FEATURE or DEMO task. Give its OBJECTIVE DELIVERABLE row an observable `done_when` covering the approved viewports.
 - Run `contract_check.py check-tasks` confirming schema validity, cycle-free DAG, 100% authorized `FR`/`SC`/anchor/`UAT`/`F-###`/domain-rule coverage, valid layered `verification_coverage[]`, and clean `SYS/SUB/CMP` targets.
 - Emit only declared mode outcomes (`PLAN`: `TASKS_READY | ALREADY_SATISFIED | EVIDENCE_REUSED | EXISTING_TASKS_PENDING | CONTRACT_CONFLICT | SCOPE_EXPANSION_REQUIRED | NEEDS_CLARIFICATION | BLOCKED`; `REMEDIATE`/`PREREQUISITES`: `TASKS_READY | EVIDENCE_REUSED | EXISTING_TASKS_PENDING | NEEDS_CLARIFICATION | BLOCKED`), including `tasks_path` (project-relative path to `tasks.json`, omit if no `tasks.json` was written), `work_kind` (`DELIVER | BUG_FIX | REFACTOR | EXPERIMENT | REMEDIATION`), and `summary`.

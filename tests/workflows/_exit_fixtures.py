@@ -134,7 +134,7 @@ def make_deliver_exit_tasks_json(
             {"condition_id": "FR-002/UNIT", "source_id": "FR-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
             {"condition_id": "SC-001/INTEGRATION", "source_id": "SC-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
             {"condition_id": "UAT-001/DELIVERABLE", "source_id": "UAT-001", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
-            {"condition_id": "UAT-002/UNIT", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+            {"condition_id": "UAT-002/DELIVERABLE", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": done_when},
         ]
     tasks: list[dict[str, Any]] = [
         {
@@ -679,6 +679,29 @@ def stage_research_auth_pair(
         rel_path=auth_rel_path,
     )
     return review_rel, auth_rel
+
+
+def add_ui_evidence(project: Path, contract_rel: str, record: dict) -> None:
+    """Attach browser observations to a workflow fixture after the contract freezes."""
+    contract_path = project / contract_rel
+    contract = json.loads(contract_path.read_bytes())
+    basis = contract["prototype"]["comparison"]
+    record["version_binding"]["contract_ref"]["content_digests"][contract_rel] = "sha256:" + hashlib.sha256(contract_path.read_bytes()).hexdigest()
+    checks = record["actual_result"]["ui_checks"] = []
+    for scenario in json.loads((project / contract["uat"]["path"]).read_bytes())["scenarios"]:
+        uid = scenario["uat_id"]
+        for anchor in scenario["prototype_refs"]:
+            record["subject"]["target_refs"].append("proto:" + anchor)
+        for view in basis["viewports"]:
+            row = dict(uat_id=uid, viewport=view, locale=basis["locale"], role=scenario["role"],
+                       visual="PASSED", behavior="PASSED", observed="Only the timestamp differs.")
+            for field in ("prototype_render", "product_render", "assertion_report"):
+                path = f"{uid}-{view}-{field}"
+                (project / path).write_bytes(path.encode())
+                record["actual_result"]["artifacts"].append(path)
+                record["version_binding"]["source_digests"][path] = "sha256:" + hashlib.sha256((project / path).read_bytes()).hexdigest()
+                row[field] = path
+            checks.append(row)
 
 
 def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json") -> dict:

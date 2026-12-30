@@ -17,4 +17,5 @@ Deliver a genuinely runnable core experience slice with explicit mock boundaries
 
 ## How to Verify
 
+- For contract-backed UI, record `UAT_EXECUTION` with `actual_result.ui_checks` for each assigned journey and viewport. Bind UAT and anchor refs, frozen file digests, paired renders and assertion reports as for FEATURE. Keep declared mock boundaries visible.
 - Mark `status: "COMPLETED"` with `verified_evidence_refs` only with reproducible `PASSED` `EVD-###.json` (`EXPERIMENT_RUN` or `UAT_EXECUTION`, `method.kind` in `demo_execution`/`live_product_run`, `demo_runnable: true`, non-empty existing `artifacts`) and non-`INFEASIBLE` research prerequisites.

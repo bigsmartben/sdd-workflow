@@ -156,6 +156,27 @@
           "type": "array",
           "items": {"type": "string", "minLength": 1}
         },
+        "ui_checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["uat_id", "viewport", "locale", "role", "visual", "behavior", "observed", "prototype_render", "product_render", "assertion_report"],
+            "properties": {
+              "uat_id": {"type": "string", "pattern": "^UAT-[0-9]{3,}$"},
+              "viewport": {"type": "string", "pattern": "^[1-9][0-9]*x[1-9][0-9]*$"},
+              "locale": {"type": "string", "minLength": 1},
+              "role": {"type": "string", "minLength": 1},
+              "visual": {"enum": ["PASSED", "FAILED"]},
+              "behavior": {"enum": ["PASSED", "FAILED"]},
+              "observed": {"type": "string", "minLength": 1},
+              "prototype_render": {"type": "string", "minLength": 1},
+              "product_render": {"type": "string", "minLength": 1},
+              "assertion_report": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": false
+          }
+        },
         "demo_runnable": {"type": "boolean"},
         "native_report_ref": {"type": "string", "minLength": 1},
         "before_after": {

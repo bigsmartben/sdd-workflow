@@ -29,5 +29,6 @@ Provide strictly zero-write pre-freeze and pre-execution quality and architectur
 
 ## How to Verify
 
+- For required UI, exercise the resolved HTML in a real browser at every declared viewport. Check visible outcomes against intent, permissions, locale, keyboard and focus, including recovery. Block dead controls, unreachable states, invented behavior, broken assets and clipping even with complete anchors. Return `qa_coverage_report.ui_checks[]` in memory, one row per UI scenario and viewport with `uat_id`, `viewport`, `locale`, `role`, `observed` and separate `visual` and `behavior` verdicts (`PASSED` or `FAILED`).
 - Output concise findings (max 50) citing exact IDs/anchors/metrics and confirm zero file modifications and 100% required dimension/obligation coverage before returning `PASS` or `ISSUES_FOUND`.
 - Emit `PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or `BLOCKED` with required `qa_coverage_report` (`SPEC_REVIEW`) or snapshot bindings (`TASK_REVIEW`).

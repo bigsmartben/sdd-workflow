@@ -18,7 +18,7 @@ from sdd_workflow.workflows.engine import RunState, WorkflowDefinition, Workflow
 from sdd_workflow.workflows.handoff import build_outcome
 from sdd_workflow.workflows.step.gate import GateResponse
 from sdd_workflow.workflows.step.validate import ALLOWED_CHECKS
-from tests.workflows._exit_fixtures import stage_deliver_exit
+from tests.workflows._exit_fixtures import add_ui_evidence, stage_deliver_exit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SDD_WORKFLOW_PATH = REPO_ROOT / "workflows" / "sdd" / "workflow.yml"
@@ -286,7 +286,7 @@ def _legacy_materialize_stage_artifact(
                         "expected_results": ["Expected output produced"],
                         "pass_criteria": ["Behavior matches FR-001"],
                         "requirement_refs": ["FR-001"],
-                        "prototype_refs": [proto_anchors[0]] if proto_app == "REQUIRED" else [],
+                        "prototype_refs": proto_anchors if proto_app == "REQUIRED" else [],
                     }
                 ],
             }
@@ -375,6 +375,7 @@ def _legacy_materialize_stage_artifact(
                     {
                         "applicability": "REQUIRED",
                         "path": p_rel,
+                        "comparison": {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"},
                         "anchors": [{"anchor": a, "requirement_refs": ["FR-001"], "behavior": f"UI {a}"} for a in proto_anchors],
                     }
                     if proto_app == "REQUIRED"
@@ -661,6 +662,12 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
         "critical_open_count": 0,
         "unresolved_conflicts": [],
     }
+    if target_doc and (target_doc.get("prototype") or {}).get("comparison"):
+        rep["ui_checks"] = [
+            dict(uat_id=sc["uat_id"], viewport="1280x800", locale="en", role=sc["role"],
+                 visual="PASSED", behavior="PASSED", observed="Main view displays the expected result.")
+            for sc in uat_doc["scenarios"] if sc["prototype_refs"]
+        ]
     if live_digest:
         rep["target_digest"] = live_digest
     if live_rev:
@@ -1877,6 +1884,7 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
     driver.reply("govern-propose", result=proposal(project, "1.1.0", "Update boundary"))
     draft_c = json.loads((project / fx["contract_path"]).read_text(encoding="utf-8"))
     draft_c["lifecycle_state"] = "DRAFT"
+    draft_c["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     (project / fx["contract_path"]).write_text(json.dumps(draft_c, indent=2) + "\n", encoding="utf-8")
     driver.reply(
         "specify",
@@ -1906,6 +1914,7 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
     driver.reply("qa-task-review", result={"outcome": "PASS"})
     (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
     ev_doc = fx["converge"]["evidence_records"][0]
+    add_ui_evidence(project, fx["contract_path"], ev_doc)
     ev_rel = "evidence/implement/EVD-010.json"
     (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
     (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
@@ -1984,6 +1993,7 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
     init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
     draft_v1 = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
     draft_v1["lifecycle_state"] = "DRAFT"
+    draft_v1["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     draft_v1["revision"] = "v1"
     (init_dir / "contract.json").write_text(json.dumps(draft_v1, indent=2) + "\n", encoding="utf-8")
 
@@ -2077,6 +2087,7 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
             rev_u_rel: _sha256_file(rev_dir / "uat.json"),
         },
     }
+    add_ui_evidence(project, rev_c_rel, ev_doc)
     ev_rel = "evidence/implement/EVD-020.json"
     (project / ev_rel).parent.mkdir(parents=True, exist_ok=True)
     (project / ev_rel).write_text(json.dumps(ev_doc), encoding="utf-8")
@@ -2097,6 +2108,7 @@ def test_unified_sdd_reclassified_goal_scope_binds_requirement_confirmation_and_
     init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
     draft_c = json.loads((project / init_c_rel).read_text(encoding="utf-8"))
     draft_c["lifecycle_state"] = "DRAFT"
+    draft_c["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     (project / init_c_rel).write_text(json.dumps(draft_c, indent=2) + "\n", encoding="utf-8")
 
     driver = UnifiedDriver(project, "Deliver feature with reclassified scope")
@@ -2168,6 +2180,7 @@ def test_unified_sdd_repair_draft_needs_clarification_routes_to_clarify_gate_and
     init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
     draft_v1 = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
     draft_v1["lifecycle_state"] = "DRAFT"
+    draft_v1["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     draft_v1["revision"] = "v1"
     (init_dir / "contract.json").write_text(json.dumps(draft_v1, indent=2) + "\n", encoding="utf-8")
     scope_inc = list(fx["auth"]["scope"]["included"])
@@ -2241,6 +2254,7 @@ def test_unified_sdd_revise_prototype_to_non_ui_confirm_spec_does_not_reprompt_f
     init_p_rel = "specs/001-wrong-char-retry/v1/prototype.html"
     draft_ui = json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))
     draft_ui["lifecycle_state"] = "DRAFT"
+    draft_ui["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     draft_ui["revision"] = "v1"
     (init_dir / "contract.json").write_text(json.dumps(draft_ui, indent=2) + "\n", encoding="utf-8")
     scope_inc = list(fx["auth"]["scope"]["included"])

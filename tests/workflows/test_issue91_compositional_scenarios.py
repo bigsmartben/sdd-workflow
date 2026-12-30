@@ -130,6 +130,7 @@ def _build_contract_with_domains(
         proto_block: dict = {
             "applicability": "REQUIRED",
             "path": proto_rel,
+            "comparison": {"locale": "zh-CN", "viewports": ["390x844"], "allowed_variation": "None"},
             "scope": f"UI states for {title}",
             "design_basis": "Greenfield interactive prototype covering normal, loading, empty, and error states.",
             "anchors": [
@@ -555,6 +556,8 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             "qa_coverage_report": {
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
+                "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
+                                   visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,
@@ -587,6 +590,8 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             "qa_coverage_report": {
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
+                "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
+                                   visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,
@@ -695,6 +700,8 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
             "qa_coverage_report": {
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
+                "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
+                                   visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
                 "confirmed_gate_id": g1_id,
                 "independent_domains": domains,

@@ -1613,6 +1613,8 @@ def check_evidence(
     if not isinstance(actual, dict) or not isinstance(actual.get("summary"), str) or not actual["summary"].strip():
         bad("INVALID_EVIDENCE_SCHEMA", "actual_result", "actual_result.summary required.")
     else:
+        if "ui_checks" in actual and st == "PASSED" and not viols:
+            _check_ui_artifacts(evidence_data, viols)
         if require_before_after:
             ba = actual.get("before_after")
             if not isinstance(ba,
@@ -3891,6 +3893,12 @@ def _validate_tasks_snapshot(
                 if dep in by_id and not by_id[dep]["checked"]:
                     bad("UNSATISFIED_TASK_DEPENDENCY", loc, f"Task {tid!r} completed before dependency {dep!r}.")
             mp = [e for e in passed_ev.values() if _ev_matches_task(e, task)]
+            if tt in {"FEATURE", "DEMO"} and any(r.startswith("proto:") for r in task["refs"]):
+                source = _stage05_source_info(project_root, snapshot)
+                if source["contract_doc"] is None:
+                    bad("MISSING_UI_BASELINE", loc, "UI task requires the approved contract.")
+                else:
+                    _check_ui_evidence(source, mp, product_version, viols, task=task)
             mf = [e for e in falsified_ev.values() if _ev_matches_task(e, task)]
             mu = [e for e in unexec_ev.values() if _ev_matches_task(e, task)]
             if tt == "FEATURE":
@@ -4184,6 +4192,198 @@ def check_refactor_exit(
     return _result(violations, outcome=outcome, product_version=pver, state_payload=state_data)
 
 
+_UiMatrix = dict[tuple[str, str], tuple[str, str, set[str]]]
+
+
+def _ui_matrix(
+    contract: dict[str, Any], uat: dict[str, Any] | None, violations: list[dict[str, str]], *, required: bool = False,
+) -> _UiMatrix:
+    """Derive the denominator from frozen UI journeys, never from the reported runs."""
+    proto = contract.get("prototype")
+    if not isinstance(proto, dict) or proto.get("applicability") != "REQUIRED":
+        return {}
+    if "comparison" not in proto and not required:
+        return {}  # Previously frozen revisions have no viewport contract.
+    basis = proto.get("comparison")
+    views = basis.get("viewports") if isinstance(basis, dict) else None
+    if (not isinstance(views, list) or not views
+            or not all(isinstance(v, str) and re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", v) for v in views)
+            or len(set(views)) != len(views)
+            or not all(isinstance(basis.get(k), str) and basis[k].strip() for k in ("locale", "allowed_variation"))):
+        _v(violations, "INVALID_UI_BASELINE", "prototype.comparison",
+           "Declare locale, distinct WIDTHxHEIGHT viewports and allowed_variation before review.")
+        return {}
+    if not isinstance(proto.get("anchors"), list) or not uat or not isinstance(uat.get("scenarios"), list):
+        _v(violations, "INVALID_UI_TRACE", "uat.scenarios", "UI comparison requires anchors and UAT scenarios.")
+        return {}
+    anchors = {a["anchor"]: a["requirement_refs"] for a in proto["anchors"] if isinstance(a, dict)
+               and isinstance(a.get("anchor"), str) and isinstance(a.get("requirement_refs"), list)}
+    covered = set()
+    matrix = {}
+    for scenario in uat["scenarios"]:
+        if not isinstance(scenario, dict) or not scenario.get("prototype_refs"):
+            continue
+        uid = scenario.get("uat_id")
+        refs = scenario["prototype_refs"]
+        if (not isinstance(uid, str) or not isinstance(scenario.get("role"), str)
+                or not isinstance(refs, list) or not all(isinstance(a, str) for a in refs)
+                or not isinstance(scenario.get("requirement_refs"), list)):
+            _v(violations, "INVALID_UI_TRACE", "uat.scenarios", "Malformed UI scenario.")
+            continue
+        for anchor in refs:
+            if not any(r in scenario["requirement_refs"] for r in anchors.get(anchor, [])):
+                _v(violations, "INVALID_UI_TRACE", "uat.scenarios", f"{uid} and {anchor} need a common requirement.")
+        covered.update(refs)
+        for view in views:
+            matrix[uid, view] = (basis["locale"], scenario.get("role"), {"proto:" + a for a in refs})
+    if not matrix or anchors.keys() - covered:
+        _v(violations, "INVALID_UI_TRACE", "uat.scenarios",
+           f"UI journeys must exercise all anchors. Missing {sorted(anchors.keys() - covered)}.")
+    return matrix
+
+
+def _check_ui_artifacts(record: dict[str, Any], violations: list[dict[str, str]]) -> None:
+    """Check individual results even when assessing reuse outside a delivery run."""
+    actual = record["actual_result"]
+    rows = actual["ui_checks"]
+    if not isinstance(rows, list) or not rows:
+        _v(violations, "INVALID_UI_EVIDENCE", "actual_result.ui_checks", "Expected browser comparison results.")
+        return
+    artifacts = actual.get("artifacts")
+    sources = record["version_binding"].get("source_digests")
+    for i, row in enumerate(rows):
+        loc = f"actual_result.ui_checks[{i}]"
+        if not isinstance(row, dict) or row.get("visual") != "PASSED" or row.get("behavior") != "PASSED":
+            _v(violations, "FAILED_UI_CHECK", loc, "Passing evidence requires passing visual and behavioral checks.")
+            continue
+        files = [row.get(k) for k in ("prototype_render", "product_render", "assertion_report")]
+        if (not isinstance(artifacts, list) or not isinstance(sources, dict)
+                or not all(isinstance(p, str) and p in artifacts and p in sources for p in files)
+                or len(set(files)) != 3):
+            _v(violations, "INVALID_UI_EVIDENCE", loc, "Bind paired renders and an assertion report to artifact digests.")
+
+
+def _check_ui_rows(
+    matrix: _UiMatrix, rows: Any, violations: list[dict[str, str]], *, record: dict[str, Any] | None = None,
+) -> set[tuple[str, str]]:
+    seen = set()
+    if not isinstance(rows, list):
+        _v(violations, "INVALID_UI_CHECK", "ui_checks", "Expected a list of browser observations.")
+        return seen
+    for i, row in enumerate(rows):
+        loc = f"ui_checks[{i}]"
+        key = (str(row.get("uat_id")), str(row.get("viewport"))) if isinstance(row, dict) else None
+        if key not in matrix:
+            _v(violations, "INVALID_UI_CHECK", loc, f"Unknown UI scenario or viewport {key}.")
+            continue
+        locale, role, anchors = matrix[key]
+        if (row.get("locale") != locale or row.get("role") != role
+                or row.get("visual") != "PASSED" or row.get("behavior") != "PASSED"
+                or not isinstance(row.get("observed"), str) or not row["observed"].strip()):
+            _v(violations, "FAILED_UI_CHECK", loc, f"{key} needs matching conditions and passing visual and behavioral observations.")
+        if record is not None:
+            refs = record["subject"]["target_refs"]
+            if key[0] not in refs or not anchors.issubset(refs):
+                _v(violations, "INVALID_UI_EVIDENCE", loc, f"{key} needs UAT and anchor refs.")
+        seen.add(key)
+    return seen
+
+
+def _check_ui_evidence(
+    source: dict[str, Any], records: list[dict[str, Any]], product_version: str | None, violations: list[dict[str, str]],
+    *, task: dict[str, Any] | None = None, scope: dict[str, Any] | None = None,
+) -> None:
+    contract = source["contract_doc"]
+    matrix = _ui_matrix(contract, source["uat_doc"], violations)
+    if not matrix:
+        return
+    external = contract.get("content_digests")
+    if (contract.get("lifecycle_state") != "APPROVED" or not isinstance(external, dict)
+            or contract["prototype"].get("path") not in external or source["uat_path"] not in external
+            or source["uat_digest"] != external[source["uat_path"]]):
+        _v(violations, "STALE_UI_BASELINE", source["contract_path"], "UI delivery requires the frozen prototype and UAT.")
+        return
+    if task is not None:
+        required = {k for k, (_, _, anchors) in matrix.items() if k[0] in task["refs"] and anchors.intersection(task["refs"])}
+        if not required:
+            _v(violations, "MISSING_UI_OWNER", task["task_id"], "A UI task needs a linked UAT journey.")
+    elif scope is not None:
+        inv = _build_contract_id_sets(contract, source["uat_doc"], None)
+        included, excluded, _ = _resolve_effective_authorized_closure(
+            set(scope.get("included") or []), set(scope.get("excluded") or []), inv,
+        )
+        required = {k for k, (_, _, anchors) in matrix.items() if k[0] in included and anchors.intersection(included - excluded)}
+        covered = {anchor for k in required for anchor in matrix[k][2]}
+        missing = inv["anchors"].intersection(included) - excluded - covered
+        if missing:
+            _v(violations, "INVALID_UI_TRACE", "uat.scenarios", f"No authorized UI journey for {sorted(missing)}.")
+    else:
+        raise ValueError("UI comparison requires a task or delivery scope.")
+    if not required:
+        return
+    seen = set()
+    for ev in records:
+        result = ev.get("actual_result")
+        if not isinstance(result, dict) or "ui_checks" not in result:
+            continue
+        binding = ev.get("version_binding") or {}
+        cref = binding.get("contract_ref")
+        digests = cref.get("content_digests") if isinstance(cref, dict) else None
+        build = binding.get("product_version")
+        if (ev.get("execution_status") != "PASSED" or ev.get("evidence_kind") not in ("UAT_EXECUTION", "REGRESSION_CHECK")
+                or (ev.get("method") or {}).get("reproducible") is not True
+                or not isinstance(digests, dict) or not isinstance(build, dict)
+                or not product_version or build.get("version_id") != product_version
+                or cref.get("contract_id") != contract["contract_id"] or cref.get("revision") != contract["revision"]
+                or digests.get(source["contract_path"]) != source["source_digest"]
+                or any(digests.get(path) != digest for path, digest in contract["content_digests"].items())
+                or source["uat_path"] != contract["uat"]["path"]):
+            _v(violations, "STALE_UI_EVIDENCE", "version_binding", "UI comparison must bind the approved contract, prototype, UAT and current build.")
+            continue
+        seen.update(_check_ui_rows(matrix, result["ui_checks"], violations, record=ev))
+    if required - seen:
+        _v(violations, "MISSING_UI_EVIDENCE", "ui_checks", f"Missing scenario and viewport comparisons: {sorted(required - seen)}.")
+
+
+def _check_ui_exit(
+    project_root: Path, auth: dict[str, Any], converge: dict[str, Any], baseline: dict[str, Any], violations: list[dict[str, str]],
+) -> None:
+    target = auth.get("target") if isinstance(auth.get("target"), dict) else {}
+    digests = target.get("content_digests") if isinstance(target.get("content_digests"), dict) else {}
+    path = next((p for p in digests if Path(p).name == "contract.json"), auth.get("contract_path"))
+    if not isinstance(path, str) or not path:
+        if target.get("object_kind") == "requirement_contract":
+            _v(violations, "MISSING_UI_BASELINE", "authorization.target", "Authorization must bind contract.json.")
+        return
+    source = _stage05_source_info(project_root, None, contract_path=path)
+    if not source["contract_doc"] or (path in digests and source["source_digest"] != digests[path]):
+        _v(violations, "STALE_UI_BASELINE", path, "Missing or changed authorized contract.")
+        return
+    contract = source["contract_doc"]
+    if "comparison" not in (contract.get("prototype") or {}):
+        return
+    if contract.get("contract_id") != baseline["contract_id"] or contract.get("revision") != baseline["contract_revision"]:
+        _v(violations, "STALE_UI_BASELINE", path, "Authorization and UI baseline must identify the same revision.")
+        return
+    version = baseline["product_version"]
+    if converge.get("product_version") != version:
+        _v(violations, "VERSION_MISMATCH", "converge.product_version", "QA must verify the delivered build.")
+    records = []
+    for raw in converge.get("evidence_records") or []:
+        try:
+            ev = load_strict_json(checked_cli_file(project_root, raw)) if isinstance(raw, str) else raw
+        except (OSError, ValueError, ContractIOError) as exc:
+            _v(violations, "INVALID_UI_EVIDENCE", "converge.evidence_records", str(exc))
+            continue
+        if isinstance(ev, dict) and isinstance(ev.get("actual_result"), dict) and "ui_checks" in ev["actual_result"]:
+            checked = check_evidence(project_root, ev)
+            if checked["valid"]:
+                records.append(ev)
+            else:
+                violations.extend(checked["violations"])
+    _check_ui_evidence(source, records, version, violations, scope=baseline)
+
+
 def check_deliver_exit(project_root: Path, *, inputs: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Verify Deliver's READY_FOR_ACCEPTANCE against authorization, deliverable, and Converge."""
     violations: list[dict[str, str]] = []
@@ -4210,6 +4410,7 @@ def check_deliver_exit(project_root: Path, *, inputs: Mapping[str, Any] | None =
     exc = scope_obj.get("excluded") if "excluded" in scope_obj else auth.get("excluded", [])
     pver = deliverable.get("product_version") or converge.get("product_version") or ("" if engine_mode else None)
     baseline = {"contract_id": cid, "contract_revision": rev, "product_version": pver, "included": inc, "excluded": exc, "required_conditions": converge.get("required_conditions")}
+    _check_ui_exit(project_root, auth, converge, baseline, violations)
     if not isinstance(pver, str) or not pver.strip():
         _v(violations, "INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "DELIVERABLE_READY must report product_version.")
     if engine_mode:
@@ -5484,6 +5685,20 @@ def _validate_authorized_plan_coverage(
         _v(violations, "MISSING_PLANNED_COVERAGE", f"{rel}:$.tasks", f"Authorized prototype anchor {anc!r} has no responsible UI FEATURE/DEMO task.")
 
     req_uats = sorted(uid for uid in inv["uats"] if _in_auth(uid))
+    if contract_doc and "comparison" in (contract_doc.get("prototype") or {}):
+        _ui_matrix(contract_doc, source_info["uat_doc"], violations)
+        linked = set()
+        for uid in req_uats:
+            refs = inv["uat_to_protos"].get(uid, set()).intersection(req_anchors)
+            if not refs:
+                continue
+            linked.update(refs)
+            owners = {t["task_id"] for t in ui_tasks if uid in t["refs"] and refs.issubset(t["refs"])}
+            if not any(r.get("source_id") == uid and r.get("layer") == "DELIVERABLE"
+                       and r.get("responsible_task") in owners and r.get("done_when") for r in obj_rows):
+                _v(violations, "MISSING_UI_OWNER", rel, f"{uid} needs a DELIVERABLE criterion owned by a UI task with {sorted(refs)}.")
+        if unlinked := sorted(set(req_anchors) - linked):
+            _v(violations, "INVALID_UI_TRACE", rel, f"No authorized UI journey for {unlinked}.")
     miss_uats = []
     for uid in req_uats:
         if inv["uat_pass_criteria"].get(uid) and uid not in obj_sources and uid not in satisfied_ids:
@@ -7347,6 +7562,18 @@ def validate_qa_coverage(
     report = dict(qa_review["qa_coverage_report"]) if isinstance(qa_review.get("qa_coverage_report"), dict) else (
         dict(qa_review) if any(k in qa_review for k in ("independent_domains", "coverage_items")) else {}
     )
+    if target_kind == "contract" and target_doc:
+        matrix = _ui_matrix(target_doc, uat_doc, viols, required=target_doc.get("lifecycle_state") != "APPROVED")
+        if matrix:
+            _verify_digests_map(project_root, target_doc.get("content_digests"), viols, field_path="content_digests",
+                                missing_code="STALE_QA_REVIEW", mismatch_code="STALE_QA_REVIEW")
+            expected = target_doc.get("content_digests") or {}
+            if (report.get("target_digest") != live_digest or uat_rel != (target_doc.get("uat") or {}).get("path")
+                    or target_doc["prototype"].get("path") not in expected or uat_rel not in expected):
+                bad("STALE_QA_REVIEW", "ui_checks", "Browser observations must match the current draft and UAT.")
+            seen = _check_ui_rows(matrix, report.get("ui_checks", []), viols)
+            if matrix.keys() - seen:
+                bad("MISSING_UI_REVIEW", "ui_checks", f"Exercise these journeys in a browser: {sorted(matrix.keys() - seen)}.")
     auth_gate = dict(confirmed_gate)
     gate_id = str(confirmed_gate.get("gate_id") or "").strip()
     if run_id and gate_id:

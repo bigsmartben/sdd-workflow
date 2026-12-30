@@ -19,7 +19,7 @@ from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.workflows.handoff import HandoffError
 from sdd_workflow.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import stage_deliver_exit
-from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _write_task_evidence
+from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 
 @pytest.fixture
@@ -57,12 +57,13 @@ def _assert_rejected_without_state_change(
 
 def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path) -> None:
     """UI feature passes through 3 distinct strict-choice gates with Engine-native persistence."""
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import add_ui_evidence, make_deliver_exit_tasks_json
 
     fx = stage_deliver_exit(project)
     cpath = project / fx["contract_path"]
     draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
     draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     cpath.write_text(json.dumps(draft_doc, indent=2) + "\n", encoding="utf-8")
 
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
@@ -142,8 +143,9 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
-    ev_rel = _write_task_evidence(project, "specs/001-wrong-char-retry/v1/EVD-871.json", evidence_id="EVD-871", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0", contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"})
-    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
+    record = fx["converge"]["evidence_records"][0]
+    add_ui_evidence(project, fx["contract_path"], record)
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [record]})
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
