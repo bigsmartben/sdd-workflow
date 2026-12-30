@@ -163,3 +163,13 @@ exactly the selected IDs. After a failed export, retry preserved the two
 orders. Changing the selection cleared the error and exported only the new
 selection. The Harness opened the prototype review gate without granting
 development authority or signing off a product.
+
+A fresh, isolated QA session replayed the recorded request from `c8e7a12d`
+against the original draft with the revised Analyze command. The verdict
+was CRITICAL_ISSUES. QA identified the unsupported calculation and the
+missing DOM-PAYMENT-001 check despite the eight browser observations.
+It also reported a minor scrolling detail in the sample. After direct
+keyboard success at 390×844, the bottom five pixels of the focused action
+could move below the visible viewport. The label remained visible and
+scrolling revealed the full outline. The same scroll behavior was observed
+on the reviewed design. Its bytes were preserved.
