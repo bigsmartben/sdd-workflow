@@ -106,9 +106,13 @@ A request to pass a scenario outside that scope fails before appending
 a round. Replaying a gate with the same response resumes its round.
 A conflicting response cannot replace it.
 
-A single-pass signoff first records feedback. Only a validated signoff
-decision and acceptance exit can publish `ACCEPTED`. If confirmation
-follows a pass, it binds the resulting ledger digest. After repair the
+A single-pass signoff first records feedback. A separate confirmation
+binds the feedback ledger digest. Under the ledger lock, Core validates
+the selection, writes the decision bound to the final ledger digest,
+then marks the selected scenarios `ACCEPTED` and records the decision
+ID in that round. A retry can finish the write with the same decision.
+Later passes retain signed items on the same build and contract revision.
+A deviation reopens the affected scenario. After repair the
 Engine rechecks the authorized fixes and the previous product obligations
 on the new build before collecting fresh acceptance. Engineering readiness
 alone leaves human judgment pending.

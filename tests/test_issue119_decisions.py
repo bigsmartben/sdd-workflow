@@ -105,13 +105,54 @@ def test_advance_only_authorized_batch(project, scope):
     assert path.read_bytes() == before
 
 
-def _accept(project):
-    fx = stage_deliver_exit(project)
+def _accept(project, fx=None):
+    fx = fx or stage_deliver_exit(project)
     driver = UnifiedDriver(project, "Accept product")
     gate = driver.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature",
                                                 "engineering_exit_path": fx["state_path"]})["gate"]
     assert gate["step_id"] == "collect-uat-feedback"
     return driver
+
+
+@pytest.mark.parametrize("two_step", [False, True])
+def test_separate_signoffs_keep_prior_acceptance_on_same_build(project, two_step):
+    fx = stage_deliver_exit(project)
+    for number in (1, 2):
+        driver = _accept(project, fx)
+        uid = f"UAT-{number:03d}"
+        if two_step:
+            assert driver.answer("pass-batch")["gate"]["step_id"] == "confirm-signoff"
+            done = driver.answer(f"signoff-item {uid}")
+        else:
+            done = driver.answer(f"confirm-and-signoff {uid}")
+        assert done["status"] == "completed"
+        state = json.loads((project / "evidence/state/accept-exit.json").read_bytes())
+        accepted = [row["uat_id"] for row in state["uat_progress"] if row["status"] == "ACCEPTED"]
+        assert accepted == ["UAT-001", "UAT-002"][:number]
+        assert not set(accepted).intersection(state["domain_result"].get("remaining_items", []))
+        ledger = project / "specs/001-wrong-char-retry/v1/acceptance.json"
+        latest = json.loads(ledger.read_bytes())["rounds"][-1]
+        assert latest["signoff_refs"] == [state["human_decision"]["decision_id"]]
+        assert [row["uat_id"] for row in latest["uat_progress"] if row["status"] == "ACCEPTED"] == accepted
+        assert _load_contract_check().verify_authorization(project, state["human_decision"])["valid"]
+
+
+def test_prior_signoff_does_not_survive_deviation_or_transfer_to_another_build(project):
+    driver = _accept(project)
+    assert driver.answer("confirm-and-signoff UAT-001")["status"] == "completed"
+    path = "specs/001-wrong-char-retry/v1/acceptance.json"
+    ledger = project / path
+    doc = json.loads(ledger.read_bytes())
+    first = doc["rounds"][0]
+    target = dict(path=path, contract_id=doc["contract_id"], contract_revision=first["contract_revision"],
+                  uat_path="specs/001-wrong-char-retry/v1/uat.json")
+    _record(project, "pause", "other", product_version="2.0.0", **target)
+    _record(project, "report-deviations UAT-001: broken", "reopen", product_version=first["product_version"], **target)
+    original, other, reopened = json.loads(ledger.read_bytes())["rounds"]
+    assert original == first
+    assert all(row["status"] == "PENDING" for row in other["uat_progress"])
+    assert reopened["uat_progress"][0]["status"] == "DEVIATION"
+    assert not other["signoff_refs"] and not reopened["signoff_refs"]
 
 
 def test_uat_recovery_does_not_publish_signoff_early(project, monkeypatch):
@@ -139,6 +180,38 @@ def test_uat_recovery_does_not_publish_signoff_early(project, monkeypatch):
     exit_state = json.loads((project / "evidence/state/accept-exit.json").read_bytes())
     assert exit_state["domain_result"]["outcome"] == "ACCEPTED"
     assert all(row["status"] == "ACCEPTED" for row in exit_state["uat_progress"])
+
+
+@pytest.mark.parametrize("after_write", [False, True])
+def test_confirm_signoff_replays_interrupted_ledger_update(project, monkeypatch, after_write):
+    driver = _accept(project)
+    gate = driver.answer("pass-batch")["gate"]
+    path = gate["binding"]["acceptance"]["acceptance_path"]
+    ledger = project / path
+    write = FileHelper.write_bytes
+
+    class Interrupted(BaseException):
+        pass
+
+    def crash(self, target, *args, **kwargs):
+        if str(target) == path:
+            if after_write:
+                write(self, target, *args, **kwargs)
+            raise Interrupted()
+        return write(self, target, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(FileHelper, "write_bytes", crash)
+        with pytest.raises(Interrupted):
+            driver.answer("signoff-item UAT-001")
+    decision = _decisions(project)["ACCEPTANCE_SIGNOFF"]
+    assert _load_contract_check().verify_authorization(project, decision)["valid"] is after_write
+    assert driver.answer("signoff-item UAT-001")["status"] == "completed"
+    assert _load_contract_check().verify_authorization(project, decision)["valid"]
+    current, = json.loads(ledger.read_bytes())["rounds"]
+    assert current["signoff_refs"] == [decision["decision_id"]]
+    assert [r["status"] for r in current["uat_progress"]] == ["ACCEPTED", "FEEDBACK_PASSED"]
+
 
 @pytest.mark.parametrize("choice", ["Export is broken", "confirm-and-signoff after it is fixed"])
 def test_ordinary_feedback_persists_without_a_signoff(project, choice):
