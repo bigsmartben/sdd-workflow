@@ -191,6 +191,48 @@
       },
       "additionalProperties": false
     },
+    "verification": {
+      "type": "object",
+      "required": ["format", "report_path", "report_digest", "case_results"],
+      "properties": {
+        "format": {"enum": ["junit-xml", "cargo", "cargo-json", "flutter-machine", "unittest", "test-json"]},
+        "report_path": {"type": "string", "minLength": 1},
+        "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "case_results": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["test_id", "condition_refs", "layer", "asset_path", "inputs", "components", "status", "source_digests"],
+            "properties": {
+              "test_id": {"type": "string", "minLength": 1},
+              "condition_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+              "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+              "asset_path": {"type": "string", "minLength": 1},
+              "inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+              "components": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^(?:SYS|SUB|CMP)-[A-Z0-9-]+$"}},
+              "status": {"enum": ["PASSED", "FAILED"]},
+              "source_digests": {
+                "type": "object", "minProperties": 1,
+                "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "inherited_from": {
+          "type": "object",
+          "required": ["path", "digest", "product_version", "changed_paths"],
+          "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+            "product_version": {"type": "string", "minLength": 1},
+            "changed_paths": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "test_asset": {
       "type": "object",
       "required": ["test_id", "asset_path", "lifecycle_state", "ci_discovery"],

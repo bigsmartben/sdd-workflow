@@ -314,6 +314,7 @@ def test_core_script_sources_only_ship_python() -> None:
     assert {p.relative_to(scripts).as_posix() for p in scripts.glob("*/*") if p.is_file()} == {
         f"python/{name}.py" for name in (
             "common", "check_prerequisites", "cleanup_check", "contract_check", "create_new_feature",
-            "data_contracts", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "research_evidence", "resolve_template", "sdd_evidence", "sdd_impact",
+            "sdd_reports", "setup_tasks"
         )
     }
