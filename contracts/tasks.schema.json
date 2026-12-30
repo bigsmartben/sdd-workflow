@@ -79,6 +79,10 @@
           "contract_revision": {
             "type": ["string", "null"]
           },
+          "environment": {
+            "type": "object",
+            "description": "Expected environment for a current-build evidence reuse claim."
+          },
           "verification_layers": {
             "type": "array",
             "uniqueItems": true,

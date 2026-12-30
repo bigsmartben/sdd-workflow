@@ -5,6 +5,9 @@ Every command below runs through `uvx --from <pinned-source> sdd`, where
 
 | Command after `sdd` | Purpose |
 | --- | --- |
+| [`core collect-evidence`](evidence.md) | Record a native test run or import a case report. |
+| [`core verify-evidence`](evidence.md) | Check case bindings and explain what needs to run. |
+| [`core impact`](evidence.md) | Find affected components from changed paths. |
 | `workflow list` | List project-local workflow definitions. |
 | `workflow info <id>` | Inspect a local definition and step graph. |
 | `workflow run <id-or-yaml> --input key=value --json` | Start a new run. Repeat `--input` as needed. |

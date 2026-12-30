@@ -1402,7 +1402,8 @@ def check_evidence(
             if isinstance(cref, dict) and isinstance(cref.get("content_digests"), dict) and cref["content_digests"]:
                 _verify_digests_map(project_root, cref["content_digests"], viols, field_path="version_binding.contract_ref.content_digests",
                     missing_code="STALE_EVIDENCE", mismatch_code="STALE_EVIDENCE")
-            if verify_source_digests and isinstance(sd := binding.get("source_digests"), dict) and sd:
+            # Case-bound records re-expand and compare all inputs below (including empty package markers).
+            if "verification" not in evidence_data and verify_source_digests and isinstance(sd := binding.get("source_digests"), dict) and sd:
                 _verify_digests_map(project_root, sd, viols, field_path="version_binding.source_digests", missing_code="STALE_EVIDENCE",
                     mismatch_code="STALE_EVIDENCE")
 
@@ -1470,6 +1471,8 @@ def check_evidence(
         tid, lst, ci_d = ta.get("test_id", ""), ta.get("lifecycle_state"), ta.get("ci_discovery")
         if not isinstance(tid, str) or not TEST_RE.fullmatch(tid):
             bad("INVALID_ID", "test_asset.test_id", f"Invalid test_id: {tid!r}.")
+        if "scratch" in str(ta.get("asset_path", "")).replace("\\", "/").lower().split("/") and lst == "PROMOTED":
+            bad("INVALID_TEST_PROMOTION", "test_asset.asset_path", "Promote a controlled asset, not a scratch script.")
         if lst not in TEST_LIFECYCLE_STATES:
             bad("INVALID_TEST_LIFECYCLE", "test_asset.lifecycle_state", f"Unknown lifecycle_state: {lst!r}.")
         if lst == "EXPERIMENTAL":
@@ -1485,6 +1488,12 @@ def check_evidence(
                 bad("INVALID_TEST_PROMOTION", "test_asset.promotion_record", "Promoted test asset metadata incomplete.")
         elif lst == "RETIRED" and not ta.get("retirement_reason") and not ta.get("superseded_by"):
             bad("INVALID_TEST_RETIREMENT", "test_asset.retirement_reason", "Requires retirement_reason or superseded_by.")
+
+    if "verification" in evidence_data and verify_files:
+        try:
+            evidence_tools().validate(parse_test_report, project_root, evidence_data, live=verify_source_digests)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            bad("STALE_EVIDENCE", "verification", str(exc))
 
     return _result(viols, evidence_id=eid, evidence_kind=kind, execution_status=st, reusable=(not viols) and st in {"PASSED", "FALSIFIED"})
 
@@ -1651,11 +1660,13 @@ def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise ContractIOError(f"Test report is not well-formed XML: {exc}") from exc
+    if root.tag not in {"testsuite", "testsuites"}:
+        raise ContractIOError("Expected a JUnit testsuite or testsuites root.")
     results: dict[str, set[str]] = {}
     for case in root.iter("testcase"):
         name = case.get("name")
         if not name:
-            continue
+            raise ContractIOError("JUnit test case is missing its name.")
         classname = case.get("classname") or ""
         test_id = f"{classname}::{name}" if classname else name
         tags = {child.tag for child in case}
@@ -1667,6 +1678,24 @@ def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
             status = "PASSED"
         results.setdefault(test_id, set()).add(status)
     return results
+
+
+def evidence_tools():
+    _import_data_contracts()
+    import sdd_evidence
+    return sdd_evidence
+
+
+def _report_formats():
+    _import_data_contracts()
+    import sdd_reports
+    return sdd_reports
+
+
+def parse_test_report(raw: bytes, report_format: str) -> dict[str, set[str]]:
+    if len(raw) > JUNIT_MAX_BYTES:
+        raise UnsafeTestReport(f"Test report exceeds {JUNIT_MAX_BYTES} bytes.")
+    return _report_formats().parse(raw, report_format, _parse_junit_report)
 
 
 def _load_report_set(
@@ -1684,7 +1713,7 @@ def _load_report_set(
     if not isinstance(reports, list):
         _v(violations, "INVALID_VERIFICATION_SCHEMA", "test_reports", "test_reports must be a list.")
         return loaded
-    seen: set[str] = set()
+    seen: dict[str, dict[str, Any]] = {}
     for idx, report in enumerate(reports):
         prefix = f"test_reports[{idx}]"
         before = len(violations)
@@ -1692,16 +1721,20 @@ def _load_report_set(
             _v(violations, "INVALID_VERIFICATION_SCHEMA", prefix, "Test report entry must be an object.")
             continue
         report_id = report.get("report_id")
-        if not isinstance(report_id, str) or not report_id.strip() or report_id in seen:
-            _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.report_id", "report_id must be a unique non-empty string.")
+        if not isinstance(report_id, str) or not report_id.strip():
+            _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.report_id", "report_id must be a non-empty string.")
+        elif report_id in seen:
+            if seen[report_id] != report:
+                _v(violations, "CONFLICTING_VERIFICATION_RESULTS", f"{prefix}.report_id", f"Conflicting report {report_id!r}.")
+            continue
         else:
-            seen.add(report_id)
+            seen[report_id] = report
         phase = report.get("phase", "AFTER_FIX")
         if phase not in {"BEFORE_FIX", "AFTER_FIX"} or (phase == "BEFORE_FIX" and not allow_before):
             _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.phase",
                 "phase must be AFTER_FIX (BEFORE_FIX is valid only for Accept repair verification).")
-        if report.get("format") != "junit-xml":
-            _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.format", "format must be 'junit-xml'.")
+        if report.get("format") not in _report_formats().FORMATS:
+            _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.format", "Unsupported test report format.")
         digest = report.get("digest")
         if not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
             _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.digest", "digest must be 'sha256:<64 lowercase hex>'.")
@@ -1761,11 +1794,11 @@ def _load_report_set(
             _v(violations, "STALE_TEST_REPORT", f"{prefix}.digest", f"Test report {report.get('path')!r} no longer matches its recorded digest.")
             continue
         try:
-            parsed = _parse_junit_report(raw)
+            parsed = parse_test_report(raw, report["format"])
         except UnsafeTestReport as exc:
             _v(violations, "UNSAFE_TEST_REPORT", f"{prefix}.path", str(exc))
             continue
-        except ContractIOError as exc:
+        except ValueError as exc:
             _v(violations, "INVALID_TEST_REPORT", f"{prefix}.path", str(exc))
             continue
         loaded[report_id] = {
@@ -1983,7 +2016,7 @@ def _verify_state_verifications(
             elif "FAILED" in sts:
                 ok = False
                 _v(violations, "REQUIRED_VERIFICATION_FAILED", pfx, f"Test {tid!r} failed.")
-            elif "PASSED" not in sts:
+            elif "PASSED" not in sts or "SKIPPED" in all_sts:
                 ok = False
                 _v(violations, "REQUIRED_VERIFICATION_SKIPPED", pfx, f"Test {tid!r} was skipped.")
             elif pool is not None and "FAILED" in all_sts:
@@ -2029,6 +2062,11 @@ def _verify_state_verifications(
                 _v(violations, "REQUIRED_VERIFICATION_FAILED", pfx, f"Evidence {eid!r} status {rec.get('execution_status')!r}.")
                 continue
             targs = (rec.get("subject") or {}).get("target_refs") or []
+            cases = rec.get("verification", {}).get("case_results", [])
+            if cases and not any(c["layer"] == layer and ref in c["condition_refs"] for c in cases):
+                ok = False
+                _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"Evidence {eid!r} lacks {ref!r} at {layer}.")
+                continue
             if base not in targs or (repair_mode and not set(frefs) <= set(targs)):
                 ok = False
                 _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"Evidence {eid!r} does not cover {base!r}.")
@@ -3462,12 +3500,59 @@ def _is_linked_before_ev(ev: Any, raw_ref: str | None, bindings: list[tuple[set[
     )
 
 
-def check_tasks_document(project_root: Path, rel_path: str, doc: Any, **kwargs: Any) -> dict[str, Any]:
+def check_tasks_document(project_root: Path, rel_path: str, doc: Any, *, check_refs=False,
+                         finalize=False, authorization_ref=None, **kwargs: Any) -> dict[str, Any]:
     """Validate an already-parsed ``tasks.json`` dict in memory without re-reading disk."""
     tasks, by_id, parse_violations = _parse_tasks_document(project_root, rel_path, doc)
     snap = TasksSnapshot(rel_path=rel_path, raw_bytes=b"", digest="", doc=doc if isinstance(doc, dict) else {}, tasks=tasks, by_id=by_id,
         parse_violations=parse_violations)
-    return _validate_tasks_snapshot(project_root, snap, **kwargs)
+    result = _validate_tasks_snapshot(project_root, snap, **kwargs)
+    if result["valid"] and check_refs:
+        issues = _plan_reference_errors(project_root, snap, finalize, authorization_ref)
+        if issues:
+            return _result(issues)
+    return result
+
+
+def _plan_reference_errors(root, snapshot, finalize, authorization):
+    """Validate resolvable IDs now. Only complete submissions need exhaustive coverage."""
+    errors = []
+    doc = snapshot.doc
+    source = _stage05_source_info(root, snapshot)
+    inv = _build_contract_id_sets(source["contract_doc"], source["uat_doc"], source["package_doc"])
+    known = set(inv["all_known"])
+    catalog = _import_data_contracts().load_domain_rules_catalog(root)
+    known.update(rule["rule_id"] for domain in catalog["domains"] for rule in domain["rules"])
+    known.update(rule["rule_id"] for rule in catalog["cross_domain_rules"])
+    known.update(domain["domain_id"] for domain in catalog["domains"])
+    prefixes = ("DOM-", "XDOM-")
+    if source["contract_doc"]:
+        prefixes += ("FR-", "SC-", "proto:")
+    if source["uat_doc"]:
+        prefixes += ("UAT-",)
+    refs = [(t["loc"], r) for t in snapshot.by_id.values() for r in t["refs"]]
+    for field in ("verification_coverage", "satisfied_by_evidence"):
+        refs.extend((f"{field}[{i}]", r["source_id"]) for i, r in enumerate(doc.get(field, [])))
+    for field in ("tasks", "verification_coverage"):
+        for index, row in enumerate(doc.get(field, [])):
+            for key in ("rule_ids", "domain_ids"):
+                refs.extend((f"{field}[{index}].{key}", r) for r in row.get(key, []))
+    for loc, ref in refs:
+        if ref.startswith(prefixes) and ref not in known:
+            _v(errors, "DANGLING_REFERENCE", loc, f"Unknown verification reference {ref!r}.")
+    if finalize:
+        if not source["source_doc"] or (source["uat_path"] and not source["uat_doc"]):
+            _v(errors, "MISSING_GOVERNING_SOURCE", snapshot.rel_path, "Cannot finalize without the governing source.")
+            return errors
+        scope = doc.get("planning_scope") or {}
+        _evaluate_stage05_plan_gates(
+            root, snapshot, work_kind="DELIVER", contract_path=None, uat_path=None, package_path=None,
+            authorization_ref=authorization, authorized_refs=None if authorization else scope.get("included") or ["ALL"],
+            excluded_refs=None if authorization else scope.get("excluded"), expected_review_snapshot=None,
+            qa_review_result=None, qa_review_evidence=None, governance_fingerprint=None,
+            run_qa=False, require_rows=True, run_coverage=True, violations=errors,
+        )
+    return errors
 
 
 def check_tasks(project_root: Path, tasks_path: str, *, mode: str = "graph", **kwargs: Any) -> dict[str, Any]:
@@ -3914,7 +3999,11 @@ def _build_engine_state_payload(
     human_decision: dict[str, Any] | None = None,
     engineering_exit_ref: str | None = None,
 ) -> dict[str, Any]:
-    raw_ev: list[Any] = [*(converge.get("evidence_records") or ()), *((deliverable or {}).get("evidence_records") or ())]
+    raw_ev: list[Any] = []
+    for producer in (converge, deliverable or {}):
+        records = producer.get("evidence_records", [])
+        raw_ev.extend(records if isinstance(records, list) else [{"invalid_evidence_records": True}])
+    explicit_records = bool(raw_ev)
     if not raw_ev:
         raw_ev = [*(converge.get("evidence_refs") or ()), *((deliverable or {}).get("evidence_refs") or ())]
     loaded_pairs: list[tuple[str | None, Any]] = []
@@ -3926,7 +4015,10 @@ def _build_engine_state_payload(
             try:
                 rec = load_strict_json(checked_cli_file(project_root, raw_ref))
             except (OSError, ValueError, ContractIOError):
-                rec = None
+                # The validator must see an explicitly supplied but unreadable record.
+                rec = {"invalid_evidence_path": raw_ref}
+        if explicit_records and not isinstance(rec, dict):
+            rec = {"invalid_evidence_record": True}
         if isinstance(rec, dict):
             eid = rec.get("evidence_id")
             if isinstance(eid, str):
@@ -3964,9 +4056,19 @@ def _build_engine_state_payload(
     }
     if ev_records:
         state["evidence_records"] = ev_records
-    tr = converge.get("test_reports") or (deliverable or {}).get("test_reports")
-    if isinstance(tr, list):
-        state["test_reports"] = tr
+    # Combine independent supplements. Keep conflicting IDs for _load_report_set to reject.
+    merged: list[Any] = []
+    for producer in (deliverable or {}, converge):
+        reports = producer.get("test_reports", [])
+        if not isinstance(reports, list):
+            state["test_reports"] = [reports]
+            break
+        for report in reports:
+            if report not in merged:
+                merged.append(report)
+    else:
+        if merged:
+            state["test_reports"] = merged
     if human_decision is not None:
         state["human_decision"] = human_decision
     if engineering_exit_ref:
@@ -5069,8 +5171,13 @@ def _verify_satisfied_by_evidence(
     snapshot: TasksSnapshot,
     live_src_rev: str,
     violations: list[dict[str, str]],
+    *,
+    contract_id: str | None = None,
 ) -> tuple[set[str], set[str]]:
     rel = snapshot.rel_path
+    verified: dict[str, dict] = {}
+    identities: dict[str, dict] = {}
+    target = None
     satisfied_ids: set[str] = set()
     satisfied_layers: set[str] = set()
     for idx, entry in enumerate(snapshot.doc.get("satisfied_by_evidence") or ()):
@@ -5083,20 +5190,37 @@ def _verify_satisfied_by_evidence(
             _v(violations, "STALE_SATISFIED_EVIDENCE", f"{rel}:$.satisfied_by_evidence[{idx}]",
                 f"satisfied_by_evidence for {sid!r} targets stale revision {crev!r}, live is {live_src_rev!r}.")
             continue
-        ev_ok = bool(ev_refs)
-        for er in ev_refs:
-            try:
-                norm_er = validate_rel_path(er)
-                raw_er = checked_regular_file(project_root, norm_er).read_bytes()
-                if not raw_er.strip():
-                    ev_ok = False
-                    break
-            except (OSError, ContractIOError):
-                ev_ok = False
-                break
-        if not ev_ok:
-            _v(violations, "STALE_SATISFIED_EVIDENCE", f"{rel}:$.satisfied_by_evidence[{idx}]",
-                f"satisfied_by_evidence for {sid!r} lacks existing non-empty evidence file(s): {ev_refs!r}.")
+        try:
+            if not ev_refs or not entry.get("product_version") or not entry.get("environment"):
+                raise ValueError("Reuse requires evidence, target build and environment.")
+            binding = (entry["product_version"], entry["environment"])
+            if target is not None and binding != target:
+                raise ValueError("All reuse claims must target the same build and environment.")
+            target = binding
+            layers = set()
+            for er in ev_refs:
+                if er not in verified:
+                    ev = load_strict_json(checked_regular_file(project_root, er))
+                    result = check_evidence(project_root, ev, contract_id=contract_id,
+                                            contract_revision=live_src_rev if contract_id else None, verify_files=True)
+                    if not result["valid"] or ev["execution_status"] != "PASSED":
+                        raise ValueError(f"Invalid or unsuccessful evidence {er!r}.")
+                    if identities.setdefault(ev["evidence_id"], ev) != ev:
+                        raise ValueError(f"Conflicting evidence ID in {er!r}.")
+                    verified[er] = ev
+                ev = verified[er]
+                if ((ev["version_binding"].get("product_version") or {}).get("version_id") != entry["product_version"]
+                        or ev["environment"] != entry["environment"]):
+                    raise ValueError("Build or environment mismatch.")
+                matching = {row["layer"] for row in ev.get("verification", {}).get("case_results", [])
+                            if any(ref.split("/", 1)[0] == sid for ref in row["condition_refs"])}
+                if not matching:
+                    raise ValueError(f"No bound passing case for {sid!r} in {er!r}.")
+                layers.update(matching)
+            if not set(entry.get("verification_layers") or ()) <= layers:
+                raise ValueError(f"Evidence does not prove all claimed layers for {sid!r}.")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            _v(violations, "STALE_SATISFIED_EVIDENCE", f"{rel}:$.satisfied_by_evidence[{idx}]", str(exc))
             continue
         if sid:
             satisfied_ids.add(sid)
@@ -5222,9 +5346,12 @@ def _validate_authorized_plan_coverage(
 
     live_src_rev = source_info.get("source_revision") or ""
     satisfied_ids, satisfied_layers = _verify_satisfied_by_evidence(
-        project_root, snapshot, live_src_rev, violations
+        project_root, snapshot, live_src_rev, violations, contract_id=(contract_doc or {}).get("contract_id")
     )
 
+    for sid in satisfied_ids:
+        if sid in eff_excl or (eff_auth and sid not in eff_auth and not sid.startswith(("DOM-", "XDOM-", "COND-"))):
+            _v(violations, "UNAUTHORIZED_VERIFICATION_SOURCE", f"{rel}:$.satisfied_by_evidence", f"Unauthorized evidence claim {sid!r}.")
     delivery_tasks = [t for t in snapshot.by_id.values() if t["task_type"] != "RESEARCH"]
     covered_task_refs: set[str] = set(satisfied_ids)
     covered_domains_in_tasks: set[str] = set()
@@ -5849,7 +5976,7 @@ def compute_task_assignment(
         qa_review_evidence=qa_review_evidence, governance_fingerprint=governance_fingerprint,
         run_qa=bool(require_qa_review or expected_review_snapshot or qa_review_result),
         require_rows=require_coverage_check,
-        run_coverage=bool(require_coverage_check or (not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict))),
+        run_coverage=bool(require_coverage_check or snapshot.doc.get("satisfied_by_evidence") or (not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict))),
         violations=gv,
     )
     auth_set, excl_set = set(auth_info["authorized_refs"]), set(auth_info["excluded_refs"])

@@ -270,7 +270,7 @@
       "properties": {
         "report_id": {"type": "string", "minLength": 1},
         "path": {"type": "string", "minLength": 1},
-        "format": {"const": "junit-xml"},
+        "format": {"enum": ["junit-xml", "cargo", "cargo-json", "flutter-machine", "unittest", "test-json"]},
         "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "product_version": {"type": "string", "minLength": 1},
         "contract_revision": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
@@ -280,7 +280,7 @@
           "type": "array",
           "minItems": 1,
           "items": {"type": "string", "minLength": 1},
-          "description": "Optional task or finding IDs covered by this JUnit report."
+          "description": "Optional task or finding IDs covered by this test report."
         },
         "target_tests": {
           "type": "object",
@@ -290,7 +290,7 @@
             "minItems": 1,
             "items": {"type": "string", "minLength": 1}
           },
-          "description": "Optional mapping from task or finding ID to exact JUnit test IDs verifying it."
+          "description": "Optional mapping from task or finding ID to exact test IDs verifying it."
         }
       },
       "additionalProperties": false

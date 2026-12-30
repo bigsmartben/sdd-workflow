@@ -41,6 +41,7 @@ JSON_DATA_TEMPLATES = frozenset({
 LEGACY_MARKDOWN_DATA_FILES = frozenset({"spec.md", "uat.md", "tasks.md", "acceptance.md", "bug.md"})
 
 SCHEMA_FILES: dict[str, str] = {
+    "evidence": "evidence-record.schema.json",
     "governance": "governance.schema.json",
     "tasks": "tasks.schema.json",
     "uat": "uat-expectation.schema.json",
@@ -2056,7 +2057,7 @@ def prepare_controlled_update(
     owning_state: str | None = cur_doc.get("lifecycle_state") if (artifact_kind == "contract" and isinstance(cur_doc,
         dict) and isinstance(cur_doc.get("lifecycle_state"), str)) else None
     if artifact_kind == "uat":
-        _, owning_state, ov = _resolve_owning_contract_for_uat(project_root, norm, uat_doc=(patch if create and isinstance(patch, Mapping) else cur_doc),
+        owning_doc, owning_state, ov = _resolve_owning_contract_for_uat(project_root, norm, uat_doc=(patch if create and isinstance(patch, Mapping) else cur_doc),
             read_bytes_fn=read_bytes_fn, list_dir_fn=list_dir_fn)
         if ov:
             return {"valid": False, "path": norm, "violations": ov}
@@ -2085,6 +2086,12 @@ def prepare_controlled_update(
         if not ares["valid"]:
             return {"valid": False, "path": norm, "violations": list(ares["violations"])}
 
+    finalize = False
+    if artifact_kind == "tasks" and actor == "sdd.tasks" and "finalize" in patch:
+        patch = dict(patch)
+        finalize = patch.pop("finalize")
+        if not isinstance(finalize, bool):
+            return err("INVALID_PATCH", "finalize", "Expected a boolean.", norm)
     if create:
         if current_raw is not None:
             return err("CONFLICT_ALREADY_EXISTS", norm, f"{norm!r} already exists.", norm)
@@ -2158,7 +2165,16 @@ def prepare_controlled_update(
         return {"valid": False, "path": norm, "violations": sv}
     dv: list[dict[str, str]] = []
     if artifact_kind == "tasks":
-        dv.extend(cc.check_tasks_document(project_root, norm, cand, mode="graph")["violations"])
+        dv.extend(cc.check_tasks_document(project_root, norm, cand, mode="graph", check_refs=actor == "sdd.tasks",
+                                          finalize=finalize, authorization_ref=eff_auth)["violations"])
+    elif artifact_kind == "uat" and owning_doc:
+        ids = derive_contract_ids(owning_doc)
+        cc._check_json_uat(
+            cand, path_label=norm, contract_id=owning_doc["contract_id"], revision=owning_doc["revision"],
+            contract_ids=ids, proto_anchors=ids["prototype_anchors"],
+            proto_applicable=owning_doc.get("prototype", {}).get("applicability") == "REQUIRED",
+            violations=dv, project_root=project_root,
+        )
     elif artifact_kind == "uat":
         seen: set[str] = set()
         for idx, sc in enumerate(cand.get("scenarios") or ()):
