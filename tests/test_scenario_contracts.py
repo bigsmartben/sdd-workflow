@@ -856,6 +856,7 @@ def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Pa
 
     project = _copy_ref_product(tmp_path)
     core_install(project, source="test-pin")
+    ratify(project)
     state = _mixed_accept_state()
     state_path = project / "acceptance-state.json"
     state_path.write_text(json.dumps(state), encoding="utf-8")

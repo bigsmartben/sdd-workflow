@@ -117,6 +117,9 @@ def test_engineering_governance_start_compare_and_drift(tmp_path: Path) -> None:
 
 
 def test_deliver_exit_validate_and_resume_without_shell(tmp_path: Path) -> None:
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     fx = stage_deliver_exit(tmp_path, state_name="exit-state.json")
     state_file = tmp_path / "exit-state.json"
     good_bytes = state_file.read_bytes()
@@ -177,6 +180,9 @@ steps:
 
 
 def test_accept_repair_and_accept_exit_validate_without_shell(tmp_path: Path) -> None:
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     fx = stage_accept_exit(tmp_path, findings=("F-001",), signoff_key="release_signoff", prefix="val")
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path))
@@ -256,6 +262,9 @@ def test_accept_repair_and_accept_exit_validate_without_shell(tmp_path: Path) ->
 
 
 def test_validate_step_is_thread_safe_under_concurrent_calls(tmp_path: Path) -> None:
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     fx = stage_deliver_exit(tmp_path, state_name="conc-state.json")
     step = ValidateStep()
     cfg = {
@@ -279,7 +288,9 @@ def test_validate_step_is_thread_safe_under_concurrent_calls(tmp_path: Path) -> 
 
 def test_validate_task_steps_reject_uat_tasks_and_skipped_reports(tmp_path: Path) -> None:
     import hashlib
+    from tests.governance import ratify
 
+    ratify(tmp_path)
     tasks = tmp_path / "tasks.json"
     tasks.write_text(
         json.dumps(
@@ -772,6 +783,9 @@ def test_issue87_verify_authorization_forbids_combined_gate_and_enforces_engine_
             "prompt_digest": rev_digest,
         },
     )
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path), run_id=run_id)
     combined_res = step.execute(

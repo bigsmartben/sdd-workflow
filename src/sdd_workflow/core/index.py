@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ..file_helper import FileHelper
+from .._file_policy import project_files
+from .render import resolve_command_refs
 
 _POINTERS = {
     "governance": ".sdd/governance.json",
@@ -15,8 +16,9 @@ _POINTERS = {
 }
 _MARKER = re.compile(r"^- .+ <!-- sdd:index:(\w+) -->$")
 _LEGACY = re.compile(
-    r"\b(?:DEC-\d{3,}|(?:SYS|SUB|CMP|INV|PRN)-[A-Z0-9-]+)\b|架构边界|治理版本|宪章版本|"
-    r"architecture boundaries|(?:governance|constitution)[^\n]*(?:version|v?\d+\.\d+\.\d+)", re.I,
+    r"\b(?:DEC-\d{3,}|(?:SYS|SUB|CMP|INV|PRN)-[A-Z0-9-]+|OFFLINE_ITERATION|ONLINE_MAINTENANCE)\b|"
+    r"\bSYS/SUB/CMP\b|managed via `?sdd\.govern`?|架构边界|治理版本|宪章版本|"
+    r"architecture boundaries|\b(?:governance|constitution)[^\n]*(?:\bversion\b|\bv?\d+\.\d+\.\d+\b)", re.I,
 )
 
 
@@ -36,18 +38,24 @@ def _merge(text: str, entries: dict[str, str]) -> tuple[str, list[int]]:
     lines = text.splitlines(keepends=True)
     seen: set[str] = set()
     review = []
+    out: list[str] = []
     for i, line in enumerate(lines):
-        body = line.rstrip("\r\n")
+        bom = "\ufeff" if i == 0 and line.startswith("\ufeff") else ""
+        stripped = line[len(bom):]
+        body = stripped.rstrip("\r\n")
         match = _MARKER.fullmatch(body)
         if match and match[1] in entries and not _LEGACY.search(body):
             key = match[1]
-            lines[i] = entries[key] + line[len(body):]
-            seen.add(key)
+            if key not in seen:
+                out.append(bom + entries[key] + stripped[len(body):])
+                seen.add(key)
         elif _LEGACY.search(body):
             review.append(i + 1)
+            out.append(line)
         else:
             seen.update(key for key, path in _POINTERS.items() if path in body)
-    merged = "".join(lines)
+            out.append(line)
+    merged = "".join(out)
     missing = [entry for key, entry in entries.items() if key not in seen]
     if missing:
         if not merged:
@@ -59,10 +67,10 @@ def _merge(text: str, entries: dict[str, str]) -> tuple[str, list[int]]:
 
 
 def sync_index(project: Path) -> dict:
-    with FileHelper(project) as files:
+    with project_files(project) as files:
         entries = _entries(files.read_text(".sdd/templates/agents-template.md"))
         try:
-            override = files.read_text(".sdd/templates/overrides/agents-template.md")
+            override = resolve_command_refs(files.read_text(".sdd/templates/overrides/agents-template.md"))
         except FileNotFoundError:
             pass
         else:

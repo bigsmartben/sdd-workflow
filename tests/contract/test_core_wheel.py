@@ -181,7 +181,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert not (project / ".codex").exists()
     core_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert core_state["engine"] == f"uvx --from {PIN} sdd"
-    agents_cmd, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)
+    assert "core sync-index --json" in init_skill
+    sync_out = engine("core", "sync-index")
+    assert sync_out["ok"] and sync_out["changed"]
+    assert not engine("core", "sync-index")["changed"]
+    agents_cmd = (
+        'uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/resolve_template.py agents-template --json"
+    )
     agents_result = json.loads(run(*shlex.split(agents_cmd), cwd=project, env=env))
     assert agents_result["TEMPLATE_CONTENT"] == (
         project / ".sdd" / "templates" / "agents-template.md"

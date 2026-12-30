@@ -516,6 +516,7 @@ def core_install(
                 summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in preflight_issues)
                 raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
             _check_entry_skill_conflicts(files, planned, force=force)
+            _check_missing_governance(files)
             result = CoreInstallResult(root, pinned, version)
             files.mkdir(".sdd", exist_ok=True)
             with files.exclusive_lock(LOCK_FILE):

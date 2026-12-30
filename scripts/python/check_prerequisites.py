@@ -272,6 +272,14 @@ def main(argv: list[str] | None = None) -> int:
         from common import resolve_work_package_context
 
         root = get_repo_root(script_file=Path(__file__))
+        if not args.pre_authorization:
+            from contract_check import require_governance
+
+            try:
+                require_governance(root)
+            except ValueError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
         try:
             payload = resolve_work_package_context(
                 root,
@@ -316,6 +324,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.paths_only:
         _print_paths_only(paths, args.json_mode)
         return 0
+
+    if not args.pre_authorization and (args.require_contract or args.require_tasks or not args.no_persist):
+        from contract_check import require_governance
+
+        try:
+            require_governance(paths.repo_root)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     if not paths.feature_dir.is_dir():
         print(f"ERROR: Feature directory not found: {paths.feature_dir}", file=sys.stderr)

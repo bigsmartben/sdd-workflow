@@ -27,7 +27,7 @@ def install_scripts(repo: Path, script: str) -> None:
     contracts_dst.mkdir(parents=True, exist_ok=True)
     for schema in (PROJECT_ROOT / "contracts").glob("*.json"):
         shutil.copy(schema, contracts_dst / schema.name)
-    if script in {"create-new-feature", "setup-tasks"} and not (repo / ".sdd/governance.json").exists():
+    if script in {"create-new-feature", "setup-tasks", "check-prerequisites"} and not (repo / ".sdd/governance.json").exists():
         from tests.governance import ratify
 
         ratify(repo)

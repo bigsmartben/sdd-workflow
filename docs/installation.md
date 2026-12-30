@@ -34,13 +34,13 @@ Open the target project in your Harness and invoke `sdd-init` once per client. I
    `.agents/skills/sdd-workflow/SKILL.md` already exists, `sdd core install`
    blocks with an explicit conflict error (unless `--force` is passed) rather
    than overwriting user files or misreporting success.
-3. Resolves `agents-template` (respecting `.sdd/templates/overrides/agents-template.md`)
-   to mechanically initialize or update the managed SDD entrypoint block in
-   root `AGENTS.md` with `sdd core sync-index --json`. The command updates only
-   lines ending in `<!-- sdd:index:KEY -->` and fills missing pointers. A
-   template override can supply marked replacements. Review `review_lines`
-   against `.sdd/governance.json` before manually retiring historical summaries.
-   Project instructions remain owned by maintainers.
+3. Runs `sdd core sync-index --json` (reading `.sdd/templates/agents-template.md`
+   and any `.sdd/templates/overrides/agents-template.md`) to mechanically
+   initialize or update the managed SDD entrypoint block in root `AGENTS.md`.
+   The command updates only lines ending in `<!-- sdd:index:KEY -->` and fills
+   missing pointers. A template override can supply marked replacements. Review
+   `review_lines` against `.sdd/governance.json` before manually retiring
+   historical summaries. Project instructions remain owned by maintainers.
 
 4. Proposes flagship, standard and fast model mappings from the local picker.
    Confirm or edit them together. Fast is optional until a Role requires it.

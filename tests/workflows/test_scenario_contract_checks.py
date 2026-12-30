@@ -104,6 +104,9 @@ def test_deliver_contract_check_enforces_uat_readonly_and_evidence_freshness(tmp
     proj = tmp_path / "deliver_proj"
     shutil.copytree(fixtures_dir / "reference_product", proj)
     core_install(proj, source="example-pin")
+    from tests.governance import ratify
+
+    ratify(proj)
     validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
 
     uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
@@ -179,6 +182,9 @@ def test_refactor_contract_check_enforces_dual_baselines_and_authorization(tmp_p
     proj = tmp_path / "refactor_proj"
     shutil.copytree(fixtures_dir / "reference_product", proj)
     core_install(proj, source="example-pin")
+    from tests.governance import ratify
+
+    ratify(proj)
     validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
 
     ref_valid = json.loads((fixtures_dir / "refactor_valid.json").read_text(encoding="utf-8"))
@@ -222,6 +228,9 @@ def test_accept_contract_check_enforces_3d_triage_signoff_granularity_and_v1_v2_
     proj = tmp_path / "accept_proj"
     shutil.copytree(fixtures_dir / "reference_product", proj)
     core_install(proj, source="example-pin")
+    from tests.governance import ratify
+
+    ratify(proj)
     validator = proj / ".sdd" / "scripts" / "python" / "contract_check.py"
 
     accept_valid = json.loads((fixtures_dir / "accept_valid.json").read_text(encoding="utf-8"))

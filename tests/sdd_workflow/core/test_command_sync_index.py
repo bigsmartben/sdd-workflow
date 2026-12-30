@@ -65,3 +65,55 @@ def test_index_override_only_updates_explicitly_managed_entries(tmp_path: Path) 
     result = (tmp_path / "AGENTS.md").read_bytes()
     assert b"Local policy" in result and b"Private draft" not in result
     assert not sync(tmp_path)["changed"]
+
+
+def test_sync_index_honors_file_policy_and_resolves_override_commands(tmp_path: Path) -> None:
+    core_install(tmp_path, source=SOURCE)
+    options = tmp_path / ".sdd" / "init-options.json"
+    options.write_text('{"allow_symlinks": "yes"}\n', encoding="utf-8")
+    bad = CliRunner().invoke(app, ["core", "sync-index", str(tmp_path), "--json"])
+    assert bad.exit_code == 1
+    assert json.loads(bad.stdout)["ok"] is False
+    options.unlink()
+
+    override = tmp_path / ".sdd" / "templates" / "overrides" / "agents-template.md"
+    override.parent.mkdir(exist_ok=True)
+    override.write_text(
+        "- **Custom governance**: `.sdd/governance.json` (`__SDD_COMMAND_GOVERN__`). <!-- sdd:index:governance -->\n",
+        encoding="utf-8",
+    )
+    assert sync(tmp_path)["changed"]
+    rendered = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "__SDD_COMMAND_" not in rendered
+    assert "`sdd.govern`" in rendered
+
+
+def test_sync_index_upgrades_pre_pr112_agents_md_and_handles_bom_and_duplicates(tmp_path: Path) -> None:
+    core_install(tmp_path, source=SOURCE)
+    path = tmp_path / "AGENTS.md"
+    legacy = (
+        "# AGENTS.md\n"
+        "- **Governance & boundaries**: `.sdd/governance.json` — single JSON authority for delivery phase "
+        "(`OFFLINE_ITERATION` / `ONLINE_MAINTENANCE`), `SYS/SUB/CMP` boundaries (managed via `sdd.govern`).\n"
+        "- Governance conversion notes for maintainers.\n"
+    )
+    path.write_text(legacy, encoding="utf-8")
+    report = sync(tmp_path)
+    assert report["changed"] is True
+    assert report["review_lines"] == [2]
+    updated = path.read_text(encoding="utf-8")
+    assert updated.startswith(legacy)
+    assert "<!-- sdd:index:governance -->" in updated
+    assert not sync(tmp_path)["changed"]
+
+    # Leading BOM on line 1 managed marker + duplicate managed marker are refreshed and deduplicated.
+    dup = (
+        "\ufeff- **Old gov**: `.sdd/governance.json`. <!-- sdd:index:governance -->\n"
+        "- **Dup gov**: `.sdd/governance.json`. <!-- sdd:index:governance -->\n"
+    )
+    path.write_bytes(dup.encode("utf-8"))
+    assert sync(tmp_path)["changed"] is True
+    cleaned = path.read_bytes()
+    assert cleaned.startswith(b"\xef\xbb\xbf- **Project governance**")
+    assert cleaned.count(b"<!-- sdd:index:governance -->") == 1
+    assert not sync(tmp_path)["changed"]

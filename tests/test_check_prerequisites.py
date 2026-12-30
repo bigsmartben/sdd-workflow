@@ -228,16 +228,16 @@ def test_bug_package_pre_authorization_and_external_decision(repo):
     assert bad_combo.returncode == 1
     assert "--pre-authorization cannot be combined" in bad_combo.stderr
 
-    # External Engine-persisted DEC-001.json with included=["ALL"] authorizes post-gate checks.
+    # External Engine-persisted DEC-002.json with included=["ALL"] authorizes post-gate checks.
     dec_dir = repo / "decisions"
-    dec_dir.mkdir(parents=True)
-    dec = dec_dir / "DEC-001.json"
+    dec_dir.mkdir(parents=True, exist_ok=True)
+    dec = dec_dir / "DEC-002.json"
     pkg_digest = "sha256:" + hashlib.sha256(pkg.read_bytes()).hexdigest()
     dec.write_text(
         json.dumps(
             {
                 "schema_version": "1.0",
-                "decision_id": "DEC-001",
+                "decision_id": "DEC-002",
                 "decision_kind": "FIX_AUTHORIZATION",
                 "verdict": "APPROVE",
                 "actor": {"actor_id": "human", "actor_kind": "human", "role": "owner"},
@@ -256,10 +256,10 @@ def test_bug_package_pre_authorization_and_external_decision(repo):
         encoding="utf-8",
     )
     post_ok = invoke(
-        repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json", "--authorization", "decisions/DEC-001.json"
+        repo, "--json", "--bug-package", "bugs/BUG-001/bug-package.json", "--authorization", "decisions/DEC-002.json"
     )
     assert post_ok.returncode == 0, post_ok.stderr
     post_payload = json_stdout(post_ok)
     assert post_payload["FINDINGS"] == ["F-001"]
-    assert Path(post_payload["AUTHORIZATION"]) == repo / "decisions" / "DEC-001.json"
+    assert Path(post_payload["AUTHORIZATION"]) == repo / "decisions" / "DEC-002.json"
     assert state.read_bytes() == before

@@ -529,6 +529,29 @@ def _dispatch_check(
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 
+_STAGE05_07_DRIFT_STEPS = frozenset({
+    "tasks",
+    "tasks-remediate",
+    "qa-task-review",
+    "implement",
+    "derive-prerequisites",
+    "investigate-gap",
+    "qa-prereq-review",
+    "resume-implement",
+    "converge",
+    "evaluate-experiment",
+})
+
+
+def _base_step_id(step_id: Any) -> str:
+    if not isinstance(step_id, str) or not step_id:
+        return ""
+    parts = step_id.split(":")
+    if len(parts) >= 3 and parts[-1].isdigit():
+        return parts[-2]
+    return parts[-1]
+
+
 def recheck_resume_guards(state: Any, *, settling: bool) -> None:
     """Recheck the last admitted snapshot before consuming a durable handoff."""
     from ...handoff import pending_request
@@ -549,7 +572,7 @@ def recheck_resume_guards(state: Any, *, settling: bool) -> None:
     # Stage 05 must consume QA's report so its snapshot check can route drift upstream.
     if pending.get("operation") == "sdd.analyze" and pending.get("mode") == "TASK_REVIEW" and settling:
         return
-    if state.current_step_id == "upstream-reentry-gate" and not pending:
+    if _base_step_id(state.current_step_id) == "upstream-reentry-gate" and not pending:
         return
     previous = guard["data"]
     cc = _load_contract_check()
@@ -561,8 +584,9 @@ def recheck_resume_guards(state: Any, *, settling: bool) -> None:
     if applying:
         ref = pending.get("authorization")
         try:
-            decision = cc.load_strict_json(cc.checked_regular_file(state.project_root, cc.validate_rel_path(ref)))
-            errors = cc.governance_approval_errors(state.project_root, decision, ref)
+            norm_ref = cc.validate_rel_path(ref)
+            decision = cc.load_strict_json(cc.checked_regular_file(state.project_root, norm_ref))
+            errors = cc.governance_approval_errors(state.project_root, decision, norm_ref)
             if errors:
                 raise ValueError(errors[0]["message"])
             candidate = json.loads(pending["args"])["proposal"]["candidate"]
@@ -572,6 +596,14 @@ def recheck_resume_guards(state: Any, *, settling: bool) -> None:
         except (OSError, TypeError, KeyError, ValueError) as exc:
             raise ValueError(f"REPAIR_GOVERNANCE at {ref}: {exc}") from exc
     if live["valid"]:
+        return
+    # Allow an in-flight Stage 05-07 request to settle on a valid ratified drift so the workflow routes upstream.
+    if (
+        settling
+        and _base_step_id(pending.get("step_id")) in _STAGE05_07_DRIFT_STEPS
+        and live.get("status") == "RATIFIED"
+        and {v.get("code") for v in live.get("violations") or ()} == {"GOVERNANCE_BASELINE_CHANGED"}
+    ):
         return
     # A retry may find that the approved APPLY already landed before interruption.
     if applying:

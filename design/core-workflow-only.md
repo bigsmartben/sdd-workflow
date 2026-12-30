@@ -948,9 +948,9 @@ is reused; report modified files rather than rewriting them. Only Core
 materializes the workflow, templates (including `agents-template.md`), Python
 scripts, and complete Skill set.
 
-After Core is installed, `sdd-init` resolves `agents-template` through
-`.sdd/scripts/python/resolve_template.py` (honoring `.sdd/templates/overrides/`)
-and runs `sdd core sync-index --json`. Only marked static pointers in
+After Core is installed, `sdd-init` runs `sdd core sync-index --json`
+(reading `.sdd/templates/agents-template.md` and honoring
+`.sdd/templates/overrides/agents-template.md`). Only marked static pointers in
 `AGENTS.md` belong to `sdd-init`. It preserves existing project guidance,
 reports possible historical summaries for human review and skips unchanged
 writes. Governance content lives exclusively in `.sdd/governance.json`.
