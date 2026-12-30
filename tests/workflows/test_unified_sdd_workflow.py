@@ -15,7 +15,7 @@ from sdd_workflow.workflows.command_next import next_action
 from sdd_workflow.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
 from sdd_workflow.workflows.handoff import build_outcome
 from sdd_workflow.workflows.step.gate import GateResponse
-from tests.workflows._exit_fixtures import add_ui_evidence, reference_delivery, specialist_report
+from tests.workflows._exit_fixtures import add_ui_evidence, bind_refactor_result, refactor_package, reference_delivery, specialist_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RULES_VERSION = json.loads((REPO_ROOT / "contracts/domain-rules.json").read_text(encoding="utf-8"))["rules_version"]
@@ -62,8 +62,8 @@ def _write_tasks_file(root: Path, rel_path: str, task_lines: list[str] | list[di
         extra_ctx["bug_id"] = Path(rel_path).parent.name or "BUG-001"
     elif rel_path.startswith("refactors/"):
         kind = "refactor"
-        extra_ctx["refactor_id"] = "REF-001"
-        extra_ctx["refactor_revision"] = "v1"
+        extra_ctx["refactor_id"] = Path(rel_path).parent.parent.name
+        extra_ctx["refactor_revision"] = Path(rel_path).parent.name
 
     tasks: list[dict] = []
     for entry in task_lines:
@@ -103,9 +103,9 @@ def _write_tasks_file(root: Path, rel_path: str, task_lines: list[str] | list[di
             if t.get("task_type") == "BUGFIX":
                 vc.append({"condition_id": f"{src_id}/REGRESSION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": tid, "depends": [], "done_when": t["done_when"]})
             elif t.get("task_type") == "REFACTOR":
-                vc.append({"condition_id": f"{src_id}/BEHAVIOR", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": tid, "depends": [], "done_when": t["done_when"]})
                 vc.append({"condition_id": f"{src_id}/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": tid, "depends": [tid], "done_when": t["done_when"]})
-                vc.append({"condition_id": f"{src_id}/TGT-001/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": tid, "depends": [tid], "done_when": t["done_when"]})
+                t["refs"].append("T-001")
+                vc.append({"condition_id": "T-001/AC-001/INTEGRATION", "source_id": "T-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": tid, "depends": [tid], "done_when": t["done_when"]})
             elif t.get("task_type") == "DEMO":
                 vc.append({"condition_id": f"{src_id}/DELIVERABLE", "source_id": src_id, "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": tid, "depends": [], "done_when": t["done_when"]})
     if tasks and kind in {"bug", "refactor", "experiment"}:
@@ -445,19 +445,7 @@ def _legacy_materialize_stage_artifact(
         pkg_rel = f"refactors/{rid}/v1/work-package.json"
         p = root / pkg_rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        pkg_doc = {
-            "refactor_id": rid,
-            "revision": "v1",
-            "refactor_type": "RESPONSIBILITY",
-            "included": [rid],
-            "behavior_baseline": "Existing CLI behavior preserved",
-            "target_baseline": "Cleaner module boundaries",
-            "baseline_records": [
-                {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": "tests/test_app.py"},
-                {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": "metrics/coupling.json"},
-            ],
-            "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
-        }
+        pkg_doc = refactor_package(root, rid)
         p.write_text(json.dumps(pkg_doc, indent=2) + "\n", encoding="utf-8")
         out["package_path"] = pkg_rel
         return out
@@ -570,8 +558,8 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
             default_ref = target_doc["requirements"][0]["req_id"]
         elif target_doc.get("bug_id"):
             default_ref = target_doc["bug_id"]
-        elif target_doc.get("refactor_id"):
-            default_ref = target_doc["refactor_id"]
+        elif target_doc.get("artifact") == "refactor-package":
+            default_ref = target_doc["package_id"]
         elif target_doc.get("experiment_id"):
             default_ref = target_doc["experiment_id"]
 
@@ -1065,6 +1053,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path, omit: str
         tasks_rel,
         ["- [X] T001 [REFACTOR] Align module | Refs: REF-001 | Depends: none | Done when: baselines hold"],
     )
+    bind_refactor_result(project, closeout_rel, ev_paths)
     report = specialist_report(project, "REF-001", "INTEGRATION", source="src/app.py")
     report["case_bindings"] = [b for b in report["case_bindings"] if b["test_id"] != omit]
     result = driver.reply(
@@ -1084,7 +1073,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path, omit: str
     assert done["type"] == "done" and done["status"] == "completed"
     saved = json.loads((project / "evidence/state/refactor-exit.json").read_bytes())
     assert {c["condition_ref"] for c in saved["domain_result"]["required_conditions"]} == {
-        "REF-001", "REF-001/TGT-001", "GOV-PHASE",
+        "REF-001", "T-001/AC-001", "GOV-PHASE",
     }
     from sdd_workflow.workflows.step.validate import _load_contract_check
 
@@ -1095,7 +1084,7 @@ def test_unified_sdd_refactor_passes_dual_baseline_exit(project: Path, omit: str
         "closeout": closeout_res, "closeout_evidence": [closeout_rel],
         "deliverable": {"product_version": "1.0.0", "evidence_records": ev_paths},
     })
-    assert any("REF-001/TGT-001" in v["message"] for v in result["violations"])
+    assert any("T-001/AC-001" in v["message"] for v in result["violations"])
 
 
 def test_unified_sdd_standalone_bug_remediation_and_outside_loop_exit(project: Path) -> None:
@@ -2757,20 +2746,7 @@ def test_unified_sdd_refactor_qa_loop_resolves_distinct_gaps_across_three_iterat
     ctx_digest = cc._compute_effective_context_digest(ctx, user_goal=goal)
 
     def _write_pkg(note: str) -> str:
-        doc = {
-            "refactor_id": "REF-001",
-            "revision": "v1",
-            "refactor_type": "RESPONSIBILITY",
-            "included": ["REF-001"],
-            "summary": note,
-            "behavior_baseline": "Existing behavior preserved",
-            "target_baseline": "Cleaner module boundaries",
-            "baseline_records": [
-                {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": "tests/test_app.py"},
-                {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": "metrics/coupling.json"},
-            ],
-            "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
-        }
+        doc = {**refactor_package(project), "summary": note}
         raw = (json.dumps(doc, indent=2) + "\n").encode("utf-8")
         pkg_path.write_bytes(raw)
         return "sha256:" + hashlib.sha256(raw).hexdigest()
@@ -2785,9 +2761,9 @@ def test_unified_sdd_refactor_qa_loop_resolves_distinct_gaps_across_three_iterat
             "coverage_items": items,
         }
 
-    scope_it = {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "REF-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-001"], "basis": "Covered", "conclusion": "PASS"}
+    scope_it = {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "T-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-001"], "basis": "Covered", "conclusion": "PASS"}
     obl_it = {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-001"], "basis": "Covered", "conclusion": "PASS"}
-    acc_it = {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"}
+    acc_it = {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "T-001/AC-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["T-001/AC-001"], "basis": "Covered", "conclusion": "PASS"}
 
     driver = UnifiedDriver(project, goal)
     driver.reply("classify-goal", result=ctx)

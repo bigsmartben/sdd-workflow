@@ -675,6 +675,7 @@
         "type": "object",
         "required": ["req_id", "statement"],
         "properties": {
+          "affected_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "req_id": {
             "type": "string",
             "pattern": "^FR-[0-9]{3,}$"

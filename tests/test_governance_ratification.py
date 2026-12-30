@@ -312,7 +312,7 @@ def _amend_ratified(root: Path, version: str, *, summary: str = "Amend charter")
     amend.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
     change = proposal(root, version, summary)
     change["candidate"]["principles"] = [
-        {"id": "PRN-001", "title": f"Rule {version}", "statement": f"Enforce {version}."}
+        {"id": "PRN-001", "title": f"Rule {version}", "statement": f"Enforce {version}.", "verification_layer": "INTEGRATION"}
     ]
     amend.reply("govern-propose", result=change)
     req = amend.answer("confirm-spec")["request"]

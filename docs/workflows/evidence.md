@@ -80,6 +80,12 @@ For a defect, use the same finding ID, case, test asset and environment
 for both builds. Pass `before_evidence_ref` pointing to the failed record
 on the fixed build's collection request. For refactoring, supply
 `refactor_id` and `baseline` (`behavior` or `target`) separately.
+In `test-json` a case may carry `"observations": {"T-001/AC-001": 195}`
+for a bound target, or `"observations": {"REF-237": true}` for preservation.
+List the same references in its `condition_refs` and include the reviewed
+work package and measured files in the post-change case inputs. Collection
+retains the values in `actual_result.metrics`. Verification checks them
+against the original report before applying the approved criteria.
 A promoted experimental asset can carry its `test_asset` promotion record.
 Keep temporary exploration out of formal evidence.
 

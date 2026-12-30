@@ -155,7 +155,7 @@ def test_approved_governance_change_reopens_affected_claim(tmp_path, verified):
     cc = _load_contract_check()
     candidate = proposal(tmp_path)
     candidate["candidate"]["invariants"] = [
-        {"id": "INV-001", "statement": "Retry MUST retain the previous score.", "enforced_by": ["FR-002"]}
+        {"id": "INV-001", "statement": "Retry MUST retain the previous score.", "applies_to": ["FR-002"], "verification_layer": "INTEGRATION", "enforced_by": ["retry-test"]}
     ]
     binding = {"proposal": candidate, "governance_fingerprint": cc.check_engineering_governance(tmp_path)["fingerprint"]}
     approval = record_human_decision(

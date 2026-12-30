@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "artifact": "domain-rules-catalog",
-  "rules_version": "1.0.1",
+  "rules_version": "1.0.2",
   "title": "SDD Multi-Domain Feature Matching, Targeted Clarification & Independent QA Coverage Rules",
   "description": "Declarative pure-data rules catalog covering the 7 requirement types, first 12 vertical domains, and cross-domain interaction rules. Loaded on demand by domain_id or requirement_type via read-artifact / sdd core read. Never loads .sdd/memory/domain.md.",
   "clarification_budget": {
@@ -124,32 +124,25 @@
     },
     "REFACTOR": {
       "type_id": "REFACTOR",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "clarification_focus": [
-        "Refactor type (responsibility, data flow, algorithm, infrastructure, or composite) and behaviors that MUST remain invariant"
+        "Requested improvements, invariant behavior, justified differences and exclusions"
       ],
       "allowed_obligation_kinds": ["REFACTOR", "SPEC"],
       "zero_engineering_allowed": false,
       "requires_uat": "CONDITIONAL",
       "requires_prototype": "CONDITIONAL",
       "deliverable_expectations": [
-        "Dual pre-change baselines (BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK), quantified thresholds, and migration constraints",
-        "Composite refactors declare and verify target criteria for every combined refactor type"
+        "Source findings and applicable contracts, stable targets with individually testable criteria and bounded writes",
+        "BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK observations for the same original build"
       ],
       "minimum_qa_checks": [
-        "Both BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK declared and bound to same REF-### and baseline version",
-        "New behavior changes are NOT written into original behavior invariance baseline",
-        "Composite refactor covers targets for each declared component type"
+        "Independently map each criterion to conditions, observations, pass thresholds and evidence",
+        "Reject business changes, omitted criteria and package-only evidence"
       ],
       "work_package_requirements": [
-        "refactor_id",
-        "revision",
-        "refactor_type",
-        "baseline_product_version",
-        "baseline_records",
-        "included",
-        "excluded",
-        "targets"
+        "package_id", "revision", "scope", "contracts", "findings", "behaviors",
+        "baseline_product_version", "baseline_records", "targets"
       ]
     },
     "RESEARCH": {
@@ -532,7 +525,7 @@
       "criticality": "HIGH",
       "applicability_signals": [
         "high concurrency, large batch/cross-page export volume, latency percentile SLO, throughput, or resource ceiling",
-        "algorithm optimization refactor or load-sensitive search/indexing"
+        "explicit performance goal or load-sensitive search/indexing"
       ],
       "exclusion_rules": [
         "Low-volume single-item operation with no scale, batch size, or latency target",

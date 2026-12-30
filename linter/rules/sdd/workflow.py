@@ -115,6 +115,13 @@ def check_decisions(steps):
         for record in records:
             if kind != "GOVERNANCE_DECISION" and not record.get("digest_files"):
                 errors.append(f"{name}: {kind} must bind digest_files")
+            if name == "review-refactor-plan":
+                source = "steps.validate-refactor-qa-coverage.output.data."
+                for field, key in (("object_id", "package_id"), ("version", "revision"),
+                                   ("included", "scope.included"), ("excluded", "scope.excluded")):
+                    if expression(record.get(field)) != ("path", source + key):
+                        errors.append(Finding("SDD101", "workflows/sdd/workflow.yml",
+                                              f"{name}.{field} must bind the reviewed {key}"))
             if name == "confirm-partial-auth":
                 if record.get("verdict") != "PARTIAL_APPROVE" or any(
                     expression(record.get(key)) != ("path", f"steps.collect-partial-scope.output.persisted.{key}")

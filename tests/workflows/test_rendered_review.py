@@ -85,7 +85,7 @@ def test_installed_qa_report_shape_retains_the_exemption_basis(tmp_path: Path):
     schema = json.loads((tmp_path / ".sdd/contracts/requirement-contract.schema.json").read_bytes())
     validate = _load_data_contracts().validate_schema
     report = {
-        "rules_version": "1.0.1",
+        "rules_version": "1.0.2",
         "target_digest": "sha256:" + "1" * 64,
         "independent_domains": ["DOM-WEB-UI"],
         "coverage_items": [{

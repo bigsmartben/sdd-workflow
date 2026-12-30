@@ -25,7 +25,9 @@ contract, applicable policy and actual user-visible behavior.
 2. Check `.sdd/governance.json` against live source. Assess `SYS/SUB/CMP`
    ownership, `boundaries`, `allowed_dependencies`, `delivery_phase` and
    `verification_obligations`. Cite observed edges or source locations
-   in `governance_reviews[]` for each PRN or INV. Provide its `condition_ref`,
+   in `governance_reviews[]` for each affected boundary, principle and invariant.
+   Trace actual providers and consumers even when omitted from the plan.
+   Provide each `condition_ref`,
    `conclusion`, semantic `basis` and `source_digests`. Challenge duplicate modules, obsolete
    shims and unjustified exemptions.
 3. **`VERIFY`**. Compare each condition and layer with `verification_coverage[]`.
@@ -34,7 +36,8 @@ contract, applicable policy and actual user-visible behavior.
    tests, stale/conflicting reports and unverified rendered UI. Use
    `sdd core verify-evidence` and reuse only when bindings and meaning match.
    Supplement missing or invalidated cases through the standard entry.
-   Preserve both refactor baselines and experiment isolation.
+   Judge each refactor criterion against measured results and preserved
+   behavior. Keep experiments isolated.
 4. **`AUDIT`**. Use `--no-persist` and return severity-graded gaps even if
    no plan exists. For remediation provide deduplicated `remediation_items`
    and a stable `gap_fingerprint`.

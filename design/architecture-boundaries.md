@@ -10,19 +10,10 @@ an ID, a statement and optional references to checks.
 
 [Boundary validation](../scripts/python/sdd_conditions.py) checks parent
 relationships, duplicate path ownership, dependency targets and cycles.
-For Python imports it considers permissions on the owner and its ancestors
-and includes descendants of an allowed target. This can allow an import
-of a subsystem's internal component. It cannot establish that a caller
-used a published interface or that a dynamic call respected that interface.
-
-## Proposed extension
-
-Keep one approved charter. Give reviewers a way to distinguish a public
-capability from access to its implementation. The remaining sections
-describe a proposal. The current schema rejects `exclusions`,
-`provided_interfaces` and `required_interfaces` on boundaries and
-`boundary_ref`, `scope` and `interface_refs` on invariants.
-Do not install the example as a live charter.
+Public interface declarations distinguish peer permissions from actual
+consumption. For owned Python sources Core follows imports from affected
+paths and checks each provider and public path. Dynamic calls and other
+languages need project checks and independent review.
 
 ## Optional SOLID review questions
 
@@ -38,7 +29,7 @@ a specific boundary, including none when no design question arises.
 Reviewers can use the table directly without generating a matrix or
 justifying unused dimensions.
 
-For each selected question, record the contract, rules and findings.
+Use relevant answers in existing tasks and verification evidence.
 
 | Part | Question | Authoritative input |
 | --- | --- | --- |
@@ -65,7 +56,7 @@ invariant in `invariants[]`. Preserve the other governance sections.
 | `responsibility` | The outcome, decisions or state this boundary owns. |
 | `exclusions[]` | Explicitly excluded responsibilities that could otherwise be confused with its own. |
 | `owned_paths[]` | Project-relative files or directories owned directly. An aggregate may own no files and contain child boundaries. |
-| `provided_interfaces[]` | Public commitments owned here. Each has a globally unique `id`, a short `capability` and a `contract_ref`. |
+| `provided_interfaces[]` | Public commitments owned here. Each has a globally unique `id`, a public `path`, optional `capability` and a `contract_ref`. |
 | `required_interfaces[]` | IDs of capabilities consumed directly. Resolve the provider from its declaration. |
 | `allowed_dependencies[]` | Peer boundaries this branch may depend on. Permission alone establishes no actual use. |
 | `retired` | Existing retirement marker. Active declarations cannot depend on a retired provider. |
@@ -89,7 +80,6 @@ does not establish execution or complete coverage.
 
 ## Example charter fragment
 
-This example assumes the proposed schema extension.
 The shop exposes checkout. Its orders subsystem owns order creation. The
 order writer needs stock reservation, while the stock subsystem keeps
 ledger updates internal. Paths and contract anchors below belong to this
@@ -106,7 +96,7 @@ illustrative project.
       "exclusions": ["Settle bank transactions."],
       "owned_paths": ["src/api/"],
       "provided_interfaces": [
-        {"id": "IF-CHECKOUT", "capability": "Submit a purchase", "contract_ref": "contracts/shop.md#checkout"}
+        {"id": "IF-CHECKOUT", "path": "src/api/shop.py", "capability": "Submit a purchase", "contract_ref": "contracts/shop.md#checkout"}
       ],
       "required_interfaces": ["IF-PLACE-ORDER"],
       "allowed_dependencies": []
@@ -119,7 +109,7 @@ illustrative project.
       "exclusions": ["Change the stock ledger."],
       "owned_paths": ["src/orders/api/"],
       "provided_interfaces": [
-        {"id": "IF-PLACE-ORDER", "capability": "Place an order", "contract_ref": "contracts/orders.md#place"}
+        {"id": "IF-PLACE-ORDER", "path": "src/orders/api/orders.py", "capability": "Place an order", "contract_ref": "contracts/orders.md#place"}
       ],
       "required_interfaces": ["IF-CREATE-ORDER"],
       "allowed_dependencies": ["SUB-STOCK"]
@@ -132,7 +122,7 @@ illustrative project.
       "exclusions": ["Choose the stock allocation strategy."],
       "owned_paths": ["src/orders/writer/"],
       "provided_interfaces": [
-        {"id": "IF-CREATE-ORDER", "capability": "Create an order record", "contract_ref": "contracts/orders.md#create"}
+        {"id": "IF-CREATE-ORDER", "path": "src/orders/writer/create.py", "capability": "Create an order record", "contract_ref": "contracts/orders.md#create"}
       ],
       "required_interfaces": ["IF-RESERVE-STOCK"],
       "allowed_dependencies": []
@@ -145,7 +135,7 @@ illustrative project.
       "exclusions": ["Change order state."],
       "owned_paths": ["src/stock/api/"],
       "provided_interfaces": [
-        {"id": "IF-RESERVE-STOCK", "capability": "Reserve available stock", "contract_ref": "contracts/stock.md#reserve"}
+        {"id": "IF-RESERVE-STOCK", "path": "src/stock/api/stock.py", "capability": "Reserve available stock", "contract_ref": "contracts/stock.md#reserve"}
       ],
       "required_interfaces": ["IF-POST-LEDGER"],
       "allowed_dependencies": []
@@ -158,7 +148,7 @@ illustrative project.
       "exclusions": ["Accept orders."],
       "owned_paths": ["src/stock/ledger/"],
       "provided_interfaces": [
-        {"id": "IF-POST-LEDGER", "capability": "Post a movement", "contract_ref": "contracts/stock.md#post"}
+        {"id": "IF-POST-LEDGER", "path": "src/stock/ledger/post.py", "capability": "Post a movement", "contract_ref": "contracts/stock.md#post"}
       ],
       "required_interfaces": [],
       "allowed_dependencies": []
@@ -205,7 +195,7 @@ the following four entries.
 | --- | --- |
 | Applicable Contract | `CMP-ORDER-WRITER`, its parent `SUB-ORDERS`, and `IF-RESERVE-STOCK` in `contracts/stock.md#reserve` |
 | Semantic Rules | Inherited `INV-001` requires the reservation port. Ledger access belongs to Stock. |
-| Logical Rules | A proposed declaration check would resolve the provider and peer permission. A proposed project import check would reject direct imports of `src/stock/ledger/` from Orders. Dynamic calls remain outside that check. |
+| Logical Rules | Declaration checks resolve the provider and peer permission. The Python import check rejects direct imports of `src/stock/ledger/` from Orders. Dynamic calls remain outside that check. |
 | Review Findings | Example violation at `src/orders/writer/create.py:18` importing `stock.ledger`. Report the bypass against `INV-001`. Review unresolved dispatch separately. |
 
 Derive affected boundaries from the authorized work and actual changes,
@@ -226,11 +216,11 @@ leaves a coverage gap. Neither is evidence of compliance.
   mean unspecified, while a declared empty list means none.
 - Validate ID uniqueness, kind and parent consistency, unambiguous path
   ownership, resolvable interface and invariant references, contract
-  anchors and dependency permissions. Report the exact conflicting IDs.
+  files and dependency permissions. QA verifies the referenced clause or anchor. Report the exact conflicting IDs.
 - A changed contract at the same path requires reassessing the affected
   obligations against its new revision. A changed responsibility, public capability,
   permitted dependency or invariant requires a governance proposal.
-- Introduce these declarations through a versioned schema change. Show
+- Show
   interface, scope and dependency changes in the human proposal summary.
   Keep the prior approved charter in force until ratification. Never infer
   approved access from an existing import.

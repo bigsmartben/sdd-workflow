@@ -31,6 +31,7 @@ before approval or implementation. Review the substance of each decision.
    prior findings. Include every scope item and obligation from the target
    and effective context. Cite positive and negative expectations. For each
    exemption identify affected references and the specific exclusion basis.
+   Map each refactor criterion by its full `T-###/AC-###` reference.
 3. **`TASK_REVIEW`**. Check the authorized conditions and layers against the
    task graph, approved rule decisions and `verification_coverage[]`. Look for
    hidden scope expansion, missing dependencies, unowned invariants or duplicate

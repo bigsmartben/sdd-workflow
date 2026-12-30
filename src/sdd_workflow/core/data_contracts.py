@@ -575,6 +575,15 @@ def record_human_decision(
                 if (binding["review_context"] != cc.review_context(root)
                         or list(content_digests.values()) != [binding["target_digest"]]):
                     return _err(norm, "STALE_GATE_DIGEST", "target", "Repeat QA against the current package and policy.")
+                if decision_kind == "REFACTOR_AUTHORIZATION":
+                    path = next(iter(content_digests))
+                    package = dc.load_strict_json_bytes(files.read_bytes(path))
+                    if dc.refactor_errors(root, path, package) or (object_id, version) != (package["package_id"], package["revision"]):
+                        return _err(norm, "GATE_BINDING_MISMATCH", path, "Use the reviewed package and revision.")
+                    for rel, expected in package["content_digests"].items():
+                        if dc.sha256_bytes(files.read_bytes(dc.validate_rel_path(rel))) != expected:
+                            return _err(norm, "STALE_GATE_DIGEST", rel, "Reviewed package input changed.")
+                        content_digests[rel] = expected
             if entry:
                 if ((object_id, contract_id, contract_revision, version)
                         != (entry["contract_id"], entry["contract_id"], entry["contract_revision"], entry["product_version"])):

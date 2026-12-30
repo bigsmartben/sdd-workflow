@@ -138,19 +138,6 @@
         },
         "signoff_granularity": {
           "enum": ["ITEM", "BATCH", "RELEASE"]
-        },
-        "refactor_type": {
-          "enum": [
-            "RESPONSIBILITY_ALIGNMENT",
-            "DATA_FLOW_ALIGNMENT",
-            "ALGORITHM_OPTIMIZATION",
-            "INFRASTRUCTURE_MIGRATION",
-            "COMPOSITE"
-          ]
-        },
-        "refactor_targets": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1}
         }
       },
       "additionalProperties": false

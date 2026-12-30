@@ -54,9 +54,9 @@ def _write_tasks(
         if kind == "bug" and task_type == "BUGFIX":
             vc.append({"condition_id": f"{src_id}/REGRESSION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": "verified"})
         elif kind == "refactor" and task_type == "REFACTOR":
-            vc.append({"condition_id": f"{src_id}/BEHAVIOR", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": "verified"})
             vc.append({"condition_id": f"{src_id}/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
-            vc.append({"condition_id": f"{src_id}/TGT-001/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
+            parsed_refs.append("T-001")
+            vc.append({"condition_id": "T-001/AC-001/INTEGRATION", "source_id": "T-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
         elif kind == "explore" and task_type == "DEMO":
             vc.append({"condition_id": f"{src_id}/DELIVERABLE", "source_id": src_id, "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": "verified"})
         parsed_refs.append("GOV-PHASE")
@@ -339,12 +339,19 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     ref_tasks = _write_tasks(proj, "refactors/REF-001/v1/tasks.json", checked=False, task_type="REFACTOR", refs="REF-001")
     refactor = _E2ERunner(proj, "REF-001 align wrong-char retry scoring responsibility")
     refactor.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
-    refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001"})
+    from tests.workflows._exit_fixtures import refactor_package
+
+    package_path = "refactors/REF-001/v1/work-package.json"
+    (proj / package_path).write_text(json.dumps(refactor_package(proj, source="src/hanzi_practice/retry.py")))
+    refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001", "package_path": package_path})
     refactor.reply("qa-refactor-review", result={"outcome": "PASS"})
     refactor.gate("approve")
     refactor.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": ref_tasks, "work_kind": "REFACTOR"})
     refactor.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
+    from tests.workflows._exit_fixtures import bind_refactor_result
+
+    bind_refactor_result(proj, ref_state_rel, [ref_evd1, ref_evd2])
     refactor.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0",
         "test_reports": [specialist_report(proj, "REF-001", "INTEGRATION", source="src/hanzi_practice/retry.py")],
         "evidence_records": [ref_evd1, ref_evd2]})

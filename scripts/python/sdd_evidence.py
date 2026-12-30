@@ -22,6 +22,34 @@ def _targets(cases):
     return sorted({ref.split("/", 1)[0] for case in cases for ref in case["condition_refs"]})
 
 
+def _record_targets(rows, subject):
+    targets = set(_targets(rows))
+    if subject["object_kind"] == "refactor_scope":
+        targets.add(subject["object_id"])
+        targets.update(ref for row in rows for ref in row["condition_refs"])
+    return sorted(targets)
+
+
+def _observations(raw, fmt, rows):
+    """Read measurements from the very cases whose execution was verified."""
+    values = {}
+    if fmt == "test-json":
+        cases = _index(rows)
+        for result in dc.load_strict_json_bytes(raw)["cases"]:
+            if result["test_id"] not in cases:
+                continue
+            observations = result.get("observations", {})
+            if not isinstance(observations, dict):
+                raise ValueError("Expected observations keyed by condition reference.")
+            for ref, value in observations.items():
+                if ref not in cases[result["test_id"]]["condition_refs"] or not ref.startswith(("T-", "REF-")):
+                    raise ValueError(f"Observation outside the bound case: {ref}")
+                previous = values.setdefault(ref, value)
+                if not isinstance(value, (str, bool, float, int)) or type(previous) is not type(value) or previous != value:
+                    raise ValueError(f"Invalid or conflicting observation: {ref}")
+    return values
+
+
 def _version(record):
     return record["version_binding"]["product_version"]["version_id"]
 
@@ -223,6 +251,8 @@ def collect(cc, project, spec, evidence_id, metrics):
         scope = spec["refactor_id"]
         record["evidence_kind"] = "BEHAVIOR_BASELINE" if baseline == "behavior" else "REFACTOR_TARGET_CHECK"
         record["subject"].update(object_id=scope, object_kind="refactor_scope")
+        record["subject"]["target_refs"] = _record_targets(rows, record["subject"])
+        record["actual_result"]["metrics"].update(_observations(raw, fmt, rows))
     if "test_asset" in spec:
         record["test_asset"] = spec["test_asset"]
     if prior := spec.get("before_evidence_ref"):
@@ -280,7 +310,7 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None)
     rows = block["case_results"]
     _index(rows)
     if (
-        _targets(rows) != sorted(record["subject"]["target_refs"])
+        _record_targets(rows, record["subject"]) != sorted(record["subject"]["target_refs"])
         or _union(rows) != record["version_binding"]["source_digests"]
     ):
         raise ValueError("Case targets or input bindings disagree with the evidence.")
@@ -295,6 +325,12 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None)
     if dc.sha256_bytes(raw) != block["report_digest"]:
         raise ValueError("Native report digest changed.")
     outcomes = parse_report(raw, block["format"])
+    if record["subject"]["object_kind"] == "refactor_scope":
+        expected_metrics = _observations(raw, block["format"], rows)
+        reported = {k: v for k, v in record["actual_result"]["metrics"].items()
+                    if k.startswith(("T-", "REF-")) and k in record["subject"]["target_refs"]}
+        if reported != expected_metrics or any(type(reported[k]) is not type(v) for k, v in expected_metrics.items()):
+            raise ValueError("Refactor observations disagree with the native report.")
     expected = "FAILED" if any(r["status"] == "FAILED" for r in rows) else "PASSED"
     if expected != record["execution_status"]:
         raise ValueError("Aggregate status does not match case results.")
@@ -567,7 +603,7 @@ def project_record(root, spec, decision, evidence_id):
     ev["version_binding"]["product_version"] = {"version_id": spec["product_version"]}
     ev["version_binding"]["source_digests"] = _union(rows)
     refs = _targets(rows)
-    ev["subject"]["target_refs"] = refs
+    ev["subject"]["target_refs"] = _record_targets(rows, ev["subject"])
     if ev["subject"]["object_kind"] != "refactor_scope":
         import re as _re
 

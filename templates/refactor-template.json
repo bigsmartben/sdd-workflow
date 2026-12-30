@@ -6,21 +6,36 @@
   "revision": "v1",
   "lifecycle_state": "DRAFT",
   "summary": "Replace with bounded refactor objective",
-  "refactor_type": "RESPONSIBILITY_ALIGNMENT",
-  "composite_types": [],
+  "findings": [],
+  "behaviors": ["Preserve the outcome of repeated cancellation"],
   "baseline_product_version": "v0.1.0",
-  "baseline_records": [],
+  "baseline_records": ["evidence/architect/EVD-001.json", "evidence/architect/EVD-002.json"],
   "contracts": [],
   "scope": {
-    "included": [],
+    "included": ["T-001"],
     "excluded": []
   },
-  "domain_rules_version": "1.0.1",
+  "domain_rules_version": "1.0.2",
   "domain_assessments": [],
   "cross_domain_conditions": [],
   "open_decisions": [],
   "obligation_types": ["REFACTOR"],
-  "targets": {},
+  "targets": {
+    "T-001": {
+      "description": "Release inventory through the public interface",
+      "paths": ["src/orders", "tests/orders"],
+      "criteria": {
+        "AC-001": {
+          "when": "Manual, timeout and batch cancellation",
+          "observe": "Direct calls to the inventory ledger",
+          "operator": "eq",
+          "expected": 0,
+          "evidence": "Import lint with valid and invalid examples",
+          "layer": "INTEGRATION"
+        }
+      }
+    }
+  },
   "migration_stages": [],
   "stop_conditions": [],
   "recovery_plan": null,

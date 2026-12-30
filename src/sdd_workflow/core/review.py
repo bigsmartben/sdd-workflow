@@ -270,7 +270,7 @@ def authorize_reviewed(root: Path, run_id: str, inputs: dict[str, Any], request:
 
 _PACKAGE_DECISIONS = {
     "research": ("experiment_id", "work_package", "REVIEW_APPROVAL"),
-    "refactor": ("refactor_id", "work_package", "REFACTOR_AUTHORIZATION"),
+    "refactor": ("package_id", "work_package", "REFACTOR_AUTHORIZATION"),
     "bug": ("bug_id", "bug_package", "FIX_AUTHORIZATION"),
 }
 
@@ -309,6 +309,12 @@ def authorize_package(root: Path, run_id: str, inputs: dict, digest: str, snapsh
                 "review_context": inputs["review_context"],
                 "rule_decisions": inputs.get("rule_decisions", []),
             }
+            if branch == "refactor":
+                event["scope"] = {k: package["scope"][k] for k in ("included", "excluded")}
+                for rel, expected in package["content_digests"].items():
+                    if _digest(files.read_bytes(dc.validate_rel_path(rel))) != expected:
+                        raise ValueError(f"Reviewed input changed: {rel}")
+                    target["content_digests"][rel] = expected
             return _publish_request(files, event, target, decision, {})
 
 
@@ -344,7 +350,7 @@ def _publish_request(files: FileHelper, event: dict, target: dict, kind: str, pr
             "target": target,
             "source": source,
             "verdict": "APPROVE",
-            "scope": review["scope"] if review else {"included": ["ALL"], "excluded": []},
+            "scope": review["scope"] if review else event.get("scope", {"included": ["ALL"], "excluded": []}),
             "decided_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         if review:
