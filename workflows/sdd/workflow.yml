@@ -871,7 +871,7 @@ steps:
             command: sdd.refactor
             mode: SPECIFY
             require_evidence: true
-            evidence_optional_for: [ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
+            evidence_optional_for: [NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
             outcomes: [WORK_PACKAGE_READY, ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
             input:
               args: '{"mode":"SPECIFY","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))))) | to_json }},"scope_excluded":{{ steps.reclassify-goal.output.result.scope_excluded | default(steps.reclassify-goal.output.result.requirement_summary.scope_excluded | default(steps.reclassify-version-mismatch.output.result.scope_excluded | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_excluded | default(steps.classify-goal.output.result.scope_excluded | default([]))))) | to_json }},"version_basis":{{ steps.reclassify-goal.output.result.version_basis | default(steps.reclassify-goal.output.result.requirement_summary.version_basis | default(steps.reclassify-version-mismatch.output.result.version_basis | default(steps.reclassify-version-mismatch.output.result.requirement_summary.version_basis | default("")))) | to_json }},"clarification":{{ steps.clarify-goal-gate.output.choice | default("") | to_json }}}'
@@ -939,7 +939,7 @@ steps:
                         command: sdd.refactor
                         mode: SPECIFY
                         require_evidence: true
-                        evidence_optional_for: [ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
+                        evidence_optional_for: [NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
                         outcomes: [WORK_PACKAGE_READY, ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED]
                         binding:
                           scope:
@@ -1337,6 +1337,7 @@ steps:
                                   expected_review_snapshot: "{{ steps.snapshot-prereq-review.output.data }}"
                                   qa_review_result: "{{ steps.qa-prereq-review.output.result }}"
                                   require_qa_review: true
+                                  require_coverage_check: true
                               - id: resume-implement
                                 type: command
                                 command: sdd.implement

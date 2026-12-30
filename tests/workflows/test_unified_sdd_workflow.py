@@ -21,6 +21,7 @@ from sdd_workflow.workflows.step.validate import ALLOWED_CHECKS
 from tests.workflows._exit_fixtures import add_ui_evidence, stage_deliver_exit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+RULES_VERSION = json.loads((REPO_ROOT / "contracts/domain-rules.json").read_text(encoding="utf-8"))["rules_version"]
 SDD_WORKFLOW_PATH = REPO_ROOT / "workflows" / "sdd" / "workflow.yml"
 
 
@@ -318,7 +319,7 @@ def _legacy_materialize_stage_artifact(
                 dom_assessments.append(
                     {
                         "domain_id": d_id,
-                        "rules_version": "1.0.0",
+                        "rules_version": RULES_VERSION,
                         "scope_refs": ["SCOPE-001"],
                         "applicability": "APPLICABLE",
                         "rationale": f"Applicable {d_id} domain for fixture.",
@@ -334,7 +335,7 @@ def _legacy_materialize_stage_artifact(
                 "revision": str(out.get("contract_revision") or "v1"),
                 "lifecycle_state": "DRAFT",
                 "mode": "CREATE",
-                "domain_rules_version": "1.0.0",
+                "domain_rules_version": RULES_VERSION,
                 "requirement_types": ["FEATURE", "PROTOTYPE"] if proto_app == "REQUIRED" else ["FEATURE"],
                 "summary": {
                     "background": "Fixture background",
@@ -658,7 +659,7 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
             )
 
     rep: dict = {
-        "rules_version": "1.0.0",
+        "rules_version": RULES_VERSION,
         "independent_domains": domains,
         "coverage_items": items,
         "critical_open_count": 0,
@@ -2290,7 +2291,7 @@ def test_unified_sdd_revise_prototype_to_non_ui_does_not_reprompt_feedback(proje
     draft_cli["domain_assessments"] = [
         {
             "domain_id": "DOM-CLI-SDK",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "CLI-only interface.",
@@ -2679,7 +2680,7 @@ def test_unified_sdd_refactor_qa_loop_resolves_distinct_gaps_across_three_iterat
 
     def _report(digest: str, items: list[dict]) -> dict:
         return {
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "target_digest": digest,
             "target_revision": "v1",
             "scope_snapshot_digest": ctx_digest,
@@ -2730,7 +2731,7 @@ def test_unified_sdd_specify_blocked_skips_qa_spec_review(project: Path) -> None
             "scope_included": ["Add status --json"],
             "scope_excluded": [],
             "matched_domains": ["DOM-CLI-SDK"],
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "prototype_applicability": "NOT_APPLICABLE",
         },
     )
@@ -2754,7 +2755,7 @@ def test_unified_sdd_forwards_scope_snapshot_and_qa_findings_across_loops(projec
             "scope_included": ["Fix src/limiter.py"],
             "scope_excluded": [],
             "matched_domains": ["DOM-CLI-SDK"],
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
         },
     )
     assert triage_req["request"]["step_id"] == "bug-triage"
@@ -2808,7 +2809,7 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
             "scope_included": prose_inc,
             "scope_excluded": prose_exc,
             "matched_domains": ["DOM-CLI-SDK"],
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "prototype_applicability": "NOT_APPLICABLE",
         },
     )

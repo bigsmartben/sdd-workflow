@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+RULES_VERSION = json.loads((REPO_ROOT / "contracts/domain-rules.json").read_text(encoding="utf-8"))["rules_version"]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "python"
 REF_API_HEALTH = (
     REPO_ROOT / "tests" / "fixtures" / "contracts" / "reference_product" / "specs" / "001-api-health" / "v1"
@@ -317,7 +318,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["RESEARCH", "DEMO", "FEATURE"],
             "matched_domains": ["DOM-AI-ALGO"],
             "scope_items": scope_items,
@@ -366,7 +367,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": good_digest,
                 "target_revision": "v1",
                 "scope_snapshot_digest": _snapshot_digest(driver),
@@ -513,7 +514,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "REQUIRED",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE", "PROTOTYPE"],
             "matched_domains": domains,
             "scope_items": scope_items,
@@ -554,7 +555,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
@@ -588,7 +589,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
@@ -670,7 +671,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "REQUIRED",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE", "PROTOTYPE"],
             "matched_domains": domains,
             "scope_items": scope_items,
@@ -696,7 +697,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
@@ -788,7 +789,7 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": bug_digest,
                 "target_revision": "1.0.0",
                 "scope_snapshot_digest": bug_ctx_digest,
@@ -874,7 +875,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE"],
             "matched_domains": ["DOM-CLI-SDK"],
             "scope_items": scope_items,
@@ -906,7 +907,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "target_revision": "v1",
                 "scope_snapshot_digest": _snapshot_digest(driver),
@@ -1090,7 +1091,7 @@ def test_rejects_missing_snapshot_digest_on_identical_contract_bytes(
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE"],
             "matched_domains": ["DOM-CLI-SDK"],
             "requirement_summary": {
@@ -1111,7 +1112,7 @@ def test_rejects_missing_snapshot_digest_on_identical_contract_bytes(
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "target_revision": "v1",
                 "independent_domains": ["DOM-CLI-SDK"],
@@ -1207,7 +1208,7 @@ def test_scope_change_invalidates_stale_qa_after_resume(tmp_path: Path) -> None:
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE"],
             "matched_domains": ["DOM-CLI-SDK"],
             "requirement_summary": {
@@ -1232,7 +1233,7 @@ def test_scope_change_invalidates_stale_qa_after_resume(tmp_path: Path) -> None:
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE"],
             "matched_domains": ["DOM-CLI-SDK"],
             "requirement_summary": {
@@ -1255,7 +1256,7 @@ def test_scope_change_invalidates_stale_qa_after_resume(tmp_path: Path) -> None:
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "target_revision": "v1",
                 "scope_snapshot_digest": old_snapshot,
@@ -1274,7 +1275,7 @@ def test_scope_change_invalidates_stale_qa_after_resume(tmp_path: Path) -> None:
         result={
             "outcome": "PASS",
             "qa_coverage_report": {
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "target_digest": c_digest,
                 "target_revision": "v1",
                 "scope_snapshot_digest": new_snapshot,
@@ -1328,7 +1329,7 @@ def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
             "context_kind": "feature",
             "requires_engineering": False,
             "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
+            "domain_rules_version": RULES_VERSION,
             "requirement_types": ["FEATURE"],
             "matched_domains": ["DOM-CLI-SDK"],
             "requirement_summary": {

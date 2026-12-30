@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover - optional dev dependency outside pyproj
     Draft202012Validator = None
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+RULES_VERSION = json.loads((REPO_ROOT / "contracts/domain-rules.json").read_text(encoding="utf-8"))["rules_version"]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "python"
 REF_API_HEALTH = (
     REPO_ROOT / "tests" / "fixtures" / "contracts" / "reference_product" / "specs" / "001-api-health" / "v1"
@@ -302,7 +303,7 @@ def test_align_domain_corpus_never_read_by_regular_domain_flows(tmp_path: Path) 
 
     # Regular domain loading & validation work even when domain.md has unreadable/sentinel bytes
     cat = dc.load_domain_rules_catalog(tmp_path)
-    assert cat["rules_version"] == "1.0.0"
+    assert cat["rules_version"] == RULES_VERSION
     res = cc.validate_contract_check(tmp_path, inputs={"contract_path": contract_rel, "strict": False})
     assert res["outcome"] == "VALID"
     assert align_file.read_bytes() == sentinel_bytes
@@ -471,7 +472,7 @@ def test_custom_domain_fallback_preserved_and_checked(tmp_path: Path) -> None:
     contract_rel, uat_rel = _install_api_health(tmp_path)
     cpath = tmp_path / contract_rel
     doc = json.loads(cpath.read_text(encoding="utf-8"))
-    doc["domain_rules_version"] = "1.0.0"
+    doc["domain_rules_version"] = RULES_VERSION
     doc["scope_items"] = [
         {"scope_id": "SCOPE-001", "summary": "JSON health CLI output", "source": "user_goal", "status": "INCLUDED"}
     ]
@@ -479,7 +480,7 @@ def test_custom_domain_fallback_preserved_and_checked(tmp_path: Path) -> None:
     doc["domain_assessments"] = [
         {
             "domain_id": "DOM-CUSTOM-HARDWARE-BLE",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "Device communicates with custom BLE sensor outside the 12 built-in domains.",
@@ -508,7 +509,7 @@ def test_custom_domain_fallback_preserved_and_checked(tmp_path: Path) -> None:
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": _sha256_file(cpath),
                     "target_revision": "v1",
                     "independent_domains": ["DOM-CUSTOM-HARDWARE-BLE"],
@@ -1175,14 +1176,14 @@ def test_p1_2_derived_denominators_catalog_severity_attribution_and_target_ref_r
     ev_rel = _write_non_empty_evidence(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
     doc = json.loads((tmp_path / contract_rel).read_text(encoding="utf-8"))
-    doc["domain_rules_version"] = "1.0.0"
+    doc["domain_rules_version"] = RULES_VERSION
     doc["scope_items"] = [
         {"scope_id": "SCOPE-001", "summary": "JSON health CLI output", "status": "INCLUDED", "source": "user_goal", "domain_ids": ["DOM-CLI-SDK"]},
     ]
     doc["domain_assessments"] = [
         {
             "domain_id": "DOM-CLI-SDK",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "CLI JSON output command.",
@@ -1206,7 +1207,7 @@ def test_p1_2_derived_denominators_catalog_severity_attribution_and_target_ref_r
                 "qa_review_result": {
                     "outcome": "PASS",
                     "qa_coverage_report": {
-                        "rules_version": "1.0.0",
+                        "rules_version": RULES_VERSION,
                         "target_digest": digest,
                         "target_revision": "v1",
                         "independent_domains": domains or ["DOM-CLI-SDK"],
@@ -1275,7 +1276,7 @@ def test_p1_2_derived_denominators_catalog_severity_attribution_and_target_ref_r
     doc_pay["domain_assessments"] = [
         {
             "domain_id": "DOM-PAYMENT",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "Payment",
@@ -1284,7 +1285,7 @@ def test_p1_2_derived_denominators_catalog_severity_attribution_and_target_ref_r
         },
         {
             "domain_id": "DOM-EXTERNAL-INT",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "External",
@@ -1342,14 +1343,14 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
     ev_rel = _write_non_empty_evidence(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
     doc = json.loads((tmp_path / contract_rel).read_text(encoding="utf-8"))
-    doc["domain_rules_version"] = "1.0.0"
+    doc["domain_rules_version"] = RULES_VERSION
     doc["scope_items"] = [
         {"scope_id": "SCOPE-001", "summary": "JSON health CLI output", "status": "INCLUDED", "source": "user_goal", "domain_ids": ["DOM-CLI-SDK"]},
     ]
     doc["domain_assessments"] = [
         {
             "domain_id": "DOM-CLI-SDK",
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": "CLI JSON output.",
@@ -1373,7 +1374,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": digest,
                     "target_revision": "v1",
                     "independent_domains": ["DOM-CLI-SDK"],
@@ -1400,7 +1401,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": digest,
                     "confirmed_gate_id": "gate1-fresh-001",
                     "independent_domains": ["DOM-CLI-SDK"],
@@ -1427,7 +1428,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": digest,
                     "target_revision": "v1",
                     "confirmed_gate_id": "gate1-fresh-001",
@@ -1508,7 +1509,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": ref_digest,
                     "target_revision": "v1",
                     "independent_domains": [],
@@ -1534,7 +1535,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": ref_digest,
                     "target_revision": "v1",
                     "scope_snapshot_digest": stale_ctx_digest,
@@ -1561,7 +1562,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
             "qa_review_result": {
                 "outcome": "PASS",
                 "qa_coverage_report": {
-                    "rules_version": "1.0.0",
+                    "rules_version": RULES_VERSION,
                     "target_digest": ref_digest,
                     "target_revision": "v1",
                     "scope_snapshot_digest": fresh_ctx_digest,
@@ -1621,7 +1622,7 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
                 "qa_review_result": {
                     "outcome": "PASS",
                     "qa_coverage_report": {
-                        "rules_version": "1.0.0",
+                        "rules_version": RULES_VERSION,
                         "target_digest": pkg_digest,
                         "target_revision": "v1",
                         "scope_snapshot_digest": ctx_digest,

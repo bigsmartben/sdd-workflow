@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "artifact": "domain-rules-catalog",
-  "rules_version": "1.0.0",
+  "rules_version": "1.0.1",
   "title": "SDD Multi-Domain Feature Matching, Targeted Clarification & Independent QA Coverage Rules",
   "description": "Declarative pure-data rules catalog covering the 7 requirement types, first 12 vertical domains, and cross-domain interaction rules. Loaded on demand by domain_id or requirement_type via read-artifact / sdd core read. Never loads .sdd/memory/domain.md.",
   "clarification_budget": {
