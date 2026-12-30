@@ -458,7 +458,7 @@ def resolve_work_package_context(
     """Unified non-Feature context resolver for refactor, explore, and bug packages."""
     from pathlib import PurePosixPath
     from contract_check import (
-        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json,
+        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json, require_governance,
         sha256_digest, validate_contract as cc_validate_contract, verify_authorization,
         _is_symlink_or_reparse, validate_rel_path,
     )
@@ -602,7 +602,20 @@ def resolve_work_package_context(
             eids.add(r["evidence_id"])
         if kinds != {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} or len(eids) != 2:
             raise ValueError("Expected distinct BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK evidence")
+        interfaces = {ref for target in pkg["targets"].values() for ref in target.get("interface_refs", [])}
+        approved = {}
+        if contracts or interfaces:
+            charter = require_governance(root)["data"]
+            approved = {api["id"]: api["contract_ref"].split("#")[0]
+                        for node in charter["boundaries"] if not node.get("retired")
+                        for api in node.get("provided_interfaces", [])}
+            if missing := interfaces - approved.keys():
+                raise ValueError(f"MISSING_INTERFACE_PROVIDER: {sorted(missing)}")
+            if unbound := {approved[ref] for ref in interfaces} - set(contracts):
+                raise ValueError(f"Bind approved interface contracts: {sorted(unbound)}")
         for c in contracts:
+            if c in approved.values() and not (c.startswith("specs/") and c.endswith("/contract.json")):
+                continue
             cd = _doc(c)
             _ok(cc_validate_contract(root, cd, contract_path=c))
             if cd.get("lifecycle_state") != "APPROVED":

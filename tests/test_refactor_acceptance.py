@@ -1,6 +1,8 @@
 """Work packages and scoped architecture checks use the common acceptance loop."""
 
 import json
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -55,9 +57,9 @@ def test_package_contract_rejects_ambiguous_or_removed_inputs(tmp_path):
 
 
 def orders(root):
-    ratify(root)
     path = root / ".sdd/governance.json"
-    policy = json.loads(path.read_bytes())
+    path.parent.mkdir(exist_ok=True)
+    policy = json.loads((ROOT / "templates/governance-template.json").read_bytes())
     for directory in ("orders", "inventory"):
         (root / directory).mkdir()
     for name in ("orders/filter", "inventory/api", "inventory/ledger"):
@@ -78,6 +80,7 @@ def orders(root):
         {"id": "INV-002", "statement": "System only", "boundary_ref": "SYS-APP", "scope": "SELF"},
     ]
     path.write_text(json.dumps(policy))
+    ratify(root)
     return policy
 
 
@@ -109,6 +112,35 @@ def test_order_filter_batch_and_unification(tmp_path):
     assert not inspect("orders/timeout.py", "orders/batch.py")[1]
 
 
+@pytest.mark.parametrize(("kind", "sid"), [("contract", "FR-001"), ("bug", "F-001"), ("refactor", "T-001")])
+def test_applicability_follows_the_selected_callers(tmp_path, kind, sid):
+    orders(tmp_path)
+    project = cc.evidence_tools().ProjectInputs(tmp_path)
+    module = cc._conditions()
+
+    def scope(path, **fields):
+        row = {"affected_paths": [path], **fields}
+        docs = {
+            "contract": {"requirements": [{"req_id": sid, **row}]},
+            "bug": {"findings": [{"finding_id": sid, **row}]},
+            "refactor": {"artifact": "refactor-package", "targets": {
+                sid: {"paths": [path], **fields}, "T-002": {"paths": ["orders/batch.py"], "interface_refs": ["IF-STOCK"]},
+            }},
+        }
+        source = {"source_doc": docs[kind]}
+        return module.planning_policy(project, source, {sid})
+
+    filtered = scope("orders/filter.py")
+    assert {b["id"] for b in filtered["boundaries"]} == {"SYS-APP", "SUB-ORDERS"}
+    assert filtered["invariants"] == [] and filtered["policy_inputs"] == {}
+    for scoped in (scope("orders/batch.py"), scope("orders/timeout.py", interface_refs=["IF-STOCK"])):
+        assert {b["id"] for b in scoped["boundaries"]} == {"SYS-APP", "SUB-ORDERS", "SUB-STOCK"}
+        assert [row["id"] for row in scoped["invariants"]] == ["INV-001"]
+        assert set(scoped["policy_inputs"]["SUB-STOCK"]) == {"stock.json"}
+    with pytest.raises(ValueError, match="IF-MISSING"):
+        scope("orders/filter.py", interface_refs=["IF-MISSING"])
+
+
 def test_unreported_changes_and_unrelated_sources(tmp_path):
     orders(tmp_path)
     project = cc.evidence_tools().ProjectInputs(tmp_path)
@@ -136,7 +168,7 @@ def test_provider_resolution_inheritance_and_checker_scope(tmp_path):
     module = cc._conditions()
     project = cc.evidence_tools().ProjectInputs(tmp_path)
     def scoped():
-        return module.scoped_policy(project, ["orders/batch.py"], {"FR-001"}, [])
+        return module.scoped_policy(project, ["orders/batch.py"], {"FR-001"}, module.implementation_edges(project, ["orders/batch.py"]))
     before = scoped()
     assert {r["id"] for r in before["invariants"]} == {"INV-001"}
     (tmp_path / "lint.py").write_text("check()")
@@ -327,3 +359,121 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
     assert not cc.check_state(tmp_path, state)["valid"]
     (tmp_path / "src/app.py").write_text("changed")
     assert assignment()["outcome"] == "BLOCKED"
+
+
+def test_shared_cancellation_change_proves_every_approved_criterion(tmp_path):
+    from sdd_workflow.core.install import core_install
+    from tests.sdd_workflow.core.test_command_evidence import invoke
+    from tests.workflows._exit_fixtures import refactor_package
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _write_tasks_file
+
+    core_install(tmp_path, source="test-pin")
+    orders(tmp_path)
+    source = "orders/timeout.py"
+    api = "inventory/api.py"
+    path = "refactors/REF-001/v1/work-package.json"
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / "inventory/ledger.py").write_text("released = {}")
+    (tmp_path / api).write_text("from inventory import ledger\ndef release(k, n): ledger.released.setdefault(k, n)")
+    (tmp_path / source).write_text("from inventory import ledger\ndef cancel(k, n): ledger.released[k] = n")
+    (tmp_path / "check.py").write_text(
+        "from orders.timeout import cancel\nfrom inventory import ledger\n"
+        "cancel('a', 3)\ncancel('a', 3)\nassert ledger.released == {'a': 3}\n"
+    )
+    module = cc._conditions()
+
+    def measure():
+        edges = module.implementation_edges(cc.evidence_tools().ProjectInputs(tmp_path), [source])
+        subprocess.run([sys.executable, "-B", "check.py"], cwd=tmp_path, check=True)
+        return {"T-001/AC-001": sum(not edge["allowed"] for edge in edges),
+                "T-001/AC-002": sum(edge["target_path"] == api for edge in edges),
+                "T-002/AC-001": sum(edge["source"] == "SUB-ORDERS" and edge["target"] == "CMP-LEDGER" for edge in edges)}
+
+    doc = refactor_package(tmp_path, source=source)
+    first = doc["targets"]["T-001"]
+    first["interface_refs"] = ["IF-STOCK"]
+    criterion = first["criteria"]["AC-001"]
+    first["criteria"]["AC-002"] = {**criterion, "observe": "Timeout public imports", "expected": 1}
+    doc["targets"]["T-002"] = {"description": "Remove direct ledger dependencies", "paths": [source],
+                               "criteria": {"AC-001": {**criterion, "observe": "Private ledger edges"}}}
+    doc["scope"]["included"].append("T-002")
+    doc["contracts"] = ["stock.json"]
+    doc["content_digests"]["stock.json"] = cc.sha256_digest(tmp_path / "stock.json")
+    baseline = tmp_path / doc["baseline_records"][1]
+    record = json.loads(baseline.read_bytes())
+    observed = measure()
+    assert list(observed.values()) == [1, 0, 1]
+    record["subject"]["target_refs"] = ["REF-001", *observed]
+    record["actual_result"]["metrics"] = observed
+    baseline.write_text(json.dumps(record))
+    doc["content_digests"][doc["baseline_records"][1]] = cc.sha256_digest(baseline)
+    (tmp_path / path).write_text(json.dumps({**doc, "contracts": []}))
+    with pytest.raises(ValueError, match="Bind approved interface contracts"):
+        cc._import_common().resolve_work_package_context(tmp_path, refactor_package=path, require_authorization=False)
+    (tmp_path / path).write_text(json.dumps(doc))
+    driver = UnifiedDriver(tmp_path, "Unify stock release and remove ledger access", delivery_intent="build")
+    driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
+    driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
+    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    auth = json.loads(action["request"]["args"])["authorization_path"]
+    decision = json.loads((tmp_path / auth).read_bytes())
+    assert decision["target"]["content_digests"]["stock.json"] == cc.sha256_digest(tmp_path / "stock.json")
+    tasks = _write_tasks_file(tmp_path, path.replace("work-package", "tasks"), [
+        "- [ ] T001 [REFACTOR] Migrate | Refs: REF-001 | Depends: none | Done when: Public release only",
+    ])
+    plan = json.loads((tmp_path / tasks).read_bytes())
+    plan["tasks"][0]["refs"].append("T-002")
+    for ref in ("T-001/AC-002", "T-002/AC-001"):
+        assert cc.compute_task_assignment(tmp_path, tasks_path=tasks, work_kind="REFACTOR", package_path=path,
+                                          authorization_ref=auth, require_coverage_check=True)["outcome"] == "BLOCKED"
+        plan["verification_coverage"].append({**plan["verification_coverage"][1],
+            "condition_id": f"{ref}/INTEGRATION", "source_id": ref.split("/")[0]})
+        (tmp_path / tasks).write_text(json.dumps(plan))
+    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks, "work_kind": "REFACTOR"})
+    action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    assert action["request"]["operation"] == "sdd.implement", action
+    (tmp_path / source).write_text("from inventory import api\ndef cancel(k, n): api.release(k, n)")
+    plan["tasks"][0]["status"] = "COMPLETED"
+    (tmp_path / tasks).write_text(json.dumps(plan))
+    measured = measure()
+    assert list(measured.values()) == [0, 1, 0]
+    refs = []
+    for index, (kind, values) in enumerate([("behavior", {"REF-001": True}), ("target", measured)], 1):
+        report = f"{kind}.json"
+        rows = [{"test_id": kind, "status": "PASSED", "observations": values}]
+        cases = [{"test_id": kind, "layer": "INTEGRATION", "condition_refs": list(values)}]
+        if index == 1:
+            rows.append({"test_id": "phase", "status": "PASSED"})
+            cases.append({"test_id": "phase", "layer": "DELIVERABLE", "condition_refs": ["GOV-PHASE"]})
+        (tmp_path / report).write_text(json.dumps({"cases": rows}))
+        refs.append(f"evidence/implement/EVD-20{index}.json")
+        invoke(tmp_path, "collect-evidence", {
+            "entrypoint": "check.py", "product_version": "after", "format": "test-json",
+            "report_path": report, "baseline": kind, "refactor_id": "REF-001",
+            "environment": {"os": sys.platform, "runtime": "python", "deployment_target": "local",
+                            "data_profile": "sample", "contains_sensitive_data": False},
+            "cases": [dict(case, inputs=[path, source, api], asset_path="check.py") for case in cases],
+        }, refs[-1])
+    action = driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"],
+        "product_version": "after", "evidence_records": refs, "written_paths": [source]}, evidence=refs)
+    assert action["request"]["operation"] == "sdd.converge", action
+    reviews = [{"condition_ref": ref, "conclusion": "PASS", "basis": "Timeout uses stock.json release once",
+                "source_digests": {p: cc.sha256_digest(tmp_path / p) for p in [source, api, "stock.json"]}}
+               for ref in ["SYS-APP", "SUB-ORDERS", "SUB-STOCK", "CMP-LEDGER", "INV-001"]]
+    result = driver.reply("converge", result={
+        "outcome": "REFACTOR_VERIFIED", "product_version": "after", "governance_reviews": reviews,
+        "scope": {"object_id": "REF-001", "contract_revision": "v1", **doc["scope"]},
+        "evidence_records": refs, "evidence_refs": ["EVD-201", "EVD-202"],
+    }, evidence=refs)
+    assert result["type"] == "done" and result["status"] == "completed", result
+    state = json.loads((tmp_path / "evidence/state/refactor-exit.json").read_bytes())
+    assert cc.check_state(tmp_path, state)["valid"]
+    verified = json.loads(driver.state_path.read_bytes())["step_results"]["evaluate-cycle"]
+    assert verified["output"]["data"]["outcome"] == "REFACTOR_VERIFIED"
+    assert not (tmp_path / "specs").exists()
+    for rel in ("lint.py", "stock.json", api, source, "inventory/ledger.py"):
+        file = tmp_path / rel
+        original = file.read_bytes()
+        file.write_bytes(original + b"\n")
+        assert not cc.check_state(tmp_path, state)["valid"]
+        file.write_bytes(original)

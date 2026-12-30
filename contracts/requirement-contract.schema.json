@@ -675,6 +675,7 @@
         "type": "object",
         "required": ["req_id", "statement"],
         "properties": {
+          "interface_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
           "affected_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "req_id": {
             "type": "string",

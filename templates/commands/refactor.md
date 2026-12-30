@@ -25,8 +25,9 @@ or identify wholly retired assets for explicit cleanup approval.
   differences, exclusions and deferrals in the package.
 - Define invariant behaviors, included target IDs, writable paths and each
   criterion's conditions, observation, threshold, layer and proof. Capture
-  pre-change results under `evidence/architect/`. Bind both records and
-  applicable contracts in `content_digests`. Identify necessary staging,
+  pre-change results under `evidence/architect/`. Cite planned public interfaces
+  in target `interface_refs` and their charter contract paths in `contracts`.
+  Bind records and contracts in `content_digests`. Identify necessary staging,
   stopping conditions and recovery within the shared workflow.
 - **`CLEANUP_PLAN`**. Require a clean tracked tree via `cleanup_check.py --json`.
   Record the base commit and eligible paths in `.sdd/cleanup/<plan_id>.json`.

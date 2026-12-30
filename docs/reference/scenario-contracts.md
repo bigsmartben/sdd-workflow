@@ -431,7 +431,15 @@ work on recovery. Only verified coverage can justify a zero-task plan.
 ### Architecture applicability
 
 Use `affected_paths` on requirements or bug findings and `paths` on selected
-targets. Boundaries declare `allowed_dependencies`, `provided_interfaces` entries
+targets. On any of these items, `interface_refs` can identify planned calls
+before implementation. For a refactor, include each named interface's
+charter contract file in `contracts` and bind its digest. This brings the
+provider into review without expanding the caller's writable paths.
+An existing Python caller brings in its actual dependencies. A change to a
+provider also affects its consumers. For directory scopes and other
+languages, review the boundary's declared dependencies.
+
+Boundaries declare `allowed_dependencies`, `provided_interfaces` entries
 (interface `id`, public `path` and authoritative `contract_ref`), and `required_interfaces`
 interface IDs. Permission to depend on a subsystem does not expose its
 private components. Owned Python imports provide static checks. Use project

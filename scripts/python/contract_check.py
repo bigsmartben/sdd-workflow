@@ -4198,10 +4198,11 @@ def _check_implementation(root, violations, summary=None, written=(), *, binding
                 for path in sorted(changed):
                     if not _within_target_paths(path, summary, summary["writable_paths"]):
                         _v(violations, "OUT_OF_AUTHORIZED_SCOPE", path, "Changed owned file outside reviewed task paths.")
-        edges = _conditions().implementation_edges(project, paths)
+        interfaces = (summary or {}).get("interface_refs", [])
+        edges = _conditions().implementation_edges(project, paths, interfaces)
         if summary is not None and project.nodes:
             rows = summary.get("conditions", [])
-            policy = _conditions().scoped_policy(project, paths, {r["source_id"] for r in rows}, edges)
+            policy = _conditions().scoped_policy(project, paths, {r["source_id"] for r in rows}, edges, interfaces)
             declared = {ref for row in rows for ref in row.get("governance_refs", [])}
             actual = {r["id"] for name in ("boundaries", "principles", "invariants") for r in policy[name]}
             if missing := actual - declared:
@@ -4209,6 +4210,7 @@ def _check_implementation(root, violations, summary=None, written=(), *, binding
                    f"Review affected dependencies and constraints: {sorted(missing)}.")
             if binding is not None:
                 binding["dependencies"] = edges
+                binding["interface_refs"] = interfaces
                 binding["affected_paths"] = sorted(paths)
                 binding["reviewed_inputs"].update({p: now[p] for p in paths if p in now})
     except (OSError, ValueError, SyntaxError, KeyError) as exc:
@@ -5162,9 +5164,11 @@ def _derive_baseline(root, source, authorization, violations, *, prior_rules=Non
     policy = gov.get("data")
     if policy:
         project = evidence_tools().ProjectInputs(root)
-        paths = _conditions().affected_paths(doc, active)
-        policy = _conditions().scoped_policy(project, paths, active, [])
-        source["affected_paths"] = paths
+        try:
+            policy = _conditions().planning_policy(project, source, active)
+        except (OSError, ValueError, SyntaxError) as exc:
+            _v(violations, "UNVERIFIED_DEPENDENCY", path, str(exc))
+            return [], decisions
         source["policy_inputs"] = {p: d for bindings in policy["policy_inputs"].values() for p, d in bindings.items()}
     rows, errors = _conditions().derive(source, inv, active, excluded, governance=policy, decisions=decisions)
     for error in errors:
@@ -5403,7 +5407,8 @@ def check_state(
                 if "dependencies" in stored:
                     try:
                         project = evidence_tools().ProjectInputs(project_root)
-                        if stored["dependencies"] != _conditions().implementation_edges(project, stored.get("affected_paths")):
+                        live = _conditions().implementation_edges(project, stored.get("affected_paths"), stored.get("interface_refs", []))
+                        if stored["dependencies"] != live:
                             _v(violations, "STALE_EVIDENCE", "dependencies", "Affected implementation changed.")
                     except (ValueError, OSError, SyntaxError) as exc:
                         _v(violations, "UNVERIFIED_DEPENDENCY", "dependencies", str(exc))
@@ -6808,6 +6813,7 @@ def _validate_authorized_plan_coverage(
         reviewed.update((source_info["source_doc"].get("content_digests") or {}))
         reviewed.update(source_info.get("policy_inputs", {}))
         coverage["affected_paths"] = source_info.get("affected_paths", [])
+        coverage["interface_refs"] = source_info.get("interface_refs", [])
         coverage["owned_sources"] = _conditions().owned_snapshot(evidence_tools().ProjectInputs(project_root))
         try:
             coverage["review_context"] = review_context(project_root)

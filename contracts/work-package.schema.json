@@ -75,6 +75,7 @@
           "required": ["description", "paths", "criteria"],
           "properties": {
             "description": {"type": "string", "pattern": "\\S"},
+            "interface_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
             "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "\\S"}},
             "criteria": {
               "type": "object",

@@ -60,7 +60,7 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
             problems.append(f"Duplicate condition {key}")
             return
         governing = [entry for name, entry in constraints.items()
-                     if name == sid or not entry.get("applies_to") or sid in entry["applies_to"]
+                     if sid == "GOV-PHASE" or name == sid or not entry.get("applies_to") or sid in entry["applies_to"]
                      or set(entry["applies_to"]) & constraints.keys()]
         governing.extend(policy_inputs.get(r["id"], {}) for r in list(governing))
         rows[key] = {
@@ -373,15 +373,27 @@ def permitted_provider(nodes, source, target):
     return False
 
 
-def affected_paths(doc, active):
-    paths = set()
-    for row in doc.get("requirements", []) + doc.get("findings", []):
-        if isinstance(row, dict) and (row.get("req_id") or row.get("finding_id")) in active:
-            paths.update(row.get("affected_paths", []))
+def planning_policy(project, source, active):
+    """Resolve declared use and existing callers without granting write access to providers."""
+    doc = source["source_doc"]
+    paths, interfaces = set(), set()
     if doc.get("artifact") == "refactor-package":
-        for key in active & doc["targets"].keys():
-            paths.update(doc["targets"][key]["paths"])
-    return sorted(paths)
+        items = (doc["targets"][key] for key in active & doc["targets"].keys())
+        path_key = "paths"
+    else:
+        items = (row for row in doc.get("requirements", []) + doc.get("findings", [])
+                 if isinstance(row, dict) and (row.get("req_id") or row.get("finding_id")) in active)
+        path_key = "affected_paths"
+    for item in items:
+        paths.update(item.get(path_key, []))
+        interfaces.update(item.get("interface_refs", []))
+    source["affected_paths"] = sorted(paths)
+    source["interface_refs"] = sorted(interfaces)
+    # A prohibited dependency may itself be the subject of this work. Require its
+    # removal at verification, without making that path part of the desired design.
+    edges = implementation_edges(project, paths, interfaces) if paths or interfaces else []
+    edges = [edge for edge in edges if edge["allowed"]]
+    return scoped_policy(project, paths, active, edges, interfaces)
 
 
 def owned_snapshot(project):
@@ -389,22 +401,32 @@ def owned_snapshot(project):
             for pattern in node["owned_paths"] for path in project._files(pattern)}
 
 
-def scoped_policy(project, paths, active, edges):
+def scoped_policy(project, paths, active, edges, interfaces=()):
     """Select owners and consumers independently of the checkers used as proof."""
     from sdd_impact import _matches
 
     doc = project.governance
-    direct = {key for key, node in project.nodes.items()
-              if any(_matches(path, pattern) for path in paths for pattern in node["owned_paths"])}
-    direct -= project._ancestors(direct)
+    direct, used = set(), set(interfaces)
+    for path in paths:
+        owners = {key for key, node in project.nodes.items()
+                  if any(_matches(path, pattern) for pattern in node["owned_paths"])}
+        direct.update(owners - project._ancestors(owners))
+        # Retain charter declarations for aggregate paths and unscanned languages.
+        if not path.endswith(".py"):
+            for key in owners | project._ancestors(owners):
+                used.update(project.nodes[key].get("required_interfaces", []))
     direct.update(key for edge in edges for key in (edge["source"], edge["target"]))
-    owners = direct | project._ancestors(direct)
-    used = {api for key in owners for api in project.nodes[key].get("required_interfaces", [])}
-    used.update(api["id"] for key in owners for api in project.nodes[key].get("provided_interfaces", [])
-                if any(_matches(api["path"], path) for path in paths))
-    for key, node in project.nodes.items():
-        if used & set(node.get("required_interfaces", [])) or any(api["id"] in used for api in node.get("provided_interfaces", [])):
-            direct.add(key)
+    providers = {api["id"]: (key, api["path"]) for key, node in project.nodes.items()
+                 for api in node.get("provided_interfaces", [])}
+    affected = {ref for ref, (_, path) in providers.items() if any(_matches(path, p) for p in paths)}
+    used.update(affected)
+    for edge in edges:
+        used.update(api["id"] for api in project.nodes[edge["target"]].get("provided_interfaces", [])
+                    if api["path"] == edge["target_path"])
+    if missing := used - providers.keys():
+        raise ValueError(f"Missing interface providers: {sorted(missing)}")
+    direct.update(providers[ref][0] for ref in used)
+    direct.update(key for key, node in project.nodes.items() if affected.intersection(node.get("required_interfaces", [])))
     owners = direct | project._ancestors(direct)
     policy = {**doc, "boundaries": [node for key, node in project.nodes.items() if key in owners]}
     for name in ("principles", "invariants"):
@@ -427,7 +449,7 @@ def scoped_policy(project, paths, active, edges):
     return policy
 
 
-def implementation_edges(project, paths=None):
+def implementation_edges(project, paths=None, interfaces=()):
     """Trace local Python imports from affected files, including same-owner forwarding."""
     import data_contracts as dc
     from sdd_impact import _closure, _matches
@@ -485,7 +507,11 @@ def implementation_edges(project, paths=None):
     reachable = set(owners)
     if paths is not None:
         roots = {path for path in owners if any(_matches(path, p) for p in paths)}
-        reachable = _closure(_closure(roots, reverse), graph)
+        # An interface used by a new caller brings its implementation into review.
+        # Only a change to the provider itself affects the other callers.
+        providers = {api["path"] for node in project.nodes.values()
+                     for api in node.get("provided_interfaces", []) if api["id"] in interfaces}
+        reachable = _closure(_closure(roots, reverse) | providers, graph)
     for path in sorted(syntax_errors.keys() & reachable):
         raise syntax_errors[path]
     return [row for row in results if row["path"] in reachable]
