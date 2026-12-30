@@ -84,6 +84,7 @@ def _load_sync_script():
 
 
 CHECK_STEPS = (
+    "Lint acceptance rules",
     "Check committed audit requirements are current",
     "Run pip-audit (committed requirements)",
     "Run ruff check",
@@ -93,6 +94,7 @@ CHECK_STEPS = (
     "Run shellcheck on shell scripts",
 )
 PYTHON_CHECK_STEPS = (
+    "Lint acceptance rules",
     "Run ruff check",
     "Check committed audit requirements are current",
     "Run pip-audit (committed requirements)",
@@ -129,6 +131,12 @@ class TestCombinedChecks:
         assert job.get("continue-on-error", False) is False
         assert workflow["permissions"] == {"contents": "read"}
         steps = job["steps"]
+        lint = _step("checks", "Lint acceptance rules")
+        assert lint["run"].splitlines() == [
+            "uv sync --no-install-project",
+            "uv run --no-sync python .github/scripts/check_acceptance_rules.py",
+        ]
+        assert lint["env"]["ACCEPTANCE_DIFF_BASE"] == "HEAD^1"
         for action in ("actions/checkout@", "actions/setup-python@", "astral-sh/setup-uv@"):
             assert sum(step.get("uses", "").startswith(action) for step in steps) == 1
         assert _step("checks", "Run ruff check")["run"] == (
@@ -180,23 +188,19 @@ class TestCombinedChecks:
 class TestDependencyAuditWorkflow:
     """Guard the dependency-audit security workflow."""
 
-    def test_dependency_audit_uses_committed_requirements_for_prs_and_pushes(self):
+    def test_manual_dependency_audit_uses_committed_requirements(self):
         workflow = _load_security_workflow()
         job = workflow["jobs"]["checks"]
         committed_audit = _step("checks", "Run pip-audit (committed requirements)")
         sync_check = _step("checks", "Check committed audit requirements are current")
         setup_python = _step("checks", "Set up Python")
 
-        assert job["if"] == "${{ github.event_name != 'schedule' }}"
+        assert job["if"] == "${{ github.event_name == 'workflow_dispatch' }}"
         assert job["runs-on"] == "ubuntu-latest"
         assert "strategy" not in job
         assert setup_python["with"]["python-version"] == "3.14"
-        assert sync_check["env"]["DEPENDENCY_DIFF_BASE"] == (
-            "${{ github.event.pull_request.base.sha || github.event.before || '' }}"
-        )
-        assert sync_check["env"]["DEPENDENCY_DIFF_HEAD"] == (
-            "${{ github.event.pull_request.head.sha || github.sha }}"
-        )
+        assert sync_check["env"]["DEPENDENCY_DIFF_BASE"] == "HEAD^1"
+        assert sync_check["env"]["DEPENDENCY_DIFF_HEAD"] == "HEAD"
         assert sync_check["run"] == WORKFLOW_SYNC_SCRIPT
         assert committed_audit["run"] == LOCAL_PIP_AUDIT
 
@@ -229,10 +233,10 @@ class TestDependencyAuditWorkflow:
     def test_security_workflow_triggers(self):
         triggers = _workflow_triggers()
 
-        assert triggers["push"]["branches"] == ["main"]
-        assert triggers["pull_request"] is None
-        assert "workflow_dispatch" in triggers
-        assert triggers["schedule"] == [{"cron": "17 4 * * 1"}]
+        assert triggers == {
+            "workflow_dispatch": None,
+            "schedule": [{"cron": "17 4 * * 1"}],
+        }
 
     def test_scheduled_dependency_audit_runs_supported_python_os_matrix(self):
         workflow = _load_security_workflow()

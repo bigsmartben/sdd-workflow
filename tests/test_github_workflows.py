@@ -49,6 +49,30 @@ def test_github_actions_are_pinned_to_full_commit_shas():
     assert unpinned_refs == []
 
 
+def test_codeql_still_scans_prs_and_main_and_cancels_superseded_pr_runs():
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "codeql.yml").read_text(encoding="utf-8"))
+    triggers = workflow.get("on", workflow.get(True))
+    assert triggers["pull_request"] == triggers["push"] == {"branches": ["main"]}
+    assert workflow["concurrency"] == {
+        "group": "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+
+
+@pytest.mark.parametrize(("filename", "job_name"), [
+    ("test.yml", "pytest"),
+    ("lint.yml", "dependency-audit-scheduled"),
+])
+def test_matrix_uv_cache_uses_the_selected_python(filename, job_name):
+    workflow = yaml.safe_load((WORKFLOWS_DIR / filename).read_text(encoding="utf-8"))
+    steps = workflow["jobs"][job_name]["steps"]
+    python = next(step for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
+    uv = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert python["with"]["python-version"] == "${{ matrix.python-version }}"
+    assert steps.index(python) < steps.index(uv)
+    assert "${{ matrix.python-version }}" in uv["with"]["cache-suffix"]
+
+
 def test_pytest_matrix_reserves_cross_platform_runs_for_release_opt_in():
     workflow = yaml.safe_load(
         (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
@@ -57,29 +81,23 @@ def test_pytest_matrix_reserves_cross_platform_runs_for_release_opt_in():
     matrix = job["strategy"]["matrix"]
     assert set(matrix) == {"os", "python-version"}
     assert matrix["os"] == (
-        "${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.release_compatibility "
+        "${{ fromJSON(inputs.release_compatibility "
         """&& '["ubuntu-24.04", "windows-latest", "macos-latest"]' || '["ubuntu-24.04"]') }}"""
     )
-    assert matrix["python-version"] == (
-        "${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
-        """&& '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.15"]') }}"""
-    )
+    assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
     assert job["runs-on"] == "${{ matrix.os }}"
-    setup_python = next(
-        step for step in job["steps"]
-        if step.get("uses", "").startswith("actions/setup-python@")
-    )
-    assert setup_python["with"]["python-version"] == "${{ matrix.python-version }}"
+    assert [step["run"] for step in job["steps"] if "run" in step] == [
+        "uv sync --extra test",
+        "uv run --no-sync pytest -n auto -q",
+    ]
 
 
-def test_pytest_workflow_keeps_push_and_pr_checks_with_weekly_and_manual_coverage():
+def test_hosted_pytest_is_manual_only():
     workflow = yaml.safe_load(
         (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
     )
     triggers = workflow.get("on", workflow.get(True))
     assert triggers == {
-        "push": {"branches": ["main"]},
-        "pull_request": None,
         "workflow_dispatch": {
             "inputs": {
                 "release_compatibility": {
@@ -89,7 +107,6 @@ def test_pytest_workflow_keeps_push_and_pr_checks_with_weekly_and_manual_coverag
                 }
             }
         },
-        "schedule": [{"cron": "17 4 * * 1"}],
     }
 
 
@@ -388,9 +405,7 @@ def test_markdownlint_step_lints_the_documentation_globs():
 
 
 @requires_bash
-@pytest.mark.parametrize("event", [
-    "pull_request", "push", "initial_push", "workflow_dispatch", "manual_root", "manual_merge",
-])
+@pytest.mark.parametrize("event", ["workflow_dispatch", "manual_root", "manual_merge"])
 @pytest.mark.parametrize("contents,exit_code", [("line\n", 0), ("line \n", 2)])
 def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, exit_code):
     env = os.environ.copy()
@@ -399,16 +414,9 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
         "GIT_AUTHOR_EMAIL": "test@example.com",
         "GIT_COMMITTER_NAME": "Test",
         "GIT_COMMITTER_EMAIL": "test@example.com",
-        "EVENT_NAME": (
-            "workflow_dispatch" if event.startswith("manual_")
-            else "push" if event == "initial_push" else event
-        ),
-        "PR_BASE_SHA": "",
-        "PUSH_BEFORE_SHA": "",
-        "GITHUB_SHA": "HEAD",
     })
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, env=env, check=True)
-    if event not in {"initial_push", "manual_root"}:
+    if event != "manual_root":
         (tmp_path / "example.txt").write_text("original\n", encoding="utf-8")
         subprocess.run(["git", "add", "example.txt"], cwd=tmp_path, env=env, check=True)
         subprocess.run(
@@ -419,15 +427,11 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
             ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env,
             capture_output=True, text=True, check=True,
         ).stdout.strip()
-        env["PR_BASE_SHA"] = base
-        env["PUSH_BEFORE_SHA"] = base
         if event == "manual_merge":
             subprocess.run(
                 ["git", "checkout", "--quiet", "-b", "whitespace-change"],
                 cwd=tmp_path, env=env, check=True,
             )
-    else:
-        env["PUSH_BEFORE_SHA"] = "0" * 40
     (tmp_path / "example.txt").write_text(contents, encoding="utf-8")
     subprocess.run(["git", "add", "example.txt"], cwd=tmp_path, env=env, check=True)
     subprocess.run(
@@ -449,10 +453,6 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
             cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
         ).stdout.split()
         assert len(parents) == 3
-    subprocess.run(
-        ["git", "remote", "add", "origin", str(tmp_path)],
-        cwd=tmp_path, env=env, check=True,
-    )
     step = next(
         step for step in _markdownlint_job()["steps"] if step["name"] == "Run git diff --check"
     )

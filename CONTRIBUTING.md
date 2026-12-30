@@ -44,7 +44,85 @@ The [Core design](design/core-workflow-only.md) defines scope. Do not add
 community distribution or Harness-specific adapters. Changes to the Harness
 protocol must keep schemas, CLI behavior, and cross-process tests aligned.
 
+### Engineering acceptance principles
+
+> **Contracts define obligations. Rules define acceptance. Evidence demonstrates compliance.**
+
+These principles apply to changes in this repository and to the acceptance
+logic we ship. For repository work, the contract is the agreed request or issue
+and the applicable project constraints. A reference to those sources is enough.
+
+1. **Keep delivery within the contract.** Trace each deliverable to an authorized
+   obligation. Obtain agreement on a scope change before adding a new obligation.
+2. **Define acceptance for every mandatory obligation.** State when each rule
+   applies, what to observe, and what outcome satisfies it. Resolve missing
+   criteria before declaring the obligation met.
+3. **Support every applicable rule with evidence.** Link each rule to a
+   reproducible result or recorded observation for the revision under review.
+   Identify what was checked and the actual outcome. A status label alone
+   provides no evidence.
+4. **Determine scope independently.** Reviewers and validators must derive the
+   full set of expected checks from the contract and applicable policy. Never
+   let the party under review, its implementation, or the observed results
+   define that set. Justify exclusions against the rule's applicability conditions.
+5. **Gate every success state.** Each path to success, including retries and
+   resumes, must evaluate the rules for that state. Missing, stale, or failing
+   evidence for a required check blocks success. Passing an earlier stage
+   proves only that stage.
+6. **Reassess evidence after changes.** When a contract or applicable rule
+   changes, recompute coverage and revisit affected verdicts. Explain why
+   previous evidence still proves the revised criteria or collect fresh
+   evidence before restoring success.
+
+In a PR, identify the source of scope and connect each obligation to its rules,
+evidence, and verdict. Flag gaps and any evidence reused after a change.
+Reviewers check that the rules capture the intent and the observations support
+the verdict. For documentation changes, a direct comparison with the request
+can supply that evidence.
+
+#### Lint first
+
+**Static analysis is the primary enforcement mechanism for repository governance.**
+When a rule can be decided from versioned files, enforce it in lint. Extend
+an existing check where possible. Derive expected coverage from the authoritative
+contract, identify the offending field or ID, and fail CI on violations.
+Cover each check with valid and invalid inputs.
+
+The [acceptance linter](.github/scripts/check_acceptance_rules.py) checks
+[contracts and templates](.github/scripts/acceptance_contracts.py) and the
+[built-in workflow](.github/scripts/acceptance_workflow.py) in PR CI.
+
+| Principle | What lint checks | What still needs verification |
+| --- | --- | --- |
+| 1. Scope | Obligation kinds, template references, partial authorization, assignment and resume bindings | The actual change stays within authorized scope |
+| 2. Rules | Required criteria, positive and negative checks, deliverable references and consistent verification layers | The criteria capture the intended behavior |
+| 3. Evidence | Evidence schema, required evidence on successful handoffs, completion inputs and exit bindings | The evidence exists and demonstrates the claimed result |
+| 4. Independence | QA write isolation, expectation-only UAT, source of scope and mandatory coverage reports | The reviewer considered every applicable obligation |
+| 5. Success | Approval choices, required predicates, task review, completion checks and persisted exit validators | Actual execution and recovery paths reach the right verdict |
+| 6. Changes | Catalog version against the Git base, template versions, review snapshots, digests and governance fingerprints | Reassess affected evidence against the new baseline |
+
+Run `.venv/bin/python .github/scripts/check_acceptance_rules.py` from the
+repository root (PowerShell uses `.\.venv\Scripts\python.exe`). The local
+comparison defaults to `HEAD`. Set `ACCEPTANCE_DIFF_BASE` to the PR base
+commit to include committed changes. Local CI supplies that commit automatically.
+When changing catalog policy, advance `rules_version` and update template
+bindings. Formatting and catalog display text alone need no version change.
+
+The workflow checks inspect the declared steps and parse their conditions.
+When revising a guarded path, update its lint rule and include a negative
+case that would bypass the decision, such as adding `or true` to the guard.
+
+Lint establishes which checks are defined. Execution supplies observations.
+When changing an acceptance decision, [test](#testing-deterministic-behavior)
+both a valid success and attempts to reach it with missing, failing, or stale
+evidence. For example, the [QA coverage tests](tests/test_issue91_domain_rules_and_coverage.py)
+verify that a complete report passes. Removing required obligation checks from
+the same report must produce `GAPS_FOUND` even when it still claims `PASS`.
+
 ### Evidence gate
+
+This gate sets review priority. Final acceptance follows the
+[engineering acceptance principles](#engineering-acceptance-principles).
 
 A contribution is evaluated on the evidence it carries, not on how plausible its reasoning sounds. The same bar applies to everyone — human and AI-assisted contributions are judged identically.
 
@@ -61,7 +139,7 @@ Speculative hardening is welcome, but it sits behind proven, evidence-backed wor
 
 ### Review rubric
 
-Triaged items are weighed across seven dimensions, each scored `0`–`2` (`0` absent, `1` partial, `2` clearly demonstrated), for a maximum of 14. The score guides **prioritization** — it is not a hard pass/fail gate. The one firm rule is the [evidence gate](#evidence-gate) above: theoretical-only changes with no evidence are deprioritized.
+Triaged items are weighed across seven dimensions, each scored `0`–`2` (`0` absent, `1` partial, `2` clearly demonstrated), for a maximum of 14. The score guides **prioritization**. The [evidence gate](#evidence-gate) gives lower priority to theoretical changes without evidence.
 
 | Dimension | What it measures |
 |---|---|
@@ -157,22 +235,29 @@ require invented tests.
 
 ### Recommended validation flow
 
-Run only necessary targeted local tests in this checkout's `.venv` (and native
-manual acceptance when Skill or Harness behavior changes); do not repeat tests
-across both local Windows and WSL environments. Hosted CI covers routine PR
-validation, and the maintainer runs the 15-job hosted cross-platform
-compatibility matrix only for releases.
+Start with focused tests. Before merging, run local CI on the clean candidate
+in one native environment. Use Git, uv, Python 3.11+ and Node.js with npx.
+ShellCheck is needed only when the checkout tracks shell scripts.
 
-For the smoothest review experience, validate changes in this order:
+```bash
+git fetch origin main
+uv run --extra test python scripts/ci.py
+```
 
-1. **Run focused automated checks first** — use the quick verification commands [below](#automated-checks) to catch scaffolding and configuration regressions early.
-2. **Run manual workflow tests second** — if your change affects Skills or the
-   workflow, follow [manual testing](#manual-testing) and record the results.
-3. **Validate the clean PR candidate** in one native environment. Fetch the base
-   with `git fetch origin main` and run `uv run --extra test python scripts/ci.py`
-   from the checkout root. The runner checks acceptance rules, FileHelper
-   boundaries, dependencies, lint, CLI startup and the full suite with a
-   freshly built wheel. Record both SHAs, results and skips in the PR.
+The default base is `origin/main`. For another target, pass `--base <fetched-sha>`.
+If the base has advanced beyond the branch, test the PR merge commit in a
+separate checkout. Verify its parents match the current base and PR head.
+Run only reviewed code locally. Record the SHAs, platform, test counts and
+skips in the PR. Repeat validation if the candidate changes. A failing command
+stops the run. Include [manual testing](#manual-testing) for Skill and workflow
+changes. One native run suffices across Windows and WSL.
+
+The [local runner](scripts/ci.py) checks the complete diff, acceptance rules,
+FileHelper boundaries, dependencies, Ruff, documentation and shell scripts.
+It also checks the CLI, builds a wheel and runs the full suite against this
+checkout with wheel tests enabled. CodeQL stays on GitHub. Maintainers can
+squash merge a verified PR without dispatching hosted lint or pytest, subject
+to repository rules and merge authorization.
 
 ### Automated checks
 
@@ -216,8 +301,8 @@ lifecycle.
 uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r .github/security-audit-requirements.txt --progress-spinner off
 ```
 
-This command audits the committed hashed requirements snapshot. Pull request,
-push, and manual CI runs use the same snapshot so their results stay
+This command audits the committed hashed requirements snapshot. Local and
+manual CI runs use the same snapshot so their results stay
 deterministic. If dependency metadata changes, refresh and commit the snapshot
 before auditing it:
 
@@ -231,8 +316,10 @@ Upstream package releases drift over time, so even an unrelated PR touching
 `pyproject.toml` can fail the `Lint & dependency audit` check until the committed file
 is regenerated with the command above and re-committed.
 
-The `lint.yml` workflow runs Ruff, documentation lint, shell checks, and the
-committed dependency audit in one job with shared checkout and tool setup.
+The manual `lint.yml` job compares the selected commit with its first parent.
+It runs [acceptance lint](#lint-first), the FileHelper
+boundary check, Ruff, documentation lint, shell checks, and the committed
+dependency audit in one job with shared checkout and tool setup.
 Independent checks still run after another check fails, and any failure fails
 the job. The scheduled dependency-audit matrix runs separately.
 

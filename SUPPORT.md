@@ -39,18 +39,16 @@ The minimum Python version is declared by `requires-python` in
 [`pyproject.toml`](./pyproject.toml). Support does not mean every supported
 Python and operating system combination is tested on every change:
 
-| Python version | Pull requests and pushes to `main` | Weekly and default manual runs | Manual release regression |
-| --- | --- | --- | --- |
-| Minimum supported version (3.11) | Linux | Linux | Linux, Windows, macOS |
-| Newest stable version in CI (3.15) | Linux | Linux | Linux, Windows, macOS |
-| Other tested versions (3.12–3.14) | Not run | Linux | Linux, Windows, macOS |
+| Validation | Python versions | Platforms |
+| --- | --- | --- |
+| [Local PR checks](CONTRIBUTING.md#recommended-validation-flow) | One supported interpreter | Contributor's native platform |
+| Weekly dependency audit | 3.11–3.15 | Linux, Windows |
+| Manual pytest | 3.11–3.15 | Linux |
+| Manual release regression | 3.11–3.15 | Linux, Windows, macOS |
 
-Routine pytest jobs for pull requests and pushes to `main` run on hosted
-Ubuntu 24.04 (Python 3.11 and 3.15). Contributors do not need to duplicate test
-runs across both local Windows and WSL environments; run only necessary
-targeted local tests and native manual acceptance. Cross-platform validation
-belongs to releases via the maintainer's manual 15-job `release_compatibility`
-run (Linux, Windows, and macOS across Python 3.11–3.15). Regressions on older
+CodeQL runs on PRs targeting `main` and pushes to `main`. Hosted lint and
+pytest are available on demand. Maintainers enable `release_compatibility`
+for the 15-job release matrix. Regressions on older
 supported versions are addressed as needed when discovered through CI or user
 reports, rather than through proactive fixes for hypothetical problems.
 The exact versions tested are configured in the
