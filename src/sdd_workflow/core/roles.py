@@ -66,6 +66,7 @@ class RoleSpec:
     ceiling_reads: tuple[str, ...]
     ceiling_writes: tuple[str, ...]
     boundaries: tuple[str, ...]
+    verification: str = ""
 
 
 @dataclass(frozen=True)
@@ -194,6 +195,7 @@ def parse_role_registry(raw_text: str) -> RoleRegistry:
             ceiling_reads=reads,
             ceiling_writes=writes,
             boundaries=boundaries,
+            verification=str(entry.get("verification") or "").strip(),
         )
 
     commands: dict[str, CommandSpec] = {}
@@ -327,16 +329,15 @@ def render_role_markdown(
             "",
             f"# {role.display_name} (`{role.role_id}`)",
             "",
-            "## Goal & What",
+            "## Goal",
             "",
             role.summary,
             "",
-            "## Operating Protocol",
+            "## What",
             "",
-            "1. Locate the requested `operation` and `mode` in the Operation Index below.",
-            "2. Load **only** the single Command module for that `operation` and, when applicable, the on-demand Guide(s) matching the explicitly assigned Task Type(s). Never preload unrelated Commands or Guides.",
-            "3. Operate strictly within the active Command+Mode scope, verified human authorization, and ratified `SYS/SUB/CMP` architectural boundaries.",
-            "4. Report factual domain outcomes and verifiable evidence only. Never return routing commands, never invoke other Roles, and never start or advance workflow runs.",
+            "Use the active request, its authorized scope and ratified SYS/SUB/CMP constraints. "
+            "Load only the matching Command and Guides for assigned task types. "
+            "Use the project schemas for artifact shape and the versioned catalog for rule applicability.",
             "",
             (
                 "Use precise English for engineering prose. Reuse canonical domain terms and define ambiguous terms once. "
@@ -344,7 +345,7 @@ def render_role_markdown(
                 "Never invent thresholds. Preserve original quotes, localized product strings, accessible names, identifiers, paths, logs and raw evidence exactly."
             ),
             "",
-            "## Operation Index",
+            "### Operation Index",
             "",
             "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |",
             "|---|---|---|---|---|",
@@ -365,10 +366,11 @@ def render_role_markdown(
     lines.extend(
         [
             "",
-            "## Strict Boundaries (What NOT)",
+            "## What NOT",
             "",
             f"- **Isolation**: `{role.isolation}`",
-            "- **Normative Contract**: `.sdd/contracts/roles.json`",
+            "- Respect the field and mode permissions in `.sdd/contracts/roles.json`. "
+            "Leave dispatch and workflow transitions to the Harness and Engine.",
         ]
     )
     for boundary in role.boundaries:
@@ -378,7 +380,9 @@ def render_role_markdown(
             "",
             "## How to Verify",
             "",
-            "- Every returned domain `outcome` belongs to the active Command+Mode contract, cites verifiable repository or execution evidence, and preserves architectural module boundaries without unauthorized parallel additions.",
+            role.verification or "Cite verifiable repository or execution evidence for each claim.",
+            "",
+            "Return the factual `outcome` for the active mode with evidence and unresolved gaps.",
             "",
         ]
     )

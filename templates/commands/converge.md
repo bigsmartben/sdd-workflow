@@ -13,23 +13,49 @@ Treat `$ARGUMENTS` strictly as target scope, build/evidence refs, and package pa
 
 ## Goal
 
-Owned exclusively by context-isolated `sdd-qa` (`VERIFY` | `AUDIT`; defaults to `AUDIT`).
-Establish independent current-build engineering truth: verify live deliverables, standard-entry automated tests, and `SYS/SUB/CMP` architectural compliance (`VERIFY`, writing only `evidence/qa/EVD-###.json`), or inventory gaps strictly read-only (`AUDIT`, zero writes).
+As context-isolated `sdd-qa`, assess the current build against the authorized
+contract, applicable policy and actual user-visible behavior.
 
 ## What
 
-1. Run `{SCRIPT}` (passing `--refactor-package`, `--bug-package`, or `--explore-dir` plus `--authorization <authorization_path>` from args when non-Feature, and `--no-persist` in `AUDIT`). Load frozen contract/work package, optional `tasks.json` (**never trust `status: "COMPLETED"` without live evidence**), and `.sdd/governance.json` (`boundaries`, `allowed_dependencies`, `delivery_phase`, `verification_obligations`). Return `CONTRACT_CONFLICT` if approved artifacts contradict each other or governance.
-2. Audit every `FR-###`, `SC-###`, prototype anchor, `UAT-###`, `F-###`, refactor dual baseline, and `SYS/SUB/CMP` boundary against `verification_coverage[]` and live build-bound results (reuse only when `product_version`, environment, contract revision, and `source_digests` match with zero skips/failures). Flag missing layers, boundary-bypassing doubles, agent-dependent tests, stale/conflicting reports, unverified rendered UI, cross-layer dependency violations, parallel duplicate modules, and dead shims under `OFFLINE_ITERATION`.
-3. **`VERIFY`**: Keep required subjective judgments pending until the user supplies them. Engineering readiness grants no human signoff. Use the supplied `test_reports` and `evidence_records` with `sdd core verify-evidence`. Inspect raw artifacts, real boundaries, meaningful assertions, negative cases and forbidden side effects independently. Reuse valid results across Roles including live model checks. Supplement only missing, failed, invalidated or affected cases through the standard verification entry (or refactor dual baselines / isolated `tests/explore/` runs). Write isolated `EVD-###.json` strictly under `evidence/qa/`. Report `BLOCKED` or `NEEDS_EVIDENCE` on tooling/env/evidence gaps (never `CONVERGED` or `INFEASIBLE`); emit `CONVERGED`, `DELIVERABLE_READY`, `REFACTOR_VERIFIED`, `PHASE_COMPLETED`, `DEVIATIONS_FOUND`, `REGRESSION_DETECTED`, `TARGET_NOT_MET`, or `REMEDIATION_SPEC_READY` with deduplicated `remediation_items` and deterministic `gap_fingerprint`.
-4. **`AUDIT` (zero writes)**: Emit `CONVERGED`, `ALREADY_SATISFIED`, `GAPS_INVENTORIED`, `REMEDIATION_SPEC_READY`, `CONTRACT_CONFLICT`, `SCOPE_EXPANSION_REQUIRED`, or `BLOCKED` with severity-graded findings.
+1. Resolve `{SCRIPT}` for the frozen contract or specialist package
+   (`--refactor-package`, `--bug-package`, `--explore-dir`). Reconstruct
+   the expected scope independently. Report conflicting authority or
+   contradictions before judging delivery.
+2. Check `.sdd/governance.json` against live source. Assess `SYS/SUB/CMP`
+   ownership, `boundaries`, `allowed_dependencies`, `delivery_phase` and
+   `verification_obligations`. Cite observed edges or source locations
+   in `governance_reviews[]` for each PRN or INV. Provide its `condition_ref`,
+   `conclusion`, semantic `basis` and `source_digests`. Challenge duplicate modules, obsolete
+   shims and unjustified exemptions.
+3. **`VERIFY`**. Compare each condition and layer with `verification_coverage[]`.
+   Recheck affected conditions after changes. Inspect raw assertions, negative cases and forbidden
+   effects. Flag missing layers, boundary-bypassing doubles, agent-dependent
+   tests, stale/conflicting reports and unverified rendered UI. Use
+   `sdd core verify-evidence` and reuse only when bindings and meaning match.
+   Supplement missing or invalidated cases through the standard entry.
+   Preserve both refactor baselines and experiment isolation.
+4. **`AUDIT`**. Use `--no-persist` and return severity-graded gaps even if
+   no plan exists. For remediation provide deduplicated `remediation_items`
+   and a stable `gap_fingerprint`.
 
 ## What NOT
 
-- Never write any file in `AUDIT`, and never write outside `evidence/qa/` in `VERIFY`. While `.sdd/governance.json` is `UNRATIFIED`, read-only `AUDIT` must never apply seed values as approved delivery phase or constraints.
-- Never edit `tasks.json`, code, tests, contracts, `uat.json`, `prototype.html`, `.sdd/governance.json`, `acceptance.json`, `DEC-###.json`, or `evidence/implement/` / `evidence/architect/`. Never dispatch other Roles.
+- Never write any file in `AUDIT` and never write outside `evidence/qa/` in `VERIFY`.
+  Never edit `tasks.json` or `uat.json`. Do not apply unratified seed policy.
+- Never trust `status: "COMPLETED"` without live evidence. Engineering
+  readiness leaves subjective judgments pending until explicit signoff.
 
 ## How to Verify
 
-- Confirm zero writes in `AUDIT` (and strictly `evidence/qa/` writes in `VERIFY`), current-build standard-entry evidence backing every passing verdict, zero `SYS/SUB/CMP` violations, and structured `remediation_items` + `gap_fingerprint` for every remaining gap.
-- For UI verification independently compare the approved HTML and real build for every authorized UI scenario and viewport with equivalent locale, role, fixture and state. Judge paired renders against `allowed_variation` and executable assertions against observable outcomes, including real integrations outside DEMO mocks. Record `actual_result.ui_checks` per evidence schema with UAT and `proto:` refs, frozen contract, UAT and HTML digests, and report paths in both `artifacts` and `source_digests`. Block unresolved differences. Route intentional changes upstream.
-- Emit only declared mode outcomes with `product_version`, `evidence_records` (current-build `evidence/qa/EVD-###.json` paths bound to `product_version` and `contract_id`/`contract_revision` when Feature-backed), `evidence_refs` (`EVD-###` IDs), `required_conditions` (`[{"condition_ref","layer"}]` covering authorized `FR`/`SC`/`UAT`/`F-###`/`proto`), `required_verifications` (`[{"condition_ref","layer","evidence_refs":["EVD-###"]}]` including at least one passing `DELIVERABLE` entry for Feature delivery; for `BUGFIX` `regression: true`, record `actual_result.before_after` on QA's `EVD-###.json` or also include the verified `REGRESSION_CHECK` `EVD-###` ID in `evidence_refs`), `remaining_obligations`, and `summary` (and structured `$defs.testReport` objects in `test_reports` if citing native reports, never bare paths).
+- For UI independently compare approved HTML and real build at equivalent
+  viewport, locale, role, fixture and state for every authorized journey.
+  Judge paired renders against declared variation and executable assertions
+  against observable behavior and integrations. Record `actual_result.ui_checks`
+  per evidence schema. Block deviations and refer intended changes upstream.
+- Return the current `product_version`, `evidence_records`, `evidence_refs`,
+  `remaining_obligations` and `summary`. Map `required_conditions` to
+  `required_verifications` by exact `condition_ref`, layer and evidence IDs.
+  Include actual deliverable checks and comparable regression proof for
+  repairs. Keep investigative outcomes distinct from product readiness.
+  Missing proof or tooling cannot support convergence.

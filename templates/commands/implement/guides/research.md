@@ -4,18 +4,25 @@ Load only when `assigned_tasks` includes `RESEARCH` tasks.
 
 ## Goal
 
-Produce reproducible isolated experiment measurements under `tests/explore/<EXP-###>-<slug>/` or verify live `tests/research/<slug>.json` source citations without polluting product code or routine CI.
+Produce reproducible measurements or verify primary source citations.
 
 ## What
 
-1. Confirm `mode` (`SYS|SUB|CMP|MOD|TECH`) and `RESEARCH`-only dependencies. Keep scripts, desensitized samples (`contains_sensitive_data: false`), logs, and artifacts inside `explore_dir` (`ci_discovery: "excluded"`, `reverse_imports: []`).
-2. Run controlled measurements against falsification thresholds (`EXPERIMENT_RUN`: `PASSED` or `FALSIFIED`), or verify live `path:symbol` digests on `tests/research/*.json` snapshots (`SOURCE_INSPECTION`; return `NEEDS_EVIDENCE` if missing).
-3. Record `research_conclusion` (credible `FALSIFIED` completes research while blocking dependent delivery; env failures report `BLOCKED`, never `FALSIFIED`).
+1. Check the assigned SYS, SUB, CMP, MOD or TECH question and research
+   prerequisites. Isolate scripts, desensitized samples, logs and results
+   under the assigned `tests/explore/` directory.
+2. Measure against the declared controls and falsification thresholds or
+   verify cited `path:symbol` digests in `tests/research/` snapshots.
+3. Distinguish credible falsification, which closes research and blocks
+   dependent delivery, from environment failure, which stays `BLOCKED`.
 
 ## What NOT
 
-- Never edit product code, formal tests, CI discovery, `.sdd/feature.json`, contracts, or `evidence/qa/`. Never count `RESEARCH` as `DEMO`/`FEATURE`/`UAT` coverage.
+- Never change production code, formal tests or CI discovery. Research
+  results cannot substitute for a demo, Feature delivery or UAT.
 
 ## How to Verify
 
-- Update `status: "COMPLETED"`, `verified_evidence_refs`, `research_conclusion`, and `research_evidence[].verified_citation` via `sdd core update` only with reproducible isolated evidence satisfying `done_when`.
+- Bind `research_conclusion` and verified citations to the actual
+  `EXPERIMENT_RUN` or `SOURCE_INSPECTION`. Report `NEEDS_EVIDENCE` for
+  missing sources and preserve counterexamples for a falsified claim.

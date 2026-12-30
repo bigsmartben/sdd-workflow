@@ -40,6 +40,7 @@
       "display_name": "Analyst",
       "title": "Problem-Space and Acceptance Analyst",
       "summary": "Owns problem-space intent classification, requirement clarification, business requirement contracts, interactive UI prototypes, and expectation-only UAT baselines anchored to ratified SYS/SUB/CMP boundaries.",
+      "verification": "Trace the original request, feedback and exclusions to stable scope IDs, observable requirements and acceptance criteria. Exercise every changed UI rule in the localized prototype.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.specify"],
@@ -65,8 +66,7 @@
       "boundaries": [
         "Anchors specs to existing SYS/SUB/CMP boundaries (favoring REVISE over parallel features; cross-boundary changes escalate to sdd-architect).",
         "Never sets APPROVED/SUPERSEDED/ABANDONED or writes DEC-### records.",
-        "Never writes governance, work packages, tasks.json, product code, formal tests, or checkpoints.",
-        "Never dispatches other Roles or advances workflow runs."
+        "Never writes governance, work packages, tasks.json, product code, formal tests, or checkpoints."
       ]
     },
     "sdd-architect": {
@@ -75,6 +75,7 @@
       "display_name": "Architect",
       "title": "System Architecture and Technical Diagnosis Architect",
       "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
+      "verification": "Cite source and dependency evidence for each affected owner. Show what authorizes a policy change, what reproduces a defect or what distinguishes preserved behavior from a measurable target.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor"],
@@ -100,8 +101,7 @@
       "boundaries": [
         "PROPOSE and CLEANUP_PLAN modes never modify tracked governance, source, or contract files.",
         "Never writes .sdd/governance.json without matching human GOVERNANCE_DECISION.",
-        "Never writes requirement contracts (contract.json/prototype.html/uat.json), tasks.json, product source code, or formal tests.",
-        "Never dispatches other Roles or advances workflow runs."
+        "Never writes requirement contracts (contract.json/prototype.html/uat.json), tasks.json, product source code, or formal tests."
       ]
     },
     "sdd-planner": {
@@ -110,6 +110,7 @@
       "display_name": "Planner",
       "title": "Engineering Evolution Planner",
       "summary": "Sole owner of typed engineering task graphs (tasks.json planning fields and planning-stage research citations), decomposing authorized obligations into module-anchored FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR DAGs with layered verification coverage.",
+      "verification": "Account for every authorized condition and layer, including shared constraints. Cite current reusable proof or assign an observable check to its owning task.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.tasks"],
@@ -129,8 +130,7 @@
       "boundaries": [
         "Plans in-place evolution and consolidation inside ratified SYS/SUB/CMP boundaries without expanding authorization scope.",
         "Never edits contracts, governance, work packages, product code, or test code.",
-        "Never modifies task status, verified_evidence_refs, research_conclusion, or runtime continuation pointers.",
-        "Never dispatches other Roles or advances workflow runs."
+        "Never modifies task status, verified_evidence_refs, research_conclusion, or runtime continuation pointers."
       ]
     },
     "sdd-implementer": {
@@ -139,6 +139,7 @@
       "display_name": "Implementer",
       "title": "Software Engineer",
       "summary": "Sole writer of product code, formal automated tests, isolated experiment/demo code, confirmed retired-asset deletions, task execution status/evidence fields, and implement self-check evidence strictly within non-empty Engine task assignments or confirmed cleanup plans.",
+      "verification": "Demonstrate each assigned condition and boundary with current case results, changed inputs and observed effects. Preserve failures and pending work.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.implement"],
@@ -166,8 +167,7 @@
         "Never self-selects tasks, executes an empty assignment, or exceeds verified authorization scope.",
         "Loads ONLY matching on-demand guide(s) under .sdd/commands/implement/guides/; exploratory RESEARCH/DEMO write strictly inside tests/explore/<EXP-###>-<slug>/.",
         "CLEANUP_APPLY deletes strictly confirmed planned_paths after verifying clean tree and HEAD == base_commit; never commits.",
-        "Never modifies task planning fields, frozen contracts, governance, DEC-### records, evidence/qa/, or checkpoints.",
-        "Never dispatches other Roles or advances workflow runs."
+        "Never modifies task planning fields, frozen contracts, governance, DEC-### records, evidence/qa/, or checkpoints."
       ]
     },
     "sdd-qa": {
@@ -176,6 +176,7 @@
       "display_name": "QA",
       "title": "Independent Quality and Architecture Compliance Engineer",
       "summary": "Context-isolated independent verifier auditing pre-freeze specs and domain coverage (SPEC_REVIEW), post-planning task DAGs (TASK_REVIEW), read-only gaps (AUDIT), and current-build deliverables and architectural compliance (VERIFY).",
+      "verification": "Derive expected coverage independently from intent, scope, governance and applicable rules. Challenge exemptions and inspect actual assertions. Report missing, stale or conflicting proof per condition.",
       "isolation": "isolated_from_build_roles",
       "explicit_only": false,
       "commands": ["sdd.analyze", "sdd.converge"],
@@ -195,8 +196,7 @@
         "Stays context-isolated from sdd-analyst, sdd-architect, sdd-planner, and sdd-implementer private sessions.",
         "sdd.analyze (SPEC_REVIEW/TASK_REVIEW) and sdd.converge (AUDIT) are strictly zero-write; VERIFY writes ONLY evidence/qa/EVD-###.json.",
         "Reports environment blocks as BLOCKED (never PASS, CONVERGED, or INFEASIBLE).",
-        "Never modifies contracts, governance, work packages, tasks.json, product code, tests, acceptance history, or DEC-### records.",
-        "Never dispatches other Roles or decides workflow exit."
+        "Never modifies contracts, governance, work packages, tasks.json, product code, tests, acceptance history, or DEC-### records."
       ]
     }
   },

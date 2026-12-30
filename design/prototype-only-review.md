@@ -1,9 +1,11 @@
 # Prototype-only human review
 
-Proposed replacement for the human interaction model in
-[Core workflow](core-workflow-only.md). The current workflow still uses three
-mandatory gates. This proposal changes their semantics and requires a versioned
-workflow cutover before adoption.
+[Core workflow](core-workflow-only.md) introduced prototype-only review in
+workflow version 4. Saved definitions keep their original gate semantics.
+Fresh runs distinguish the scope snapshot, design decision, delivery
+authorization and actual product signoff. The
+[verification record](../docs/workflows/evidence/prototype-review.md)
+covers the rendered instructions and browser walkthrough.
 
 ## User experience
 
@@ -67,6 +69,29 @@ paths and compare outcomes in both directions. A matching anchor alone cannot
 prove behavior. Reject invented product capabilities, unreachable states,
 contradictory translations and important rules hidden in explanatory text.
 
+## Delivery comparison
+
+Declare locale, target CSS viewports and specific permitted variation in
+`prototype.comparison` before QA. The analyst pairs each changed state with
+a reachable scenario, a common requirement and an accessible action or
+visible outcome. QA returns `$defs.qaCoverageReport` from the requirement
+schema in memory. Keep results out of `uat.json`.
+
+For each authorized UI journey, assign the UAT and `proto:` references to
+a responsible task with an objective deliverable check. Replace simulations
+with real integrations except for explicit demo boundaries. Check the same
+role, fixture, viewport, locale and state on the approved prototype and
+current build. Record paired renders, executable assertions and observed
+differences per scenario and viewport in `actual_result.ui_checks`. Bind
+artifact paths and digests alongside the frozen contract, UAT and prototype
+digests, environment and build. A clock value may vary only when declared.
+A hidden action, clipped control or lost selection still fails.
+
+Core checks coverage and freshness. Independent QA inspects visual differences
+and assertion meaning, including persistence, permission enforcement and direct
+requests. Missing, stale or failing evidence blocks the affected task and
+delivery. Intentional behavior changes require fresh upstream review.
+
 ## Work without a visible interface
 
 For mixed work, demonstrate the visible consequences and verify hidden
@@ -112,7 +137,7 @@ from the same explicit event atomically. Recovery must never grant delivery
 after a partial write or replay. Preserve existing runs under their original
 decision semantics. Never synthesize historical approvals.
 
-Before enabling the new workflow, verify these cases in the checkout's own
+Verify the following cases in the checkout's own
 test environment and with native prototype walkthroughs.
 
 - A Chinese request reaches a localized working prototype without summary

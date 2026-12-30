@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订单导出</title>
+<style>
+  body { margin: 0; background: #f5f7fa; color: #172b44; font: 16px/1.6 system-ui }
+  main { max-width: 540px; margin: 6vh auto; padding: 22px; background: white; border-radius: 14px }
+  h1 { font-size: 23px; margin: 0 0 18px }
+  label { display: flex; align-items: center; gap: 12px; border-top: 1px solid #e1e8ef; padding: 18px 0 }
+  span { margin-left: auto; font-size: 14px }
+  input { width: 18px; height: 18px; accent-color: #15604e }
+  button { background: #15604e; color: white; border: none; border-radius: 8px; padding: 12px 24px; font: inherit }
+  button:disabled { background: #e7ebee; color: #506070 }
+  p, time { font-size: 14px }
+  time { float: right; font-variant-numeric: tabular-nums }
+</style>
+<main>
+  <time aria-label="更新时间"></time>
+  <h1>订单列表</h1>
+  <label><input type="checkbox" value="A103">A103 · 上海<span>¥ 270</span></label>
+  <label><input type="checkbox" value="A104" disabled>A104 · 北京<span>已归档，无法导出</span></label>
+  <label><input type="checkbox" value="A105">A105 · 广州<span>¥ 180</span></label>
+  <label><input type="checkbox" value="A106">A106 · 苏州<span>¥ 360</span></label>
+  <p role="status" data-spec-ref="selection">请选择订单</p>
+  <button data-spec-ref="export" disabled>导出订单</button>
+</main>
+<script>
+  const button = document.querySelector('button')
+  const message = document.querySelector('p')
+  const ids = () => [...document.querySelectorAll('input:checked:enabled')].map(row => row.value)
+  // Fixture boundary
+  document.querySelector('time').textContent = '09:00:00'
+  let attempts = 0
+  async function exportRows(selected) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    if (!attempts++) throw Error('offline')
+    const values = {A103: 270, A105: 180, A106: 360}
+    return 'order_id,amount\n' + selected.map(id => id + ',' + values[id]).join('\n')
+  }
+  // End fixture
+  document.onchange = () => {
+    button.disabled = !ids().length
+    message.textContent = button.disabled ? '请选择订单' : '已选择 ' + ids().length + ' 笔订单'
+  }
+  button.onclick = async () => {
+    const selected = ids()
+    button.disabled = true
+    message.textContent = '正在导出…'
+    try {
+      const data = await exportRows(selected)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([data]))
+      link.download = 'orders.csv'
+      link.click()
+      URL.revokeObjectURL(link.href)
+      message.textContent = '已导出 ' + selected.length + ' 笔订单'
+      button.textContent = '导出订单'
+    } catch {
+      message.textContent = '导出失败，已保留选择'
+      button.textContent = '重试'
+    } finally {
+      button.disabled = false
+      button.focus()
+    }
+  }
+</script>
+</html>

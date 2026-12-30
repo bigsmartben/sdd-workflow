@@ -242,6 +242,10 @@ def _render_command(
         spec = role_registry.commands[op]
         role_id = spec.role
         modes = tuple(spec.modes.keys())
+        outcomes = "\n".join(
+            f"- `{name}` — {', '.join(mode.outcomes)}" for name, mode in spec.modes.items()
+        )
+        rendered_body = f"{rendered_body.rstrip()}\n\n### Allowed outcomes by mode\n\n{outcomes}\n"
     header = render_command_frontmatter(
         op,
         description,
