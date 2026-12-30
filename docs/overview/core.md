@@ -32,4 +32,4 @@ is unmanaged or locally modified (unless `--force` is given), and `core uninstal
 preserves user-modified files, sibling Skills, and the shared `.agents/` and
 `.agents/skills/` parent directories. The project owns its root `AGENTS.md`
 (mechanically initialized or merged by `sdd-init` from `agents-template.md`;
-governed ongoing by `sdd-architect`).
+project prose belongs to maintainers).

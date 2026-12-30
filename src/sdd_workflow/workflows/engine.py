@@ -1337,6 +1337,13 @@ class WorkflowEngine:
         if unsupported_fields:
             raise ValueError(" ".join(unsupported_fields))
 
+        if state.status in {RunStatus.PAUSED, RunStatus.FAILED} or (
+            assessment is not None and assessment.kind in {"pending_request", "pending_gate"}
+        ):
+            from .step.validate import recheck_resume_guards
+
+            recheck_resume_guards(state, settling=outcome is not None)
+
         if inputs and assessment is not None and assessment.kind == "verification_required":
             raise ValueError(
                 f"Run {run_id!r} has ambiguous side effects and requires recovery "

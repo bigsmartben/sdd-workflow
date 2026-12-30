@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from tests.governance import ratify
+
 REPO = Path(__file__).resolve().parents[3]
 SDD_WORKFLOW = REPO / "workflows" / "sdd" / "workflow.yml"
 
@@ -76,6 +78,7 @@ def test_interrupted_harness_continues_from_next(project_dir):
     from sdd_workflow.core.install import core_install
 
     core_install(project_dir, source="test-pin")
+    ratify(project_dir)
     run = json.loads(
         _invoke(
             project_dir,
@@ -142,6 +145,7 @@ def test_failed_run_reports_resume(project_dir):
     from sdd_workflow.core.install import core_install
 
     core_install(project_dir, source="test-pin")
+    ratify(project_dir)
     run = json.loads(
         _invoke(
             project_dir,
@@ -166,6 +170,7 @@ def test_human_output_shows_request(project_dir):
     from sdd_workflow.core.install import core_install
 
     core_install(project_dir, source="test-pin")
+    ratify(project_dir)
     run = json.loads(
         _invoke(
             project_dir,

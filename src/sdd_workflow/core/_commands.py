@@ -48,6 +48,7 @@ def register(app: typer.Typer) -> None:
     from . import command_evidence  # noqa: F401 - registers handlers via decorators
     from . import command_install  # noqa: F401 - registers handler via decorator
     from . import command_status  # noqa: F401 - registers handler via decorator
+    from . import command_sync_index  # noqa: F401 - registers handler via decorator
     from . import command_uninstall  # noqa: F401 - registers handler via decorator
     # isort: on
 

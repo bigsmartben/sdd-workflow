@@ -38,6 +38,10 @@ def _stage_valid_full_coverage_tasks(
     tasks_rel: str = "specs/001-wrong-char-retry/v1/tasks.json",
 ) -> str:
     fx = stage_deliver_exit(project)
+    if not (project / ".sdd" / "governance.json").exists():
+        from tests.governance import ratify
+
+        ratify(project)
     default_tasks = [
         {
             "task_id": "T001",

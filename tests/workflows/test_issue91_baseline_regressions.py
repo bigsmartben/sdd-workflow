@@ -25,6 +25,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import contract_check as cc  # noqa: E402
 from sdd_workflow.core.data_contracts import update_artifact  # noqa: E402
 from sdd_workflow.core.install import core_install  # noqa: E402
+from tests.governance import ratify  # noqa: E402
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver  # noqa: E402
 
 
@@ -52,6 +53,7 @@ def test_p1_clarification_context_propagates_to_specialist_branches(
     RESEARCH, REFACTOR, and BUG first requests must receive the latest scope,
     exclusions, version basis, and confirmed human answers."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, "Initial ambiguous request", auto_qa_coverage=False)
 
     driver.reply("classify-goal", result={"outcome": "NEEDS_CLARIFICATION", "question": "Clarify scope?"})
@@ -95,6 +97,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
     """Confirming Research + Runnable Demo + JSON health check while delivering only
     001-api-health/v1 must report the 2 omitted items and block Gate 2 even if QA returns PASS."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
     driver = UnifiedDriver(tmp_path, "调研本地检索、交付可运行 Demo，并提供 JSON 健康检查", auto_qa_coverage=False)
@@ -188,6 +191,7 @@ def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_pat
     """Under Issue #97, sdd.clarify is retired and absorbed into sdd.specify(CLARIFY),
     which atomically updates contract.json, prototype.html, and uat.json without a separate sync step."""
     core_install(tmp_path, source="issue97-pin")
+    ratify(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
     # 1. Retired sdd.clarify actor is blocked on both uat.json and contract.json
@@ -279,6 +283,7 @@ def test_p1_stage03_validation_catches_each_coverage_gap_independently(
     """Each of the Stage 03 structural/coverage defects must fail independently with
     error code, target ID, field path, missing detail, and repair owner."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
     contract_path = tmp_path / contract_rel
     doc = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -344,6 +349,7 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     """Clarify date->session_date, Specify non-UI omitted prototype fields,
     spec-template.json schema validity, and summary.version_basis + obligation_id mapping."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
 
     # 1. clarify.md is retired and absorbed into specify.md
     assert not (REPO_ROOT / "templates" / "commands" / "clarify.md").exists()

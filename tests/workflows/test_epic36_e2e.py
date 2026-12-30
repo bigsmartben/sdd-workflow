@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from sdd_workflow.core.install import core_install, core_status
+from tests.governance import ratify
 from sdd_workflow.workflows.base import RunStatus
 from sdd_workflow.workflows.command_next import next_action
 from sdd_workflow.workflows.engine import RunState, WorkflowEngine
@@ -233,6 +234,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     proj = tmp_path / "hanzi_e2e01"
     shutil.copytree(FIXTURES_DIR / "reference_product", proj)
     core_install(proj, source="e2e-pin")
+    ratify(proj)
     uat_path = proj / "specs" / "001-wrong-char-retry" / "v1" / "uat.json"
     uat_before = uat_path.read_bytes()
 
@@ -381,6 +383,7 @@ def test_e2e_03_interruption_and_cross_session_recovery(tmp_path: Path) -> None:
     proj = tmp_path / "recover_proj"
     proj.mkdir()
     core_install(proj, source="e2e-pin")
+    ratify(proj)
 
     engine1 = WorkflowEngine(proj, allow_gate_prompt=False)
     state = engine1.execute(engine1.load_workflow("sdd"), {"goal": "Recoverable slice"})
@@ -483,6 +486,7 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     proj = tmp_path / "neg_proj"
     shutil.copytree(FIXTURES_DIR / "reference_product", proj)
     core_install(proj, source="e2e-pin")
+    ratify(proj)
 
     explore_invalid = json.loads((FIXTURES_DIR / "explore_invalid.json").read_text(encoding="utf-8"))
     not_run_state = proj / "explore-not-run.json"
@@ -516,24 +520,16 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     proj = tmp_path / "p"
     shutil.copytree(FIXTURES_DIR / "reference_product", proj)
     core_install(proj, source="e2e-pin")
+    ratify(proj)
     gov_path = proj / ".sdd/governance.json"
     baseline = proj / "engineering-baseline.md"
     baseline.write_text("Engine A", encoding="utf-8")
     digest = "sha256:" + hashlib.sha256(baseline.read_bytes()).hexdigest()
-    record = {
-        "schema_version": "1.0", "decision_id": "DEC-001",
-        "decision_kind": "GOVERNANCE_DECISION", "verdict": "APPROVE",
-        "actor": {"actor_id": "owner", "actor_kind": "human", "role": "owner"},
-        "source": {"channel": "interactive_session", "trust_level": "verified_human", "reference": "test"},
-        "target": {"object_kind": "governance", "object_id": "engine", "version": "1",
-                   "content_digests": {"engineering-baseline.md": digest}},
-        "scope": {"included": ["ALL"], "excluded": []},
-        "decided_at": "2026-01-01T00:00:00Z",
-    }
-    (proj / "DEC-001.json").write_text(json.dumps(record), encoding="utf-8")
-    gov_doc = json.loads(gov_path.read_text(encoding="utf-8"))
-    gov_doc["approved_decisions"] = ["DEC-001.json"]
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    gov_doc = json.loads(gov_path.read_bytes())
+    decision = proj / gov_doc["approved_decisions"][0]
+    record = json.loads(decision.read_bytes())
+    record["target"]["content_digests"]["engineering-baseline.md"] = digest
+    decision.write_text(json.dumps(record), encoding="utf-8")
     dlv_fx = stage_deliver_exit(proj, state_name="gov-dlv-state.json")
     tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.json", checked=False)
     e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/contract.json")
@@ -551,8 +547,17 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     )
     e2e.gate("authorize-delivery")
     e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    # Drift while QA is working: no new handoff, and an in-flight PASS must escalate.
+    req = e2e.next()["request"]
+    assert req["step_id"] == "qa-task-review"
     baseline.write_text("Engine B", encoding="utf-8")
-    gate = e2e.reply("qa-task-review", result={"outcome": "PASS"})
+    assert e2e.next()["type"] == "resume"
+    (proj / "qa.txt").write_text("QA reviewed", encoding="utf-8")
+    e2e.engine.resume(e2e.run_id, outcome=build_outcome(
+        req["request_id"], "completed", evidence=["qa.txt"], result={"outcome": "PASS"},
+        invoked_role=req["role"], invoked_mode=req["mode"],
+    ))
+    gate = e2e.next()
     assert "sdd-implementer" not in e2e.dispatched_roles()
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
     assert "GOVERNANCE_DRIFT" in gate["gate"]["message"]

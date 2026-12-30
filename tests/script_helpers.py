@@ -20,13 +20,17 @@ def make_repo(tmp_path: Path, name: str = "proj") -> Path:
 def install_scripts(repo: Path, script: str) -> None:
     path = repo / ".sdd" / "scripts" / "python"
     path.mkdir(parents=True, exist_ok=True)
-    names = {"common.py", "data_contracts.py", script.replace("-", "_") + ".py"}
+    names = {"common.py", "data_contracts.py", "contract_check.py", script.replace("-", "_") + ".py"}
     for name in sorted(names):
         shutil.copy(PY_DIR / name, path / name)
     contracts_dst = repo / ".sdd" / "contracts"
     contracts_dst.mkdir(parents=True, exist_ok=True)
     for schema in (PROJECT_ROOT / "contracts").glob("*.json"):
         shutil.copy(schema, contracts_dst / schema.name)
+    if script in {"create-new-feature", "setup-tasks", "check-prerequisites"} and not (repo / ".sdd/governance.json").exists():
+        from tests.governance import ratify
+
+        ratify(repo)
 
 
 def write_sample_json_contract(

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.governance import ratify
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS_DIR = REPO_ROOT / "contracts"
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "contracts"
@@ -823,6 +825,7 @@ def test_json_uat_execution_fields_are_rejected_consistently(tmp_path: Path) -> 
 
     project = _copy_ref_product(tmp_path)
     core_install(project, source="test-pin")
+    ratify(project)
     contract = _load_fixture("specify_valid.json")["contract_v1_approved"]
     uat_rel = contract["uat"]["path"]
     uat = project / uat_rel
@@ -853,6 +856,7 @@ def test_pending_accept_finding_preserves_partial_fix_authorization(tmp_path: Pa
 
     project = _copy_ref_product(tmp_path)
     core_install(project, source="test-pin")
+    ratify(project)
     state = _mixed_accept_state()
     state_path = project / "acceptance-state.json"
     state_path.write_text(json.dumps(state), encoding="utf-8")
@@ -962,22 +966,12 @@ def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
 
     baseline = root / "engineering-baseline.md"
     baseline.write_text("Terminal engine A", encoding="utf-8")
-    locked = {
-        "schema_version": "1.0",
-        "decision_id": "DEC-001",
-        "decision_kind": "GOVERNANCE_DECISION",
-        "verdict": "APPROVE",
-        "actor": {"actor_id": "owner", "actor_kind": "human", "role": "owner"},
-        "source": {"channel": "interactive_session", "trust_level": "verified_human", "reference": "owner-choice"},
-        "target": {"object_kind": "governance", "object_id": "terminal-engine", "version": "1",
-                   "content_digests": {"engineering-baseline.md": contract_check.sha256_digest(baseline)}},
-        "scope": {"included": ["terminal"], "excluded": []},
-        "decided_at": "2026-01-01T00:00:00Z",
-    }
-    record = root / "DEC-001.json"
+    ratify(root)
+    gov = json.loads(gov_path.read_bytes())
+    locked = json.loads((root / gov["approved_decisions"][0]).read_bytes())
+    locked["target"]["content_digests"]["engineering-baseline.md"] = contract_check.sha256_digest(baseline)
+    record = root / gov["approved_decisions"][0]
     record.write_text(json.dumps(locked), encoding="utf-8")
-    gov["approved_decisions"] = ["DEC-001.json"]
-    gov_path.write_text(json.dumps(gov), encoding="utf-8")
     current = contract_check.check_engineering_governance(root)
     assert current["valid"] and current["decisions"][0]["decision"] == "DEC-001"
     assert not contract_check.check_engineering_governance(root, expected=old["fingerprint"])["valid"]
@@ -985,7 +979,6 @@ def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):
     baseline.write_text("Terminal engine B", encoding="utf-8")
     assert not contract_check.check_engineering_governance(root, expected=current["fingerprint"])["valid"]
     locked["target"]["content_digests"]["engineering-baseline.md"] = contract_check.sha256_digest(baseline)
-    locked["target"]["version"] = "2"
     locked["verdict"] = "REJECT"
     record.write_text(json.dumps(locked), encoding="utf-8")
     assert not contract_check.check_engineering_governance(root)["valid"]
@@ -2025,6 +2018,7 @@ def test_check_deliver_exit_cli_binds_auth_deliverable_converge_and_handoff(tmp_
     import sys
 
     project = _copy_ref_product(tmp_path)
+    ratify(project)
     state = _ready_state()
     (project / "deliver-state.json").write_text(json.dumps(state), encoding="utf-8")
     validator = Path(__file__).resolve().parents[1] / "scripts" / "python" / "contract_check.py"
@@ -2106,6 +2100,7 @@ def test_check_accept_repair_exit_and_accept_exit_cli(tmp_path: Path) -> None:
     from tests.workflows._exit_fixtures import stage_accept_exit
 
     project = _copy_ref_product(tmp_path)
+    ratify(project)
     fx_rel = stage_accept_exit(project, findings=("F-001",), signoff_key="release_signoff", prefix="rel")
     fx_item = stage_accept_exit(project, findings=("F-001",), signoff_key="item_signoff", prefix="itm")
     fx_batch = stage_accept_exit(project, findings=("F-001",), signoff_key="batch_signoff", prefix="bat")

@@ -575,9 +575,11 @@ class Execution:
         """Apply an occurrence result to its local and public views."""
         context.steps[name] = result
         if public:
+            self.state.step_results.pop(name, None)
             self.state.step_results[name] = result
             if qualified != name:
                 context.steps[qualified] = result
+                self.state.step_results.pop(qualified, None)
                 self.state.step_results[qualified] = result
 
     def project_alias(self, context, name, result):

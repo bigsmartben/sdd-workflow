@@ -5,12 +5,14 @@ import json
 import pytest
 
 from sdd_workflow.workflows.step.validate import _load_contract_check
+from tests.governance import ratify
 from tests.workflows._exit_fixtures import split_reports, stage_deliver_exit
 
 
 @pytest.mark.parametrize("owner", ["implement", "split", "qa", "duplicate", "conflict"])
 def test_report_union(tmp_path, owner):
     cc = _load_contract_check()
+    ratify(tmp_path)
     fx = stage_deliver_exit(tmp_path)
     impl, qa = fx["deliverable"], fx["converge"]
     reports = split_reports(tmp_path, qa["test_reports"][0])

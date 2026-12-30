@@ -35,6 +35,7 @@ def spec(tmp_path):
             {
                 "id": f"CMP-{key}",
                 "kind": "CMP",
+                "responsibility": f"{key} component",
                 "owned_paths": [key],
                 "allowed_dependencies": ["CMP-" + d for d in deps],
             }
@@ -48,9 +49,12 @@ def spec(tmp_path):
                 "condition_refs": ["FR-001", "UAT-002/PC1"],
             }
         )
-    (tmp_path / ".sdd/governance.json").write_text(
-        json.dumps({"boundaries": boundaries, "verification_obligations": {"standard_test_entry": "project-test"}})
-    )
+    from pathlib import Path as _Path
+
+    gov_tpl = json.loads((_Path(__file__).resolve().parents[3] / "templates/governance-template.json").read_bytes())
+    gov_tpl["boundaries"] = boundaries
+    gov_tpl["verification_obligations"]["standard_test_entry"] = "project-test"
+    (tmp_path / ".sdd/governance.json").write_text(json.dumps(gov_tpl), encoding="utf-8")
     (tmp_path / "tests.py").write_text("# stable tests")
     (tmp_path / "cases.json").write_text(
         json.dumps({"cases": [{"test_id": c["test_id"], "status": "PASSED"} for c in cases]})
@@ -182,9 +186,11 @@ def test_changed_scope_and_unknown_build(tmp_path, spec):
 
 def test_bound_case_closes_two_conditions_only_at_recorded_layer(tmp_path, spec):
     from sdd_workflow.workflows.step.validate import _load_contract_check
+    from tests.governance import ratify
     from tests.workflows._exit_fixtures import stage_deliver_exit
 
     cc = _load_contract_check()
+    ratify(tmp_path)
     fx = stage_deliver_exit(tmp_path)
     spec.update(product_version=fx["deliverable"]["product_version"], contract_path=fx["contract_path"])
     spec["cases"] = [{**spec["cases"][1], "condition_refs": ["FR-002", "UAT-002/PC1"]}]

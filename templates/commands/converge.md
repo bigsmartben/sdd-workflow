@@ -25,7 +25,7 @@ Establish independent current-build engineering truth: verify live deliverables,
 
 ## What NOT
 
-- Never write any file in `AUDIT`, and never write outside `evidence/qa/` in `VERIFY`.
+- Never write any file in `AUDIT`, and never write outside `evidence/qa/` in `VERIFY`. While `.sdd/governance.json` is `UNRATIFIED`, read-only `AUDIT` must never apply seed values as approved delivery phase or constraints.
 - Never edit `tasks.json`, code, tests, contracts, `uat.json`, `prototype.html`, `.sdd/governance.json`, `acceptance.json`, `DEC-###.json`, or `evidence/implement/` / `evidence/architect/`. Never dispatch other Roles.
 
 ## How to Verify
