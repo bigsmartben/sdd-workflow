@@ -31,6 +31,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import contract_check as cc  # noqa: E402
 import data_contracts as dc  # noqa: E402
 from sdd_workflow.core.install import core_install  # noqa: E402
+from tests.governance import ratify  # noqa: E402
 from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items  # noqa: E402
 from tests.workflows._exit_fixtures import make_tasks_json  # noqa: E402
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver  # noqa: E402
@@ -246,6 +247,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
     """3 stable obligations: research-only or feature-only blocks Gate 2; falsified research
     keeps independent Demo assignable while blocking conditional Feature integration."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     scope_items = [
         {"scope_id": "SCOPE-001", "summary": "调研本地检索方案", "source": "user_goal", "status": "INCLUDED", "requirement_types": ["RESEARCH"]},
         {"scope_id": "SCOPE-002", "summary": "交付可运行 Demo", "source": "user_goal", "status": "INCLUDED", "requirement_types": ["DEMO"]},
@@ -451,6 +453,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
     answers through Clarify->Specify sync, catches missing cross-domain duplicate-refund rule,
     and passes Gate 2 after repair."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     domains = [
         "DOM-MOBILE-OFFLINE",
         "DOM-PAYMENT",
@@ -612,6 +615,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
     """Repo contains a payment module, yet user explicitly excludes payment -> DOM-PAYMENT is
     NOT_APPLICABLE (zero payment rules/questions), while UI + Data + Auth + XDOM-004/005 pass."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     # Existing payment module in repo MUST NOT activate DOM-PAYMENT!
     pay_mod = tmp_path / "src" / "payments" / "billing.py"
     pay_mod.parent.mkdir(parents=True, exist_ok=True)
@@ -720,6 +724,7 @@ def test_scenario4_bugfix_rule_change_and_refactor_separation(tmp_path: Path) ->
     and loops to bug-revise; separating F-001 (DEFECT) lets bug authorization advance cleanly
     without forcing Feature gates."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     bug_pkg_rel = "bugs/BUG-LOGIN-01/bug-package.json"
     bug_pkg_path = tmp_path / bug_pkg_rel
 
@@ -822,6 +827,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
     """Single-domain DOM-CLI-SDK non-UI request passes directly with prototype=NOT_APPLICABLE,
     uat prototype_refs=[], zero HTML, and zero unrelated mandatory questions."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     scope_items = [
         {"scope_id": "SCOPE-001", "summary": "CLI 增加 --json 输出", "source": "user_goal", "status": "INCLUDED", "domain_ids": ["DOM-CLI-SDK"]},
     ]
@@ -920,6 +926,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
 def test_stage03_qa_spec_review_blocked_never_opens_gate2(tmp_path: Path) -> None:
     """If qa-spec-review returns BLOCKED, Gate 2 MUST NOT open."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     dst = tmp_path / "specs" / "001-api-health" / "v1"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(REF_API_HEALTH, dst)
@@ -968,6 +975,7 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
     and legacy-shaped Specialist package (research/refactor/bug) with bare QA PASS cannot reach
     Gate 2 or specialist authorization gates."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     # Copy stock 001-api-health DRAFT (zero domain_rules_version / domain_assessments)
     dst = tmp_path / "specs" / "001-api-health" / "v1"
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -1047,6 +1055,7 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
     """PR #94 P1-3 workflow negative test: changing Gate 1 while contract.json bytes remain
     identical must reject a QA report that omits confirmed_gate_id (cannot reuse prior QA)."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     c_rel, u_rel, c_digest = _build_contract_with_domains(
         tmp_path,
         rel_dir="specs/010-gate-omitted/v1",
@@ -1168,6 +1177,7 @@ def test_clarification_budget_exhaustion_fails_and_readonly_paths_untouched(tmp_
     """Exhausting clarify-goal-loop max_iterations with unresolved NEEDS_CLARIFICATION MUST fail
     (never default-pass), and Stage 01 CLASSIFY/CLARIFY leave project files byte-identical."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     sentinel = tmp_path / "src" / "app.py"
     sentinel.parent.mkdir(parents=True, exist_ok=True)
     sentinel_bytes = b"def main():\n    return 0\n"
@@ -1194,6 +1204,7 @@ def test_specialist_qa_spec_review_blocked_never_opens_authorization_gate(
 ) -> None:
     """In Research and Refactor QA loops, SPEC_REVIEW BLOCKED must block authorization."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, f"Specialist {branch} QA BLOCKED check", auto_qa_coverage=False)
     driver.reply("classify-goal", result={"outcome": branch})
     if branch == "RESEARCH":
@@ -1211,6 +1222,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     """Returning from Gate 2 to Gate 1 creates a new confirmed_gate_id; a fresh engine instance
     (pause/resume) rejects any QA report still citing the old Gate 1 ID until freshly re-reviewed."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     c_rel, u_rel, c_digest = _build_contract_with_domains(
         tmp_path,
         rel_dir="specs/006-recalc/v1",
@@ -1352,6 +1364,7 @@ def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
     """When iteration 1 hits CRITICAL_ISSUES -> repair-draft and iteration 2 hits
     qa-spec-review BLOCKED, verify-sdd-outcome must settle cleanly as BLOCKED without opening Gate 2."""
     core_install(tmp_path, source="issue91-pin")
+    ratify(tmp_path)
     c_rel, u_rel, _ = _build_contract_with_domains(
         tmp_path,
         rel_dir="specs/009-iter2-blocked/v1",

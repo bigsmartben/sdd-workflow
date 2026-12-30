@@ -43,7 +43,7 @@ def test_writes_skill_to_default_location(tmp_path: Path, monkeypatch: pytest.Mo
     content = _skill(tmp_path / ".agents" / "skills")
     assert PLACEHOLDER not in content
     assert f"ENGINE = uvx --from {SOURCE} sdd\n" in content
-    assert "resolve_template.py agents-template --json" in content
+    assert "core sync-index --json" in content
     assert ".agents/skills/sdd-workflow/SKILL.md" in content
     assert "AGENTS.md" in content
     assert "instances.py" in content and "--tier flagship=ID" in content

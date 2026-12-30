@@ -28,6 +28,8 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from tests.governance import ratify
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "python"
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "contracts"
@@ -62,6 +64,7 @@ def _copy_ref(tmp_path: Path) -> Path:
     proj = tmp_path / "proj"
     shutil.copytree(REF_PRODUCT_DIR, proj)
     core_install(proj, source="test-pin-88")
+    ratify(proj)
     return proj
 
 
@@ -1137,6 +1140,7 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
     proj = tmp_path / "wf_bind_proj"
     proj.mkdir()
     core_install(proj, source="test-pin-88")
+    ratify(proj)
     fx = stage_deliver_exit(proj)
 
     from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
@@ -1468,6 +1472,7 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
     proj = tmp_path / "freeze_gate2_proj"
     proj.mkdir()
     core_install(proj, source="test-pin-88")
+    ratify(proj)
     fx = stage_deliver_exit(proj)
 
     # Confirm caller-controlled --allow-freeze flag is completely removed from BOTH CLIs
@@ -1659,6 +1664,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
     proj = tmp_path / "reapprove_proj"
     proj.mkdir()
     core_install(proj, source="test-pin-88")
+    ratify(proj)
     fx = stage_deliver_exit(proj)
     crel = fx["contract_path"]
     cpath = proj / crel

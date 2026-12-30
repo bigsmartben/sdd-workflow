@@ -192,7 +192,10 @@ class FakeHarness:
 def _install_deliver_core(project_dir: Path) -> None:
     from sdd_workflow.core.install import core_install
 
+    from tests.governance import ratify
+
     core_install(project_dir, source="test-pin")
+    ratify(project_dir)
 
 
 def _start(project_dir: Path) -> dict:

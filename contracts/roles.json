@@ -74,7 +74,7 @@
       "reasoning_effort": "xhigh",
       "display_name": "Architect",
       "title": "System Architecture and Technical Diagnosis Architect",
-      "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json, AGENTS.md governance section), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
+      "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor"],
@@ -88,7 +88,6 @@
         ],
         "writes": [
           "governance.policy",
-          "governance.agents_entrypoint.governance_content",
           "test_assets.research_evidence",
           "test_assets.explore_notes",
           "delivery_acceptance_records.refactor_packages",
@@ -100,7 +99,7 @@
       },
       "boundaries": [
         "PROPOSE and CLEANUP_PLAN modes never modify tracked governance, source, or contract files.",
-        "Never writes .sdd/governance.json or AGENTS.md governance content without matching human GOVERNANCE_DECISION.",
+        "Never writes .sdd/governance.json without matching human GOVERNANCE_DECISION.",
         "Never writes requirement contracts (contract.json/prototype.html/uat.json), tasks.json, product source code, or formal tests.",
         "Never dispatches other Roles or advances workflow runs."
       ]
@@ -231,7 +230,7 @@
       "kind": "onboarding_skill",
       "reads": ["governance", "product_implementation"],
       "writes": ["governance.agents_entrypoint.managed_index"],
-      "restrictions": ["Maintains the mechanical AGENTS.md index only; never overwrites governance prose, contracts, or user-owned Harness configuration."]
+      "restrictions": ["Maintains the mechanical AGENTS.md index only; never overwrites project prose, contracts, or user-owned Harness configuration."]
     },
     "explore-experiment": {
       "kind": "isolated_experiment_actor",
@@ -282,15 +281,15 @@
       "default_mode": "PROPOSE",
       "modes": {
         "PROPOSE": {
-          "description": "Read-only governance, delivery-phase, and SYS/SUB/CMP architecture boundary proposal grounded in primary source code.",
+          "description": "Propose a complete initial charter or revision grounded in primary source code. Only RATIFIED governance supplies constraints.",
           "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages"],
           "writes": [],
           "outcomes": ["PROPOSAL_READY", "NO_ARCHITECTURAL_CHANGE", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_CLARIFICATION", "NEEDS_DECISION", "BLOCKED"]
         },
         "APPLY": {
-          "description": "Apply human-approved governance, delivery phase, verification obligations, and SYS/SUB/CMP boundaries to .sdd/governance.json and AGENTS.md governance content.",
+          "description": "Apply only the complete policy bound to the current baseline and verified GOVERNANCE_DECISION in .sdd/governance.json.",
           "reads": ["governance", "requirement_contract", "product_implementation", "test_assets.research_evidence", "delivery_acceptance_records.human_decision"],
-          "writes": ["governance.policy", "governance.agents_entrypoint.governance_content"],
+          "writes": ["governance.policy"],
           "requires_human_decision": "GOVERNANCE_DECISION",
           "outcomes": ["RATIFIED", "APPLIED", "UNCHANGED", "NEEDS_DECISION", "BLOCKED"]
         }
@@ -458,7 +457,7 @@
       "description": "Repository principles, delivery phase, verification obligations, SYS/SUB/CMP boundaries, AGENTS.md entrypoint, and read-only Core schemas.",
       "artifacts": {
         "policy": {"paths": [".sdd/governance.json"], "writers": ["sdd.govern", "human"]},
-        "agents_entrypoint": {"paths": ["AGENTS.md"], "writers": ["human", "sdd.govern", "sdd-init"]},
+        "agents_entrypoint": {"paths": ["AGENTS.md"], "writers": ["human", "sdd-init"]},
         "core_contracts": {"paths": [".sdd/contracts/"], "writers": []}
       }
     },
@@ -555,7 +554,6 @@
     "governance.json": {
       "fields": {
         "policy": {"write": ["sdd.govern"], "requires_human_decision": "GOVERNANCE_DECISION"},
-        "agents_governance_content": {"write": ["sdd.govern", "human"], "requires_human_decision": "GOVERNANCE_DECISION"},
         "agents_managed_index": {"write": ["sdd-init", "human"]}
       }
     },

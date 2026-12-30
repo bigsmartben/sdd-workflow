@@ -47,6 +47,11 @@ def _init_gate_rules() -> dict[str, dict[str, Any]]:
             "objects": req_objs,
             "exact": {"confirm-requirements": "APPROVE"},
         }),
+        (("review-initial-governance",), {
+            "kinds": frozenset({"GOVERNANCE_DECISION"}),
+            "objects": frozenset({"governance"}),
+            "exact": {"approve-governance": "APPROVE"},
+        }),
         (("review-prototype", "review-spec-summary", "review-governance-summary"), {
             "kinds": frozenset({"REVIEW_APPROVAL", "GOVERNANCE_DECISION"}),
             "objects": gov_objs,
@@ -193,6 +198,12 @@ def read_artifact(
         norm = dc.validate_rel_path(effective_rel)
         with FileHelper(project_root) as files:
             root = files.canonical_root
+            if artifact_kind == "governance" and norm == ".sdd/governance.json":
+                from ..workflows.step.validate import _load_contract_check
+
+                return _load_contract_check().check_engineering_governance(
+                    root, require_present=True, include_document=True, read_bytes=files.read_bytes,
+                )
             try:
                 raw = files.read_bytes(norm)
             except FileNotFoundError:
@@ -510,7 +521,7 @@ def record_human_decision(
                     pd = matched_decision.get("prompt_digest")
                     if isinstance(pd, str) and pd:
                         content_digests["prompt_digest"] = pd
-            elif not content_digests and decision_kind == "GOVERNANCE_DECISION":
+            elif decision_kind == "GOVERNANCE_DECISION":
                 pd = matched_decision.get("prompt_digest")
                 if isinstance(pd, str) and pd:
                     content_digests["prompt_digest"] = pd
@@ -605,6 +616,21 @@ def record_human_decision(
                 **{k: matched_decision[k] for k in ("prompt_digest", "binding_digest") if isinstance(matched_decision.get(k), str)},
             }
             target: dict[str, Any] = {"object_kind": object_kind, "object_id": object_id, "version": version, "content_digests": content_digests}
+            if decision_kind == "GOVERNANCE_DECISION":
+                proposal = (binding or {}).get("governance_proposal") or (binding or {}).get("proposal")
+                if not b_digest or not isinstance(proposal, dict) or proposal.get("outcome") != "PROPOSAL_READY":
+                    return _err(norm, "MISSING_GOVERNANCE_PROPOSAL", "binding", "Review a complete governance proposal.")
+                candidate = proposal.get("candidate")
+                errors = cc.validate_governance_policy(root, candidate)
+                if errors:
+                    return {"valid": False, "path": norm, "violations": errors}
+                live = cc.check_engineering_governance(root)
+                if live["status"] not in {"UNRATIFIED", "RATIFIED"} or live["fingerprint"] != binding.get("governance_fingerprint"):
+                    return _err(norm, "GOVERNANCE_BASELINE_CHANGED", "binding", "Re-propose against the current governance baseline.")
+                if (object_kind != "governance" or object_id != "project-governance" or candidate["version"] != version
+                        or proposal.get("target_version") != version or effective_verdict != "APPROVE" or incl_list != ["ALL"] or excl_list):
+                    return _err(norm, "GOVERNANCE_PROPOSAL_MISMATCH", "target", "Approval must cover the complete proposed charter.")
+                target.update(governance_digest=cc.governance_digest(candidate), baseline_fingerprint=live["fingerprint"])
             if effective_cid:
                 target["contract_id"] = effective_cid
             if effective_crev:
@@ -723,6 +749,9 @@ def write_scenario_state(
             check = cc.check_state(root, state_doc, verify_files=True)
             if not check.get("valid"):
                 return {"valid": False, "path": norm, "violations": check.get("violations", [])}
+            admission = cc.check_engineering_governance(root, require_ratified=True)
+            if not admission["usable"]:
+                return {"path": norm, **admission}
             encoded = (json.dumps(state_doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             lock_rel = dc.artifact_lock_relpath(norm)
             files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)

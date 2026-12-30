@@ -60,7 +60,10 @@ def test_four_element_prompt_structure_across_all_commands_and_guides() -> None:
 def test_record_human_decision_and_write_scenario_state_positive_and_negative(tmp_path: Path) -> None:
     proj = tmp_path / "det_writers_proj"
     proj.mkdir()
+    from tests.governance import ratify
+
     core_install(proj, source="test-pin-writers")
+    ratify(proj)
     fx = stage_deliver_exit(proj)
 
     driver = UnifiedDriver(proj, "Confirm requirements and test deterministic writers")

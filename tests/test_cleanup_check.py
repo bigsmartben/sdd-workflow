@@ -9,13 +9,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.governance import ratify
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/python/cleanup_check.py"
 TEMPLATE = Path(__file__).resolve().parents[1] / "templates/governance-template.json"
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not available")
 
 
-def gov_json(phase, baseline=None):
+def gov_json(phase, baseline="N/A"):
     doc = json.loads(TEMPLATE.read_text(encoding="utf-8"))
     doc["delivery_phase"] = {
         "phase": phase,
@@ -40,6 +42,7 @@ def repo(tmp_path):
     sdd = tmp_path / ".sdd"
     sdd.mkdir(parents=True)
     (sdd / "governance.json").write_text(gov_json("OFFLINE_ITERATION"), encoding="utf-8")
+    ratify(tmp_path)
     (tmp_path / "README.md").write_text("[Guide](docs/guide.md)\n", encoding="utf-8")
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/guide.md").write_text("See [legacy](../specs/001-legacy/spec.md#top).\n")
@@ -78,7 +81,12 @@ def test_first_run_of_installed_check_leaves_clean_repository_unchanged(repo, mo
     installed_dir.mkdir(parents=True)
     installed_script = installed_dir / SCRIPT.name
     shutil.copyfile(SCRIPT, installed_script)
-    shutil.copyfile(SCRIPT.with_name("common.py"), installed_dir / "common.py")
+    for name in ("common.py", "contract_check.py", "data_contracts.py"):
+        shutil.copyfile(SCRIPT.with_name(name), installed_dir / name)
+    contracts = repo / ".sdd/contracts"
+    contracts.mkdir()
+    for name in ("governance.schema.json", "human-decision.schema.json"):
+        shutil.copyfile(TEMPLATE.parents[1] / "contracts" / name, contracts / name)
     commit(repo, "install project scripts")
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
     monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
@@ -131,8 +139,9 @@ def test_cleanup_skips_core_but_scans_governance_and_docs(repo):
         gov_json("ONLINE_MAINTENANCE", "v1.0") + "", encoding="utf-8"
     )
     gov_doc = json.loads((repo / ".sdd/governance.json").read_text(encoding="utf-8"))
-    gov_doc["notes"] = "LEGACY-API"
+    gov_doc["deferred_intents"] = ["LEGACY-API"]
     (repo / ".sdd/governance.json").write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    ratify(repo)
     (repo / "docs/notes.md").write_text("[old](gone.md) LEGACY-API\n")
     commit(repo)
     result = check(repo, "--retired", "LEGACY-API")
@@ -147,39 +156,39 @@ def test_cleanup_skips_core_but_scans_governance_and_docs(repo):
     "{}\n",
     gov_json(""),
 ])
-def test_absent_or_unfilled_phase_defaults_to_online_maintenance(repo, gov_text):
+def test_absent_or_unfilled_phase_never_defaults_to_online_maintenance(repo, gov_text):
     (repo / ".sdd/governance.json").write_text(gov_text, encoding="utf-8")
     commit(repo)
-    result = check(repo)
-    assert (result["phase"], result["phase_source"]) == ("ONLINE_MAINTENANCE", "default")
-    assert result["compatibility_baseline"] is None
+    assert "INVALID REPAIR_GOVERNANCE" in check(repo, error=True)
 
 
 def test_online_maintenance_reports_its_baseline(repo):
     (repo / ".sdd/governance.json").write_text(
         gov_json("ONLINE_MAINTENANCE", "v2.3.0"), encoding="utf-8")
+    ratify(repo)
     commit(repo)
     result = check(repo)
     assert (result["phase"], result["compatibility_baseline"]) == ("ONLINE_MAINTENANCE", "v2.3.0")
 
 
 @pytest.mark.parametrize(("gov_text", "message"), [
-    (gov_json("STAGING", "N/A"), "Unknown delivery phase"),
-    (gov_json("ONLINE_MAINTENANCE", "N/A"), "requires a Compatibility Baseline"),
-    (gov_json("ONLINE_MAINTENANCE", "[COMPATIBILITY_BASELINE]"), "requires a Compatibility"),
-    ("not json\n", "Invalid .sdd/governance.json"),
-    ("[]\n", "must be a JSON object"),
+    (gov_json("STAGING", "N/A"), "$.delivery_phase.phase"),
+    (gov_json("ONLINE_MAINTENANCE", "N/A"), "delivery_phase.compatibility_baseline"),
+    (gov_json("ONLINE_MAINTENANCE", "[COMPATIBILITY_BASELINE]"), "delivery_phase.compatibility_baseline"),
+    ("not json\n", "Repair the governance file"),
+    ("[]\n", "Expected type ['object']"),
 ])
 def test_invalid_phase_declarations_fail_closed(repo, gov_text, message):
     (repo / ".sdd/governance.json").write_text(gov_text, encoding="utf-8")
     commit(repo)
-    assert message in check(repo, error=True)
+    diagnostic = check(repo, error=True)
+    assert "INVALID REPAIR_GOVERNANCE" in diagnostic and message in diagnostic
 
 
 def test_missing_governance_fails(repo):
     (repo / ".sdd/governance.json").unlink()
     commit(repo)
-    assert "Missing .sdd/governance.json" in check(repo, error=True)
+    assert "MISSING RESTORE_GOVERNANCE" in check(repo, error=True)
 
 
 def test_requires_git_repository_and_committed_head(tmp_path):

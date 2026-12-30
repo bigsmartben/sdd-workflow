@@ -89,6 +89,9 @@ def test_replanning_setup_preserves_existing_research_and_selection(repo):
 
 def test_installed_script_emits_stock_template_including_uat(tmp_path):
     core_install(tmp_path, source="git+https://github.com/bigsmartben/sdd-workflow@2.0.0")
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     created = run(py_cmd(tmp_path, "create-new-feature", "--json", "User authentication"), tmp_path)
     assert created.returncode == 0, created.stderr
     spec = Path(json_stdout(created)["SPEC_FILE"])

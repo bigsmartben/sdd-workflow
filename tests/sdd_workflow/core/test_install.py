@@ -205,7 +205,11 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
     init_skill = (
         Path(__file__).resolve().parents[3] / "skills" / "sdd-init" / "SKILL.md"
     ).read_text(encoding="utf-8")
-    command, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)
+    assert "core sync-index --json" in init_skill
+    command = (
+        'uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/resolve_template.py agents-template --json"
+    )
 
     resolved = subprocess.run(
         shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
@@ -256,6 +260,9 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
                     reason="uv or git not available")
 def test_installed_cleanup_check_script_checks_clean_state_and_phase(tmp_path: Path) -> None:
     _install(tmp_path)
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     command = (
         'uv run --no-project --python ">=3.11" python -X utf8 '
         ".sdd/scripts/python/cleanup_check.py --json"
@@ -394,6 +401,9 @@ def test_installed_bug_command_resolves_bug_template_without_tasks(tmp_path: Pat
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available")
 def test_installed_python_command_reports_unicode_feature_errors(tmp_path: Path) -> None:
     _install(tmp_path)
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
     cmd_text = (tmp_path / ".sdd" / "commands" / "analyze.md").read_text(encoding="utf-8")

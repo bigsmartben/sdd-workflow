@@ -42,6 +42,7 @@ LEGACY_MARKDOWN_DATA_FILES = frozenset({"spec.md", "uat.md", "tasks.md", "accept
 
 SCHEMA_FILES: dict[str, str] = {
     "governance": "governance.schema.json",
+    "human-decision": "human-decision.schema.json",
     "tasks": "tasks.schema.json",
     "uat": "uat-expectation.schema.json",
     "contract": "requirement-contract.schema.json",
@@ -469,6 +470,12 @@ def validate_schema(
         violations.extend(validate_schema(instance, sub, path))
 
     return violations
+
+
+def may_have_approved_governance(decision: Any) -> bool:
+    """Only explicit non-approvals are safe to ignore when recovering a missing charter."""
+    return (isinstance(decision, dict) and decision.get("decision_kind") == "GOVERNANCE_DECISION"
+            and decision.get("verdict") not in ("REJECT", "REQUEST_CHANGES", "DEFER", "ABANDON"))
 
 
 def load_contract_schema(project_root: Path | None, artifact_kind: str) -> dict[str, Any]:
@@ -2061,13 +2068,19 @@ def prepare_controlled_update(
         if ov:
             return {"valid": False, "path": norm, "violations": ov}
 
+    governing = artifact_kind == "governance"
+    if governing:
+        if norm != cc.GOVERNANCE_PATH or actor != "sdd.govern" or eff_mode != "APPLY" or create:
+            return err("OWNERSHIP_VIOLATION", norm, "Only sdd.govern APPLY updates the installed charter.", norm)
+        if not eff_auth or (req_ctx and not bref):
+            return err("MISSING_GOVERNANCE_DECISION", norm, "Use the decision bound to the pending APPLY request.", norm)
     own_op = "append" if artifact_kind == "acceptance" else "write"
     own_field = _acceptance_field(actor, str(eff_mode or ""), patch)[1] if artifact_kind == "acceptance" else None
     own = cc.check_ownership(
         cc.load_ownership_matrix(project_root), actor=actor, path=norm, operation=own_op,
         artifact_kind=_OWNERSHIP_ARTIFACT_MAP[artifact_kind], field=own_field, contract_state=owning_state,
         role=role, mode=eff_mode, has_assignment=bool(eff_assigned) if actor == "sdd.implement" else None,
-        roles_registry=roles_raw,
+        roles_registry=roles_raw, human_approved=bool(governing and eff_auth),
     )
     if not own["valid"]:
         return {"valid": False, "path": norm, "violations": list(own["violations"])}
@@ -2079,6 +2092,10 @@ def prepare_controlled_update(
             adoc = load_strict_json_bytes(araw, na)
         except (OSError, DataContractError, ValueError) as exc:
             return err("MISSING_AUTHORIZATION", eff_auth, str(exc), norm)
+        if governing:
+            errors = cc.governance_approval_errors(project_root, adoc, na)
+            if errors:
+                return {"valid": False, "path": norm, "violations": errors}
         prereqs = _load_authorization_prerequisites(project_root, na, adoc, state=req_ctx["state"] if req_ctx else None, read_bytes_fn=read_bytes_fn,
             list_files_fn=list_files_fn)
         ares = cc.verify_authorization(project_root, adoc, prerequisites=prereqs, requested_scope=bound_scope)
@@ -2141,6 +2158,29 @@ def prepare_controlled_update(
             cand, applied, pv = _apply_contract_patch(cur_doc, actor=actor, mode=str(eff_mode or ""), patch=patch, freeze_verified=False)
             if pv:
                 return {"valid": False, "path": norm, "violations": pv}
+        elif governing:
+            live = cc.check_engineering_governance(project_root)
+            if not live["valid"] or live["status"] not in {"UNRATIFIED", "RATIFIED"}:
+                return err("INVALID_GOVERNANCE_BASELINE", norm, f"Repair the current charter: {live['reasons']}", norm)
+            target = adoc["target"]
+            errors = cc.validate_governance_policy(project_root, patch)
+            if errors:
+                return {"valid": False, "path": norm, "violations": errors}
+            if target["version"] != patch["version"] or target["governance_digest"] != cc.governance_digest(patch):
+                return err("GOVERNANCE_CONTENT_MISMATCH", na, "Apply the exact policy reviewed by the human.", norm)
+            if live["usable"] and cur_doc["approved_decisions"][-1] == na:
+                cand, applied = cur_doc, []
+            else:
+                if target["baseline_fingerprint"] != live["fingerprint"]:
+                    return err("GOVERNANCE_BASELINE_CHANGED", na, "Re-propose against the current baseline.", norm)
+                if any(r["decision"] == adoc["decision_id"] for r in live["decisions"]):
+                    return err("DUPLICATE_GOVERNANCE_DECISION", na, "This decision is already applied.", norm)
+                cand = cc.governance_policy(patch)
+                cand["ratified_at"] = cur_doc.get("ratified_at") or adoc["decided_at"]
+                cand["updated_at"] = adoc["decided_at"]
+                cand["approved_decisions"] = [*cur_doc.get("approved_decisions", []), na]
+                cand["delivery_phase"]["decided_by_decision_id"] = adoc["decision_id"]
+                applied = sorted(k for k in cand if cand[k] != cur_doc.get(k))
         elif artifact_kind == "acceptance":
             cand, applied, pv = _apply_acceptance_patch(cur_doc, actor=actor, mode=str(eff_mode or ""), patch=patch)
             if pv:
@@ -2171,6 +2211,10 @@ def prepare_controlled_update(
         dv.extend(cc.validate_contract(project_root, cand, contract_path=norm, verify_digests=cand.get("lifecycle_state") == "APPROVED")["violations"])
     if dv:
         return {"valid": False, "path": norm, "violations": dv}
+    if not governing:
+        admission = cc.check_engineering_governance(project_root, require_ratified=True)
+        if not admission["usable"]:
+            return {"path": norm, **admission}
     cbytes = canonical_json_bytes(cand)
     return {
         "valid": True, "artifact": artifact_kind, "path": norm,
@@ -2272,6 +2316,10 @@ def standalone_read_artifact(
     try:
         effective_rel = rel_path or defaults.get(artifact_kind, rel_path)
         norm = validate_rel_path(effective_rel)
+        if artifact_kind == "governance" and norm == ".sdd/governance.json":
+            from contract_check import check_engineering_governance
+
+            return check_engineering_governance(project_root, require_present=True, include_document=True)
         if artifact_kind == "domain-rules" and not (project_root / norm).exists():
             repo_contracts = Path(__file__).resolve().parents[2] / "contracts"
             raw = checked_regular_file(repo_contracts, "domain-rules.json").read_bytes()

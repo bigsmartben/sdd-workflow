@@ -17,7 +17,7 @@ from sdd_workflow.workflows.expressions import evaluate_expression
 #: Static allowlist mapping check name -> allowed input keys.
 ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     "engineering_governance": frozenset(
-        {"compare", "expected_fingerprint", "approved_decision_path", "require_approved_decision"}
+        {"compare", "expected_fingerprint", "approved_decision_path", "require_approved_decision", "require_ratified", "require_present", "proposal"}
     ),
     "deliver_exit": frozenset(
         {"authorization", "deliverable", "converge", "handoff", "handoff_evidence"}
@@ -328,6 +328,9 @@ def _dispatch_check(
             project_root,
             expected=expected,
             approved_decision_path=_opt_str(resolved_inputs.get("approved_decision_path")),
+            require_ratified=_coerce_bool(resolved_inputs.get("require_ratified"), False),
+            require_present=_coerce_bool(resolved_inputs.get("require_present"), False),
+            proposal=_coerce_dict(resolved_inputs["proposal"], "proposal") if "proposal" in resolved_inputs else None,
             require_approved_decision=_coerce_bool(
                 resolved_inputs.get("require_approved_decision"), False
             ),
@@ -526,6 +529,93 @@ def _dispatch_check(
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
 
+_STAGE05_07_DRIFT_STEPS = frozenset({
+    "tasks",
+    "tasks-remediate",
+    "qa-task-review",
+    "implement",
+    "derive-prerequisites",
+    "investigate-gap",
+    "qa-prereq-review",
+    "resume-implement",
+    "converge",
+    "evaluate-experiment",
+})
+
+
+def _base_step_id(step_id: Any) -> str:
+    if not isinstance(step_id, str) or not step_id:
+        return ""
+    parts = step_id.split(":")
+    if len(parts) >= 3 and parts[-1].isdigit():
+        return parts[-2]
+    return parts[-1]
+
+
+def recheck_resume_guards(state: Any, *, settling: bool) -> None:
+    """Recheck the last admitted snapshot before consuming a durable handoff."""
+    from ...handoff import pending_request
+
+    guard = next((
+        output for entry in reversed(state.step_results.values())
+        if isinstance((output := entry.get("output")), dict)
+        and output.get("check") == "engineering_governance" and output.get("resume_guard")
+    ), None)
+    if guard is None:
+        # Older bundled runs predate admission. Never let a seed inherit their downstream requests.
+        start = state.step_results.get("check-governance-start", {}).get("output", {})
+        if state.workflow_id != "sdd" or not start.get("valid") or start.get("check") != "engineering_governance":
+            return
+        guard = start
+
+    pending = pending_request(state, allow_orphaned_running=True) or {}
+    # Stage 05 must consume QA's report so its snapshot check can route drift upstream.
+    if pending.get("operation") == "sdd.analyze" and pending.get("mode") == "TASK_REVIEW" and settling:
+        return
+    if _base_step_id(state.current_step_id) == "upstream-reentry-gate" and not pending:
+        return
+    previous = guard["data"]
+    cc = _load_contract_check()
+    live = cc.check_engineering_governance(
+        state.project_root, expected=previous["fingerprint"],
+        require_ratified=previous.get("status") != "UNRATIFIED",
+    )
+    applying = pending.get("operation") == "sdd.govern" and pending.get("mode") == "APPLY"
+    if applying:
+        ref = pending.get("authorization")
+        try:
+            norm_ref = cc.validate_rel_path(ref)
+            decision = cc.load_strict_json(cc.checked_regular_file(state.project_root, norm_ref))
+            errors = cc.governance_approval_errors(state.project_root, decision, norm_ref)
+            if errors:
+                raise ValueError(errors[0]["message"])
+            candidate = json.loads(pending["args"])["proposal"]["candidate"]
+            if (decision["target"]["baseline_fingerprint"] != previous["fingerprint"]
+                    or decision["target"]["governance_digest"] != cc.governance_digest(candidate)):
+                raise ValueError("Restore the approval matching the pending proposal and baseline.")
+        except (OSError, TypeError, KeyError, ValueError) as exc:
+            raise ValueError(f"REPAIR_GOVERNANCE at {ref}: {exc}") from exc
+    if live["valid"]:
+        return
+    # Allow an in-flight Stage 05-07 request to settle on a valid ratified drift so the workflow routes upstream.
+    if (
+        settling
+        and _base_step_id(pending.get("step_id")) in _STAGE05_07_DRIFT_STEPS
+        and live.get("status") == "RATIFIED"
+        and {v.get("code") for v in live.get("violations") or ()} == {"GOVERNANCE_BASELINE_CHANGED"}
+    ):
+        return
+    # A retry may find that the approved APPLY already landed before interruption.
+    if applying:
+        applied = cc.check_engineering_governance(
+            state.project_root, approved_decision_path=pending.get("authorization"), require_approved_decision=True,
+        )
+        if applied["usable"]:
+            return
+    violation = live["violations"][0]
+    raise ValueError(f"{live['next_action']} at {violation['path']}: {violation['message']}")
+
+
 class ValidateStep(StepBase):
     """Execute one allowlisted read-only deterministic contract check."""
 
@@ -712,6 +802,10 @@ class ValidateStep(StepBase):
                 "data": payload,
                 "violations": [],
             }
+            if check_name == "engineering_governance" and any(
+                resolved_inputs.get(key) is True for key in ("require_present", "require_ratified", "require_approved_decision")
+            ):
+                out_dict["resume_guard"] = True
             if persisted:
                 out_dict["persisted"] = persisted
             return StepResult(status=StepStatus.COMPLETED, output=out_dict)

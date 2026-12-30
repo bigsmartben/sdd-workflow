@@ -20,11 +20,14 @@ def _digest(path: Path) -> str:
 
 
 def _init_project(tmp_path: Path) -> Path:
+    from tests.governance import ratify
+
     (tmp_path / ".sdd" / "templates").mkdir(parents=True)
     (tmp_path / ".sdd" / "templates" / "tasks-template.json").write_bytes(
         (REPO_ROOT / "templates" / "tasks-template.json").read_bytes()
     )
     (tmp_path / ".sdd" / "feature.json").write_text('{"feature_directory":"specs/001-orig"}\n', encoding="utf-8")
+    ratify(tmp_path)
     return tmp_path
 
 
@@ -1125,7 +1128,7 @@ def test_setup_tasks_bug_external_authorization_and_paired_before_fix_evidence(t
         + "\n",
         encoding="utf-8",
     )
-    dec_rel = "decisions/DEC-001.json"
+    dec_rel = "decisions/DEC-090.json"
     _write_fix_auth(proj, dec_rel, included=["ALL"], excluded=[], bound_rel=bug_rel)
 
     before_feat = (proj / ".sdd" / "feature.json").read_bytes()

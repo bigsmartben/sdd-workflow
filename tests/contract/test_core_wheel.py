@@ -181,7 +181,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert not (project / ".codex").exists()
     core_state = json.loads((project / ".sdd" / "core.json").read_text(encoding="utf-8"))
     assert core_state["engine"] == f"uvx --from {PIN} sdd"
-    agents_cmd, = re.findall(r"`([^`\n]+agents-template --json)`", init_skill)
+    assert "core sync-index --json" in init_skill
+    sync_out = engine("core", "sync-index")
+    assert sync_out["ok"] and sync_out["changed"]
+    assert not engine("core", "sync-index")["changed"]
+    agents_cmd = (
+        'uv run --no-project --python ">=3.11" python -X utf8 '
+        ".sdd/scripts/python/resolve_template.py agents-template --json"
+    )
     agents_result = json.loads(run(*shlex.split(agents_cmd), cwd=project, env=env))
     assert agents_result["TEMPLATE_CONTENT"] == (
         project / ".sdd" / "templates" / "agents-template.md"
@@ -218,6 +225,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
 
+    from tests.governance import ratify
+
+    ratify(project)
     start = engine("workflow", "run", "sdd", "--input", "goal=Verify a local delivery")
     run_id = start["run_id"]
 
@@ -455,8 +465,7 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             *flags,
         )
 
-    # Gate 1: confirm-requirements (Engine persists DEC-###.json directly on resume)
-    g1 = complete_req(
+    initial = complete_req(
         "classify-goal",
         {
             "outcome": "SPECIFY",
@@ -476,6 +485,20 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             },
         },
     )
+    assert initial["request"]["step_id"] == "initial-governance-proposal"
+    candidate = json.loads((project / ".sdd/governance.json").read_bytes())
+    candidate["delivery_phase"]["compatibility_baseline"] = "v2.0.0"
+    approval = complete_req("initial-governance-proposal", {
+        "outcome": "PROPOSAL_READY", "candidate": candidate, "target_version": candidate["version"],
+    })
+    assert "v2.0.0" in approval["gate"]["message"]
+    apply_req = engine("workflow", "resume", run_id, "--gate-response",
+                       approval["gate"]["gate_id"] + "=approve-governance")["request"]
+    engine("core", "update", "--kind", "governance", "--path", ".sdd/governance.json",
+           "--actor", "sdd.govern", "--mode", "APPLY", "--run-id", run_id, "--request-id", apply_req["request_id"],
+           "--expected-digest", "sha256:" + _hashlib.sha256((project / ".sdd/governance.json").read_bytes()).hexdigest(),
+           "--patch", json.dumps(candidate))
+    g1 = complete_req("apply-initial-governance", {"outcome": "RATIFIED"})
     assert g1["status"] == "paused" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
     assert engine("workflow", "next", run_id)["type"] == "gate"
     assert g1["gate"]["strict_choice"] is True
@@ -521,8 +544,8 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     assert after_g1["request"]["role"] == "sdd-architect" and after_g1["request"]["operation"] == "sdd.govern"
     assert after_g1["request"]["mode"] == "PROPOSE"
     dec_files = sorted((project / "decisions").glob("DEC-*.json"))
-    assert len(dec_files) == 1
-    d1 = json.loads(dec_files[0].read_text(encoding="utf-8"))
+    assert len(dec_files) == 2
+    d1 = json.loads(dec_files[1].read_text(encoding="utf-8"))
     assert d1["decision_kind"] == "REQUIREMENT_CONFIRMATION" and d1["source"]["gate_id"] == g1_id
 
     after_gov = complete_req("govern-propose", {"outcome": "NO_ARCHITECTURAL_CHANGE"})
@@ -710,4 +733,4 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
     after_g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g3_id}=authorize-delivery")
     assert after_g3["request"]["role"] == "sdd-planner" and after_g3["request"]["operation"] == "sdd.tasks"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} == {"REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}
+    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}

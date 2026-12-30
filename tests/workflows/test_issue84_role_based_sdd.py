@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from sdd_workflow.core.install import core_install
+from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.core.manifest import CoreManifest
 from sdd_workflow.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
 from sdd_workflow.workflows.base import RunStatus
@@ -51,6 +52,7 @@ def _violation_codes(res: dict) -> set[str]:
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     core_install(tmp_path, source="issue84-pin")
+    ratify(tmp_path)
     return tmp_path
 
 
@@ -329,10 +331,11 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
     assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
     gov_req = driver.answer("confirm-requirements")["request"]
     assert gov_req["role"] == "sdd-architect" and gov_req["operation"] == "sdd.govern" and gov_req["mode"] == "PROPOSE"
-    rev_gate = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY"})
+    rev_gate = driver.reply("govern-propose", result=proposal(project))
     assert rev_gate["type"] == "gate" and rev_gate["gate"]["step_id"] == "review-governance-summary"
     apply_req = driver.answer("confirm-spec")["request"]
     assert apply_req["role"] == "sdd-architect" and apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
+    apply_proposal(driver, apply_req)
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
@@ -566,6 +569,7 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         root = tmp_path / name
         root.mkdir()
         core_install(root, source="replay-pin")
+        ratify(root)
         from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
         fx = stage_deliver_exit(root)
@@ -1033,3 +1037,25 @@ def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project:
     gate = driver.reply("tasks", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
     assert "sdd-implementer" not in driver.dispatched_roles()
+
+
+def test_agents_path_overrides_ownership_hints() -> None:
+    from sdd_workflow.core.install import plan_core_files
+
+    registry = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
+    for field in (None, "agents_managed_index", "agents_governance_content", "project_notes"):
+        for operation in ("write", "append", "delete"):
+            for actor in ("sdd.govern", "sdd-init", "human"):
+                result = contract_check.check_ownership(
+                    registry, actor=actor, path="AGENTS.md", operation=operation, field=field,
+                    artifact_kind="policy", human_approved=True, mode="APPLY" if actor == "sdd.govern" else None,
+                )
+                assert result["valid"] == (
+                    actor == "human" or (actor == "sdd-init" and field == "agents_managed_index" and operation != "delete")
+                ), (actor, field, result)
+    plan = plan_core_files(version="1.0.0")
+    for item in plan:
+        if item.rel.endswith(("sdd-architect.md", "agents-template.md", "govern.md", "roles.json")):
+            assert b"agents_governance_content" not in item.content
+            assert b"AGENTS.md governance" not in item.content
+            assert b"agents_entrypoint.governance_content" not in item.content
