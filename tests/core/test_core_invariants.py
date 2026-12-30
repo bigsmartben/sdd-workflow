@@ -238,7 +238,9 @@ def test_bundled_workflow_is_strictly_unified_sdd_and_valid() -> None:
     assert data["workflow"]["id"] == "sdd"
     assert data["workflow"]["entry_input"] == "goal"
     assert data["workflow"]["entry_skill"] == "sdd-workflow"
-    assert list(data["inputs"].keys()) == ["goal"]
+    assert list(data["inputs"]) == ["goal", "delivery_intent"]
+    assert data["inputs"]["goal"]["required"] is True
+    assert data["inputs"]["delivery_intent"] == {"type": "string", "default": "ask"}
     assert validate_workflow(WorkflowDefinition.from_string(raw_text)) == []
     assert "workflow: speckit" not in raw_text
     assert "DIRECT_FIX" not in raw_text
