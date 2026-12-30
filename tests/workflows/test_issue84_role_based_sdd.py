@@ -1033,3 +1033,25 @@ def test_inventory_gaps_scope_expansion_routes_to_upstream_reentry_gate(project:
     gate = driver.reply("tasks", result={"outcome": "SCOPE_EXPANSION_REQUIRED"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
     assert "sdd-implementer" not in driver.dispatched_roles()
+
+
+def test_agents_path_overrides_ownership_hints() -> None:
+    from sdd_workflow.core.install import plan_core_files
+
+    registry = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
+    for field in (None, "agents_managed_index", "agents_governance_content", "project_notes"):
+        for operation in ("write", "append", "delete"):
+            for actor in ("sdd.govern", "sdd-init", "human"):
+                result = contract_check.check_ownership(
+                    registry, actor=actor, path="AGENTS.md", operation=operation, field=field,
+                    artifact_kind="policy", human_approved=True, mode="APPLY" if actor == "sdd.govern" else None,
+                )
+                assert result["valid"] == (
+                    actor == "human" or (actor == "sdd-init" and field == "agents_managed_index" and operation != "delete")
+                ), (actor, field, result)
+    plan = plan_core_files(version="1.0.0")
+    for item in plan:
+        if item.rel.endswith(("sdd-architect.md", "agents-template.md", "govern.md", "roles.json")):
+            assert b"agents_governance_content" not in item.content
+            assert b"AGENTS.md governance" not in item.content
+            assert b"agents_entrypoint.governance_content" not in item.content

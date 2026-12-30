@@ -26,7 +26,7 @@ modules exclusively as follows:
 | Command (`sdd.*`) | Owning Role | Controlled Modes | Core Responsibility |
 | --- | --- | --- | --- |
 | `sdd.specify` | `sdd-analyst` | `CLASSIFY`, `CLARIFY`, `AUTHOR` | Read-only 3-dimension intent/type/domain classification anchored to `SYS/SUB/CMP` boundaries (loading `.sdd/contracts/domain-rules.json` on demand); targeted clarification updating draft artifacts atomically in one pass; unified `contract.json`, `prototype.html`, and `uat.json` authoring |
-| `sdd.govern` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance and architecture proposals (`PROPOSE`) and ratified `.sdd/governance.json` plus `AGENTS.md` governance section updates (`APPLY` after `GOVERNANCE_DECISION`) |
+| `sdd.govern` | `sdd-architect` | `PROPOSE`, `APPLY` | Candidate governance and architecture proposals (`PROPOSE`) and ratified `.sdd/governance.json` updates (`APPLY` after `GOVERNANCE_DECISION`) |
 | `sdd.research` | `sdd-architect` | `INVESTIGATE`, `EVALUATE` | Parameterized JSON research/experiment packages (`tests/research/<slug>.json`, `tests/explore/<EXP-###>-<slug>/package.json`) covering `SYS/SUB/CMP/MOD/TECH`, and QA-backed conclusions archived directly into `package.json` |
 | `sdd.bug` | `sdd-architect` | `TRIAGE` | Structured `bugs/<id>/bug-package.json` (`F-###` findings, reproduction evidence, root/escape causes, and `FIX` vs `CHANGE_REQUEST` separation) |
 | `sdd.refactor` | `sdd-architect` | `SPECIFY`, `CLEANUP_PLAN` | Behavior-invariance & target-property dual baselines (`refactors/<REF-###>/<vN>/work-package.json`) and explicit read-only cleanup plans (`CLEANUP_PLAN`) |
@@ -71,7 +71,7 @@ feature contracts, and never advances the workflow.
 
 Prepares candidate proposals (`PROPOSE`, default, strictly read-only) or applies
 ratified updates (`APPLY`, requiring a verified human `GOVERNANCE_DECISION`) to
-`.sdd/governance.json` and the governance section of `AGENTS.md` — consolidating
+`.sdd/governance.json` — consolidating
 guiding principles, the repository delivery phase, and the repository-wide
 `SYS-*` / `SUB-*` / `CMP-*` architecture boundary map that later phases honor.
 Product behavior, interface contracts, compatibility, failures, interaction

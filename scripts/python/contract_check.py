@@ -1200,11 +1200,11 @@ def check_ownership(
             "engine_runtime_state"} or artifact_kind == "formal_tests":
             bad("EXPERIMENT_ISOLATION_VIOLATION", f"Explore actor cannot write {norm_path!r}.")
 
-    if artifact_kind is None:
+    if p.casefold() == "agents.md":
+        artifact_kind = "agents_entrypoint"
+    elif artifact_kind is None:
         if p == ".sdd/governance.json":
             artifact_kind = "policy"
-        elif p in {"AGENTS.md", "agents.md"}:
-            artifact_kind = "agents_entrypoint"
         elif p in {"spec.md", "uat.md", "tasks.md", "acceptance.md"} or p.endswith(("/spec.md", "/uat.md", "/tasks.md", "/acceptance.md")):
             artifact_kind = (
                 "spec" if p.endswith("spec.md")
@@ -1289,10 +1289,11 @@ def check_ownership(
             if artifact_kind == ak and actor not in allowed:
                 bad("OWNERSHIP_VIOLATION", msg)
         if artifact_kind == "agents_entrypoint":
-            if field == "agents_managed_index" and actor not in {"sdd-init", "human"}:
-                bad("FIELD_OWNERSHIP_VIOLATION", "AGENTS.md managed index belongs to sdd-init/human.")
-            elif actor not in {"sdd.govern", "sdd-init", "human"}:
-                bad("OWNERSHIP_VIOLATION", f"{actor!r} cannot write AGENTS.md.")
+            if actor not in {"sdd-init", "human"}:
+                bad("FIELD_OWNERSHIP_VIOLATION" if field else "OWNERSHIP_VIOLATION",
+                    f"{actor!r} cannot write AGENTS.md.")
+            elif actor == "sdd-init" and (field != "agents_managed_index" or operation == "delete"):
+                bad("FIELD_OWNERSHIP_VIOLATION", "sdd-init may only merge the managed AGENTS.md index.")
         if artifact_kind == "research_evidence" and (actor != "sdd.research" or eff_mode == "EVALUATE"):
             bad("OWNERSHIP_VIOLATION", "Only sdd.research (INVESTIGATE) writes tests/research/.")
         if actor == "sdd.research" and not p.startswith(("tests/research/", "tests/explore/")):

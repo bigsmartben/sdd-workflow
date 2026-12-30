@@ -94,7 +94,7 @@ declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 | Logical Role | Responsibility | Owned Command modules (`sdd.*`) |
 | --- | --- | --- |
 | `sdd-analyst` | Unified cross-domain requirement alignment, classification, targeted clarification (atomic draft update), and specification/prototype/UAT authoring | `specify` |
-| `sdd-architect` | Governance proposals/updates (`.sdd/governance.json`, `AGENTS.md` governance section), research/experiment JSON packages, bug triage (`bug-package.json`), refactor work packages, and read-only cleanup plans (`CLEANUP_PLAN`) | `govern`, `research`, `bug`, `refactor` |
+| `sdd-architect` | Governance proposals/updates (`.sdd/governance.json`), research/experiment JSON packages, bug triage (`bug-package.json`), refactor work packages, and read-only cleanup plans (`CLEANUP_PLAN`) | `govern`, `research`, `bug`, `refactor` |
 | `sdd-planner` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation | `tasks` |
 | `sdd-implementer` | Sole writer of product code, automated tests, isolated experiments/demos, confirmed retired-asset deletion (`CLEANUP_APPLY`), and task execution status/evidence fields strictly on non-empty Engine task assignments | `implement` |
 | `sdd-qa` | Context-isolated independent QA: pre-freeze `SPEC_REVIEW` (emitting `qa_coverage_report`), post-planning `TASK_REVIEW`, independent `VERIFY` (`evidence/qa/EVD-###.json`), and strictly zero-write `AUDIT` | `analyze`, `converge` |
@@ -959,13 +959,10 @@ scripts, and complete Skill set.
 
 After Core is installed, `sdd-init` resolves `agents-template` through
 `.sdd/scripts/python/resolve_template.py` (honoring `.sdd/templates/overrides/`)
-and initializes or updates the repository root `AGENTS.md` as the global,
-supreme repository governance entrypoint and document index. When `AGENTS.md`
-is absent, it creates a concise entrypoint from verified repository facts
-without hard-coding a commit pin or copying downstream specs, constitution
-prose, or glossary entries. When `AGENTS.md` already exists, it preserves
-unrelated content, merges only missing governance and SDD boundaries, and asks
-before replacing conflicting guidance.
+and runs `sdd core sync-index --json`. Only marked static pointers in
+`AGENTS.md` belong to `sdd-init`. It preserves existing project guidance,
+reports possible historical summaries for human review and skips unchanged
+writes. Governance content lives exclusively in `.sdd/governance.json`.
 
 Harnesses that read `.agents/skills/` (such as Codex CLI, agy CLI, and GitHub
 Copilot CLI) discover `.agents/skills/sdd-workflow/SKILL.md` directly with zero
