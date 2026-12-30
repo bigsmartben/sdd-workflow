@@ -9,7 +9,7 @@ from sdd_workflow.core.install import core_install
 from sdd_workflow.core.review import settle_review
 from sdd_workflow.file_helper import FileHelper
 from sdd_workflow.workflows.step.validate import _load_contract_check
-from tests.governance import ratify
+from tests.governance import apply_proposal, proposal, ratify
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 CONTRACT = "specs/001-fixture/v1/contract.json"
@@ -220,3 +220,59 @@ def test_feedback_cannot_renumber_unchanged_scope(project):
     assert "repair-draft" in repair["request"]["step_id"]
     assert "UNSTABLE_SCOPE_ID" in repair["request"]["args"]
     assert _decisions(project) == {}
+
+
+@pytest.mark.parametrize("approve_charter", [True, False])
+def test_partial_scope_delivery_requires_feature_charter_approval(project, approve_charter):
+    driver = UnifiedDriver(project, "Design JSON output", delivery_intent="ask")
+    driver.reply("classify-goal", result={"outcome": "SPECIFY", "scope_included": ["Deliver feature"]})
+    driver.reply("govern-propose", result=proposal(project))
+    driver.reply(
+        "specify",
+        result={
+            "outcome": "DRAFT_READY",
+            "prototype_applicability": "NOT_APPLICABLE",
+            "contract_id": "fixture",
+            "contract_revision": "v1",
+            "scope_included": ["Deliver feature"],
+        },
+    )
+    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    assert gate["gate"]["step_id"] == "authorize-delivery"
+    assert driver.answer("select-partial-scope")["gate"]["step_id"] == "collect-partial-scope"
+    assert driver.answer("FR-001")["gate"]["step_id"] == "confirm-partial-auth"
+    charter = driver.answer("authorize-selected-scope")
+    assert charter.get("type") == "gate" and charter["gate"]["step_id"] == "review-feature-governance", charter
+    if not approve_charter:
+        rejected = driver.answer("reject")
+        assert rejected["status"] == "aborted"
+        assert json.loads((project / ".sdd/governance.json").read_bytes())["version"] == "1.0.0"
+        return
+    apply_req = driver.answer("approve-governance")["request"]
+    assert apply_req["step_id"] == "apply-governance"
+    apply_proposal(driver, apply_req)
+    tasks_req = driver.reply("apply-governance", result={"outcome": "APPLIED"})["request"]
+    assert tasks_req["step_id"] == "tasks"
+    assert json.loads((project / ".sdd/governance.json").read_bytes())["version"] == "1.1.0"
+
+
+@pytest.mark.parametrize(("intent", "expected_auth"), [("build", "FIX_AUTHORIZED"), ("design", "")])
+def test_bug_package_authority_propagates_to_cycle_evaluation(project, monkeypatch, intent, expected_auth):
+    cc = _load_contract_check()
+    original = cc.evaluate_cycle_state
+    captured = []
+
+    def spy(project_root, *, inputs):
+        captured.append(dict(inputs))
+        return original(project_root, inputs=inputs)
+
+    monkeypatch.setattr(cc, "evaluate_cycle_state", spy)
+    driver = UnifiedDriver(project, "Handle BUG-001", delivery_intent=intent)
+    driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
+    driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "findings": ["F-001"]})
+    action = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    if intent == "build":
+        assert action.get("request", {}).get("step_id") == "tasks", action
+        action = driver.reply("tasks", result={"outcome": "BLOCKED", "summary": "Stop after cycle evaluation"})
+    assert action["type"] == "done"
+    assert captured and captured[-1]["bug_auth_outcome"] == expected_auth

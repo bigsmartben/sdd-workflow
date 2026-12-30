@@ -190,6 +190,11 @@ def test_workflow_lint_rejects_bypasses(checkout):
     steps["validate-deliver-exit"]["condition"] = "{{ true }}"
     steps["validate-accept-exit"]["persist"]["state_path"] = "evidence/state/bug-exit.json"
     steps["validate-task-completion"]["inputs"]["evidence_records"] = "{{ steps.implement.output.result.evidence_records }}"
+    steps["feature-charter-needed"]["condition"] = (
+        "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' "
+        "and (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' }}"
+    )
+    steps["evaluate-cycle"]["inputs"]["bug_auth_outcome"] = "{{ '' }}"
     path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
@@ -205,7 +210,9 @@ def test_workflow_lint_rejects_bypasses(checkout):
                   "persist-deliver-exit: must be gated by converge",
                   "validate-accept-exit: wrong", "evidence_records missing resume-implement",
                   "refactor-revise: successful", "record_signoff missing confirm-signoff",
-                  "authorization missing review-bug-triage"):
+                  "authorization missing review-bug-triage",
+                  "feature-charter-needed: charter review must cover every delivery authorization path",
+                  "evaluate-cycle: bug_auth_outcome must reflect both package and gate authorization"):
         assert error in result.stderr, result.stderr
 
 

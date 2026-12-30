@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from linter.diagnostics import Finding
 from sdd_workflow.workflows.step.validate import ALLOWED_CHECKS
 from sdd_workflow.workflows.engine import WorkflowDefinition, validate_workflow
-from sdd_workflow.workflows.expressions.api import evaluate_expression
+from sdd_workflow.workflows.expressions.api import evaluate_condition, evaluate_expression
 from sdd_workflow.workflows.expressions.engine import _evaluator_rejects, _parse, _syntax_error
 from sdd_workflow.workflows.expressions.template import _find_block_close
 
@@ -338,6 +338,20 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         "review_approval_path": "review-prototype validate-stage03-qa-coverage",
         "authorization_path": "review-prototype validate-stage03-qa-coverage",
     })
+    charter = steps.get("feature-charter-needed", {}).get("condition", "")
+    guarded("review-feature-governance", "govern-propose",
+            "(steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY'")
+    for auth_steps, expected_charter in (
+        ({}, False),
+        ({"verify-reviewed-delivery": {"output": {"data": {"outcome": "AUTHORIZED"}}}}, True),
+        ({"authorize-delivery": {"output": {"persisted": {"decision_path": "decisions/DEC-002.json"}}}}, True),
+        ({"confirm-partial-auth": {"output": {"persisted": {"decision_path": "decisions/DEC-002.json"}}}}, True),
+    ):
+        ctx = SimpleNamespace(inputs={}, steps={
+            "govern-propose": {"output": {"result": {"outcome": "PROPOSAL_READY"}}}, **auth_steps,
+        })
+        need("feature-charter-needed", evaluate_condition(charter, ctx) is expected_charter,
+             "charter review must cover every delivery authorization path")
     for kind, review, validator, gates in (
         ("contract", "qa-spec-review", "validate-stage03-qa-coverage", ("review-prototype",)),
         ("bug", "qa-bug-review", "validate-bug-qa-coverage", ("review-bug-triage",)),
@@ -451,6 +465,28 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         "implement_result": "implement resume-implement", "converge_result": "converge",
         "expected_governance_fingerprint": "verify-governance-stage05",
     })
+    bug_base = {
+        "bug-phase": {"output": {"condition_result": True}},
+        "bug-review-and-auth": {"output": {"condition_result": True}},
+    }
+    for bug_steps, expected_bug_auth in (
+        ({"bug-gate-if-verified": {"output": {"condition_result": False}}}, ""),
+        ({
+            "bug-gate-if-verified": {"output": {"condition_result": False}},
+            "validate-bug-qa-coverage": {"output": {"persisted": {"decision_path": "decisions/DEC-002.json"}}},
+        }, "FIX_AUTHORIZED"),
+        ({
+            "bug-gate-if-verified": {"output": {"condition_result": True}},
+            "review-bug-triage": {"output": {"choice": "approve-all", "persisted": {"decision_path": "decisions/DEC-002.json"}}},
+        }, "FIX_AUTHORIZED"),
+        ({
+            "bug-gate-if-verified": {"output": {"condition_result": True}},
+            "review-bug-triage": {"output": {"choice": "defer"}},
+        }, "NO_FIX_AUTHORIZED"),
+    ):
+        ctx = SimpleNamespace(inputs={}, steps={**bug_base, **bug_steps})
+        need("evaluate-cycle", evaluate_expression(cycle.get("bug_auth_outcome", ""), ctx) == expected_bug_auth,
+             "bug_auth_outcome must reflect both package and gate authorization")
     def ran(step):
         return f"((steps.{step}.output.condition_result | default(false)) == true)"
 
