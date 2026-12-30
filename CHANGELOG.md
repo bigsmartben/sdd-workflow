@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Collect native test reports, check case-level evidence reuse and identify affected components with `sdd core collect-evidence`, `verify-evidence` and `impact`. Stage 07 receives Stage 06 evidence after normal execution and resume, combines QA supplements and rejects conflicting results. Use the [evidence guide](docs/workflows/evidence.md) for supported formats and planning updates (#110).
+
 ## [0.4.2]
 
 - Define model tiers and reasoning effort for all five Roles. Run `sdd-init` once per Harness to confirm local models and generate native agents for Codex, Antigravity or GitHub Copilot. Re-run it to refresh bindings after upgrades. The shared project Skill uses the confirmed instances and preserves independent QA isolation (#106).

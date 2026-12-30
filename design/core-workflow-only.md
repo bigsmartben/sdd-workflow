@@ -440,8 +440,9 @@ Rules:
 - The evidence is the native output of the test program or CI. No separate proof
   document is required. `check-state` accepts `READY_FOR_ACCEPTANCE` only when the
   state binds `product_version`, the contract revision and scope, lists the
-  `required_verifications` per condition and layer, and cites passing JUnit XML
-  `test_reports` (digest-checked, no DOCTYPE) or reproducible `EVD-###` records
+  `required_verifications` per condition and layer, and cites passing
+  [case reports](../docs/workflows/evidence.md) (digest-checked, no XML DOCTYPE)
+  or reproducible `EVD-###` records
   for that build. It rejects missing, failed, skipped, conflicting, stale, wrong
   version or unrelated results and a human decision other than `PENDING`.
   Condition-level scope entries require an exact matching verification, and
@@ -451,6 +452,16 @@ Rules:
   verified deliverable build version, and Converge's audited
   `required_conditions` so no handoff can drop a layer or exit with a bare
   outcome.
+
+### Case-level evidence reuse
+
+The Harness authorizes test execution. Core normalizes native reports and
+binds cases to conditions, layers, assets and inputs. Stage 07 receives
+the current Stage 06 results, including on resume. Merge independent QA
+supplements by identity, rejecting conflicting records. Reuse requires
+matching inputs and environment. Derived evidence preserves the original
+execution and revalidates its applicability. A new build requires fresh
+deliverable verification. See [the evidence CLI](../docs/workflows/evidence.md).
 
 ## Acceptance triage contract
 

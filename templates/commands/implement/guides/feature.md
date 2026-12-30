@@ -11,12 +11,12 @@ Deliver production feature capabilities in place within owning `SYS/SUB/CMP` mod
 1. Read assigned task (`sdd core read --kind tasks`), referenced `contract.json` / `uat.json` items, applicable `prototype.html`, and `.sdd/governance.json` (`verification_obligations`, `delivery_phase`).
 2. Write failing standard-entry unit and real-boundary integration tests first (agent-independent).
 3. Implement in place reusing existing abstractions (no shims under `OFFLINE_ITERATION`; honor `compatibility_baseline` under `ONLINE_MAINTENANCE`). Match the approved `prototype.html` styling, layout, navigation, interactions and states. Replace simulations with real integrations and test persistence, side effects and permissions including direct requests.
-4. Verify Unit, Integration (real boundaries, side effects asserted), rendered UI against anchors, and Deliverable startup.
+4. Map objective UAT conditions to sufficient Unit or Integration results (real boundaries, side effects asserted). Reuse equivalent checks. Verify actual Deliverable startup, applicable rendered UI against anchors and remaining real-product gaps.
 
 ## What NOT
 
 - Never add parallel duplicate modules or edit `contract.json`, `prototype.html`, `uat.json`, `DEC-###.json`, or `evidence/qa/`.
-- Never substitute manual-only or exploratory records for current-build `test_reports` (JUnit XML) or reproducible `PASSED` `UAT_EXECUTION`/`REGRESSION_CHECK` `EVD-###.json`.
+- Never substitute manual-only or exploratory records for current-build `test_reports` (native case results) or reproducible `PASSED` `UAT_EXECUTION`/`REGRESSION_CHECK` `EVD-###.json`.
 
 ## How to Verify
 

@@ -1316,12 +1316,31 @@ def test_codex_p1_missing_governing_source_after_snapshot_blocked(tmp_path: Path
     assert any(v["code"] == "MISSING_AUTHORIZATION_RECORD" for v in asg_c["violations"])
 
 
+_ENVIRONMENT = {"os": "linux", "runtime": "python", "deployment_target": "local",
+                "data_profile": "sample", "contains_sensitive_data": False}
+
+
+def _write_satisfied(project, path, contract_path, refs):
+    # An empty marker cannot establish condition or layer coverage.
+    layers = ["UNIT", "INTEGRATION", "DELIVERABLE"]
+    _write_json(project / "cases.json", {"cases": [{"test_id": layer, "status": "PASSED"} for layer in layers]})
+    (project / "test_asset.py").write_text("# sample asset")
+    spec = {"cases": [{"test_id": layer, "layer": layer, "asset_path": "test_asset.py",
+                       "inputs": [contract_path], "condition_refs": refs} for layer in layers],
+            "format": "test-json", "report_path": "cases.json", "entrypoint": "project-test",
+            "product_version": "build-1", "environment": _ENVIRONMENT, "contract_path": contract_path}
+    tools = cc.evidence_tools()
+    _write_json(project / path, tools.collect(cc, tools.ProjectInputs(project), spec, "EVD-401", {}))
+
+
 def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_path: Path) -> None:
     """Engineering contracts cannot evade reverse coverage via self-declared zero_tasks_reason exemptions."""
     fx = stage_deliver_exit(tmp_path)
     ev = _stage_ev(tmp_path, ".evd-codex-zero.txt", "QA reviewed")
     ev_satisfied = "specs/001-wrong-char-retry/v1/EVD-SAT-ALL.json"
-    _write_json(tmp_path / ev_satisfied, {"status": "PASSED", "contract_revision": "v1"})
+    _write_satisfied(tmp_path, ev_satisfied, fx["contract_path"], [
+        "FR-001", "FR-002", "SC-001", "proto:retry-entry", "proto:retry-list", "proto:score-keep", "UAT-001", "UAT-002",
+    ])
 
     for cat in ("PURE_DOCUMENTATION", "PURE_GOVERNANCE", "NON_ENGINEERING_RESEARCH"):
         tasks_rel = f"specs/001-wrong-char-retry/v1/tasks-zero-{cat.lower()}.json"
@@ -1399,7 +1418,7 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     )
     partial_doc["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "partial reuse"}
     partial_doc["satisfied_by_evidence"] = [
-        {"source_id": sid, "evidence_refs": [ev_satisfied], "contract_revision": "v1", "basis": "reused"}
+        {"source_id": sid, "evidence_refs": [ev_satisfied], "product_version": "build-1", "environment": _ENVIRONMENT, "contract_revision": "v1", "basis": "reused"}
         for sid in ("FR-001", "FR-002")
     ]
     _write_json(tmp_path / partial_rel, partial_doc)
@@ -1445,7 +1464,7 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     no_deliv_doc["satisfied_by_evidence"] = [
         {
             "source_id": sid,
-            "evidence_refs": [ev_satisfied],
+            "evidence_refs": [ev_satisfied], "product_version": "build-1", "environment": _ENVIRONMENT,
             "contract_revision": "v1",
             "verification_layers": ["UNIT", "INTEGRATION"],
             "basis": "reused",
@@ -1496,7 +1515,7 @@ def test_codex_p1_zero_task_exemptions_validated_against_authorized_source(tmp_p
     full_doc["satisfied_by_evidence"] = [
         {
             "source_id": sid,
-            "evidence_refs": [ev_satisfied],
+            "evidence_refs": [ev_satisfied], "product_version": "build-1", "environment": _ENVIRONMENT,
             "contract_revision": "v1",
             "verification_layers": ["UNIT", "INTEGRATION", "DELIVERABLE"],
             "basis": "reused",
@@ -1553,7 +1572,7 @@ def test_zero_task_already_satisfied_enforces_domain_xdom_layers_and_all_minus_e
     assert "XDOM-001" in req_xdom and "XDOM-002" in req_xdom
     ev_qa = _stage_ev(tmp_path, ".evd-zero-xdom-qa.txt", "QA reviewed")
     ev_sat = "specs/010-offline-refund/v1/EVD-ZERO-SAT.json"
-    _write_json(tmp_path / ev_sat, {"status": "PASSED", "contract_revision": "v1"})
+    _write_satisfied(tmp_path, ev_sat, c_rel, ["FR-001", "FR-002", "SC-001", "UAT-001"] + req_rules + req_xdom)
 
     def _make_doc(name: str, source_ids: list[str], layers: list[str]) -> str:
         t_rel = f"specs/010-offline-refund/v1/{name}.json"
@@ -1570,7 +1589,7 @@ def test_zero_task_already_satisfied_enforces_domain_xdom_layers_and_all_minus_e
         doc["satisfied_by_evidence"] = [
             {
                 "source_id": sid,
-                "evidence_refs": [ev_sat],
+                "evidence_refs": [ev_sat], "product_version": "build-1", "environment": _ENVIRONMENT,
                 "contract_revision": "v1",
                 "verification_layers": list(layers),
                 "basis": "verified live v1 evidence",

@@ -50,7 +50,8 @@
       "minimum_qa_checks": [
         "Every FR has verifiable conditions and applicable verification layer",
         "Feature declares uat.applicability=REQUIRED with valid uat.json",
-        "Every user-visible story is covered by at least one UAT scenario"
+        "Every user-visible story is covered by at least one UAT scenario",
+        "Map objective conditions to the lowest sufficient layer and reuse equivalent results. Verify actual startup and remaining product gaps."
       ]
     },
     "PROTOTYPE": {
@@ -615,7 +616,7 @@
           "applicability_condition": "Scope invokes or receives traffic from an external system",
           "exclusion_condition": "No external dependency or callback in scope",
           "deliverable_targets": ["requirements", "edge_cases", "uat.scenarios"],
-          "qa_positive_checks": ["Protocol contract, timeout/retry limits, and external outage fallback defined"],
+          "qa_positive_checks": ["Protocol contract, timeout/retry limits, and external outage fallback defined", "Use live models only where necessary. Prefer fast models, low reasoning effort and compact structured output unless the model or reasoning capability is under test."],
           "qa_negative_checks": ["External timeout or 5xx leaves indefinite hang or unhandled error"]
         },
         {
@@ -723,7 +724,7 @@
           "applicability_condition": "Scope introduces or modifies inference, retrieval, ranking, or non-deterministic scoring",
           "exclusion_condition": "Deterministic logic with no statistical/ML/ranking behavior",
           "deliverable_targets": ["success_criteria", "requirements", "uat.scenarios"],
-          "qa_positive_checks": ["Safe evaluation set, target distribution, repeatable metrics, and acceptance thresholds defined"],
+          "qa_positive_checks": ["Safe evaluation set, target distribution, repeatable metrics, and acceptance thresholds defined", "Use live models only where necessary. Prefer fast models, low reasoning effort and compact structured output unless the model or reasoning capability is under test."],
           "qa_negative_checks": ["Subjective 'accurate' claim without eval dataset, boundary samples, or repeatable protocol"]
         },
         {

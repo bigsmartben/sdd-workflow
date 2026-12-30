@@ -71,7 +71,7 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     "experiment_exit": frozenset(
         {"explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
-    "refactor_exit": frozenset({"closeout", "closeout_evidence"}),
+    "refactor_exit": frozenset({"closeout", "closeout_evidence", "deliverable"}),
     "stage05_review_snapshot": frozenset(
         {
             "tasks_path",

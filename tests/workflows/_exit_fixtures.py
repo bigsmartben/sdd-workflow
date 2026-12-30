@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 from typing import Any
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
@@ -702,6 +703,25 @@ def add_ui_evidence(project: Path, contract_rel: str, record: dict) -> None:
                 record["version_binding"]["source_digests"][path] = "sha256:" + hashlib.sha256((project / path).read_bytes()).hexdigest()
                 row[field] = path
             checks.append(row)
+
+
+def split_reports(tmp_path: Path, base: dict) -> list[dict]:
+    """Preserve the same case results across independent implement and QA reports."""
+    reports = []
+    for layer in ("unit", "integration"):
+        tree = ET.parse(tmp_path / base["path"])
+        suite = tree.find("testsuite")
+        for case in list(suite):
+            if not case.get("classname").startswith(f"tests.{layer}."):
+                suite.remove(case)
+        suite.set("tests", str(len(suite)))
+        raw = ET.tostring(tree.getroot())
+        path = f"test-results/{layer}.xml"
+        (tmp_path / path).write_bytes(raw)
+        reports.append(
+            {**base, "report_id": layer, "path": path, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+        )
+    return reports
 
 
 def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json") -> dict:

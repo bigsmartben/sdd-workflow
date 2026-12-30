@@ -1004,8 +1004,10 @@ def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolati
     assert not (project / ".sdd" / "feature.json").exists()
 
 
-def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: Path) -> None:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+@pytest.mark.parametrize("owner", ["implement", "split", "qa"])
+@pytest.mark.parametrize("resume", [False, True])
+def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: Path, owner: str, resume: bool) -> None:
+    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, split_reports
 
     fx = stage_deliver_exit(project)
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
@@ -1033,7 +1035,6 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
 
-    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(
         project,
         "specs/001-wrong-char-retry/v1/EVD-201.json",
@@ -1043,15 +1044,28 @@ def test_unified_sdd_deliver_reuses_contract_and_passes_validate_exit(project: P
         product_version="1.0.0",
         contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"},
     )
-    driver.reply(
-        "implement",
+    reports = split_reports(project, fx["converge"]["test_reports"][0])
+    impl_reports = [] if owner == "qa" else reports[:1] if owner == "split" else reports
+    fx["converge"]["test_reports"] = [] if owner == "implement" else reports[1:] if owner == "split" else reports
+    if resume:
+        driver.reply("implement", result={"outcome": "NEEDS_PREREQUISITES", "gap_fingerprint": "test-gap"})
+        driver.reply("derive-prerequisites", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
+        driver.reply("investigate-gap", result={"outcome": "FEASIBLE"})
+        driver.reply("qa-prereq-review", result={"outcome": "PASS"})
+    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
+    verify = driver.reply(
+        "resume-implement" if resume else "implement",
         result={
             "outcome": "COMPLETE",
             "completed_tasks": ["T001"],
             "product_version": "1.0.0",
             "evidence_records": [ev_rel],
+            "test_reports": impl_reports,
         },
     )
+    args = json.loads(verify["request"]["args"])
+    assert args["evidence_records"] == [ev_rel]
+    assert args["test_reports"] == impl_reports
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
     assert (project / "evidence/state/deliver-exit.json").is_file()
@@ -1942,7 +1956,10 @@ def test_unified_sdd_stale_resume_implement_does_not_skip_cycle2_gap_loop(projec
     driver.reply("investigate-gap", result={"outcome": "FEASIBLE"})
     driver.reply("qa-prereq-review", result={"outcome": "PASS"})
     (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n", encoding="utf-8")
-    driver.reply("resume-implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])
+    verified = driver.reply("resume-implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": fx["deliverable"]["product_version"], "evidence_records": [ev_doc], "test_reports": fx["converge"]["test_reports"]}, evidence=[tasks_rel, ev_rel])
+    args = json.loads(verified["request"]["args"])
+    assert args["evidence_records"] == [ev_doc]
+    assert args["test_reports"] == fx["converge"]["test_reports"]
     driver.reply("converge", result={"outcome": "DEVIATIONS_FOUND", "remediation_items": ["Fix edge case"]})
     (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
     driver.reply("tasks-remediate", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
