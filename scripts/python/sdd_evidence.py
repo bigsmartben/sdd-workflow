@@ -31,6 +31,8 @@ def _index(cases):
     if not isinstance(cases, list):
         raise TypeError("cases must be an array.")
     for case in cases:
+        if not isinstance(case, dict):
+            raise TypeError("Each case must be an object.")
         tid = case["test_id"]
         if not isinstance(tid, str) or not tid.strip() or tid in result:
             raise ValueError(f"Missing or duplicate test ID: {tid!r}")
@@ -56,6 +58,8 @@ def _snapshot(project, row):
 
 
 def prepare(project, spec):
+    if "cases" not in spec:
+        raise ValueError("Expected cases in spec.")
     rows = []
     for case in _index(spec["cases"]).values():
         row = _declaration({"components": [], "inputs": [], **case})
@@ -81,6 +85,58 @@ def _union(rows):
     return {k: v for row in rows for k, v in row["source_digests"].items()}
 
 
+def _validate_env(env):
+    if not isinstance(env, dict):
+        raise ValueError("environment must be an object.")
+    for k in ("os", "runtime", "deployment_target", "data_profile"):
+        if not isinstance(env.get(k), str) or not env[k].strip():
+            raise ValueError(f"environment.{k} must be a non-empty string.")
+    if env.get("contains_sensitive_data") is not False:
+        raise ValueError("environment.contains_sensitive_data must be false.")
+
+
+def preflight(cc, project, spec):
+    """Validate collection metadata and inputs before executing any subprocess."""
+    pver = spec.get("product_version")
+    if not isinstance(pver, str) or not pver.strip():
+        raise ValueError("Expected non-empty product_version.")
+    _validate_env(spec.get("environment"))
+    fmt = spec.get("format")
+    if fmt not in cc._report_formats().FORMATS:
+        raise ValueError(f"Unsupported report format: {fmt!r}")
+    if "report_path" not in spec:
+        raise ValueError("Expected report_path in spec.")
+    dc.validate_rel_path(spec["report_path"])
+    entry = project.governance.get("verification_obligations", {}).get("standard_test_entry") or spec.get("entrypoint")
+    if not entry or not isinstance(entry, str) or not entry.strip() or entry != spec.get("entrypoint", entry):
+        raise ValueError("Missing standard test entry.")
+    rows, contract = prepare(project, spec)
+    baseline = spec.get("baseline")
+    if baseline is not None or "refactor_id" in spec:
+        scope = spec.get("refactor_id", "")
+        if not isinstance(scope, str) or not cc.REFACTOR_RE.fullmatch(scope) or baseline not in ("behavior", "target"):
+            raise ValueError("Expected REF-### and behavior or target baseline.")
+    if "test_asset" in spec:
+        asset = spec["test_asset"]
+        if (
+            not isinstance(asset, dict)
+            or asset.get("lifecycle_state") != "PROMOTED"
+            or "scratch" in str(asset.get("asset_path", "")).replace("\\", "/").lower().split("/")
+            or any(c["asset_path"] != asset.get("asset_path") for c in rows)
+        ):
+            raise ValueError("Formal test assets must match their promoted record.")
+    if prior := spec.get("before_evidence_ref"):
+        refs = _targets(rows)
+        findings = [r for r in refs if cc.FINDING_RE.fullmatch(r)]
+        if not findings:
+            raise ValueError("A before/after pair must target a finding.")
+        before = dc.load_strict_json_bytes(_read(project.root, prior))
+        _schema(before)
+        if before["execution_status"] != "FAILED" or _version(before) == pver:
+            raise ValueError("Regression needs a failed earlier build.")
+    return rows, contract, entry
+
+
 def _compare_before(root, prior, record):
     before = dc.load_strict_json_bytes(_read(root, prior))
     _schema(before)
@@ -103,7 +159,7 @@ def _compare_before(root, prior, record):
 
 
 def collect(cc, project, spec, evidence_id, metrics):
-    rows, contract = prepare(project, spec)
+    rows, contract, entry = preflight(cc, project, spec)
     path, fmt = spec["report_path"], spec["format"]
     raw = _read(project.root, path)
     results = cc.parse_test_report(raw, fmt)
@@ -119,9 +175,6 @@ def collect(cc, project, spec, evidence_id, metrics):
         raise ValueError("A failed command cannot supply a passing record.")
     if not failed and any("FAILED" in s for s in results.values()):
         raise ValueError("Report contains failures outside the selected cases.")
-    entry = project.governance.get("verification_obligations", {}).get("standard_test_entry") or spec.get("entrypoint")
-    if not entry or entry != spec.get("entrypoint", entry):
-        raise ValueError("Missing standard test entry.")
     record = {
         "schema_version": "1.0",
         "evidence_id": evidence_id,
@@ -160,15 +213,11 @@ def collect(cc, project, spec, evidence_id, metrics):
     }
     if baseline := spec.get("baseline"):
         scope = spec["refactor_id"]
-        if not cc.REFACTOR_RE.fullmatch(scope) or baseline not in ("behavior", "target"):
-            raise ValueError("Expected REF-### and behavior or target baseline.")
         record["evidence_kind"] = "BEHAVIOR_BASELINE" if baseline == "behavior" else "REFACTOR_TARGET_CHECK"
         record["subject"].update(object_id=scope, object_kind="refactor_scope")
     if "test_asset" in spec:
         record["test_asset"] = spec["test_asset"]
     if prior := spec.get("before_evidence_ref"):
-        if not findings:
-            raise ValueError("A before/after pair must target a finding.")
         if failed:
             raise ValueError("After-fix proof requires passing results.")
         before = _compare_before(project.root, prior, record)
@@ -257,6 +306,18 @@ def validate(parse_report, root, record, *, live=True):
             raise ValueError("Inherited version or environment mismatch.")
         if original["version_binding"]["contract_ref"] != record["version_binding"]["contract_ref"]:
             raise ValueError("Inherited contract mismatch.")
+        refactor_kinds = {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"}
+        if (
+            original["evidence_kind"] in refactor_kinds
+            or record["evidence_kind"] in refactor_kinds
+            or original["subject"]["object_kind"] == "refactor_scope"
+            or record["subject"]["object_kind"] == "refactor_scope"
+        ) and (
+            original["evidence_kind"] != record["evidence_kind"]
+            or original["subject"]["object_kind"] != record["subject"]["object_kind"]
+            or original["subject"]["object_id"] != record["subject"]["object_id"]
+        ):
+            raise ValueError("Inherited refactor baseline or scope mismatch.")
         validate(parse_report, root, original, live=False)
         if (
             original["execution_status"] != "PASSED"
@@ -305,6 +366,8 @@ def _invalidation(project, row, old, new, changes, *, snapshot=None):
 
 def assess(cc, project, spec):
     """Assess only requested tests, against their current obligations and inputs."""
+    if "cases" not in spec:
+        raise ValueError("Expected cases in spec.")
     requests = _index(spec["cases"])
     changes = spec.get("changed_paths", [])
     result = project.impact(changes)
@@ -313,7 +376,7 @@ def assess(cc, project, spec):
     candidates = {key: [] for key in requests}
     seen = {}
     contract = _contract(project, spec)
-    paths = spec["evidence_records"]
+    paths = spec.get("evidence_records")
     if not isinstance(paths, list) or not spec.get("product_version") or not spec.get("environment"):
         raise ValueError("Expected evidence_records, product_version and environment.")
     for path in paths:
@@ -326,8 +389,10 @@ def assess(cc, project, spec):
         _schema(ev)
         key = ev["evidence_id"]
         digest = dc.sha256_bytes(raw)
-        if key in seen and seen[key] != ev:
-            raise ValueError(f"Conflicting evidence ID: {key}")
+        if key in seen:
+            if seen[key] != ev:
+                raise ValueError(f"Conflicting evidence ID: {key}")
+            continue
         seen[key] = ev
         if "verification" not in ev:
             result["reasons"].append(f"No case bindings in legacy record: {path}")
@@ -403,6 +468,8 @@ def assess(cc, project, spec):
 
 def project_record(root, spec, decision, evidence_id):
     """Produce a new binding without changing historical records or execution time."""
+    if not decision.get("reusable"):
+        raise ValueError("No reusable cases available to inherit.")
     paths = {decision["details"][tid]["evidence"] for tid in decision["reusable"]}
     if len(paths) != 1:
         raise ValueError("Select reusable cases from exactly one original execution.")
@@ -415,19 +482,34 @@ def project_record(root, spec, decision, evidence_id):
     block = ev["verification"]
     if "inherited_from" in block or "before_after" in ev["actual_result"]:
         raise ValueError("Use the original execution, not a derived or repair record.")
+    project = ProjectInputs(root)
+    merged_changes = set(spec.get("changed_paths", []))
+    for row in block["case_results"]:
+        try:
+            actual = _snapshot(project, row)
+        except (OSError, ValueError):
+            actual = {}
+        prev = row["source_digests"]
+        merged_changes.update(k for k in actual.keys() | prev.keys() if actual.get(k) != prev.get(k))
     rows = [r for r in block["case_results"] if r["test_id"] in decision["reusable"]]
     block["inherited_from"] = {
         "path": path,
         "digest": digest,
         "product_version": _version(ev),
-        "changed_paths": spec.get("changed_paths", []),
+        "changed_paths": sorted(merged_changes),
     }
     block["case_results"] = rows
     ev["evidence_id"] = evidence_id
     ev["version_binding"]["product_version"] = {"version_id": spec["product_version"]}
     ev["version_binding"]["source_digests"] = _union(rows)
-    ev["subject"]["target_refs"] = _targets(rows)
+    refs = _targets(rows)
+    ev["subject"]["target_refs"] = refs
     if ev["subject"]["object_kind"] != "refactor_scope":
-        ev["subject"]["object_id"] = _targets(rows)[0]
+        import re as _re
+
+        findings = [r for r in refs if _re.fullmatch(r"F-[0-9]{3,}", r)]
+        ev["subject"]["object_kind"] = "finding" if findings else "product_slice"
+        ev["subject"]["object_id"] = (findings or refs)[0]
+        ev["evidence_kind"] = "REGRESSION_CHECK" if findings else "UAT_EXECUTION"
     ev["actual_result"]["summary"] = f"{len(rows)} inherited test(s) from {path}"
     return ev

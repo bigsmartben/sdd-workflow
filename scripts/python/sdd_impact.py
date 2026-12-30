@@ -28,7 +28,18 @@ _SHARED = {
     "CMakeLists.txt",
     "Makefile",
     "conftest.py",
+    "tests/conftest.py",
 }
+_IGNORED_DIRS = frozenset({
+    ".git",
+    "__pycache__",
+    ".venv",
+    "node_modules",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+})
+_IGNORED_REL_DIRS = frozenset({".sdd/workflows", ".sdd/locks"})
 
 
 def _matches(path, pattern):
@@ -125,13 +136,32 @@ class ProjectInputs:
             if not owners or path == GOVERNANCE or path in self.shared or Path(path).name in _SHARED:
                 reasons.append(f"Shared or unowned input: {path}")
             else:
-                direct.update(components or _closure(owners, self.children))
+                resolved = components or {
+                    k for k in _closure(owners, self.children) if self.nodes.get(k, {}).get("kind") == "CMP"
+                }
+                if not resolved and not any(
+                    self.nodes.get(k, {}).get("kind") == "CMP" for k in _closure(owners, self.reverse)
+                ):
+                    reasons.append(f"No component boundary owns: {path}")
+                else:
+                    direct.update(resolved or owners)
         affected = set(self.nodes) if reasons else _closure(direct, self.reverse)
         return {
             "affected_components": sorted(k for k in affected if self.nodes[k]["kind"] == "CMP"),
             "full_regression": bool(reasons),
             "reasons": sorted(set(reasons)),
         }
+
+    def _ancestors(self, keys):
+        found = set()
+        for key in keys:
+            parent = self.nodes.get(key, {}).get("parent_id")
+            seen = {key}
+            while parent in self.nodes and parent not in seen:
+                seen.add(parent)
+                found.add(parent)
+                parent = self.nodes[parent].get("parent_id")
+        return found
 
     def _files(self, pattern):
         """Expand a file, directory, or glob without walking links or escaping the root."""
@@ -144,18 +174,27 @@ class ProjectInputs:
         base = self.root
         for part in prefix:
             base = base / part
+            try:
+                base.lstat()
+            except FileNotFoundError:
+                return
             if dc._is_symlink_or_reparse(base):
                 raise ValueError(f"Linked input: {base}")
         pending = [base]
         while pending:
             path = pending.pop()
-            if dc._is_symlink_or_reparse(path):
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if path != self.root and dc._is_symlink_or_reparse(path):
                 raise ValueError(f"Linked input: {path}")
-            mode = path.lstat().st_mode
-            rel = path.relative_to(self.root).as_posix()
+            rel = "." if path == self.root else path.relative_to(self.root).as_posix()
             if stat.S_ISDIR(mode):
-                pending.extend(p for p in path.iterdir() if p.name not in {".git", "__pycache__"})
-            elif _matches(rel, pattern):
+                if rel in _IGNORED_REL_DIRS:
+                    continue
+                pending.extend(p for p in path.iterdir() if p.name not in _IGNORED_DIRS)
+            elif rel != "." and _matches(rel, pattern):
                 yield rel
 
     def snapshot(self, case):
@@ -166,7 +205,8 @@ class ProjectInputs:
             raise ValueError(f"Unknown components: {sorted(components - self.nodes.keys())}")
         if not components and not case["inputs"]:
             raise ValueError("Specify components or source inputs for each case.")
-        for key in _closure(components, self.edges):
+        dep_nodes = _closure(components, self.edges)
+        for key in dep_nodes | self._ancestors(dep_nodes):
             for pattern in self.nodes.get(key, {}).get("owned_paths", []):
                 paths.update(self._files(pattern))
         for pattern in case["inputs"]:

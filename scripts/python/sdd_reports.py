@@ -67,6 +67,8 @@ def _cargo_text(raw, results):
 def _cargo(raw, results):
     pending = set()
     complete = False
+    suite_counts = {"ok": 0, "failed": 0, "ignored": 0}
+    expected_total = None
     for row in _events(raw):
         kind, event = row["type"], row["event"]
         if kind == "test":
@@ -75,13 +77,36 @@ def _cargo(raw, results):
                 pending.add(row["name"])
             elif event != "timeout":
                 pending.discard(row["name"])
-                _record(results, row["name"], {"ok": "PASSED", "failed": "FAILED", "ignored": "SKIPPED"}[event])
+                mapped = {"ok": "PASSED", "failed": "FAILED", "ignored": "SKIPPED"}[event]
+                suite_counts[event] += 1
+                _record(results, row["name"], mapped)
         elif kind == "suite":
+            if event == "started":
+                if pending:
+                    raise ValueError("Incomplete Cargo tests.")
+                complete = False
+                suite_counts = {"ok": 0, "failed": 0, "ignored": 0}
+                tc = row.get("test_count")
+                if tc is not None and (type(tc) is not int or tc < 0):
+                    raise ValueError("Invalid Cargo suite test_count.")
+                expected_total = tc
+                continue
             complete = event in ("ok", "failed")
-            if complete and pending:
+            if not complete:
+                raise ValueError(f"Unknown Cargo suite event: {event!r}")
+            if pending:
                 raise ValueError("Incomplete Cargo tests.")
-            if event == "failed" and not any("FAILED" in s for s in results.values()):
-                raise ValueError("Cargo reported an unaccounted failure.")
+            if expected_total is not None and sum(suite_counts.values()) != expected_total:
+                raise ValueError("Inconsistent Cargo suite test_count.")
+            for key, count_key in (("passed", "ok"), ("failed", "failed"), ("ignored", "ignored")):
+                if key in row and row[key] != suite_counts[count_key]:
+                    raise ValueError("Inconsistent Cargo JSON suite counts.")
+            if (event == "failed") != bool(suite_counts["failed"]):
+                raise ValueError("Cargo reported an unaccounted suite status.")
+            suite_counts = {"ok": 0, "failed": 0, "ignored": 0}
+            expected_total = None
+        elif kind != "bench":
+            raise ValueError(f"Unsupported Cargo JSON event type: {kind!r}")
     if not complete:
         raise ValueError("Missing final Cargo suite event.")
 
@@ -122,15 +147,15 @@ def _flutter(raw, results):
 
 def _unittest(raw, results):
     # python -m unittest -v writes its text report to stderr.
-    text = raw.decode("utf-8")
+    text = raw.decode("utf-8").replace("\r\n", "\n")
     cases = re.findall(
         r"^\S+ \(([^)\n]+)\)(?:\n[^\n]*)? \.\.\. (ok|FAIL|ERROR|skipped[^\n]*|expected failure|unexpected success)$",
-        text.replace("\r\n", "\n"),
+        text,
         re.MULTILINE,
     )
-    total = re.search(r"^Ran (\d+) tests? in ", text, re.MULTILINE)
+    totals = re.findall(r"^Ran (\d+) tests? in ", text, re.MULTILINE)
     outcome = re.search(r"^(OK|FAILED)(?: \([^\n]+\))?\s*\Z", text, re.MULTILINE)
-    if not outcome or not total or int(total[1]) != len(cases):
+    if not outcome or len(totals) != 1 or int(totals[0]) != len(cases):
         raise ValueError("Expected complete unittest verbose output.")
     for name, result in cases:
         status = "PASSED" if result == "ok" else "SKIPPED" if result.startswith(("skipped", "expected")) else "FAILED"

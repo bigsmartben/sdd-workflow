@@ -80,7 +80,7 @@
             "type": ["string", "null"]
           },
           "environment": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "Expected environment for a current-build evidence reuse claim."
           },
           "verification_layers": {

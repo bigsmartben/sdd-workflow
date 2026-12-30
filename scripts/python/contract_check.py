@@ -1663,7 +1663,7 @@ def check_evidence(
     if "verification" in evidence_data and verify_files:
         try:
             evidence_tools().validate(parse_test_report, project_root, evidence_data, live=verify_source_digests)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             bad("STALE_EVIDENCE", "verification", str(exc))
 
     return _result(viols, evidence_id=eid, evidence_kind=kind, execution_status=st, reusable=(not viols) and st in {"PASSED", "FALSIFIED"})
@@ -1853,13 +1853,25 @@ def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
 
 def evidence_tools():
     _import_data_contracts()
-    import sdd_evidence
+    try:
+        import sdd_evidence
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import sdd_evidence
     return sdd_evidence
 
 
 def _report_formats():
     _import_data_contracts()
-    import sdd_reports
+    try:
+        import sdd_reports
+    except ImportError:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import sdd_reports
     return sdd_reports
 
 
@@ -2108,8 +2120,9 @@ def _verify_state_verifications(
         else:
             _v(violations, "INVALID_VERIFICATION_SCHEMA", "domain_result.scope",
                 "READY_FOR_ACCEPTANCE requires scope.object_id, contract_revision and non-empty included.")
-        after_by_id, before_by_id = {}, {}
-        all_after = _load_test_reports(project_root, state_data.get("test_reports"), pver, rev, violations)
+        after_by_id = _load_report_set(project_root, state_data.get("test_reports"), pver, rev, violations, allow_before=False)
+        before_by_id = {}
+        all_after = _merge_report_results(after_by_id)
     if human_state != "PENDING":
         _v(violations, "HUMAN_DECISION_NOT_PENDING", "human_decision_state", f"{outcome} must leave human_decision_state PENDING.")
     items = domain_result.get("required_verifications")
@@ -2175,6 +2188,11 @@ def _verify_state_verifications(
                     ok = False
                     _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"{rid!r} is not a recorded AFTER_FIX report.")
         res_map = _merge_report_results(after_by_id, pool) if (repair_mode and pool is not None) else all_after
+        checked_reports = (
+            [after_by_id[rid] for rid in pool if rid in after_by_id]
+            if (repair_mode and pool is not None)
+            else list(after_by_id.values())
+        )
         for tid in tests:
             sts = res_map.get(tid)
             all_sts = all_after.get(tid, set())
@@ -2187,7 +2205,7 @@ def _verify_state_verifications(
             elif "FAILED" in sts:
                 ok = False
                 _v(violations, "REQUIRED_VERIFICATION_FAILED", pfx, f"Test {tid!r} failed.")
-            elif "PASSED" not in sts or "SKIPPED" in all_sts:
+            elif "PASSED" not in sts or any({"PASSED", "SKIPPED"} <= r["results"].get(tid, set()) for r in checked_reports):
                 ok = False
                 _v(violations, "REQUIRED_VERIFICATION_SKIPPED", pfx, f"Test {tid!r} was skipped.")
             elif pool is not None and "FAILED" in all_sts:
@@ -2234,7 +2252,10 @@ def _verify_state_verifications(
                 continue
             targs = (rec.get("subject") or {}).get("target_refs") or []
             cases = rec.get("verification", {}).get("case_results", [])
-            if cases and not any(c["layer"] == layer and ref in c["condition_refs"] for c in cases):
+            if cases and not any(
+                c.get("status") == "PASSED" and c["layer"] == layer and ref in c["condition_refs"]
+                for c in cases
+            ):
                 ok = False
                 _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"Evidence {eid!r} lacks {ref!r} at {layer}.")
                 continue
@@ -3689,9 +3710,19 @@ def _plan_reference_errors(root, snapshot, finalize, authorization):
     """Validate resolvable IDs now. Only complete submissions need exhaustive coverage."""
     errors = []
     doc = snapshot.doc
-    source = _stage05_source_info(root, snapshot)
+    ctx = doc.get("context") if isinstance(doc.get("context"), dict) else {}
+    ctx_kind = str(ctx.get("kind") or "").strip().lower()
+    work_kind = {"experiment": "EXPERIMENT", "bug": "BUG_FIX", "refactor": "REFACTOR"}.get(ctx_kind, "DELIVER")
+    source = _stage05_source_info(root, snapshot, work_kind=work_kind)
     inv = _build_contract_id_sets(source["contract_doc"], source["uat_doc"], source["package_doc"])
     known = set(inv["all_known"])
+    for gov_doc in (source["contract_doc"], source["package_doc"]):
+        if isinstance(gov_doc, dict):
+            for da in gov_doc.get("domain_assessments") or ():
+                if isinstance(da, dict):
+                    for rb in da.get("rule_bindings") or ():
+                        if isinstance(rb, dict) and isinstance(rb.get("rule_id"), str) and rb["rule_id"].strip():
+                            known.add(rb["rule_id"].strip())
     catalog = _import_data_contracts().load_domain_rules_catalog(root)
     known.update(rule["rule_id"] for domain in catalog["domains"] for rule in domain["rules"])
     known.update(rule["rule_id"] for rule in catalog["cross_domain_rules"])
@@ -3709,15 +3740,16 @@ def _plan_reference_errors(root, snapshot, finalize, authorization):
             for key in ("rule_ids", "domain_ids"):
                 refs.extend((f"{field}[{index}].{key}", r) for r in row.get(key, []))
     for loc, ref in refs:
-        if ref.startswith(prefixes) and ref not in known:
+        base_ref = ref.split("/", 1)[0] if not ref.startswith("proto:") else ref
+        if ref.startswith(prefixes) and ref not in known and base_ref not in known:
             _v(errors, "DANGLING_REFERENCE", loc, f"Unknown verification reference {ref!r}.")
     if finalize:
-        if not source["source_doc"] or (source["uat_path"] and not source["uat_doc"]):
+        if (source["source_kind"] != "experiment" and not source["source_doc"]) or (source["uat_path"] and not source["uat_doc"]):
             _v(errors, "MISSING_GOVERNING_SOURCE", snapshot.rel_path, "Cannot finalize without the governing source.")
             return errors
         scope = doc.get("planning_scope") or {}
         _evaluate_stage05_plan_gates(
-            root, snapshot, work_kind="DELIVER", contract_path=None, uat_path=None, package_path=None,
+            root, snapshot, work_kind=work_kind, contract_path=None, uat_path=None, package_path=None,
             authorization_ref=authorization, authorized_refs=None if authorization else scope.get("included") or ["ALL"],
             excluded_refs=None if authorization else scope.get("excluded"), expected_review_snapshot=None,
             qa_review_result=None, qa_review_evidence=None, governance_fingerprint=None,
@@ -4256,6 +4288,7 @@ def check_refactor_exit(
     """Verify refactor closeout carries both passing baselines for the target build."""
     violations: list[dict[str, str]] = []
     closeout = _load_json_input(inputs, "closeout", "SDD_REFACTOR_CLOSEOUT", dict, violations)
+    deliverable = _load_json_input(inputs, "deliverable", "SDD_REFACTOR_DELIVERABLE", dict, violations, optional=True)
     closeout_evidence = _load_json_input(inputs, "closeout_evidence", "SDD_REFACTOR_CLOSEOUT_EVIDENCE", list, violations, optional=inputs is not None)
     if violations or closeout is None:
         return _result(violations)
@@ -4280,7 +4313,7 @@ def check_refactor_exit(
     state_data = _build_engine_state_payload(
         project_root, scenario="refactor", outcome=outcome, product_version=pver,
         human_decision_state="NOT_REQUIRED", scope=closeout.get("scope") if isinstance(closeout.get("scope"), dict) else None,
-        converge=closeout,
+        converge=closeout, deliverable=deliverable,
     )
     violations.extend(check_state(project_root, state_data, verify_files=True)["violations"])
     return _result(violations, outcome=outcome, product_version=pver, state_payload=state_data)
@@ -5395,14 +5428,18 @@ def _verify_satisfied_by_evidence(
                 if ((ev["version_binding"].get("product_version") or {}).get("version_id") != entry["product_version"]
                         or ev["environment"] != entry["environment"]):
                     raise ValueError("Build or environment mismatch.")
-                matching = {row["layer"] for row in ev.get("verification", {}).get("case_results", [])
-                            if any(ref.split("/", 1)[0] == sid for ref in row["condition_refs"])}
+                matching = {
+                    row["layer"]
+                    for row in ev.get("verification", {}).get("case_results", [])
+                    if row.get("status") == "PASSED"
+                    and any(ref == sid or ref.split("/", 1)[0] == sid for ref in row["condition_refs"])
+                }
                 if not matching:
                     raise ValueError(f"No bound passing case for {sid!r} in {er!r}.")
                 layers.update(matching)
             if not set(entry.get("verification_layers") or ()) <= layers:
                 raise ValueError(f"Evidence does not prove all claimed layers for {sid!r}.")
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        except (OSError, ValueError, TypeError, KeyError) as exc:
             _v(violations, "STALE_SATISFIED_EVIDENCE", f"{rel}:$.satisfied_by_evidence[{idx}]", str(exc))
             continue
         if sid:

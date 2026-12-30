@@ -13,7 +13,7 @@ from .evidence import process
 def _reply(operation, root, spec, output=None, argv=None):
     try:
         result = process(project_directory(root), operation, spec, output, argv)
-    except (FileHelperError, OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as exc:
+    except (FileHelperError, OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         result = {"valid": False, "error": str(exc)}
     emit_json(result)
     if not result["valid"] or result.get("execution_status") == "FAILED":
@@ -28,7 +28,7 @@ def collect_evidence(
         None, "--argv", help="Explicit JSON argument array. Omit to import an existing report."
     ),
     root: Annotated[Path | None, typer.Option("--project-root")] = None,
-    json_output: bool = typer.Option(True, "--json"),
+    json_output: bool = typer.Option(True, "--json/--no-json"),
 ):
     """Bind a native test report to current verification inputs.
 
@@ -46,7 +46,7 @@ def verify_evidence(
     spec: str = typer.Option(..., "--spec"),
     output: str | None = typer.Option(None, "--output", help="Optionally publish a derived record of reusable cases."),
     root: Annotated[Path | None, typer.Option("--project-root")] = None,
-    json_output: bool = typer.Option(True, "--json"),
+    json_output: bool = typer.Option(True, "--json/--no-json"),
 ):
     """Explain which cases are reusable and which need to run.
 
@@ -60,7 +60,7 @@ def verify_evidence(
 def impact(
     spec: str = typer.Option(..., "--spec"),
     root: Annotated[Path | None, typer.Option("--project-root")] = None,
-    json_output: bool = typer.Option(True, "--json"),
+    json_output: bool = typer.Option(True, "--json/--no-json"),
 ):
     """Resolve a JSON changed_paths array of project-relative paths to affected components."""
     _reply("impact", root, spec)

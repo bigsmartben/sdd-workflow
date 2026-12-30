@@ -245,7 +245,13 @@ def test_parent_changes_expand_to_children_and_lockfile_forces_regression(tmp_pa
     doc = json.loads(governance.read_bytes())
     doc["boundaries"][1]["parent_id"] = "SUB-SERVER"
     doc["boundaries"].append(
-        {"id": "SUB-SERVER", "kind": "SUB", "owned_paths": ["common"], "allowed_dependencies": []}
+        {
+            "id": "SUB-SERVER",
+            "kind": "SUB",
+            "responsibility": "Server subsystem",
+            "owned_paths": ["common"],
+            "allowed_dependencies": [],
+        }
     )
     governance.write_text(json.dumps(doc))
     assert invoke(tmp_path, "impact", {"changed_paths": ["common/api.proto"]})["affected_components"] == [
@@ -257,3 +263,134 @@ def test_parent_changes_expand_to_children_and_lockfile_forces_regression(tmp_pa
     (tmp_path / "Cargo.lock").write_text("v2")
     result = invoke(tmp_path, "verify-evidence", spec)
     assert result["full_regression"] and not result["reusable"]
+
+
+@pytest.mark.parametrize("bad_field", ["format", "entrypoint", "refactor", "before_target"])
+def test_invalid_spec_preflight_does_not_execute_argv_subprocess(tmp_path, spec, bad_field):
+    marker = tmp_path / "should_not_run.txt"
+    argv = [sys.executable, "-c", f"open({str(marker)!r}, 'w').write('ran')"]
+    bad = {**spec, "capture": "stdout", "report_path": "captured.json"}
+    if bad_field == "format":
+        bad["format"] = "unsupported-fmt"
+    elif bad_field == "entrypoint":
+        bad["entrypoint"] = "other-entrypoint"
+    elif bad_field == "refactor":
+        bad.update(baseline="behavior", refactor_id="NOT-REF")
+    else:
+        bad["before_evidence_ref"] = "evidence/implement/EVD-999.json"
+    res = invoke(tmp_path, "collect-evidence", bad, IMPL, argv, code=1)
+    assert not res["valid"]
+    assert not marker.exists()
+    assert not (tmp_path / "captured.json").exists()
+
+
+def test_project_policy_and_ancestor_owned_paths_and_sys_only_fallback(tmp_path, spec):
+    # 1. Invalid .sdd/init-options.json policy must be rejected via project_files()
+    opts = tmp_path / ".sdd/init-options.json"
+    opts.write_text('{"allow_symlinks": "yes"}', encoding="utf-8")
+    assert not invoke(tmp_path, "impact", {"changed_paths": []}, code=1)["valid"]
+    opts.unlink()
+
+    # 2. Ancestor SUB owned_paths are hashed into child CMP snapshots + optional missing owned_paths do not crash
+    (tmp_path / "common").mkdir()
+    (tmp_path / "common/api.proto").write_text("v1", encoding="utf-8")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv/ignored.py").write_text("ignored", encoding="utf-8")
+    governance = tmp_path / ".sdd/governance.json"
+    doc = json.loads(governance.read_bytes())
+    doc["boundaries"][1]["parent_id"] = "SUB-SERVER"
+    doc["boundaries"][2]["owned_paths"] = ["CORE", "CORE_OPTIONAL_MISSING"]
+    doc["boundaries"].append(
+        {
+            "id": "SUB-SERVER",
+            "kind": "SUB",
+            "responsibility": "Server subsystem",
+            "owned_paths": ["common"],
+            "allowed_dependencies": [],
+        }
+    )
+    governance.write_text(json.dumps(doc), encoding="utf-8")
+    spec["cases"][3]["inputs"] = ["*.py"]
+    invoke(tmp_path, "collect-evidence", spec, IMPL)
+    ev_doc = json.loads((tmp_path / IMPL).read_text(encoding="utf-8"))
+    assert ".venv/ignored.py" not in ev_doc["version_binding"]["source_digests"]
+    assert "common/api.proto" in ev_doc["version_binding"]["source_digests"]
+
+    # Modifying ancestor-owned common/api.proto invalidates API & UI even without changed_paths
+    (tmp_path / "common/api.proto").write_text("v2", encoding="utf-8")
+    spec["evidence_records"] = [IMPL]
+    res = invoke(tmp_path, "verify-evidence", spec)
+    assert res["reusable"] == ["CORE", "LOG"]
+    assert res["rerun"] == ["API", "UI"]
+
+    # 3. SYS-only boundary with no CMP descendants falls back to full_regression=True
+    doc["boundaries"] = [
+        {
+            "id": "SYS-ALL",
+            "kind": "SYS",
+            "responsibility": "Monolith system without CMP breakdown",
+            "owned_paths": ["API", "CORE"],
+            "allowed_dependencies": [],
+        }
+    ]
+    governance.write_text(json.dumps(doc), encoding="utf-8")
+    sys_impact = invoke(tmp_path, "impact", {"changed_paths": ["API/main.py"]})
+    assert sys_impact["full_regression"] is True and sys_impact["reasons"]
+
+
+def test_inheritance_edge_cases_finding_projection_and_refactor_baseline_tamper(tmp_path, spec):
+    # 1. Mixed finding + feature cases projected to non-finding subset updates subject/evidence_kind cleanly
+    spec["cases"] = [
+        {**spec["cases"][1], "condition_refs": ["F-001"]},
+        {**spec["cases"][2], "condition_refs": ["FR-001"]},
+    ]
+    (tmp_path / "cases.json").write_text(
+        json.dumps({"cases": [{"test_id": "API", "status": "PASSED"}, {"test_id": "CORE", "status": "PASSED"}]}),
+        encoding="utf-8",
+    )
+    invoke(tmp_path, "collect-evidence", spec, IMPL)
+    orig = json.loads((tmp_path / IMPL).read_text(encoding="utf-8"))
+    assert orig["evidence_kind"] == "REGRESSION_CHECK" and orig["subject"]["object_kind"] == "finding"
+
+    # Undeclared edit to API/main.py invalidates API while CORE stays inheritable onto build2
+    (tmp_path / "API/main.py").write_text("edited", encoding="utf-8")
+    spec.update(evidence_records=[IMPL], product_version="build2", changed_paths=["LOG/main.py"])
+    projected = invoke(tmp_path, "verify-evidence", spec, QA)
+    assert projected["reusable"] == ["CORE"]
+    derived = json.loads((tmp_path / QA).read_text(encoding="utf-8"))
+    assert derived["evidence_kind"] == "UAT_EXECUTION"
+    assert derived["subject"]["object_kind"] == "product_slice"
+    assert derived["subject"]["object_id"] == "FR-001"
+    assert "API/main.py" in derived["verification"]["inherited_from"]["changed_paths"]
+
+    # 2. Publishing when zero cases are reusable fails without writing
+    (tmp_path / "CORE/main.py").write_text("edited-core", encoding="utf-8")
+    empty_out = "evidence/qa/EVD-003.json"
+    bad_pub = invoke(tmp_path, "verify-evidence", spec, empty_out, code=1)
+    assert not bad_pub["valid"] and "No reusable cases" in bad_pub["error"]
+    assert not (tmp_path / empty_out).exists()
+
+    # 3. Refactor baseline kind/scope cannot be forged across inheritance
+    ref_base = "evidence/architect/EVD-010.json"
+    ref_der = "evidence/qa/EVD-011.json"
+    ref_spec = {
+        **spec,
+        "product_version": "r1",
+        "baseline": "behavior",
+        "refactor_id": "REF-010",
+        "cases": [{**spec["cases"][1], "condition_refs": ["REF-010"]}],
+    }
+    ref_spec.pop("evidence_records", None)
+    ref_spec.pop("changed_paths", None)
+    invoke(tmp_path, "collect-evidence", ref_spec, ref_base)
+    ref_spec.update(evidence_records=[ref_base, ref_base], product_version="r2", changed_paths=["LOG/main.py"])
+    assert invoke(tmp_path, "verify-evidence", ref_spec, ref_der)["reusable"] == ["CORE"]
+    tampered = json.loads((tmp_path / ref_der).read_text(encoding="utf-8"))
+    tampered["evidence_kind"] = "REFACTOR_TARGET_CHECK"
+    (tmp_path / ref_der).write_text(json.dumps(tampered), encoding="utf-8")
+    check_tamper = invoke(
+        tmp_path,
+        "verify-evidence",
+        {**ref_spec, "baseline": "target", "evidence_records": [ref_der], "changed_paths": []},
+    )
+    assert check_tamper["stale"] == ["CORE"] and not check_tamper["reusable"]

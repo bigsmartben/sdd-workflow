@@ -90,7 +90,8 @@ def test_wheel_contains_only_core(wheel):
     assert {p for p in assets if p.startswith("scripts/")} == {
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature",
-            "data_contracts", "research_evidence", "resolve_template", "setup_tasks"
+            "data_contracts", "research_evidence", "resolve_template", "sdd_evidence", "sdd_impact",
+            "sdd_reports", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
@@ -224,6 +225,46 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         assert (project / ".sdd" / "commands" / "implement" / "guides" / f"{guide}.md").is_file()
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
+
+    # Exercise built-wheel evidence CLI (`collect-evidence`, `verify-evidence`, `impact`)
+    (project / "wheel_test_asset.py").write_text("def test_ok(): pass\n", encoding="utf-8")
+    (project / "wheel_src.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (project / "wheel_report.json").write_text('{"cases":[{"test_id":"wheel.ok","status":"PASSED"}]}\n', encoding="utf-8")
+    (project / "wheel_ev_spec.json").write_text(
+        json.dumps({
+            "product_version": "1.0.0",
+            "format": "test-json",
+            "report_path": "wheel_report.json",
+            "entrypoint": "pytest",
+            "environment": {
+                "os": "Linux",
+                "runtime": "Python 3.12",
+                "deployment_target": "local",
+                "data_profile": "synthetic",
+                "contains_sensitive_data": False,
+            },
+            "cases": [{
+                "test_id": "wheel.ok",
+                "layer": "UNIT",
+                "asset_path": "wheel_test_asset.py",
+                "inputs": ["wheel_src.py"],
+                "condition_refs": ["FR-001"],
+            }],
+            "evidence_records": ["evidence/implement/EVD-801.json"],
+            "changed_paths": [],
+        }),
+        encoding="utf-8",
+    )
+    collected_ev = engine(
+        "core", "collect-evidence", "--spec", "wheel_ev_spec.json", "--output", "evidence/implement/EVD-801.json",
+    )
+    assert collected_ev["valid"] is True and collected_ev["execution_status"] == "PASSED"
+    verified_ev = engine("core", "verify-evidence", "--spec", "wheel_ev_spec.json")
+    assert verified_ev["valid"] is True and verified_ev["reusable"] == ["wheel.ok"]
+    impact_ev = engine("core", "impact", "--spec", "wheel_ev_spec.json")
+    assert impact_ev["valid"] is True and impact_ev["full_regression"] is False
+    for cleanup_name in ("wheel_test_asset.py", "wheel_src.py", "wheel_report.json", "wheel_ev_spec.json"):
+        (project / cleanup_name).unlink()
 
     from tests.governance import ratify
 

@@ -1483,6 +1483,7 @@ steps:
                                 type: validate
                                 check: refactor_exit
                                 inputs:
+                                  deliverable: "{{ steps.resume-implement.output.result | when(((steps.resume-implement.output.request.authorization | get('parent_request_id')) | default('')) == (steps.implement.output.request.request_id | default('__none__'))) | default(steps.implement.output.result) | when(((steps.stage06-execute.output.condition_result | default(false)) == true) and ((steps.stage06-after-gov-check.output.condition_result | default(false)) == true)) | default('{}') }}"
                                   closeout: "{{ steps.converge.output.result }}"
                                   closeout_evidence: "{{ steps.converge.output.evidence | default([]) }}"
                                 persist:

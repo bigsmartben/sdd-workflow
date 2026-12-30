@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ..file_helper import FileHelper
+from .._file_policy import project_files
 from ..workflows.step.validate import _load_contract_check
 from .data_contracts import _load_data_contracts
 
@@ -41,12 +41,15 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
     dc = _load_data_contracts()
     cc = _load_contract_check()
     tools = cc.evidence_tools()
-    with FileHelper(root) as files:
+    with project_files(root) as files:
+        croot = files.canonical_root
         spec = dc.load_strict_json_bytes(files.read_bytes(dc.validate_rel_path(spec_path)))
         if not isinstance(spec, dict):
             raise TypeError("Expected a JSON object.")
-        project = tools.ProjectInputs(root)
+        project = tools.ProjectInputs(croot)
         if operation == "impact":
+            if "changed_paths" not in spec:
+                raise ValueError("Expected changed_paths in spec.")
             return {"valid": True, **project.impact(spec["changed_paths"])}
         if output:
             dest = dc.validate_rel_path(output)
@@ -65,9 +68,9 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
                 raise ValueError("Collection requires --output.")
             metrics = {}
             if argv is not None:
-                before = tools.prepare(project, spec)
-                metrics = _execute(root, files, spec, argv)
-                project = tools.ProjectInputs(root)
+                before = tools.preflight(cc, project, spec)[:2]
+                metrics = _execute(croot, files, spec, argv)
+                project = tools.ProjectInputs(croot)
             record = tools.collect(cc, project, spec, eid, metrics)
             if argv is not None:
                 after = (
@@ -84,10 +87,10 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
             result = {"valid": True, **tools.assess(cc, project, spec)}
             if not output:
                 return result
-            record = tools.project_record(root, spec, result, eid)
+            record = tools.project_record(croot, spec, result, eid)
         else:
             raise ValueError("Unknown evidence operation.")
-        check = cc.check_evidence(root, record, verify_files=True)
+        check = cc.check_evidence(croot, record, verify_files=True)
         if not check["valid"]:
             return check
         result.update(evidence_records=[dest], test_reports=tools.native_reports(record))
