@@ -1,12 +1,9 @@
-#!/usr/bin/env python3
 """Reject newly added direct source-package filesystem I/O outside low-level boundaries."""
 
-import argparse
 import ast
 from difflib import SequenceMatcher
 from pathlib import Path
 import subprocess
-import sys
 from typing import Iterable
 
 
@@ -431,7 +428,7 @@ def check(repo: Path, base: str = "", head: str = "HEAD") -> list[tuple[str, int
         "-z",
         "--no-ext-diff",
         base,
-        head,
+        *([head] if head else []),
         "--",
         "src",
     ).split("\0")
@@ -443,7 +440,7 @@ def check(repo: Path, base: str = "", head: str = "HEAD") -> list[tuple[str, int
             path = next(entries)
         if not path.startswith("src/sdd_workflow/") or not path.endswith(".py") or path in LOW_LEVEL_BOUNDARY_ALLOWLIST:
             continue
-        after = _git(repo, "show", f"{head}:{path}")
+        after = _git(repo, "show", f"{head}:{path}") if head else (repo / path).read_text(encoding="utf-8")
         before = (
             "" if status == "A" or not old_path.endswith(".py")
             else _git(repo, "show", f"{base}:{old_path}")
@@ -458,31 +455,3 @@ def check(repo: Path, base: str = "", head: str = "HEAD") -> list[tuple[str, int
             ):
                 violations.add((path, start, name))
     return sorted(violations)
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--base", default="")
-    parser.add_argument("--head", default="HEAD")
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
-    args = parser.parse_args(argv)
-
-    try:
-        violations = check(args.repo.resolve(), args.base, args.head)
-    except (subprocess.CalledProcessError, RuntimeError) as exc:
-        print(f"FileHelper migration guard could not run: {exc}", file=sys.stderr)
-        return 2
-    if violations:
-        print("Direct filesystem I/O added outside the FileHelper migration boundary:")
-        for path, line, qualified in violations:
-            print(f"  {path}:{line}: {qualified}")
-        print(
-            "Migrate the operation to FileHelper or extend the documented low-level "
-            "boundary explicitly."
-        )
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

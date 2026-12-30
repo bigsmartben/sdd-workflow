@@ -88,9 +88,9 @@ an existing check where possible. Derive expected coverage from the authoritativ
 contract, identify the offending field or ID, and fail CI on violations.
 Cover each check with valid and invalid inputs.
 
-The [acceptance linter](.github/scripts/check_acceptance_rules.py) checks
-[contracts and templates](.github/scripts/acceptance_contracts.py) and the
-[built-in workflow](.github/scripts/acceptance_workflow.py) in PR CI.
+The repository [linter](linter/README.md) checks the versioned product,
+workflow and engineering configuration. Its migration map lists the former
+checks and the behavior that still needs testing. It runs for PRs to main.
 
 | Principle | What lint checks | What still needs verification |
 | --- | --- | --- |
@@ -101,12 +101,20 @@ The [acceptance linter](.github/scripts/check_acceptance_rules.py) checks
 | 5. Success | Approval choices, required predicates, task review, completion checks and persisted exit validators | Actual execution and recovery paths reach the right verdict |
 | 6. Changes | Catalog version against the Git base, template versions, review snapshots, digests and governance fingerprints | Reassess affected evidence against the new baseline |
 
-Run `.venv/bin/python .github/scripts/check_acceptance_rules.py` from the
-repository root (PowerShell uses `.\.venv\Scripts\python.exe`). The local
-comparison defaults to `HEAD`. Set `ACCEPTANCE_DIFF_BASE` to the PR base
-commit to include committed changes. Local CI supplies that commit automatically.
+Run `python -m linter` from the root with this checkout's virtual environment
+active. With uv, run `uv run python -m linter`. The default compares tracked
+changes against `HEAD`. To include all PR changes on a clean candidate, fetch
+the base and run `uv run python -m linter --base origin/main --head HEAD`.
+
+Diagnostics include a rule ID, asset, field or step, reason and repair hint.
+Use SDD101–601 for scope, criteria, proof, independence, exits and freshness.
+ARCH101–104 cover imports, FileHelper, packaging and names. PROMPT101–102
+cover structure and boundaries. CI101–104 cover pins, prerequisites, matrices
+and documentation globs. Follow the reported binding back to its source.
+Reproduce with the same base SHA as the PR and run
+`python -m pytest tests/linter -n auto -q` after changing a rule.
 When changing catalog policy, advance `rules_version` and update template
-bindings. Formatting and catalog display text alone need no version change.
+bindings. Formatting changes alone need no version change.
 
 The workflow checks inspect the declared steps and parse their conditions.
 When revising a guarded path, update its lint rule and include a negative
@@ -256,7 +264,7 @@ The [local runner](scripts/ci.py) checks the complete diff, acceptance rules,
 FileHelper boundaries, dependencies, Ruff, documentation and shell scripts.
 It also checks the CLI, builds a wheel and runs the full suite against this
 checkout with wheel tests enabled. CodeQL stays on GitHub. Maintainers can
-squash merge a verified PR without dispatching hosted lint or pytest, subject
+squash merge a verified PR without manually dispatching pytest, subject
 to repository rules and merge authorization.
 
 ### Automated checks
@@ -301,7 +309,7 @@ lifecycle.
 uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes -r .github/security-audit-requirements.txt --progress-spinner off
 ```
 
-This command audits the committed hashed requirements snapshot. Local and
+This command audits the committed hashed requirements snapshot. Local, PR and
 manual CI runs use the same snapshot so their results stay
 deterministic. If dependency metadata changes, refresh and commit the snapshot
 before auditing it:
@@ -316,7 +324,8 @@ Upstream package releases drift over time, so even an unrelated PR touching
 `pyproject.toml` can fail the `Lint & dependency audit` check until the committed file
 is regenerated with the command above and re-committed.
 
-The manual `lint.yml` job compares the selected commit with its first parent.
+The `lint.yml` job compares the PR merge commit with its target base SHA.
+Manual runs compare the selected commit with its first parent.
 It runs [acceptance lint](#lint-first), the FileHelper
 boundary check, Ruff, documentation lint, shell checks, and the committed
 dependency audit in one job with shared checkout and tool setup.

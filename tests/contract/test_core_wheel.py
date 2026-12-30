@@ -54,6 +54,7 @@ def wheel(tmp_path_factory):
 def test_wheel_contains_only_core(wheel):
     with ZipFile(wheel) as archive:
         paths = archive.namelist()
+        assert all("linter" not in Path(path).parts for path in paths)
         (metadata,) = [p for p in paths if p.endswith(".dist-info/entry_points.txt")]
         config = configparser.ConfigParser()
         config.read_string(archive.read(metadata).decode("utf-8"))
@@ -91,7 +92,7 @@ def test_wheel_contains_only_core(wheel):
         f"scripts/python/{name}.py" for name in (
             "check_prerequisites", "cleanup_check", "common", "contract_check", "create_new_feature",
             "data_contracts", "research_evidence", "resolve_template", "sdd_evidence", "sdd_impact",
-            "sdd_reports", "setup_tasks"
+            "sdd_conditions", "sdd_reports", "setup_tasks"
         )
     }
     assert {p for p in assets if p.startswith("commands/")} == {
@@ -171,6 +172,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
                               cwd=project, env=env, expected=expected))
 
     assert engine("core", "install", "--source", PIN)["script"] == "py"
+    for tree in (project, global_skills):
+        assert not any(tree.rglob("linter"))
     assert not (project / "AGENTS.md").exists()
     helper = global_skills / "sdd-init/instances.py"
     preview = json.loads(run(
@@ -300,9 +303,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     evd_file = project / "wheel-evidence.txt"
     evd_file.write_text("Verified prereq.", encoding="utf-8")
 
-    from tests.workflows._exit_fixtures import stage_deliver_exit
+    from tests.workflows._exit_fixtures import reference_delivery
 
-    exit_fx = stage_deliver_exit(project)
+    exit_fx = reference_delivery(project)
     # Classify pre-authorized DELIVER contract -> verify-authorization passes -> tasks
     task_step = complete_req(
         "classify-goal",
@@ -336,14 +339,14 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert resumed["request_id"] != task_request["request_id"]
     assert resumed["attempt"] == task_request["attempt"] + 1
 
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import reference_plan
 
     evidence = project / "task-evidence.txt"
     evidence.write_text("Work packages verified.", encoding="utf-8")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tasks_file = project / tasks_rel
     tasks_file.parent.mkdir(parents=True, exist_ok=True)
-    tasks_doc = make_deliver_exit_tasks_json()
+    tasks_doc = reference_plan()
     tasks_file.write_text(json.dumps(tasks_doc, indent=2) + "\n", encoding="utf-8")
     # Exercise by-ID read via built-wheel `sdd core read` and standalone `uv run --no-project contract_check.py read-artifact`
     core_read = engine("core", "read", "--kind", "tasks", "--path", tasks_rel, "--id", "T001")
@@ -414,15 +417,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "completed_tasks": ["T001"],
         "product_version": "1.0.0",
         "evidence_records": [evd_json_rel],
+        "test_reports": [exit_fx["converge"]["test_reports"][1]],
     }))
-    exit_state = json.loads((project / exit_fx["state_path"]).read_text(encoding="utf-8"))
-    done = complete_req("converge", "--evidence", exit_fx["state_path"], "--result", json.dumps({
-        **exit_fx["converge"],
-        "product_version": "1.0.0",
-        "test_reports": exit_state["test_reports"],
-        "evidence_records": exit_state["evidence_records"],
-        "required_verifications": exit_state["domain_result"]["required_verifications"],
-    }))
+    done = complete_req("converge", "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["converge"]))
     assert done["status"] == "completed"
     assert (project / "evidence/state/deliver-exit.json").is_file()
     assert next_action()["type"] == "done"

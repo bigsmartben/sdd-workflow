@@ -424,7 +424,7 @@ portable checks do not substitute for native Windows execution.
 
 ### Migration guard
 
-The lint job runs `.github/scripts/check_file_helper_migration.py` against
+The lint job runs `python -m linter` (ARCH102) against
 changed Python files in `src/sdd_workflow`. It reports new or edited direct
 filesystem call sites and unchanged call sites newly identifiable as direct
 I/O. Pull requests are checked against the first parent of the checked-out

@@ -36,14 +36,13 @@ def run(*args: str, **env: str) -> None:
 def checks(base: str, head: str, tmp: Path) -> None:
     python = sys.executable
     run("git", "diff", "--check", base, head)
-    run(python, ".github/scripts/check_acceptance_rules.py", ACCEPTANCE_DIFF_BASE=base)
-    run(python, ".github/scripts/check_file_helper_migration.py", "--base", base, "--head", head)
+    run(python, "-m", "linter", "--base", base, "--head", head)
     run(python, ".github/scripts/check_security_requirements.py",
         DEPENDENCY_DIFF_BASE=base, DEPENDENCY_DIFF_HEAD=head,
         GENERATED_REQUIREMENTS=str(tmp / "audit.txt"))
     run("uvx", "--from", "pip-audit==2.10.0", "pip-audit", "--disable-pip", "--require-hashes",
         "-r", ".github/security-audit-requirements.txt", "--progress-spinner", "off")
-    run("uvx", "ruff@0.15.0", "check", "src", "tests", "scripts/ci.py")
+    run("uvx", "ruff@0.15.0", "check", "src", "tests", "scripts/ci.py", "linter")
     workflow = yaml.safe_load((ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8"))
     globs = workflow["jobs"]["checks"]["env"]["DOC_GLOBS"].split()
     run(shutil.which("npx") or "npx", "--yes", "markdownlint-cli2@0.24.2", *globs)

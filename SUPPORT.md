@@ -46,8 +46,8 @@ Python and operating system combination is tested on every change:
 | Manual pytest | 3.11–3.15 | Linux |
 | Manual release regression | 3.11–3.15 | Linux, Windows, macOS |
 
-CodeQL runs on PRs targeting `main` and pushes to `main`. Hosted lint and
-pytest are available on demand. Maintainers enable `release_compatibility`
+CodeQL runs on PRs targeting `main` and pushes to `main`. Repository lint runs
+for PRs targeting `main` and on demand. Hosted pytest runs on demand. Maintainers enable `release_compatibility`
 for the 15-job release matrix. Regressions on older
 supported versions are addressed as needed when discovered through CI or user
 reports, rather than through proactive fixes for hypothetical problems.

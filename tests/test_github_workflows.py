@@ -1,4 +1,4 @@
-"""Static checks for repository GitHub Actions workflows."""
+"""Release simulation and whitespace checks for repository GitHub Actions workflows."""
 
 from __future__ import annotations
 
@@ -16,9 +16,6 @@ from tests.conftest import requires_bash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
-# Match both `uses:` entries and their inline list shorthand.
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)", re.MULTILINE)
-PINNED_SHA_RE = re.compile(r"@[0-9a-f]{40}$", re.IGNORECASE)
 LINT_WORKFLOW = WORKFLOWS_DIR / "lint.yml"
 
 
@@ -26,88 +23,6 @@ def _write_project_version(working_directory: Path, version: str) -> None:
     (working_directory / "pyproject.toml").write_text(
         f'[project]\nversion = "{version}"\n', encoding="utf-8"
     )
-
-
-def test_github_actions_are_pinned_to_full_commit_shas():
-    unpinned_refs = []
-
-    workflows = sorted(
-        list(WORKFLOWS_DIR.glob("*.yml")) + list(WORKFLOWS_DIR.glob("*.yaml"))
-    )
-    assert workflows
-
-    for workflow in workflows:
-        workflow_text = workflow.read_text(encoding="utf-8")
-        for match in USES_RE.finditer(workflow_text):
-            uses_ref = match.group("ref")
-            if uses_ref.startswith(("./", "../")):
-                continue
-            if PINNED_SHA_RE.search(uses_ref):
-                continue
-            unpinned_refs.append(f"{workflow.relative_to(REPO_ROOT)}: {uses_ref}")
-
-    assert unpinned_refs == []
-
-
-def test_codeql_still_scans_prs_and_main_and_cancels_superseded_pr_runs():
-    workflow = yaml.safe_load((WORKFLOWS_DIR / "codeql.yml").read_text(encoding="utf-8"))
-    triggers = workflow.get("on", workflow.get(True))
-    assert triggers["pull_request"] == triggers["push"] == {"branches": ["main"]}
-    assert workflow["concurrency"] == {
-        "group": "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
-        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    }
-
-
-@pytest.mark.parametrize(("filename", "job_name"), [
-    ("test.yml", "pytest"),
-    ("lint.yml", "dependency-audit-scheduled"),
-])
-def test_matrix_uv_cache_uses_the_selected_python(filename, job_name):
-    workflow = yaml.safe_load((WORKFLOWS_DIR / filename).read_text(encoding="utf-8"))
-    steps = workflow["jobs"][job_name]["steps"]
-    python = next(step for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
-    uv = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
-    assert python["with"]["python-version"] == "${{ matrix.python-version }}"
-    assert steps.index(python) < steps.index(uv)
-    assert "${{ matrix.python-version }}" in uv["with"]["cache-suffix"]
-
-
-def test_pytest_matrix_reserves_cross_platform_runs_for_release_opt_in():
-    workflow = yaml.safe_load(
-        (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
-    )
-    job = workflow["jobs"]["pytest"]
-    matrix = job["strategy"]["matrix"]
-    assert set(matrix) == {"os", "python-version"}
-    assert matrix["os"] == (
-        "${{ fromJSON(inputs.release_compatibility "
-        """&& '["ubuntu-24.04", "windows-latest", "macos-latest"]' || '["ubuntu-24.04"]') }}"""
-    )
-    assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
-    assert job["runs-on"] == "${{ matrix.os }}"
-    assert [step["run"] for step in job["steps"] if "run" in step] == [
-        "uv sync --extra test",
-        "uv run --no-sync pytest -n auto -q",
-    ]
-
-
-def test_hosted_pytest_is_manual_only():
-    workflow = yaml.safe_load(
-        (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
-    )
-    triggers = workflow.get("on", workflow.get(True))
-    assert triggers == {
-        "workflow_dispatch": {
-            "inputs": {
-                "release_compatibility": {
-                    "description": "Run cross-platform regression for a release candidate",
-                    "type": "boolean",
-                    "default": False,
-                }
-            }
-        },
-    }
 
 
 def _release_workflow_steps():
@@ -139,14 +54,6 @@ def test_core_release_refuses_a_tag_that_disagrees_with_package_version(tmp_path
     )
     assert result.returncode == 1
     assert "does not match package version" in result.stdout
-
-
-def test_release_version_uses_environment_variables():
-    steps = _release_workflow_steps()
-    for name in RELEASE_VERSION_STEPS:
-        step = steps[name]
-        assert step["env"]["VERSION"] == "${{ steps.version.outputs.tag }}"
-        assert "${{ steps.version.outputs.tag }}" not in step["run"]
 
 
 @requires_bash
@@ -359,49 +266,9 @@ gh() {
         ]
 
 
-def test_pinned_action_ref_accepts_uppercase_hex_sha():
-    assert PINNED_SHA_RE.search(
-        "actions/example@0123456789ABCDEF0123456789ABCDEF01234567"
-    )
-
-
 def _markdownlint_job() -> dict:
     workflow = yaml.safe_load(LINT_WORKFLOW.read_text(encoding="utf-8"))
     return workflow["jobs"]["checks"]
-
-
-def _documentation_globs() -> list[str]:
-    raw = _markdownlint_job()["env"]["DOC_GLOBS"]
-    return [line.strip() for line in raw.splitlines() if line.strip()]
-
-
-def test_markdownlint_globs_are_not_quoted():
-    """A quoted glob is taken literally, matches nothing, and still exits 0 (#4526)."""
-    for glob in _documentation_globs():
-        assert glob[0] not in "'\"", f"{glob} is quoted, so it would match literally"
-        assert glob[-1] not in "'\"", f"{glob} is quoted, so it would match literally"
-
-
-def test_every_markdownlint_glob_matches_a_file():
-    """A stale glob leaves that part of the docs silently unlinted (#4526)."""
-    empty = [
-        glob
-        for glob in _documentation_globs()
-        if not any(path.is_file() for path in REPO_ROOT.glob(glob))
-    ]
-    assert empty == [], f"globs matching no files: {empty}"
-
-
-def test_markdownlint_step_lints_the_documentation_globs():
-    steps = _markdownlint_job()["steps"]
-    linters = [
-        step
-        for step in steps
-        if isinstance(step.get("uses"), str)
-        and "markdownlint-cli2-action" in step["uses"]
-    ]
-    assert len(linters) == 1
-    assert linters[0]["with"]["globs"] == "${{ env.DOC_GLOBS }}"
 
 
 @requires_bash

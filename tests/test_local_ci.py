@@ -50,8 +50,7 @@ def test_ci_checks_the_whole_diff_and_runs_wheel_tests(runner):
     main("origin/main")
     base, head = state["base"], state["head"]
     assert (("git", "diff", "--check", base, head), {}) in calls
-    assert ((sys.executable, ".github/scripts/check_acceptance_rules.py"), {"ACCEPTANCE_DIFF_BASE": base}) in calls
-    assert ((sys.executable, ".github/scripts/check_file_helper_migration.py", "--base", base, "--head", head), {}) in calls
+    assert ((sys.executable, "-m", "linter", "--base", base, "--head", head), {}) in calls
     audit = next(env for args, env in calls if ".github/scripts/check_security_requirements.py" in args)
     assert (audit["DEPENDENCY_DIFF_BASE"], audit["DEPENDENCY_DIFF_HEAD"]) == (base, head)
     commands = [args for args, _ in calls]
@@ -80,7 +79,7 @@ def test_ci_refuses_stale_success(runner, change):
         main("origin/main")
 
 
-@pytest.mark.parametrize("failure", ["pip-audit", "shellcheck", "pytest"])
+@pytest.mark.parametrize("failure", ["linter", "pip-audit", "shellcheck", "pytest"])
 def test_ci_propagates_failures(runner, failure):
     main, state, calls = runner
     state.update(fail=failure, scripts="a b.sh\0")

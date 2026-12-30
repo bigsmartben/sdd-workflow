@@ -1,14 +1,32 @@
 """Lint the shipped acceptance rules against the requirement contract."""
 
-import os
-from pathlib import Path
-import sys
+from data_contracts import load_contract_schema
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/python")]
-from data_contracts import load_contract_schema, load_domain_rules_catalog, load_strict_json  # noqa: E402
-from acceptance_contracts import check_baseline, check_schemas, check_templates, check_ownership  # noqa: E402
-from acceptance_workflow import check_workflow, WorkflowDefinition  # noqa: E402
+
+ALL_12_DOMAINS = [
+    "DOM-WEB-UI",
+    "DOM-BACKEND-API",
+    "DOM-DATA-STORAGE",
+    "DOM-WORKFLOW-STATE",
+    "DOM-AUTH-PRIVACY",
+    "DOM-PERF-CAPACITY",
+    "DOM-EXTERNAL-INT",
+    "DOM-CLI-SDK",
+    "DOM-AI-ALGO",
+    "DOM-MOBILE-OFFLINE",
+    "DOM-INFRA-OPS",
+    "DOM-PAYMENT",
+]
+
+ALL_7_REQUIREMENT_TYPES = {
+    "FEATURE",
+    "PROTOTYPE",
+    "ARCHITECTURE/GOVERNANCE",
+    "BUGFIX",
+    "REFACTOR",
+    "RESEARCH",
+    "DEMO",
+}
 
 
 def lint(catalog: dict, contract: dict) -> list[str]:
@@ -18,6 +36,15 @@ def lint(catalog: dict, contract: dict) -> list[str]:
     obligation = properties["delivery_obligations"]["items"]
     kinds = set(obligation["properties"]["kind"]["enum"])
     definitions = catalog["requirement_types"]
+
+    if set(definitions) != ALL_7_REQUIREMENT_TYPES:
+        errors.append(f"requirement_types drift {sorted(set(definitions) ^ ALL_7_REQUIREMENT_TYPES)}")
+    if [d["domain_id"] for d in catalog["domains"]] != ALL_12_DOMAINS:
+        errors.append("domains must preserve the reviewed 12 vertical domain IDs in order")
+    if catalog["clarification_budget"]["forbid_default_pass_on_exhaustion"] is not True:
+        errors.append("clarification_budget must block on exhaustion")
+    if catalog["custom_domain_policy"]["forbid_silent_drop"] is not True:
+        errors.append("custom_domain_policy must prevent silent drops")
 
     # Derive expected coverage from the contract, independently of the catalog.
     for name in sorted(types - definitions.keys()):
@@ -86,28 +113,3 @@ def lint(catalog: dict, contract: dict) -> list[str]:
         for field in conditions:
             check_text(rule_id, field, [rule[field]])
     return errors
-
-
-def main() -> int:
-    errors = []
-    try:
-        catalog = load_domain_rules_catalog(None)
-        contract = load_contract_schema(None, "contract")
-        roles = load_strict_json(ROOT / "contracts/roles.json")
-        errors = lint(catalog, contract)
-        errors.extend(check_schemas(ROOT, contract, roles))
-        errors.extend(check_ownership(roles))
-        errors.extend(check_templates(ROOT, catalog))
-        base = os.environ.get("ACCEPTANCE_DIFF_BASE") or ("HEAD" if (ROOT / ".git").exists() else "")
-        errors.extend(check_baseline(ROOT, catalog, base))
-        workflow = WorkflowDefinition.from_yaml(ROOT / "workflows/sdd/workflow.yml")
-        errors.extend(check_workflow(workflow, roles))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        errors.append(f"Cannot validate acceptance rules: {exc}")
-    for error in errors:
-        print(f"acceptance: {error}", file=sys.stderr)
-    return int(bool(errors))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
