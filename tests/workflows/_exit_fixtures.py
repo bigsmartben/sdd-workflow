@@ -135,7 +135,7 @@ def make_deliver_exit_tasks_json(
             {"condition_id": "FR-002/UNIT", "source_id": "FR-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
             {"condition_id": "SC-001/INTEGRATION", "source_id": "SC-001", "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
             {"condition_id": "UAT-001/DELIVERABLE", "source_id": "UAT-001", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": ["T001"], "done_when": done_when},
-            {"condition_id": "UAT-002/UNIT", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": done_when},
+            {"condition_id": "UAT-002/DELIVERABLE", "source_id": "UAT-002", "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": done_when},
         ]
     tasks: list[dict[str, Any]] = [
         {
@@ -682,6 +682,29 @@ def stage_research_auth_pair(
     return review_rel, auth_rel
 
 
+def add_ui_evidence(project: Path, contract_rel: str, record: dict) -> None:
+    """Attach browser observations to a workflow fixture after the contract freezes."""
+    contract_path = project / contract_rel
+    contract = json.loads(contract_path.read_bytes())
+    basis = contract["prototype"]["comparison"]
+    record["version_binding"]["contract_ref"]["content_digests"][contract_rel] = "sha256:" + hashlib.sha256(contract_path.read_bytes()).hexdigest()
+    checks = record["actual_result"]["ui_checks"] = []
+    for scenario in json.loads((project / contract["uat"]["path"]).read_bytes())["scenarios"]:
+        uid = scenario["uat_id"]
+        for anchor in scenario["prototype_refs"]:
+            record["subject"]["target_refs"].append("proto:" + anchor)
+        for view in basis["viewports"]:
+            row = dict(uat_id=uid, viewport=view, locale=basis["locale"], role=scenario["role"],
+                       visual="PASSED", behavior="PASSED", observed="Only the timestamp differs.")
+            for field in ("prototype_render", "product_render", "assertion_report"):
+                path = f"{uid}-{view}-{field}"
+                (project / path).write_bytes(path.encode())
+                record["actual_result"]["artifacts"].append(path)
+                record["version_binding"]["source_digests"][path] = "sha256:" + hashlib.sha256((project / path).read_bytes()).hexdigest()
+                row[field] = path
+            checks.append(row)
+
+
 def split_reports(tmp_path: Path, base: dict) -> list[dict]:
     """Preserve the same case results across independent implement and QA reports."""
     reports = []
@@ -698,6 +721,8 @@ def split_reports(tmp_path: Path, base: dict) -> list[dict]:
         reports.append(
             {**base, "report_id": layer, "path": path, "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
         )
+        if "case_bindings" in base:
+            reports[-1]["case_bindings"] = [row for row in base["case_bindings"] if row["layer"] == layer.upper()]
     return reports
 
 
@@ -803,4 +828,131 @@ def stage_deliver_exit(project: Path, *, state_name: str = "deliver-state.json")
             "state_path": state_name,
         },
         "state_path": state_name,
+    }
+
+# Explicit expectations for the version 5 reference product, independent of the
+# production resolver. Earlier fixtures remain usable by historical state tests.
+REFERENCE_CONDITIONS = {
+    "UNIT": ["FR-001", "FR-002", "OBL-001/AC1"],
+    "INTEGRATION": ["SC-001", "OBL-001/AC1"],
+    "DELIVERABLE": ["proto:retry-entry", "proto:retry-list", "proto:score-keep", "UAT-001/PC1",
+                    "UAT-002/PC1", "OBL-001/AC1", "GOV-PHASE"],
+    "HUMAN": ["UAT-001/SJ1"],
+}
+
+
+def plan_reference_conditions(plan):
+    rows = plan["verification_coverage"]
+    tasks = [t for t in plan["tasks"] if t["task_type"] == "FEATURE"]
+    for layer, refs in REFERENCE_CONDITIONS.items():
+        for ref in refs:
+            source = ref.split("/")[0]
+            task = next((t for t in tasks if source in t["refs"]), None)
+            if not task and source in ("GOV-PHASE", "OBL-001") and tasks:
+                task = tasks[0]
+                task["refs"].append(source)
+            if not task:
+                continue
+            key = f"{ref}/{layer}"
+            if not any(r["condition_id"] == key for r in rows):
+                rows.append({"condition_id": key, "source_id": source, "layer": layer,
+                             "kind": "HUMAN" if layer == "HUMAN" else "OBJECTIVE",
+                             "responsible_task": None if layer == "HUMAN" else task["task_id"],
+                             "depends": [task["task_id"]] if layer == "INTEGRATION" else [],
+                             "done_when": f"Reference product meets {ref} at {layer}."})
+    return plan
+
+
+def reference_plan(**kwargs):
+    return plan_reference_conditions(make_deliver_exit_tasks_json(**kwargs))
+
+
+def reference_report(root, *, revision="v1", version="1.0.0"):
+    """Synthetic native report for routing tests. No browser or human execution implied."""
+    bindings = [{"test_id": f"reference-{layer}", "condition_refs": refs, "layer": layer}
+                for layer, refs in REFERENCE_CONDITIONS.items() if layer != "HUMAN"]
+    path = "test-results/reference.json"
+    payload = json.dumps({"cases": [{"test_id": b["test_id"], "status": "PASSED"} for b in bindings]}).encode()
+    (root / path).parent.mkdir(exist_ok=True)
+    (root / path).write_bytes(payload)
+    source = "src/hanzi_practice/retry.py"
+    return {"environment": {"os": "Windows", "runtime": "python", "deployment_target": "local",
+                            "data_profile": "sample", "contains_sensitive_data": False},
+            "source_digests": {source: _sha256_path(root / source)},
+            "report_id": "reference", "format": "test-json", "path": path, "entrypoint": "fixture-suite",
+            "digest": "sha256:" + hashlib.sha256(payload).hexdigest(), "contract_revision": revision,
+            "product_version": version, "case_bindings": bindings}
+
+
+def reference_delivery(root, **kwargs):
+    fx = stage_deliver_exit(root, **kwargs)
+    qa = fx["converge"]
+    report = qa["test_reports"][0]
+    report["case_bindings"] = [
+        {"test_id": test, "layer": row["layer"], "condition_refs": [row["condition_ref"]]}
+        for row in qa["required_verifications"] for test in row.get("tests", [])
+    ]
+    native = reference_report(root)
+    report.update({key: native[key] for key in ("source_digests", "environment")})
+    qa["test_reports"].append(native)
+    for layer, refs in REFERENCE_CONDITIONS.items():
+        for ref in refs:
+            if layer == "HUMAN":
+                continue
+            item = {"condition_ref": ref, "layer": layer}
+            if item not in qa["required_conditions"]:
+                qa["required_conditions"].append(item)
+                qa["required_verifications"].append({**item, "tests": [f"reference-{layer}"]})
+    return fx
+
+def reuse_reference_plan(root, fx):
+    """Supply verifiable prior cases for the no-work path without inventing tasks."""
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
+    cc = _load_contract_check()
+    tools = cc.evidence_tools()
+    report = reference_report(root)
+    (root / "fixture-suite.py").write_text("# synthetic case inputs")
+    env = {"os": "Windows", "runtime": "python", "deployment_target": "local",
+           "data_profile": "sample", "contains_sensitive_data": False}
+    spec = {"cases": [{**case, "asset_path": "fixture-suite.py", "inputs": [fx["contract_path"]]}
+                      for case in report["case_bindings"]], "format": "test-json", "report_path": report["path"],
+            "entrypoint": "fixture-suite", "product_version": "1.0.0", "environment": env, "contract_path": fx["contract_path"]}
+    ev = tools.collect(cc, tools.ProjectInputs(root), spec, "EVD-401", {})
+    (root / "prior.json").write_text(json.dumps(ev))
+    plan = make_tasks_json([])
+    plan["zero_tasks_reason"] = {"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "Unchanged build."}
+    sources = {}
+    for row in report["case_bindings"]:
+        for ref in row["condition_refs"]:
+            sources.setdefault(ref.split("/")[0], set()).add(row["layer"])
+    plan["satisfied_by_evidence"] = [{"source_id": source, "evidence_refs": ["prior.json"],
+                                      "contract_revision": "v1", "product_version": "1.0.0", "environment": env,
+                                      "verification_layers": sorted(layers), "basis": "Unchanged inputs."}
+                                     for source, layers in sources.items()]
+    path = "specs/001-wrong-char-retry/v1/tasks.json"
+    (root / path).write_text(json.dumps(plan))
+    return path
+
+
+def specialist_report(root, target, layer, *, version="1.0.0", source=None, env=None):
+    """Synthetic native case bindings in addition to role-specific evidence."""
+    if not source:
+        source = "src/specialist.py"
+        (root / source).parent.mkdir(exist_ok=True)
+        (root / source).write_text("VALUE = 1", encoding="utf-8")
+    bindings = [
+        {"test_id": "scope", "layer": layer, "condition_refs": [target]},
+        {"test_id": "phase", "layer": "DELIVERABLE", "condition_refs": ["GOV-PHASE"]},
+    ]
+    if target == "REF-001":
+        bindings.append({"test_id": "metric", "layer": "INTEGRATION", "condition_refs": ["REF-001/TGT-001"]})
+    path = (root / source).with_suffix(".results.json")
+    path.write_text(json.dumps({"cases": [{"test_id": b["test_id"], "status": "PASSED"} for b in bindings]}))
+    return {
+        "report_id": "specialist", "format": "test-json", "path": path.relative_to(root).as_posix(),
+        "digest": _sha256_path(path), "product_version": version, "contract_revision": "v1",
+        "entrypoint": "specialist-suite", "case_bindings": bindings, "source_digests": {source: _sha256_path(root / source)},
+        "environment": env or {"os": "Ubuntu 24.04", "runtime": "Python 3.12", "deployment_target": "local",
+                               "data_profile": "synthetic", "contains_sensitive_data": False},
     }

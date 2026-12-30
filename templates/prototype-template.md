@@ -5,6 +5,12 @@
   Markdown code fence.
   The sample styles and layout are fallbacks. Follow the design basis in
   contract.json, including the target app's conventions and scoped design inputs.
+  Match final typography, color, spacing, hierarchy and responsive behavior
+  at each declared viewport. Localize visible text and accessible names.
+  Make every scoped journey operable with consistent sample data, including
+  applicable limits, permissions, validation, failure and retry. Keep choices
+  across screens. Explain disabled actions in context. Keep fixture selection
+  separate from product controls. Remove inert controls and placeholders.
   The approved result is the UI delivery contract. Do not create this file
   for NOT_APPLICABLE.
 -->

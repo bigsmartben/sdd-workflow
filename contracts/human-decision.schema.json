@@ -60,7 +60,7 @@
       "required": ["channel", "trust_level", "reference"],
       "properties": {
         "channel": {
-          "enum": ["workflow_gate", "cli_signed_record", "pr_review", "interactive_session", "agent_claimed", "automation_default"]
+          "enum": ["independent_qa", "user_request", "workflow_gate", "cli_signed_record", "pr_review", "interactive_session", "agent_claimed", "automation_default"]
         },
         "trust_level": {
           "enum": ["verified_human", "unverified", "automated", "silent_default"]
@@ -82,6 +82,8 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "harness": {"type": "string", "minLength": 1},
+        "event_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "scope_snapshot_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "interaction_id": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false

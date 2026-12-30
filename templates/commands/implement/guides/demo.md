@@ -4,17 +4,25 @@ Load only when `assigned_tasks` includes `DEMO` tasks.
 
 ## Goal
 
-Deliver a genuinely runnable core experience slice with explicit mock boundaries and desensitized sample data.
+Deliver a runnable core journey with explicit mock boundaries and safe data.
 
 ## What
 
-1. For exploratory Demos, keep all files inside `tests/explore/<EXP-###>-<slug>/` (`ci_discovery: "excluded"`, `reverse_imports: []`); for contract-backed Demos, stay within authorized modules.
-2. Build one reproducible startup entry covering `demo_spec.core_path`, launch and run it end-to-end in the target runtime, and record startup command, mock boundaries, and known limitations in `EVD-###.json`.
+1. Isolate exploratory demos in the assigned `tests/explore/` directory.
+   Keep contract-backed demos in the authorized modules.
+2. Launch the documented entry and exercise `demo_spec.core_path` in the target
+   runtime. Record startup, mock boundaries and limitations.
 
 ## What NOT
 
-- Never treat static research notes or unlaunched scripts as a completed Demo, self-approve `user_experienced`/`user_endorsed`, or leak explore code into product modules or routine CI.
+- Never count an unlaunched script or research note as a demo. Never infer
+  user experience or endorsement from execution.
 
 ## How to Verify
 
-- Mark `status: "COMPLETED"` with `verified_evidence_refs` only with reproducible `PASSED` `EVD-###.json` (`EXPERIMENT_RUN` or `UAT_EXECUTION`, `method.kind` in `demo_execution`/`live_product_run`, `demo_runnable: true`, non-empty existing `artifacts`) and non-`INFEASIBLE` research prerequisites.
+- For contract-backed UI compare each assigned journey and viewport. Bind
+  UAT and anchor refs, frozen digests, paired renders and assertion reports
+  in the `UAT_EXECUTION` evidence. Identify every simulated boundary.
+- Require satisfied research prerequisites and reproducible passing
+  `EXPERIMENT_RUN` or `UAT_EXECUTION` with `demo_runnable: true`, actual
+  execution and existing artifacts.

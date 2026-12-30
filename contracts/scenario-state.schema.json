@@ -282,6 +282,24 @@
           "items": {"type": "string", "minLength": 1},
           "description": "Optional task or finding IDs covered by this test report."
         },
+        "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+        "environment": {"type": "object"},
+        "source_digests": {
+          "type": "object", "minProperties": 1,
+          "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        },
+        "case_bindings": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["test_id", "layer", "condition_refs"],
+            "properties": {
+              "test_id": {"type": "string", "minLength": 1},
+              "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+              "condition_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+            },
+            "additionalProperties": false
+          }
+        },
         "target_tests": {
           "type": "object",
           "minProperties": 1,

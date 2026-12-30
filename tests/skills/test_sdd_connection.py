@@ -70,7 +70,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
         assert state.read_bytes() == before
         assert workflow("next", run)["request"] == request
 
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, stage_deliver_exit
+    from tests.workflows._exit_fixtures import reference_plan, reference_delivery
 
     def resume_gate(run_id: str, gate: dict, choice: str, *, code: int = 0) -> dict:
         return workflow(
@@ -79,7 +79,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
             code=code,
         )
 
-    exit_fx = stage_deliver_exit(tmp_path)
+    exit_fx = reference_delivery(tmp_path)
     bind()
     # No exit callback. A new Harness process must retire this session's
     # stale binding before checking Stop for ordinary input.
@@ -115,7 +115,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     tasks_path = tmp_path / tasks_rel
     tasks_path.parent.mkdir(parents=True, exist_ok=True)
     tasks_path.write_text(
-        json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n",
+        json.dumps(reference_plan(), indent=2) + "\n",
         encoding="utf-8",
     )
     qa_review = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
@@ -129,7 +129,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     assert guard("check", token) == {}
     bind()
     tasks_path.write_text(
-        json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n",
+        json.dumps(reference_plan(status="COMPLETED"), indent=2) + "\n",
         encoding="utf-8",
     )
     evd_rel = "specs/001-wrong-char-retry/v1/EVD-701.json"
@@ -147,21 +147,15 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     converge = complete(implement, "--result", json.dumps({
         "outcome": "COMPLETE", "completed_tasks": ["T001"],
         "product_version": "1.0.0", "evidence_records": [evd_rel],
+        "test_reports": [exit_fx["converge"]["test_reports"][1]],
     }))["request"]
     assert converge["step_id"].split(":")[-1] == "converge"
     assert converge["operation"] == "sdd.converge" and converge["role"] == "sdd-qa" and converge["mode"] == "VERIFY"
     # Engine-native persist-deliver-exit settles directly after converge without any prompt step!
-    exit_state = json.loads((tmp_path / exit_fx["state_path"]).read_text(encoding="utf-8"))
     done = workflow(
         "complete", run, "--request", converge["request_id"], "--status", "completed",
         "--role", converge["role"], "--mode", converge["mode"],
-        "--evidence", exit_fx["state_path"], "--result", json.dumps({
-            **exit_fx["converge"],
-            "product_version": "1.0.0",
-            "test_reports": exit_state["test_reports"],
-            "evidence_records": exit_state["evidence_records"],
-            "required_verifications": exit_state["domain_result"]["required_verifications"],
-        }),
+        "--evidence", exit_fx["state_path"], "--result", json.dumps(exit_fx["converge"]),
     )
     assert done["status"] == "completed"
     assert (tmp_path / "evidence/state/deliver-exit.json").is_file()
@@ -175,9 +169,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
 
     rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
-    req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
-    assert req_gate["step_id"].endswith("confirm-requirements")
-    gov_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
+    gov_req = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["request"]
     spec_req = complete(gov_req, "--result", '{"outcome":"NO_ARCHITECTURAL_CHANGE"}')["request"]
     spec_res = _legacy_materialize_stage_artifact(
         tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}

@@ -58,7 +58,7 @@ Execution status and domain results are separate:
   Whole-run `workflow.max_steps` budgets persist in `RunState.budget` and never
   reset on resume.
 
-For `confirm-requirements`, `review-prototype`, `review-spec-summary`,
+For `review-prototype`, `review-feature-governance`,
 `authorize-delivery`, `confirm-partial-auth`, `upstream-reentry-gate`, and
 other human gates (all strictly outside Stages 05–07), inspect the `gate`
 payload returned by `workflow next --json` (including `gate_id`, `options`,
@@ -72,9 +72,11 @@ payload returned by `workflow next --json` (including `gate_id`, `options`,
   (`decisions/DEC-###.json`, frozen `contract.json` `APPROVED`/`ABANDONED`,
   `acceptance.json` UAT rounds, and parsed partial scope selections) via
   `FileHelper`, eliminating proxy agent `prompt` transcription steps.
-- Never combine Requirement Confirmation, Prototype/Spec Review, and Delivery
-  Authorization into one choice, and never synthesize option codes from ordinary
-  feedback. Custom local workflows using `verdict_input` continue to use
+- For new runs, `--input delivery_intent=design` limits work to design.
+  Supply `delivery_intent=build` only with explicit authority for the unchanged
+  scope. The default is `ask`. Only `approve-and-build` at `review-prototype`
+  grants both decisions. `confirm-prototype` stops after design approval.
+  Never infer either choice from feedback. Custom workflows using `verdict_input` use
   `--input <verdict_input>=<choice>`. If the Harness restarts, read `next` for
   the same run instead of starting over (pre-v4 runs are rejected read-only).
 

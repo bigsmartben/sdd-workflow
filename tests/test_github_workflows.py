@@ -1,4 +1,4 @@
-"""Static checks for repository GitHub Actions workflows."""
+"""Release simulation and whitespace checks for repository GitHub Actions workflows."""
 
 from __future__ import annotations
 
@@ -16,9 +16,6 @@ from tests.conftest import requires_bash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
-# Match both `uses:` entries and their inline list shorthand.
-USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)", re.MULTILINE)
-PINNED_SHA_RE = re.compile(r"@[0-9a-f]{40}$", re.IGNORECASE)
 LINT_WORKFLOW = WORKFLOWS_DIR / "lint.yml"
 
 
@@ -26,71 +23,6 @@ def _write_project_version(working_directory: Path, version: str) -> None:
     (working_directory / "pyproject.toml").write_text(
         f'[project]\nversion = "{version}"\n', encoding="utf-8"
     )
-
-
-def test_github_actions_are_pinned_to_full_commit_shas():
-    unpinned_refs = []
-
-    workflows = sorted(
-        list(WORKFLOWS_DIR.glob("*.yml")) + list(WORKFLOWS_DIR.glob("*.yaml"))
-    )
-    assert workflows
-
-    for workflow in workflows:
-        workflow_text = workflow.read_text(encoding="utf-8")
-        for match in USES_RE.finditer(workflow_text):
-            uses_ref = match.group("ref")
-            if uses_ref.startswith(("./", "../")):
-                continue
-            if PINNED_SHA_RE.search(uses_ref):
-                continue
-            unpinned_refs.append(f"{workflow.relative_to(REPO_ROOT)}: {uses_ref}")
-
-    assert unpinned_refs == []
-
-
-def test_pytest_matrix_reserves_cross_platform_runs_for_release_opt_in():
-    workflow = yaml.safe_load(
-        (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
-    )
-    job = workflow["jobs"]["pytest"]
-    matrix = job["strategy"]["matrix"]
-    assert set(matrix) == {"os", "python-version"}
-    assert matrix["os"] == (
-        "${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.release_compatibility "
-        """&& '["ubuntu-24.04", "windows-latest", "macos-latest"]' || '["ubuntu-24.04"]') }}"""
-    )
-    assert matrix["python-version"] == (
-        "${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
-        """&& '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.15"]') }}"""
-    )
-    assert job["runs-on"] == "${{ matrix.os }}"
-    setup_python = next(
-        step for step in job["steps"]
-        if step.get("uses", "").startswith("actions/setup-python@")
-    )
-    assert setup_python["with"]["python-version"] == "${{ matrix.python-version }}"
-
-
-def test_pytest_workflow_keeps_push_and_pr_checks_with_weekly_and_manual_coverage():
-    workflow = yaml.safe_load(
-        (WORKFLOWS_DIR / "test.yml").read_text(encoding="utf-8")
-    )
-    triggers = workflow.get("on", workflow.get(True))
-    assert triggers == {
-        "push": {"branches": ["main"]},
-        "pull_request": None,
-        "workflow_dispatch": {
-            "inputs": {
-                "release_compatibility": {
-                    "description": "Run cross-platform regression for a release candidate",
-                    "type": "boolean",
-                    "default": False,
-                }
-            }
-        },
-        "schedule": [{"cron": "17 4 * * 1"}],
-    }
 
 
 def _release_workflow_steps():
@@ -122,14 +54,6 @@ def test_core_release_refuses_a_tag_that_disagrees_with_package_version(tmp_path
     )
     assert result.returncode == 1
     assert "does not match package version" in result.stdout
-
-
-def test_release_version_uses_environment_variables():
-    steps = _release_workflow_steps()
-    for name in RELEASE_VERSION_STEPS:
-        step = steps[name]
-        assert step["env"]["VERSION"] == "${{ steps.version.outputs.tag }}"
-        assert "${{ steps.version.outputs.tag }}" not in step["run"]
 
 
 @requires_bash
@@ -342,55 +266,13 @@ gh() {
         ]
 
 
-def test_pinned_action_ref_accepts_uppercase_hex_sha():
-    assert PINNED_SHA_RE.search(
-        "actions/example@0123456789ABCDEF0123456789ABCDEF01234567"
-    )
-
-
 def _markdownlint_job() -> dict:
     workflow = yaml.safe_load(LINT_WORKFLOW.read_text(encoding="utf-8"))
     return workflow["jobs"]["checks"]
 
 
-def _documentation_globs() -> list[str]:
-    raw = _markdownlint_job()["env"]["DOC_GLOBS"]
-    return [line.strip() for line in raw.splitlines() if line.strip()]
-
-
-def test_markdownlint_globs_are_not_quoted():
-    """A quoted glob is taken literally, matches nothing, and still exits 0 (#4526)."""
-    for glob in _documentation_globs():
-        assert glob[0] not in "'\"", f"{glob} is quoted, so it would match literally"
-        assert glob[-1] not in "'\"", f"{glob} is quoted, so it would match literally"
-
-
-def test_every_markdownlint_glob_matches_a_file():
-    """A stale glob leaves that part of the docs silently unlinted (#4526)."""
-    empty = [
-        glob
-        for glob in _documentation_globs()
-        if not any(path.is_file() for path in REPO_ROOT.glob(glob))
-    ]
-    assert empty == [], f"globs matching no files: {empty}"
-
-
-def test_markdownlint_step_lints_the_documentation_globs():
-    steps = _markdownlint_job()["steps"]
-    linters = [
-        step
-        for step in steps
-        if isinstance(step.get("uses"), str)
-        and "markdownlint-cli2-action" in step["uses"]
-    ]
-    assert len(linters) == 1
-    assert linters[0]["with"]["globs"] == "${{ env.DOC_GLOBS }}"
-
-
 @requires_bash
-@pytest.mark.parametrize("event", [
-    "pull_request", "push", "initial_push", "workflow_dispatch", "manual_root", "manual_merge",
-])
+@pytest.mark.parametrize("event", ["workflow_dispatch", "manual_root", "manual_merge"])
 @pytest.mark.parametrize("contents,exit_code", [("line\n", 0), ("line \n", 2)])
 def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, exit_code):
     env = os.environ.copy()
@@ -399,16 +281,9 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
         "GIT_AUTHOR_EMAIL": "test@example.com",
         "GIT_COMMITTER_NAME": "Test",
         "GIT_COMMITTER_EMAIL": "test@example.com",
-        "EVENT_NAME": (
-            "workflow_dispatch" if event.startswith("manual_")
-            else "push" if event == "initial_push" else event
-        ),
-        "PR_BASE_SHA": "",
-        "PUSH_BEFORE_SHA": "",
-        "GITHUB_SHA": "HEAD",
     })
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, env=env, check=True)
-    if event not in {"initial_push", "manual_root"}:
+    if event != "manual_root":
         (tmp_path / "example.txt").write_text("original\n", encoding="utf-8")
         subprocess.run(["git", "add", "example.txt"], cwd=tmp_path, env=env, check=True)
         subprocess.run(
@@ -419,15 +294,11 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
             ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env,
             capture_output=True, text=True, check=True,
         ).stdout.strip()
-        env["PR_BASE_SHA"] = base
-        env["PUSH_BEFORE_SHA"] = base
         if event == "manual_merge":
             subprocess.run(
                 ["git", "checkout", "--quiet", "-b", "whitespace-change"],
                 cwd=tmp_path, env=env, check=True,
             )
-    else:
-        env["PUSH_BEFORE_SHA"] = "0" * 40
     (tmp_path / "example.txt").write_text(contents, encoding="utf-8")
     subprocess.run(["git", "add", "example.txt"], cwd=tmp_path, env=env, check=True)
     subprocess.run(
@@ -449,10 +320,6 @@ def test_combined_lint_run_checks_commit_whitespace(tmp_path, event, contents, e
             cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
         ).stdout.split()
         assert len(parents) == 3
-    subprocess.run(
-        ["git", "remote", "add", "origin", str(tmp_path)],
-        cwd=tmp_path, env=env, check=True,
-    )
     step = next(
         step for step in _markdownlint_job()["steps"] if step["name"] == "Run git diff --check"
     )

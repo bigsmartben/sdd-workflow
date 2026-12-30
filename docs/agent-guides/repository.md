@@ -46,11 +46,12 @@ uv sync --extra test
 Use `-n auto` when running multi-file or full-suite test commands; omit `-n auto`
 (or pass `-n 0`) for single-test `-k` runs or `--pdb` debugging.
 
-Run only necessary targeted local tests using this checkout's environment (and
-native manual acceptance for Skill or Harness behavior); do not repeat tests
-across both local Windows and WSL environments. Hosted CI covers routine PR
-validation, and the maintainer runs the 15-job hosted cross-platform
-compatibility matrix only for releases.
+After focused checks, run [local CI](../../CONTRIBUTING.md#recommended-validation-flow)
+on the clean PR candidate in one native environment. Include manual acceptance
+for Skill or Harness changes. Record the tested base, head and any skips.
+With explicit merge authorization, verify both SHAs again and squash merge
+using `gh pr merge <number> --squash --match-head-commit <verified-head>`.
+Respect branch protections. A change to either SHA requires fresh validation.
 
 ## Tags and Installation
 

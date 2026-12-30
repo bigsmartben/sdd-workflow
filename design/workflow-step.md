@@ -33,7 +33,7 @@ can register step types or expression functions.
   `allow_text: true`), persist `prompt_digest`, `binding`, and `binding_digest`
   in `state.json`, accept at most one `--gate-response` per `resume`, and
   support declarative `persist` actions (`record_decision`, `freeze_contract`,
-  `record_uat_round`, `parse_scope_selection`) executed atomically by the
+  `settle_review`, `record_uat_round`, `parse_scope_selection`) executed atomically by the
   Engine via `FileHelper` upon settlement. `validate` executes a fixed allowlist
   of read-only deterministic checks reusing the packaged `contract_check.py`
   (including `verify_authorization`, `stage05_review_snapshot`,
@@ -66,3 +66,49 @@ can register step types or expression functions.
 When modifying a built-in, verify successful execution, invalid configuration
 and inputs, and pause/resume behavior when applicable. See the
 [user-facing step reference](../docs/workflow-steps/types.md).
+
+## Review settlement in workflows 4 and 5
+
+The Engine retains the original goal and delivery intent on resume. It binds
+each review to a versioned scope snapshot, draft digest and external files.
+The UI gate records a single explicit choice. For non-UI work a passing
+`validate_qa_coverage` can settle independent review. A later explicit build
+request may reuse a verified review of the same revision.
+
+Each event under `decisions/events/` reserves its decision records for replay.
+The Engine writes the decisions, freezes the contract and atomically marks
+the event committed. Verification requires the complete event and the published digest.
+A retry can finish an interrupted event without allocating new decisions.
+Saved older definitions retain their original persistence actions.
+
+Workflow 5 also binds the admitted governance fingerprint, rule catalog,
+independent QA applicability decisions and any proposed charter digest.
+Settlement compares the live review context before changing the draft.
+A separate governance decision must approve the exact proposed charter
+against that baseline. Product approval cannot create a new charter
+decision. Previously applied policies and completed records retain their
+historical meaning. If a pending legacy freeze lacks a matching draft
+digest, repeat independent review before authorizing the current revision.
+
+The receipt reserves decision IDs even if another run starts before
+recovery. For non-UI review it records the validated QA result and its
+input digest so replay can finish after the frozen file is written and
+before the commit marker is durable.
+
+## Product acceptance
+
+Stage 08 binds the contract, UAT and engineering exit digests to the
+feedback gate. The Harness preserves ordinary feedback verbatim. It
+translates an explicit pass or signoff into a gate action only for the
+user's chosen scenarios. Free text and pause preserve existing progress
+and deviations. A batch covers the authorized subset minus exclusions.
+A request to pass a scenario outside that scope fails before appending
+a round. Replaying a gate with the same response resumes its round.
+A conflicting response cannot replace it.
+
+A single-pass signoff first records feedback. Only a validated signoff
+decision and acceptance exit can publish `ACCEPTED`. If confirmation
+follows a pass, it binds the resulting ledger digest. After repair the
+Engine rechecks the authorized fixes and the previous product obligations
+on the new build before collecting fresh acceptance. Engineering readiness
+alone leaves human judgment pending.

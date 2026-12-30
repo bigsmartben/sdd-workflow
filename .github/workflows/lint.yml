@@ -3,9 +3,8 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: ["main"]
   pull_request:
+    branches: [main]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -25,17 +24,13 @@ jobs:
         SECURITY.md
         SUPPORT.md
         workflows/*.md
+        linter/*.md
     steps:
       - name: Checkout
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Install uv
-        id: uv
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         id: python
@@ -44,23 +39,19 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Check FileHelper migration boundaries
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+      - name: Install uv
+        id: uv
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Lint repository
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' && steps.python.outcome == 'success' }}
         env:
-          FILE_HELPER_DIFF_BASE: ${{ github.event.before || '' }}
-          FILE_HELPER_DIFF_HEAD: ${{ github.sha }}
-        shell: bash
+          LINT_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
+          LINT_HEAD: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            FILE_HELPER_DIFF_HEAD=$(git rev-parse HEAD)
-            FILE_HELPER_DIFF_BASE=$(git rev-parse HEAD^1)
-          elif [ -n "$FILE_HELPER_DIFF_BASE" ] && [ "$FILE_HELPER_DIFF_BASE" != "0000000000000000000000000000000000000000" ]; then
-            git fetch --no-tags origin "$FILE_HELPER_DIFF_BASE"
-          fi
-          python .github/scripts/check_file_helper_migration.py \
-            --base "$FILE_HELPER_DIFF_BASE" \
-            --head "$FILE_HELPER_DIFF_HEAD"
+          uv sync --no-install-project
+          uv run --no-sync python -m linter --base "$LINT_BASE" --head "$LINT_HEAD"
 
       # Explicit prerequisites let independent checks finish after a failure
       # without masking that failure or continuing after cancellation.
@@ -69,8 +60,8 @@ jobs:
       - name: Check committed audit requirements are current
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' && steps.python.outcome == 'success' }}
         env:
-          DEPENDENCY_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          DEPENDENCY_DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEPENDENCY_DIFF_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
+          DEPENDENCY_DIFF_HEAD: ${{ github.sha }}
           GENERATED_REQUIREMENTS: ${{ runner.temp }}/security-audit-requirements.txt
         run: python .github/scripts/check_security_requirements.py
 
@@ -80,30 +71,11 @@ jobs:
 
       - name: Run ruff check
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' && steps.python.outcome == 'success' }}
-        run: uvx ruff@0.15.0 check src tests
+        run: uvx ruff@0.15.0 check src tests scripts/ci.py linter
 
       - name: Run git diff --check
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            git fetch --no-tags origin "+${PR_BASE_SHA}:refs/checks/pr-base"
-            git diff --check refs/checks/pr-base HEAD
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            git diff-tree --check --no-commit-id --root --diff-merges=first-parent -r "$GITHUB_SHA"
-          elif [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            git diff-tree --check --no-commit-id --root -r "$GITHUB_SHA"
-          else
-            git fetch --no-tags origin "+${PUSH_BEFORE_SHA}:refs/checks/push-before"
-            git diff --check refs/checks/push-before HEAD
-          fi
+        run: git diff-tree --check --no-commit-id --root --diff-merges=first-parent -r HEAD
 
       # Documentation only. Commands, skills, prompt templates, agent
       # instructions (AGENTS.md) and .github/ content are inputs to coding
@@ -169,16 +141,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          cache-suffix: audit-${{ matrix.python-version }}
+
       # Keep live per-platform resolution separate from the deterministic
-      # committed snapshot used by push, pull request, and manual runs.
+      # committed snapshot used by local CI and manual runs.
       - name: Compile scheduled audit requirements
         run: |
           uv pip compile pyproject.toml --extra test --python-version "${{ matrix.python-version }}" --upgrade --generate-hashes --quiet --output-file "${{ runner.temp }}/sdd-audit-requirements.txt"

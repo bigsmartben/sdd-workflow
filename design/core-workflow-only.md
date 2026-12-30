@@ -124,9 +124,22 @@ Non-Feature work uses isolated task directories without reading or writing
 
 ## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
 
-Continuing #84, #87, and #88 while preserving the sole `sdd-workflow` Skill,
-five logical Roles, nine Command modules, five engineering task types, and
-three independent mandatory human gates:
+Workflow definition 5.0.0 retains the single Skill, five logical Roles and
+nine Commands. The Engine snapshots scope before authoring and again for
+review. Original intent, assumptions, clarifications, feedback and stable
+scope IDs accompany the versioned baseline. Independent QA MUST cite the
+current snapshot digest and draft digest. The historical `confirmed_scope`
+coverage dimension measures baseline coverage without claiming human approval.
+
+For UI changes the Harness opens only the localized prototype. Feedback
+revises the draft and requires new QA. `confirm-prototype` freezes design
+only. `approve-and-build` additionally authorizes that exact delivery.
+For non-UI changes an automated review record identifies QA as the actor.
+Only an explicit user request or delivery choice grants build authority.
+Charter changes, cleanup, expansion and release retain separate decisions.
+Readiness leaves any required human judgment pending.
+The [condition and verdict contract](../docs/workflows/evidence/acceptance.md)
+defines the Stage 05 to 08 checks and the transition from older runs.
 
 - **Pure-data versioned domain rules catalog**: `contracts/domain-rules.json`
   (`contracts/domain-rules.schema.json`) defines matching signals, exclusion
@@ -143,9 +156,9 @@ three independent mandatory human gates:
   `contract.json`, `prototype.html`, `uat.json`, and external `content_digests`
   in one pass (eliminating the retired `sdd.clarify` command and
   `sync-after-clarify` step).
-- **Independent QA admission (`validate_qa_coverage`)**: before Gate 2 freeze or
+- **Independent QA admission (`validate_qa_coverage`)** before freeze or
   specialist work-package authorization, deterministic Engine checks verify
-  Layer 1/2 structural and bidirectional confirmed-scope coverage, checklist
+  Layer 1/2 structural and bidirectional scope coverage, checklist
   non-BLOCKED status, non-empty evidence, live digest/revision/rules_version/gate
   freshness, independent QA domain union (`OMITTED_DOMAIN_DETECTED`), and
   independent 100% per-dimension coverage without global-average masking. Legacy
@@ -265,36 +278,90 @@ Rules:
 
 ## Prototype delivery contract
 
-Specify completes the business requirements, entities and success criteria
-before designing the UI. Every feature has `spec.md` and a pending
-`quickstart.md` baseline. The mandatory `## Prototype Contract` section of
-the specification declares exactly one applicability value.
+Specify writes `contract.json` and `uat.json`. A visible change, even to a
+single state in a mixed feature, requires a standalone `prototype.html`.
+Use the product locale, including accessible names, and the intended final
+components, typography, hierarchy, spacing and responsive layout. Follow
+established design tokens and scoped design inputs. Use realistic fixtures
+with local side effects only. Separate any fixture switcher from the product.
 
-- `- **Applicability**: REQUIRED` covers any added or changed interface or
-  interaction, including a single changed state. A mixed feature requires
-  the prototype for its UI scope. The approved standalone `prototype.html`
-  binds Implement to its styling, layout, interactions and states.
-- `- **Applicability**: NOT_APPLICABLE` requires a single-line
-  `- **Reason**: ...` explaining why UI and interaction remain unchanged.
-  There is no HTML, prototype link or anchor inventory for that feature.
+For new UI drafts declare `prototype.applicability` as `REQUIRED`, supply the
+path and anchors, and record the comparison basis before evaluation. For
+example, a Chinese order list might have the following `prototype.comparison`.
 
-Inspect the target UI before generation. Reuse existing screens and components
-for an established product. For a new UI, use the requirements and project
-guidance. In either case apply supplied designs within their intended scope
-and clarify material conflicts. These sources inform the prototype. Once
-approved, only a reviewed contract change may alter the UI obligations.
+```json
+{
+  "locale": "zh-CN",
+  "viewports": ["390x844", "1280x800"],
+  "allowed_variation": "Export timestamp values may differ. Keep the format and position."
+}
+```
 
-Backfill exact anchors into the specification after generating HTML. Derive
-UAT last. Every scenario requires requirement references. Only scenarios
-outside the UI contract use `N/A` for prototype references, even in mixed
-features. The existing review gate covers the entire applicable contract.
+Viewport dimensions use CSS pixels. Derive them from supported devices.
+Use "None" when no variation is intended. Never adopt a global pixel
+tolerance. A timestamp exception cannot hide a changed control. For
+`NOT_APPLICABLE`, give a concrete reason and omit HTML, anchors and
+comparison data. Earlier approved revisions without a comparison basis
+retain their original evidence contract. A revised draft needs a new review.
 
-Task setup and contract checks share file validation. Legacy specifications
-without an applicability declaration still require HTML. Reject invalid
-values, duplicate declarations, missing reasons and stale HTML. Keep the
-`PROTOTYPE` path in path-bearing JSON, and list only actual files in
-`AVAILABLE_DOCS`. Semantic review of applicability belongs to the Skills
-and the human reviewer. No new workflow step or engine state is needed.
+### Browser review and delivery evidence
+
+Each invisible `data-spec-ref` anchor must share a requirement with each
+UAT scenario that cites it. Every anchor needs a scenario. The Engine
+derives the required checks from these scenarios and all declared viewports.
+Stages 05–07 apply the authorized scope and exclusions to this inventory.
+
+- **Analyze** opens the resolved HTML in a browser and follows the UAT
+  actions. Verify the original intent against the reachable behavior in
+  both directions. Check applicable permissions, validation, empty and
+  loading states, disabled actions, success, failure, recovery, keyboard
+  and focus. Return observations in `qa_coverage_report.ui_checks` bound to
+  the draft digest. Review stays read-only. Report broken assets, inert
+  controls, missing or invented behavior and inaccessible states as gaps.
+- **Tasks** assigns each authorized UI scenario and its `proto:<anchor>`
+  references to a FEATURE or DEMO task with an objective DELIVERABLE
+  criterion. Separate subjective judgments stay in human acceptance.
+- **Implement** verifies assigned journeys on the current build. Replace
+  simulation with real integrations except for declared DEMO boundaries.
+  **Converge** independently evaluates the authorized journeys, reusing
+  current reports where valid. A generic passing suite cannot fill a
+  missing comparison. Fix unapproved differences or seek a reviewed
+  revision upstream. Keep the frozen files unchanged.
+
+A review row includes `uat_id`, `viewport`, `locale`, `role`, `observed`,
+`visual` and `behavior`. Both verdicts must be `PASSED`. After implementation,
+use reproducible UAT_EXECUTION or REGRESSION_CHECK EVD records. For example,
+one row in `actual_result.ui_checks` might read as follows.
+
+```json
+{
+  "uat_id": "UAT-001",
+  "viewport": "390x844",
+  "locale": "zh-CN",
+  "role": "Administrator",
+  "observed": "Retry kept A103 and A105 selected. The CSV contained only these two orders.",
+  "visual": "PASSED",
+  "behavior": "PASSED",
+  "prototype_render": "test-results/export/390/prototype.png",
+  "product_render": "test-results/export/390/product.png",
+  "assertion_report": "test-results/export/390/export.xml"
+}
+```
+
+Bind the UAT ID and anchor refs in `subject.target_refs`. Include the frozen
+contract, HTML and UAT digests in `version_binding.contract_ref.content_digests`.
+The test runner supplies paired renders and executable assertion reports.
+Cite those files in `actual_result.artifacts` and bind their bytes in
+`version_binding.source_digests`. Record the build, environment, data profile
+and reproduction steps on the EVD. Converge cites its verified records in
+`evidence_records`. Missing, stale or failed comparisons block exit.
+
+The Harness supplies browser tools. QA judges equivalence under matching
+fixtures and states. For the order example, verify the downloaded rows,
+retry selection and narrow-screen layout. Exercise direct requests without
+permission and requests for archived rows against the actual export service.
+The Engine checks traceability and freshness. It cannot infer that a control
+works from a matching anchor or that an image proves a server response.
 
 ## Delivery phase and cleanup contract
 
@@ -569,7 +636,7 @@ independent scenario workflows (`explore`, `specify`, `deliver`, `accept`,
   expectation-only UAT contract authored solely by Specify. Execution results,
   evidence, deviations, and human signoffs are forbidden inside `uat.md` and
   recorded separately in version-bound `EVD-###` evidence records and `DEC-###`
-  human decision records. Approved `v1` and draft `v2` revisions coexist without
+  decision records. Approved `v1` and draft `v2` revisions coexist without
   mutating `v1`.
 - **Content-bound human authorization**
   (`contracts/human-decision.schema.json`): requires verified human provenance

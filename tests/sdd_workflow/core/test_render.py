@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,8 @@ from sdd_workflow.core.render import (
     rewrite_project_paths,
     split_frontmatter,
 )
-from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry
+from sdd_workflow.core.install import core_install
+from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry, parse_role_registry, render_role_markdown
 
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_COMMANDS = {
@@ -57,6 +59,13 @@ def test_renders_every_core_command_and_role_deterministically() -> None:
         assert "{ARGS}" not in body
         assert "__SDD_COMMAND_" not in cmd.content
         assert "/sdd." not in body
+        modes = registry.commands[cmd.operation].modes
+        outcomes = body.split("### Allowed outcomes by mode", 1)[1].strip().splitlines()
+        assert len(outcomes) == len(modes)
+        for line, (mode, spec) in zip(outcomes, modes.items(), strict=True):
+            key, values = line.split(" — ")
+            assert key == f"- `{mode}`"
+            assert tuple(values.split(", ")) == spec.outcomes
 
     roles_first = render_roles(version="9.9.9", role_registry=registry)
     roles_second = render_roles(version="9.9.9", role_registry=registry)
@@ -125,6 +134,26 @@ def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> No
     assert yaml.safe_load(yaml.safe_dump(meta)) == meta
 
 
+def test_registry_changes_propagate_to_the_matching_mode_only(tmp_path: Path):
+    core_install(tmp_path, source="render-test")
+    data = json.loads((tmp_path / ".sdd/contracts/roles.json").read_bytes())
+    data["roles"]["sdd-qa"]["verification"] = "Compare archived order eligibility."
+    data["commands"]["sdd.analyze"]["modes"]["SPEC_REVIEW"]["outcomes"].append("RECHECK")
+    registry = parse_role_registry(json.dumps(data))
+    qa = render_role_markdown("sdd-qa", registry)
+    assert "Compare archived order eligibility." in qa
+    analyze = render_command(COMMANDS_DIR / "analyze.md", role_registry=registry).content
+    assert [line.split(" — ")[0] for line in analyze.splitlines() if "RECHECK" in line] == ["- `SPEC_REVIEW`"]
+    assert "RECHECK" not in render_command(COMMANDS_DIR / "converge.md", role_registry=registry).content
+    assert "Compare archived order eligibility." not in render_role_markdown("sdd-planner", registry)
+
+    # Historical registries still render without the newer proof guidance.
+    del data["roles"]["sdd-qa"]["verification"]
+    old = render_role_markdown("sdd-qa", parse_role_registry(json.dumps(data)))
+    assert "Compare archived order eligibility." not in old
+    assert "isolated_from_build_roles" in old
+
+
 def test_research_command_renders_parameterized_json_template_and_neutral_refs() -> None:
     rendered = render_command(COMMANDS_DIR / "research.md", version="1.0.0", role_registry=load_role_registry())
     assert rendered.operation == "sdd.research"
@@ -134,7 +163,8 @@ def test_research_command_renders_parameterized_json_template_and_neutral_refs()
     assert "work-package.schema.json" in rendered.content
     assert "explore-template" in rendered.content
     assert "package.json" in rendered.content
-    assert "research-*.md" in rendered.content
+    assert "research-*.md" not in rendered.content
+    assert "tests/research/<slug>.json" in rendered.content
     assert "__SDD_COMMAND_" not in rendered.content
     assert "/sdd." not in rendered.content
 
@@ -155,13 +185,6 @@ def test_rendered_research_handoff_preserves_scope_and_evidence():
     research = cmd("research")
     assert "FEASIBLE" in research and "INFEASIBLE" in research
     assert "BLOCKED" in research
-    for rendered_text in (tasks, implement, research):
-        for forbidden in (
-            "ask the Harness to invoke",
-            "On a request from",
-            "Keep the current Implement request open",
-        ):
-            assert forbidden.lower() not in rendered_text.lower()
 
 
 def test_bug_command_is_read_only_and_classifies_against_the_contract() -> None:
@@ -170,23 +193,12 @@ def test_bug_command_is_read_only_and_classifies_against_the_contract() -> None:
     assert rendered.operation == "sdd.bug"
     assert "resolve_template.py bug-template --json" in text
     assert "acceptance-template" in text
-    for label in (
-        "MISSING",
-        "DEFECT",
-        "SPEC_CONFORMING",
-        "UNSPECIFIED",
-        "CONTRACT_CONFLICT",
-        "ENVIRONMENT",
-        "REPRODUCED",
-        "NOT_REPRODUCED",
-        "FIX",
-        "CHANGE_REQUEST",
-        "CLARIFY",
-        "ENVIRONMENT_ACTION",
-        "DEFER",
-        "NO_CHANGE",
-    ):
-        assert label in text
+    assert "scenario-state.schema.json" in text
+    findings = json.loads((_repo_root() / "contracts/scenario-state.schema.json").read_bytes())["properties"]["findings"]
+    for field in findings["items"]["required"]:
+        if field != "finding_id":
+            assert field in text
+    assert "SPEC_CONFORMING" in text
     assert "| `SUSPENDED` |" not in rendered.content
     assert "bug-package.json" in text
     assert "acceptance.json" in text

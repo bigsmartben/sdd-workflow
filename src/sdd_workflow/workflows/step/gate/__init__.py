@@ -17,7 +17,7 @@ from sdd_workflow.workflows.expressions import evaluate_expression
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _ALLOWED_PERSIST_KINDS = frozenset(
-    {"freeze_contract", "parse_scope_selection", "record_decision", "record_uat_round"}
+    {"settle_review", "freeze_contract", "parse_scope_selection", "record_decision", "record_uat_round"}
 )
 _SCOPE_ID_RE = re.compile(r"\b(?:ALL|(?:SCOPE|OBL|FR|SC|UAT|F|EXP|REF)-[0-9]+|US[0-9]+)\b")
 
@@ -102,12 +102,7 @@ def compute_gate_prompt_digest(
 
 
 _LEADING_TOKEN_RE = re.compile(r"[\s:,;]+")
-_GRANULARITY_RE = re.compile(
-    r"(?:\[\s*(item|batch|release)\s*\]|\bgranularity\s*=\s*(item|batch|release)\b|\b(item|batch|release)\b)",
-    re.IGNORECASE,
-)
 _EXCL_CLAUSE_RE = re.compile(r"\b(?:exclud(?:e|ing)|defer(?:red)?)\b", re.IGNORECASE)
-_SIGNOFF_GRAN_MAP = {"signoff-item": "ITEM", "signoff-batch": "BATCH", "signoff-release": "RELEASE"}
 
 
 def _choice_matches(choice: str, patterns: Any) -> bool:
@@ -124,7 +119,7 @@ def _choice_matches(choice: str, patterns: Any) -> bool:
     return False
 
 
-def _extract_choice_scope(choice: str, decision_kind: str) -> tuple[list[str], list[str], str | None]:
+def _extract_choice_scope(choice: str) -> tuple[list[str], list[str]]:
     stripped = choice.strip()
     token = _LEADING_TOKEN_RE.split(stripped, maxsplit=1)[0].lower() if stripped else ""
     remainder = stripped[len(token):].strip() if token else ""
@@ -132,14 +127,7 @@ def _extract_choice_scope(choice: str, decision_kind: str) -> tuple[list[str], l
     inc_text, exc_text = parts[0], parts[1] if len(parts) > 1 else ""
     included = list(dict.fromkeys(_SCOPE_ID_RE.findall(inc_text)))
     excluded = list(dict.fromkeys(_SCOPE_ID_RE.findall(exc_text)))
-    gran: str | None = None
-    if decision_kind == "ACCEPTANCE_SIGNOFF":
-        if token in _SIGNOFF_GRAN_MAP:
-            gran = _SIGNOFF_GRAN_MAP[token]
-        elif token == "confirm-and-signoff":
-            m = _GRANULARITY_RE.search(inc_text)
-            gran = next((g.upper() for g in m.groups() if g), None) if m else ("BATCH" if included else "RELEASE")
-    return included, excluded, gran
+    return included, excluded
 
 
 def _eval_value(value: Any, context: StepContext) -> Any:
@@ -201,6 +189,14 @@ def _execute_freeze_contract(
             doc = json.loads(raw_bytes.decode("utf-8"))
             if not isinstance(doc, dict):
                 raise ValueError(f"Contract {norm!r} must be a JSON object.")
+            binding = decision_entry.get("binding") or {}
+            draft = context.steps.get("validate-draft-contract", {}).get("output", {}).get("data", {})
+            expected = binding.get("contract_digest") or draft.get("contract_digest")
+            if binding.get("contract_path", norm) != norm:
+                raise ValueError("The review is bound to a different contract.")
+            if doc.get("lifecycle_state") != target_state and (target_state == "APPROVED" or expected):
+                if "sha256:" + hashlib.sha256(raw_bytes).hexdigest() != expected:
+                    raise ValueError("The draft no longer matches the reviewed snapshot. Repeat independent QA.")
             digests = doc.get("content_digests") or {}
             if not isinstance(digests, dict):
                 raise ValueError(f"Contract {norm!r} content_digests must be an object.")
@@ -278,38 +274,53 @@ def _execute_record_uat_round(
                 ledger = json.loads(files.read_bytes(norm).decode("utf-8"))
             except FileNotFoundError:
                 ledger = {"schema_version": "1.0", "artifact": "acceptance-ledger", "contract_id": contract_id, "rounds": []}
+            from sdd_workflow.workflows.step.validate import _load_contract_check
+
+            cc = _load_contract_check()
+            if ledger.get("contract_id") != contract_id or ledger.get("artifact") != "acceptance-ledger":
+                raise ValueError("Acceptance ledger belongs to another contract.")
             rounds = list(ledger.get("rounds") or [])
             gid = str(decision_entry.get("gate_id") or "")
-            low = choice.strip().lower()
-            token = _LEADING_TOKEN_RE.split(low, maxsplit=1)[0] if low else ""
+            token, selected, omitted, gran = cc.uat_response(choice)
+            scope = (decision_entry.get("binding") or {}).get("acceptance", action)
+            if scope is not action:
+                expected = (scope["contract_id"], scope["contract_revision"], scope["product_version"],
+                            scope["acceptance_path"], scope["uat_path"])
+                if (contract_id, contract_revision, product_version, norm, uat_path) != expected:
+                    raise ValueError("UAT target differs from the reviewed product.")
+                for path, digest in scope["reviewed_inputs"].items():
+                    if "sha256:" + hashlib.sha256(files.read_bytes(path)).hexdigest() != digest:
+                        raise ValueError("Acceptance baseline changed. Review the current product.")
+            scenarios = json.loads(files.read_bytes(uat_path))["scenarios"] if uat_path else []
+            uat_ids = [s["uat_id"] for s in scenarios]
+            if bad := (set(selected) | set(omitted)) - set(uat_ids):
+                raise ValueError(f"Unknown UAT scenario ID(s) {sorted(bad)!r} in choice {choice!r}.")
+            contract = json.loads(files.read_bytes(scope["contract_path"])) if scope.get("contract_path") else None
+            allowed = cc.authorized_uats(scenarios, scope.get("included", ["ALL"]), scope.get("excluded", []), contract)
+            active = (set(selected) if selected else allowed) - set(omitted)
+            status = {"pass-batch": "FEEDBACK_PASSED", "confirm-and-signoff": "FEEDBACK_PASSED",
+                      "report-deviations": "DEVIATION"}.get(token)
+            if status and (not active or active - allowed or gran == "RELEASE" and (
+                    scope.get("excluded") or len(allowed) != len(uat_ids))):
+                raise ValueError("OUT_OF_AUTHORIZED_SCOPE: select scenarios from the current engineering exit.")
+            result = {"acceptance_path": norm, "feedback_choice": choice, "choice_token": token}
             for existing in rounds:
                 if gid and existing.get("gate_id") == gid:
-                    return {"acceptance_path": norm, "round_id": existing["round_id"], "feedback_choice": choice, "choice_token": token, "idempotent": True}
-            uat_ids: list[str] = []
-            if uat_path:
-                udoc = json.loads(files.read_bytes(uat_path).decode("utf-8"))
-                uat_ids = [s["uat_id"] for s in (udoc.get("scenarios") or ()) if isinstance(s, dict) and isinstance(s.get("uat_id"), str)]
-            inc_ids, exc_ids, _ = _extract_choice_scope(choice, "")
-            sel_uats = [u for u in inc_ids if u.startswith("UAT-")]
-            exc_uats = [u for u in exc_ids if u.startswith("UAT-")]
-            if uat_ids and (bad_uats := [u for u in sel_uats + exc_uats if u not in set(uat_ids)]):
-                raise ValueError(f"Unknown UAT scenario ID(s) {bad_uats!r} in choice {choice!r}.")
-            prior = {
-                p["uat_id"]: p["status"]
+                    if (existing["feedback_choice"] != choice or existing["product_version"] != product_version
+                            or existing["contract_revision"] != contract_revision or existing != rounds[-1]):
+                        raise ValueError("A different or superseded round owns this gate.")
+                    return {**result, "round_id": existing["round_id"], "idempotent": True,
+                            "ledger_digest": "sha256:" + hashlib.sha256(files.read_bytes(norm)).hexdigest()}
+            progress = {
+                p["uat_id"]: p
                 for r in rounds
                 if r.get("product_version") == product_version and r.get("contract_revision") == contract_revision
                 for p in (r.get("uat_progress") or ())
-                if isinstance(p, dict) and isinstance(p.get("uat_id"), str) and isinstance(p.get("status"), str)
             }
-            active = (set(sel_uats) if sel_uats else set(uat_ids)) - set(exc_uats)
-            if token in {"pass-batch", "confirm-and-signoff"}:
-                u_status = "ACCEPTED" if token == "confirm-and-signoff" else "FEEDBACK_PASSED"
-            elif token == "report-deviations":
-                u_status = "DEVIATION"
-            elif token == "pause":
-                u_status = "PENDING"
-            else:
-                u_status = "FEEDBACK_PASSED"
+            for uid in uat_ids:
+                item = progress.setdefault(uid, {"uat_id": uid, "status": "PENDING"})
+                if status and uid in active:
+                    progress[uid] = {**item, "status": status}
             round_id = (max((int(r.get("round_id", 0)) for r in rounds), default=0)) + 1
             entry: dict[str, Any] = {
                 "round_id": round_id,
@@ -317,7 +328,7 @@ def _execute_record_uat_round(
                 "contract_revision": contract_revision,
                 "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "feedback_choice": choice,
-                "uat_progress": [{"uat_id": uid, "status": (u_status if uid in active else prior.get(uid, "PENDING"))} for uid in uat_ids],
+                "uat_progress": [progress[uid] for uid in uat_ids],
                 "findings": [],
                 "repair_verifications": [],
                 "signoff_refs": [],
@@ -327,8 +338,9 @@ def _execute_record_uat_round(
             rounds.append(entry)
             ledger["rounds"] = rounds
             files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
-            files.write_bytes(norm, (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), mode=0o644)
-            return {"acceptance_path": norm, "round_id": round_id, "feedback_choice": choice, "choice_token": token}
+            raw = (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            files.write_bytes(norm, raw, mode=0o644)
+            return {**result, "round_id": round_id, "ledger_digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
 
 
 def _execute_persist_actions(
@@ -348,7 +360,11 @@ def _execute_persist_actions(
             continue
         if "when" in action and not bool(_eval_value(action["when"], context)):
             continue
-        if kind == "freeze_contract":
+        if kind == "settle_review":
+            from sdd_workflow.core.review import settle_review
+
+            persisted.update(settle_review(project_root, context.run_id, decision_entry["binding"], gate=decision_entry))
+        elif kind == "freeze_contract":
             res = _execute_freeze_contract(action, project_root, context, decision_entry)
             persisted.update(res)
         elif kind == "parse_scope_selection":
@@ -362,7 +378,16 @@ def _execute_persist_actions(
             digest_files = resolved.get("digest_files") or []
             if isinstance(digest_files, str):
                 digest_files = [digest_files]
-            c_inc, c_exc, c_gran = _extract_choice_scope(choice, str(resolved["decision_kind"]))
+            if resolved["decision_kind"] == "ACCEPTANCE_SIGNOFF":
+                from sdd_workflow.workflows.step.validate import _load_contract_check
+
+                _, c_inc, c_exc, c_gran = _load_contract_check().uat_response(choice)
+                if not c_gran:
+                    continue
+                c_exc = list(dict.fromkeys([*c_exc, *resolved.get("excluded", [])]))
+            else:
+                c_inc, c_exc = _extract_choice_scope(choice)
+                c_gran = None
             included = c_inc or resolved.get("included") or persisted.get("included") or ["ALL"]
             if isinstance(included, str):
                 included = [included]

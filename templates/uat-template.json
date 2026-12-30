@@ -17,10 +17,10 @@
         "Observable user action 2"
       ],
       "expected_results": [
-        "Technology-agnostic, directly observable result"
+        "When the stated conditions hold, the product MUST produce the observable result"
       ],
       "pass_criteria": [
-        "Objective, unambiguous pass/fail criterion"
+        "Specify an objective check in English and preserve exact localized product strings"
       ],
       "requirement_refs": [
         "US1",

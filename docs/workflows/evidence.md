@@ -116,6 +116,52 @@ Use the original record for each reassessment. Cross-build reuse needs
 known changes and component ownership. A new product build always needs
 current `DELIVERABLE` verification.
 
+## Reassess after an approved revision
+
+For condition-level reuse, provide the three paths below in the original
+collection request and the corresponding paths for the new revision in
+the verification request. Preserve the original frozen files and reports.
+
+```json
+{
+  "contract_path": "specs/001-export/v2/contract.json",
+  "review_approval_path": "decisions/DEC-004.json",
+  "authorization_path": "decisions/DEC-005.json"
+}
+```
+
+Core verifies review and delivery authority independently. It derives
+the same scoped conditions used at planning and exit, including applicable
+rules, governance, UI and UAT obligations. Each case must name its exact
+condition references and layer. Collection records this baseline under
+`verification.acceptance`. A changed draft must receive fresh review.
+An earlier approval cannot transfer to another revision.
+
+With a complete verification request including `changed_paths`, both
+`sdd core impact` and `sdd core verify-evidence` explain the changes.
+The path-only impact query retains its component analysis. Inspect
+`condition_changes` by original EVD path and condition ID.
+
+| Action | Required follow-up |
+| --- | --- |
+| `AUTHORIZE` | Check the newly included obligation under its own authority and collect proof. |
+| `OUT_OF_SCOPE` | Keep the old result in history and leave it out of the active verdict. |
+| `REVIEW` | Review the changed criterion, rule or policy. Human judgments stay with the user. |
+| `REVALIDATE` | Resolve missing dependencies or a changed execution policy. |
+| `RERUN` | Exercise the deliverable on its current build. |
+| `CHECK_REUSE` | Check the case declaration, layer, test inputs, source dependencies, environment and report. |
+
+Only a case listed in `reusable` has cleared the execution checks.
+For example, changing the retry criterion reopens a retry case. A separate
+visibility case can survive if all its dependencies remain equivalent.
+A single execution covering both must still prove each named criterion.
+Use `verify-evidence --output` to publish the subset. The derived EVD
+preserves the original execution time and records the old and new
+dependency digests and reasons under `verification.inherited_from`.
+Replaying verification with unchanged inputs yields the same outstanding
+checks. Historical EVDs without dependency bindings remain readable.
+They cannot establish equivalence across revisions.
+
 ## Planning and handoff
 
 A `satisfied_by_evidence` claim names the source, evidence paths, expected

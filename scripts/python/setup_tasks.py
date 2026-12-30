@@ -161,6 +161,17 @@ def main(argv: list[str] | None = None) -> int:
             "AVAILABLE_DOCS": [path.name for path in contract],
         }
 
+    if json_mode and authorization and not explore_dir:
+        from contract_check import planning_conditions
+
+        try:
+            source = package or bug_package or paths.feature_spec.relative_to(repo_root).as_posix()
+            kind = "REFACTOR" if package else "BUG_FIX" if bug_package else "DELIVER"
+            payload["EXPECTED_COVERAGE"] = planning_conditions(repo_root, source, authorization, kind)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            print(f"ERROR: Cannot resolve acceptance conditions: {exc}", file=sys.stderr)
+            return 1
+
     try:
         tasks_template_content = resolve_template_content(
             "tasks-template", repo_root

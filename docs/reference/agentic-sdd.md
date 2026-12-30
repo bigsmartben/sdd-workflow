@@ -144,11 +144,9 @@ the owner's explicit decision (`GOVERNANCE_DECISION`) before `APPLY` but no
 
 ## `sdd.specify` (`sdd-analyst`)
 
-Classifies intent (`CLASSIFY`, read-only) and emits a concise human-facing
-`requirement_summary` (goal, included/excluded scope, constraints, expected
-outcome, open items, version basis) so the user completes **Requirement
-Confirmation** (`confirm-requirements`) before any specification or prototype is
-authored. After confirmation, `AUTHOR` creates or updates the unified internal
+Classifies intent (`CLASSIFY`, read-only) and emits an internal English
+`requirement_summary` bound to the original goal, facts and explicit assumptions.
+The Engine snapshots scope and feedback before review. `AUTHOR` creates or updates the unified internal
 structured JSON requirement contract (`contract.json` v2.0, expectation-only
 `uat.json` v1.0) for Agent/Engine verification, plus a self-contained `prototype.html`
 for human review whenever UI or interaction changes. Analyst writes the business

@@ -1,30 +1,13 @@
 """Tests for the FileHelper migration I/O guard."""
 
-import importlib.util
-import os
 from pathlib import Path
-import shutil
 import subprocess
-import sys
 
 import pytest
-import yaml
 
+from linter.rules.architecture import file_helper as guard
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / ".github" / "scripts" / "check_file_helper_migration.py"
-
-
-def load_guard():
-    spec = importlib.util.spec_from_file_location("file_helper_migration_guard", SCRIPT)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Could not load migration guard")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-guard = load_guard()
 
 
 @pytest.mark.parametrize("expression", ["stack.resolve(bundle_id)", "cached_at.replace(tzinfo=timezone.utc)"])
@@ -457,9 +440,7 @@ def test_guard_checks_new_file_with_non_ascii_path(tmp_path, monkeypatch):
         assert guard.check(repo, base, head) == [(path, 1, "open")]
 
 
-@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Lint runs in Bash on Linux")
-@pytest.mark.parametrize("event", ["pull_request", "push"])
-def test_lint_step_uses_correct_base_when_main_has_drifted(tmp_path, event):
+def test_manual_lint_step_compares_merge_with_its_first_parent(tmp_path):
     repo, tree = init_repo(tmp_path)
     run_git(repo, "config", "user.name", "Guard Test")
     run_git(repo, "config", "user.email", "guard@example.invalid")
@@ -478,31 +459,11 @@ def test_lint_step_uses_correct_base_when_main_has_drifted(tmp_path, event):
     merged_tree = run_git(repo, "write-tree").strip()
     merge = run_git(repo, "commit-tree", merged_tree, "-p", base, "-p", pr_head, "-m", "Test merge").strip()
     run_git(repo, "checkout", "--detach", merge)
-    run_git(repo, "remote", "add", "origin", ".")
-    script = repo / SCRIPT.relative_to(REPO)
-    script.parent.mkdir(parents=True)
-    shutil.copyfile(SCRIPT, script)
-
-    config = yaml.safe_load((REPO / ".github/workflows/lint.yml").read_text(encoding="utf-8"))
-    step = next(step for step in config["jobs"]["checks"]["steps"] if step.get("name") == "Check FileHelper migration boundaries")
-    env = {
-        **os.environ,
-        "GITHUB_EVENT_NAME": event,
-        "FILE_HELPER_DIFF_BASE": base,
-        "FILE_HELPER_DIFF_HEAD": pr_head if event == "pull_request" else merge,
-        "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
-    }
-
     assert guard.check(repo, base, pr_head)
-    result = subprocess.run(["bash", "-c", step["run"]], cwd=repo, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert not guard.check(repo, "HEAD^1", "HEAD")
 
     path.write_text("open('new-file')\n", encoding="utf-8")
     run_git(repo, "add", ".")
     introduced = run_git(repo, "commit-tree", run_git(repo, "write-tree").strip(), "-p", base, "-p", pr_head, "-m", "New I/O").strip()
     run_git(repo, "checkout", "--detach", introduced)
-    if event == "push":
-        env["FILE_HELPER_DIFF_HEAD"] = introduced
-    result = subprocess.run(["bash", "-c", step["run"]], cwd=repo, env=env, capture_output=True, text=True)
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "src/sdd_workflow/domain.py:1: open" in result.stdout
+    assert guard.check(repo, "HEAD^1", "HEAD") == [("src/sdd_workflow/domain.py", 1, "open")]

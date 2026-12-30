@@ -1,4 +1,4 @@
-"""Static checks for the dependency-audit security workflow."""
+"""Execution and failure propagation tests for the dependency-audit security workflow."""
 
 from __future__ import annotations
 
@@ -10,48 +10,23 @@ from pathlib import Path
 import pytest
 import yaml
 
+from linter.rules.ci.actions import CHECK_STEPS, PYTHON_CHECK_STEPS
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SECURITY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "lint.yml"
-CONTRIBUTING = REPO_ROOT / "CONTRIBUTING.md"
-SECURITY_REQUIREMENTS = REPO_ROOT / ".github" / "security-audit-requirements.txt"
-SECURITY_REQUIREMENTS_SYNC_SCRIPT = (
-    REPO_ROOT / ".github" / "scripts" / "check_security_requirements.py"
-)
 
-WORKFLOW_LIVE_AUDIT_REQUIREMENTS = '"${{ runner.temp }}/sdd-audit-requirements.txt"'
-COMMITTED_AUDIT_REQUIREMENTS = ".github/security-audit-requirements.txt"
-WORKFLOW_COMPILE_SCHEDULED_TEST_EXTRA_DEPS = (
-    "uv pip compile pyproject.toml --extra test "
-    '--python-version "${{ matrix.python-version }}" --upgrade --generate-hashes --quiet '
-    f"--output-file {WORKFLOW_LIVE_AUDIT_REQUIREMENTS}"
-)
-LOCAL_REFRESH_TEST_EXTRA_DEPS = (
-    "uv pip compile pyproject.toml --extra test --universal --upgrade --generate-hashes "
-    f"--quiet --no-header --output-file {COMMITTED_AUDIT_REQUIREMENTS}"
-)
 WORKFLOW_SYNC_COMPILE_TEST_EXTRA_DEPS = (
     "uv pip compile pyproject.toml --extra test --universal --generate-hashes "
     "--quiet --no-header --output-file"
 )
-WORKFLOW_SYNC_SCRIPT = "python .github/scripts/check_security_requirements.py"
-WORKFLOW_LIVE_PIP_AUDIT = (
-    "uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes "
-    f"-r {WORKFLOW_LIVE_AUDIT_REQUIREMENTS} --progress-spinner off"
-)
-LOCAL_PIP_AUDIT = (
-    "uvx --from pip-audit==2.10.0 pip-audit --disable-pip --require-hashes "
-    f"-r {COMMITTED_AUDIT_REQUIREMENTS} --progress-spinner off"
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SECURITY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "lint.yml"
+SECURITY_REQUIREMENTS_SYNC_SCRIPT = (
+    REPO_ROOT / ".github" / "scripts" / "check_security_requirements.py"
 )
 
 
 def _load_security_workflow() -> dict:
     return yaml.safe_load(SECURITY_WORKFLOW.read_text(encoding="utf-8"))
-
-
-def _workflow_triggers() -> dict:
-    workflow = _load_security_workflow()
-    return workflow.get("on") or workflow[True]
 
 
 def _step(job_name: str, step_name: str) -> dict:
@@ -60,15 +35,6 @@ def _step(job_name: str, step_name: str) -> dict:
         if step.get("name") == step_name:
             return step
     raise AssertionError(f"Step {step_name!r} not found in job {job_name!r}.")
-
-
-def _job_run_text(*job_names: str) -> str:
-    workflow = _load_security_workflow()
-    return "\n".join(
-        step.get("run", "")
-        for job_name in job_names
-        for step in workflow["jobs"][job_name]["steps"]
-    )
 
 
 def _load_sync_script():
@@ -81,22 +47,6 @@ def _load_sync_script():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-CHECK_STEPS = (
-    "Check committed audit requirements are current",
-    "Run pip-audit (committed requirements)",
-    "Run ruff check",
-    "Run git diff --check",
-    "Verify the documentation globs match files",
-    "Run markdownlint-cli2",
-    "Run shellcheck on shell scripts",
-)
-PYTHON_CHECK_STEPS = (
-    "Run ruff check",
-    "Check committed audit requirements are current",
-    "Run pip-audit (committed requirements)",
-)
 
 
 def _check_runs(step_name, outcomes, cancelled=False):
@@ -113,36 +63,6 @@ def _check_runs(step_name, outcomes, cancelled=False):
 
 
 class TestCombinedChecks:
-    def test_dependency_audits_precede_executable_markdown_configuration(self):
-        steps = _load_security_workflow()["jobs"]["checks"]["steps"]
-        names = [step["name"] for step in steps]
-        sync_index = names.index("Check committed audit requirements are current")
-        audit_index = names.index("Run pip-audit (committed requirements)")
-        markdown_index = names.index("Run markdownlint-cli2")
-        assert sync_index < audit_index < markdown_index
-
-    def test_checks_share_one_job_and_tool_setup(self):
-        workflow = _load_security_workflow()
-        assert set(workflow["jobs"]) == {"checks", "dependency-audit-scheduled"}
-        job = workflow["jobs"]["checks"]
-        assert job["name"] == "Lint & dependency audit"
-        assert job.get("continue-on-error", False) is False
-        assert workflow["permissions"] == {"contents": "read"}
-        steps = job["steps"]
-        for action in ("actions/checkout@", "actions/setup-python@", "astral-sh/setup-uv@"):
-            assert sum(step.get("uses", "").startswith(action) for step in steps) == 1
-        assert _step("checks", "Run ruff check")["run"] == (
-            "uvx ruff@0.15.0 check src tests"
-        )
-        test_workflow = yaml.safe_load(
-            (REPO_ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
-        )
-        assert set(test_workflow["jobs"]) == {"pytest"}
-        assert not (REPO_ROOT / ".github/workflows/security.yml").exists()
-        for step in steps:
-            assert step.get("continue-on-error", False) is False
-        assert "--depth" not in _step("checks", "Run git diff --check")["run"]
-
     @pytest.mark.parametrize("failed_step", [None, *CHECK_STEPS])
     def test_independent_checks_run_even_after_a_check_fails(self, failed_step):
         outcomes = dict.fromkeys(
@@ -179,152 +99,6 @@ class TestCombinedChecks:
 
 class TestDependencyAuditWorkflow:
     """Guard the dependency-audit security workflow."""
-
-    def test_dependency_audit_uses_committed_requirements_for_prs_and_pushes(self):
-        workflow = _load_security_workflow()
-        job = workflow["jobs"]["checks"]
-        committed_audit = _step("checks", "Run pip-audit (committed requirements)")
-        sync_check = _step("checks", "Check committed audit requirements are current")
-        setup_python = _step("checks", "Set up Python")
-
-        assert job["if"] == "${{ github.event_name != 'schedule' }}"
-        assert job["runs-on"] == "ubuntu-latest"
-        assert "strategy" not in job
-        assert setup_python["with"]["python-version"] == "3.14"
-        assert sync_check["env"]["DEPENDENCY_DIFF_BASE"] == (
-            "${{ github.event.pull_request.base.sha || github.event.before || '' }}"
-        )
-        assert sync_check["env"]["DEPENDENCY_DIFF_HEAD"] == (
-            "${{ github.event.pull_request.head.sha || github.sha }}"
-        )
-        assert sync_check["run"] == WORKFLOW_SYNC_SCRIPT
-        assert committed_audit["run"] == LOCAL_PIP_AUDIT
-
-        dependency_job_text = _job_run_text(
-            "checks",
-            "dependency-audit-scheduled",
-        )
-        protection_text = (
-            dependency_job_text
-            + "\n"
-            + SECURITY_REQUIREMENTS_SYNC_SCRIPT.read_text(encoding="utf-8")
-        )
-        assert "--generate-hashes" in protection_text
-        assert "--no-header" in protection_text
-        assert "--require-hashes" in protection_text
-        assert "--disable-pip" in protection_text
-        assert WORKFLOW_LIVE_AUDIT_REQUIREMENTS in dependency_job_text
-        assert COMMITTED_AUDIT_REQUIREMENTS in protection_text
-        assert "uv export" not in protection_text
-        assert "--frozen" not in protection_text
-        assert "--locked" not in protection_text
-        assert "uv.lock" not in protection_text
-        assert "/tmp/" not in protection_text
-
-    def test_dependency_audit_checkout_fetches_full_history_for_diff_base(self):
-        checkout = _step("checks", "Checkout")
-
-        assert checkout["with"]["fetch-depth"] == 0
-
-    def test_security_workflow_triggers(self):
-        triggers = _workflow_triggers()
-
-        assert triggers["push"]["branches"] == ["main"]
-        assert triggers["pull_request"] is None
-        assert "workflow_dispatch" in triggers
-        assert triggers["schedule"] == [{"cron": "17 4 * * 1"}]
-
-    def test_scheduled_dependency_audit_runs_supported_python_os_matrix(self):
-        workflow = _load_security_workflow()
-        job = workflow["jobs"]["dependency-audit-scheduled"]
-        matrix = job["strategy"]["matrix"]
-        scheduled_compile = _step(
-            "dependency-audit-scheduled",
-            "Compile scheduled audit requirements",
-        )
-        scheduled_audit = _step(
-            "dependency-audit-scheduled",
-            "Run pip-audit (scheduled live resolution)",
-        )
-
-        assert job["if"] == "${{ github.event_name == 'schedule' }}"
-        assert matrix["os"] == ["ubuntu-latest", "windows-latest"]
-        assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        assert job["runs-on"] == "${{ matrix.os }}"
-        assert WORKFLOW_COMPILE_SCHEDULED_TEST_EXTRA_DEPS in scheduled_compile["run"]
-        assert scheduled_audit["run"] == WORKFLOW_LIVE_PIP_AUDIT
-
-    def test_pip_audit_is_pinned(self):
-        workflow_text = SECURITY_WORKFLOW.read_text(encoding="utf-8")
-
-        assert WORKFLOW_LIVE_PIP_AUDIT in workflow_text
-        assert LOCAL_PIP_AUDIT in workflow_text
-        assert re.search(r"\buvx\s+pip-audit\b", workflow_text) is None
-
-    def test_actions_are_pinned_to_full_commit_shas(self):
-        workflow = _load_security_workflow()
-        uses_refs = [
-            step["uses"]
-            for job in workflow["jobs"].values()
-            for step in job["steps"]
-            if "uses" in step
-        ]
-
-        assert uses_refs
-        for uses_ref in uses_refs:
-            assert re.search(r"@[0-9a-f]{40}$", uses_ref), uses_ref
-            assert re.search(r"@v\d+", uses_ref) is None
-
-    def test_setup_python_pin_matches_repo_standard(self):
-        workflow = _load_security_workflow()
-        security_refs = {
-            step["uses"]
-            for job in workflow["jobs"].values()
-            for step in job["steps"]
-            if step.get("uses", "").startswith("actions/setup-python@")
-        }
-        workflow_path = REPO_ROOT / ".github" / "workflows" / "test.yml"
-        workflow_data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
-        repo_standard_refs = {
-            step["uses"]
-            for job in workflow_data["jobs"].values()
-            for step in job["steps"]
-            if step.get("uses", "").startswith("actions/setup-python@")
-        }
-
-        assert len(repo_standard_refs) == 1
-        assert security_refs == repo_standard_refs
-
-    def test_setup_uv_pin_matches_repo_standard(self):
-        workflow = _load_security_workflow()
-        security_refs = {
-            step["uses"]
-            for job in workflow["jobs"].values()
-            for step in job["steps"]
-            if step.get("uses", "").startswith("astral-sh/setup-uv@")
-        }
-        test_workflow = yaml.safe_load(
-            (REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(
-                encoding="utf-8"
-            )
-        )
-        repo_standard_refs = {
-            step["uses"]
-            for job in test_workflow["jobs"].values()
-            for step in job["steps"]
-            if step.get("uses", "").startswith("astral-sh/setup-uv@")
-        }
-
-        assert len(repo_standard_refs) == 1
-        assert security_refs == repo_standard_refs
-
-    def test_committed_audit_requirements_are_hashed(self):
-        requirements = SECURITY_REQUIREMENTS.read_text(encoding="utf-8")
-
-        assert "--hash=sha256:" in requirements
-        assert not requirements.startswith("#")
-        assert "pytest==" in requirements
-        assert "pytest-cov==" in requirements
 
     def test_sync_script_skips_when_dependency_inputs_are_unchanged(self, monkeypatch, capsys):
         sync_script = _load_sync_script()
@@ -442,11 +216,3 @@ class TestDependencyAuditWorkflow:
 
         assert sync_script.main() == 1
         assert "Regenerate .github/security-audit-requirements.txt" in capsys.readouterr().err
-
-    def test_contributing_documents_security_commands(self):
-        contributing_text = CONTRIBUTING.read_text(encoding="utf-8")
-
-        assert LOCAL_REFRESH_TEST_EXTRA_DEPS in contributing_text
-        assert LOCAL_PIP_AUDIT in contributing_text
-        assert "/tmp/" not in contributing_text
-        assert "uv export" not in contributing_text

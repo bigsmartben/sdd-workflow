@@ -1,6 +1,16 @@
 ## Description
 
-<!-- What does this PR do? Why is it needed? -->
+<!-- What agreed request, issue, or contract defines the scope? What does this PR deliver? -->
+
+## Acceptance
+
+<!-- Derive the expected checks from the agreed scope and applicable rules.
+     Explain exclusions, gaps, and how you reassessed affected evidence if the contract or rules changed.
+     https://github.com/bigsmartben/sdd-workflow/blob/main/CONTRIBUTING.md#engineering-acceptance-principles -->
+
+| Obligation | Applicable rule and expected outcome | Evidence and observed outcome | Verdict |
+| --- | --- | --- | --- |
+| | | | |
 
 ## Testing
 
@@ -9,7 +19,7 @@
 Set up this checkout's `.venv` using the [local development guide](https://github.com/bigsmartben/sdd-workflow/blob/main/docs/how-to/local-development.md). Run commands from the checkout root.
 
 - [ ] Tested locally with `.venv/bin/sdd --help` (Windows PowerShell: `.\.venv\Scripts\sdd.exe --help`)
-- [ ] Ran targeted local tests for affected paths using this checkout's `.venv` (hosted CI covers routine PR validation; the 15-job cross-platform compatibility matrix is reserved for releases)
+- [ ] Ran `uv run --extra test python scripts/ci.py` and recorded the tested base, head, platform, results and skips
 - [ ] Tested with a sample project (if applicable)
 
 ## AI Disclosure

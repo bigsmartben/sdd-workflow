@@ -5,6 +5,10 @@ workflow engine. The Harness owns Skill invocation, permissions, and human
 interaction. Read [the Core design](design/core-workflow-only.md) before
 changing this boundary or the frozen Specify, Task, and Implement roles.
 
+- Apply the [engineering acceptance principles](CONTRIBUTING.md#engineering-acceptance-principles)
+  when planning, implementing, and reviewing changes. Enforce invariants
+  that can be decided from repository files with lint first. Derive checks
+  from the authorized scope and report evidence and gaps before claiming success.
 - CLI commands: read [shared architecture](design/shared.md) and
   [CLI architecture](design/cli.md). Keep commands in `command_<name>.py`,
   test them at their mirrored paths, and keep domain behavior below Typer.
@@ -19,10 +23,14 @@ changing this boundary or the frozen Specify, Task, and Implement roles.
 - Deterministic behavior: follow [CONTRIBUTING.md](CONTRIBUTING.md#testing-deterministic-behavior)
   for positive, negative, and before/after regression evidence. Test in
   this checkout's own `.venv`, not another editable install.
-- Routine PR validation runs in hosted CI. Do not repeat tests across both
-  local Windows and WSL environments; run only necessary targeted local tests
-  and native manual acceptance. Cross-platform compatibility validation (the
-  15-job hosted matrix) is reserved for releases.
+- Run [local CI](CONTRIBUTING.md#recommended-validation-flow) once per PR
+  candidate in a clean checkout. Fetch the base, then run
+  `uv run --extra test python scripts/ci.py`. Record both SHAs, results and
+  skips. Use one native environment, without repeating Windows tests in WSL.
+- When explicitly authorized, squash merge the verified PR after local CI
+  passes. Recheck the base and head before merging. Retest changed candidates
+  and respect required checks. Keep CodeQL and scheduled audits hosted.
+  Reserve the 15-job compatibility matrix for releases.
 - Core ships Python project scripts only. Keep their CLI and JSON contracts
   stable across supported desktop systems.
 - Branches and releases: follow the

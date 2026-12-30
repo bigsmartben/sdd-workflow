@@ -485,17 +485,6 @@ def test_experiment_completion_blocks_product_write_and_ci_inclusion(tmp_path: P
     assert "EXPERIMENT_NOT_EXCLUDED_FROM_CI" in in_ci.stdout
 
 
-def test_implement_template_forbids_default_select_all() -> None:
-    text = " ".join((REPO_ROOT / "templates" / "commands" / "implement.md").read_text(encoding="utf-8").split())
-    assert "select every unchecked task" not in text.lower()
-    assert "EMPTY_TASK_SELECTION" in text
-    assert "--explore-dir" in text and "--bug-package" in text
-
-
-def _unused_placeholder_removed() -> None:
-    pass
-
-
 def test_check_tasks_completion_requires_passing_junit_report(tmp_path: Path) -> None:
     sys.path.insert(0, str(SCRIPTS))
     import contract_check
@@ -1136,6 +1125,9 @@ def test_setup_tasks_bug_external_authorization_and_paired_before_fix_evidence(t
     assert setup_res.returncode == 0, setup_res.stderr
     setup_payload = json.loads(setup_res.stdout)
     assert setup_payload["FINDINGS"] == ["F-001"]
+    coverage = setup_payload["EXPECTED_COVERAGE"]
+    assert not coverage["issues"]
+    assert {row["condition_id"] for row in coverage["conditions"]} == {"F-001/UNIT", "GOV-PHASE/DELIVERABLE"}
     assert Path(setup_payload["AUTHORIZATION"]) == proj / dec_rel
     assert (proj / ".sdd" / "feature.json").read_bytes() == before_feat
 

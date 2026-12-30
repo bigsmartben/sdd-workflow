@@ -13,20 +13,29 @@ Treat `$ARGUMENTS` strictly as governance intent, codebase evidence refs, or ver
 
 ## Goal
 
-Owned by `sdd-architect` (`PROPOSE` | `APPLY`; defaults to `PROPOSE`).
-Keep `.sdd/governance.json` as the sole authority for delivery phase, verification obligations, principles, `SYS/SUB/CMP` boundaries, allowed dependencies, and invariants.
+As `sdd-architect`, keep `.sdd/governance.json` authoritative for delivery
+phase, compatibility, verification obligations and `SYS/SUB/CMP` constraints.
 
 ## What
 
-- **`PROPOSE` (read-only)**: Ground the proposal in production source and executable manifests. `{SCRIPT}` supplies a scaffold only. A seed has no approved phase, compatibility baseline, verification obligations or architecture. Clarify missing inputs with `NEEDS_CLARIFICATION`, `NEEDS_DECISION` or `NEEDS_EVIDENCE` and a focused `question`.
-- **`PROPOSAL_READY`**: Return `target_version`, the full intended `candidate` matching `governance.schema.json`, a human summary and downstream constraints. Highlight delivery phase, compatibility baseline, obligations, principles, boundaries, dependencies and invariants. Only a ratified policy can yield `NO_ARCHITECTURAL_CHANGE` or `UNCHANGED`. For amendments use MAJOR for a phase change or incompatible removal, MINOR for additions and PATCH for clarifications.
-- **`APPLY`**: Use `sdd core update --kind governance --path .sdd/governance.json --actor sdd.govern --mode APPLY` with the pending run/request IDs, live `--expected-digest` and approved `proposal.candidate` as `--patch`. Core validates the gate-bound `GOVERNANCE_DECISION`, preserves first ratification time and records the approval and phase reference atomically.
+- **`PROPOSE`** is read-only. Ground the proposal in production sources and
+  manifests. `{SCRIPT}` supplies a scaffold only. Ask a focused question for
+  missing decisions. Report unchanged policy only against a ratified baseline.
+- For `PROPOSAL_READY` return the full `candidate` per `governance.schema.json`,
+  `target_version`, downstream constraints and a human summary. Explain
+  affected owners, dependencies, invariants and how to check them. Use MAJOR
+  for phase changes or incompatible removals, MINOR for additions and PATCH
+  for clarifications.
+- **`APPLY`** submits the exact approved candidate via `sdd core update --kind governance`
+  against the pending request and live digest.
 
 ## What NOT
 
-- Never infer the phase, treat a seed as approved, write during `PROPOSE`, edit `AGENTS.md`, or mirror governance there. Leave missing or invalid baselines intact for recovery.
-- Never edit feature artifacts, tasks, source, tests or decision records. Never dispatch other Roles or advance runs.
+- Never infer policy from a seed, product approval or build request. Keep
+  `AGENTS.md` static. Leave missing or invalid baselines intact for recovery.
 
 ## How to Verify
 
-- After `APPLY`, `contract_check.py check-engineering-governance --require-ratified --json` must return `RATIFIED` with `usable=true` for the approved decision. Return `RATIFIED` or `APPLIED` only on that result. Report `BLOCKED` for unresolved errors.
+- Confirm `contract_check.py check-engineering-governance --require-ratified --json`
+  returns `RATIFIED` and `usable=true` for the explicit `GOVERNANCE_DECISION`.
+  Report unresolved errors as `BLOCKED`.

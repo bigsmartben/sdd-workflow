@@ -6,7 +6,7 @@
   "revision": "v1",
   "lifecycle_state": "DRAFT",
   "mode": "CREATE",
-  "domain_rules_version": "1.0.0",
+  "domain_rules_version": "1.0.1",
   "requirement_types": [
     "FEATURE"
   ],
@@ -87,7 +87,7 @@
   "domain_assessments": [
     {
       "domain_id": "DOM-CLI-SDK",
-      "rules_version": "1.0.0",
+      "rules_version": "1.0.1",
       "scope_refs": [
         "SCOPE-001"
       ],

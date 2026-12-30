@@ -64,67 +64,6 @@ def _violation_codes(result: dict) -> set[str]:
     return {item["code"] for item in result["violations"]}
 
 
-def test_all_contract_definitions_are_valid_json_and_matrix_is_complete() -> None:
-    expected = {
-        "acceptance-ledger.schema.json",
-        "domain-rules.json",
-        "domain-rules.schema.json",
-        "evidence-record.schema.json",
-        "governance.schema.json",
-        "human-decision.schema.json",
-        "requirement-contract.schema.json",
-        "roles.json",
-        "scenario-state.schema.json",
-        "step-outcome.schema.json",
-        "step-request.schema.json",
-        "tasks.schema.json",
-        "uat-expectation.schema.json",
-        "work-package.schema.json",
-    }
-    assert {p.name for p in CONTRACTS_DIR.glob("*.json")} == expected
-    for path in CONTRACTS_DIR.glob("*.json"):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        assert isinstance(data, dict)
-
-    ownership = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
-    assert ownership["schema_version"] == "2.0"
-    assert set(ownership["asset_categories"]) == {
-        "governance",
-        "requirement_contract",
-        "product_implementation",
-        "test_assets",
-        "delivery_acceptance_records",
-        "engine_runtime_state",
-    }
-    assert set(ownership["roles"]) == {
-        "sdd-analyst",
-        "sdd-architect",
-        "sdd-planner",
-        "sdd-implementer",
-        "sdd-qa",
-    }
-    expected_commands = {
-        "sdd.govern",
-        "sdd.research",
-        "sdd.specify",
-        "sdd.tasks",
-        "sdd.analyze",
-        "sdd.implement",
-        "sdd.converge",
-        "sdd.bug",
-        "sdd.refactor",
-    }
-    assert expected_commands == set(ownership["commands"])
-    for retired in ("sdd-triage", "sdd-tasks", "sdd-specify", "sdd-converge", "sdd.align", "sdd-cleanup", "sdd.clarify", "sdd.constitution", "sdd.architect", "sdd.checklist", "sdd.cleanup"):
-        assert retired not in ownership["commands"]
-    assert ownership["commands"]["sdd.converge"]["modes"]["AUDIT"]["writes"] == []
-    assert ownership["commands"]["sdd.converge"]["modes"]["VERIFY"]["writes"] == [
-        "delivery_acceptance_records.evidence_records.qa_verification"
-    ]
-    assert "align_corpus" not in ownership["isolation_rules"]
-    assert ownership["isolation_rules"]["engine_runtime_state"]["allowed_writers"] == ["workflow-engine"]
-
-
 def test_fixtures_validate_with_optional_jsonschema() -> None:
     jsonschema = pytest.importorskip("jsonschema")
     req_schema = json.loads((CONTRACTS_DIR / "requirement-contract.schema.json").read_text(encoding="utf-8"))

@@ -20,7 +20,7 @@ def make_repo(tmp_path: Path, name: str = "proj") -> Path:
 def install_scripts(repo: Path, script: str) -> None:
     path = repo / ".sdd" / "scripts" / "python"
     path.mkdir(parents=True, exist_ok=True)
-    names = {"common.py", "data_contracts.py", "contract_check.py", script.replace("-", "_") + ".py"}
+    names = {"common.py", "sdd_conditions.py", "data_contracts.py", "contract_check.py", script.replace("-", "_") + ".py"}
     for name in sorted(names):
         shutil.copy(PY_DIR / name, path / name)
     contracts_dst = repo / ".sdd" / "contracts"

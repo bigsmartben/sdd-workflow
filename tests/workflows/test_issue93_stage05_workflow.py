@@ -22,6 +22,9 @@ def project(tmp_path: Path) -> Path:
 
 
 def _write_tasks(project: Path, tasks_doc: dict[str, Any], rel: str = "specs/001-wrong-char-retry/v1/tasks.json") -> str:
+    if rel == "specs/001-wrong-char-retry/v1/tasks.json":
+        from tests.workflows._exit_fixtures import plan_reference_conditions
+        plan_reference_conditions(tasks_doc)
     p = project / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(tasks_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

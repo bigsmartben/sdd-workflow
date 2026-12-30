@@ -81,7 +81,7 @@ def test_first_run_of_installed_check_leaves_clean_repository_unchanged(repo, mo
     installed_dir.mkdir(parents=True)
     installed_script = installed_dir / SCRIPT.name
     shutil.copyfile(SCRIPT, installed_script)
-    for name in ("common.py", "contract_check.py", "data_contracts.py"):
+    for name in ("common.py", "sdd_conditions.py", "contract_check.py", "data_contracts.py"):
         shutil.copyfile(SCRIPT.with_name(name), installed_dir / name)
     contracts = repo / ".sdd/contracts"
     contracts.mkdir()

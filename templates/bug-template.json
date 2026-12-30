@@ -12,7 +12,7 @@
     "included": [],
     "excluded": []
   },
-  "domain_rules_version": "1.0.0",
+  "domain_rules_version": "1.0.1",
   "domain_assessments": [],
   "cross_domain_conditions": [],
   "open_decisions": [],

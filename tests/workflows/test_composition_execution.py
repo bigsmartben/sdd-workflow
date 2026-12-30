@@ -2688,7 +2688,9 @@ def test_resume_rejects_offset_skipping_blocked_step_without_writes(tmp_path, pr
 
 
 @pytest.mark.parametrize("scope", ["step", "if", "workflow", "fan-out"])
-def test_lifecycle_start_is_tree_backed_and_replay_does_not_restart(tmp_path, probe, scope):
+def test_lifecycle_start_is_tree_backed_and_replay_does_not_restart(
+    tmp_path, probe, scope, monkeypatch
+):
     from sdd_workflow.workflows._execution import walk_execution
 
     work = {"id": "work", "type": "probe"}
@@ -2705,8 +2707,20 @@ def test_lifecycle_start_is_tree_backed_and_replay_does_not_restart(tmp_path, pr
     engine = WorkflowEngine(tmp_path)
     announced = []
 
+    # Windows cannot replace an open state.json. Serialize only the test
+    # observer's disk read with checkpoint writes, keeping both workers live.
+    checkpoint_io = threading.Lock()
+    write = RunState._atomic_write_json
+
+    def write_checkpoint(path, data):
+        with checkpoint_io:
+            write(path, data)
+
+    monkeypatch.setattr(RunState, "_atomic_write_json", staticmethod(write_checkpoint))
+
     def started(step_id, label):
-        saved = RunState.load("lifecycle", tmp_path)
+        with checkpoint_io:
+            saved = RunState.load("lifecycle", tmp_path)
         matches = [node for _, node, _, name in walk_execution(saved.execution["sequence"])
                    if name == step_id]
         assert any(node.get("active") for node in matches)

@@ -16,6 +16,7 @@ import pytest
 from tests.workflows._exit_fixtures import make_tasks_json, stage_deliver_exit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+RULES_VERSION = json.loads((REPO_ROOT / "contracts/domain-rules.json").read_text(encoding="utf-8"))["rules_version"]
 SCRIPTS_PY = REPO_ROOT / "scripts" / "python"
 if str(SCRIPTS_PY) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_PY))
@@ -729,7 +730,7 @@ def _build_offline_refund_contract(
         dom_assessments.append(
             {
                 "domain_id": did,
-                "rules_version": "1.0.0",
+                "rules_version": RULES_VERSION,
                 "scope_refs": ["SCOPE-001"],
                 "applicability": "APPLICABLE",
                 "rationale": f"Offline refund requires {did}.",
@@ -774,7 +775,7 @@ def _build_offline_refund_contract(
         "revision": "v1",
         "lifecycle_state": "APPROVED",
         "mode": "CREATE",
-        "domain_rules_version": "1.0.0",
+        "domain_rules_version": RULES_VERSION,
         "requirement_types": ["FEATURE"],
         "summary": {
             "background": "Merchants initiate refunds while mobile is offline.",
@@ -1069,10 +1070,6 @@ _ALL_12_DOMAINS = [
 ]
 
 
-def test_p2_all_12_domains_present_in_catalog() -> None:
-    assert len(_ALL_12_DOMAINS) == 12
-
-
 @pytest.mark.parametrize("domain_id", _ALL_12_DOMAINS)
 def test_p2_each_vertical_domain_hit_and_missing_rule_counterexample(tmp_path: Path, domain_id: str) -> None:
     cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))
@@ -1084,11 +1081,11 @@ def test_p2_each_vertical_domain_hit_and_missing_rule_counterexample(tmp_path: P
     fx = stage_deliver_exit(tmp_path)
     # Copy contract and inject domain_assessments for this single domain
     c_doc = json.loads((tmp_path / fx["contract_path"]).read_text(encoding="utf-8"))
-    c_doc["domain_rules_version"] = "1.0.0"
+    c_doc["domain_rules_version"] = RULES_VERSION
     c_doc["domain_assessments"] = [
         {
             "domain_id": domain_id,
-            "rules_version": "1.0.0",
+            "rules_version": RULES_VERSION,
             "scope_refs": ["SCOPE-001"],
             "applicability": "APPLICABLE",
             "rationale": f"Test hit for {domain_id}",

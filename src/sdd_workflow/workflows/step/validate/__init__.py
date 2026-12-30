@@ -20,10 +20,11 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         {"compare", "expected_fingerprint", "approved_decision_path", "require_approved_decision", "require_ratified", "require_present", "proposal"}
     ),
     "deliver_exit": frozenset(
-        {"authorization", "deliverable", "converge", "handoff", "handoff_evidence"}
+        {"verification_request", "acceptance_version", "plan_review", "authorization", "deliverable", "converge", "handoff", "handoff_evidence", "repair_entry"}
     ),
     "accept_repair_exit": frozenset(
         {
+            "verification_request", "acceptance_version", "plan_review",
             "prepare",
             "fix_auth",
             "fix_auth_request_id",
@@ -63,17 +64,19 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
         "evidence_records", "research_conclusions", "authorized_refs", "excluded_refs",
     }),
     "task_completion": frozenset({
+            "acceptance_version", "plan_review",
         "tasks_path", "assigned_tasks", "excluded_tasks", "completed_tasks", "work_kind",
         "explore_dir", "product_version", "contract_id", "contract_revision",
         "evidence_records", "test_reports", "written_paths", "research_conclusions",
         "authorized_refs", "excluded_refs",
     }),
     "experiment_exit": frozenset(
-        {"explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
+        {"verification_request", "explore_dir", "tasks_path", "written_paths", "evidence_paths", "require_runnable_demo"}
     ),
-    "refactor_exit": frozenset({"closeout", "closeout_evidence", "deliverable"}),
+    "refactor_exit": frozenset({"verification_request", "acceptance_version", "authorization", "plan_review", "closeout", "closeout_evidence", "deliverable"}),
     "stage05_review_snapshot": frozenset(
         {
+            "acceptance_version",
             "tasks_path",
             "work_kind",
             "contract_path",
@@ -144,6 +147,8 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     ),
     "evaluate_cycle": frozenset(
         {
+            "verification_request", "verified_exit", "experiment_exit",
+            "acceptance_version",
             "primary_outcome",
             "work_kind",
             "tasks_path",
@@ -197,18 +202,19 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     ),
     "validate_contract": frozenset({
         "contract_path", "uat_path", "previous_contract_path", "strict",
-        "confirmed_requirements_gate", "author_result", "repair_result", "revise_result",
-        "previous_author_result", "clarify_result", "same_confirm_gate",
-        "repair_active", "revise_active", "require_confirmed_requirements",
+        "scope_snapshot", "confirmed_requirements_gate", "author_result", "repair_result", "revise_result",
+        "previous_author_result", "clarify_result", "same_confirm_gate", "author_request_id",
+        "repair_active", "revise_active", "require_confirmed_requirements", "review_proposal",
     }),
     "validate_qa_coverage": frozenset({
+            "acceptance_version",
         "target_kind", "contract_path", "uat_path", "package_path", "author_evidence",
-        "confirmed_requirements_gate", "effective_context", "user_goal",
+        "scope_snapshot", "confirmed_requirements_gate", "effective_context", "user_goal",
         "clarification_decisions", "validate_contract_data", "qa_review_result",
         "qa_review_evidence", "require_coverage_report", "require_confirmed_gate", "strict",
     }),
     "cleanup_plan_check": frozenset({"expected_base_commit", "phase", "planned_paths"}),
-    "scope_snapshot": frozenset({"effective_context", "user_goal", "clarification_decisions"}),
+    "scope_snapshot": frozenset({"effective_context", "user_goal", "clarification_decisions", "feedback", "revision", "version", "baseline"}),
 }
 
 #: Checks that allow declarative Engine state persistence on pass.
@@ -349,6 +355,8 @@ def _dispatch_check(
             project_root,
             resolved_inputs.get("tasks_path", ""),
             mode=mode,
+            acceptance_version=resolved_inputs.get("acceptance_version"),
+            plan_review=_coerce_dict(resolved_inputs.get("plan_review"), "plan_review"),
             assigned_tasks=_coerce_list(resolved_inputs.get("assigned_tasks"), "assigned_tasks"),
             excluded_tasks=_coerce_list(resolved_inputs.get("excluded_tasks"), "excluded_tasks"),
             completed_tasks=_coerce_list(resolved_inputs.get("completed_tasks"), "completed_tasks"),
@@ -439,7 +447,7 @@ def _dispatch_check(
             )
         return module.verify_authorization_check(project_root, inputs=auth_inputs, run_id=run_id)
     if check_name == "evaluate_cycle":
-        eval_inputs = dict(resolved_inputs)
+        eval_inputs = dict(resolved_inputs, run_id=run_id)
         for list_key in (
             "completed_tasks",
             "resumed_completed_tasks",
@@ -463,6 +471,8 @@ def _dispatch_check(
             if bool_key in eval_inputs:
                 eval_inputs[bool_key] = _coerce_bool(eval_inputs[bool_key], False)
         for dict_key in (
+            "verified_exit",
+            "experiment_exit",
             "tasks_result",
             "qa_task_review_result",
             "qa_prereq_review_result",
@@ -479,10 +489,19 @@ def _dispatch_check(
         for bool_key in ("strict", "require_confirmed_requirements", "same_confirm_gate", "repair_active", "revise_active"):
             if bool_key in vc_inputs:
                 vc_inputs[bool_key] = _coerce_bool(vc_inputs[bool_key], False)
-        for dict_key in ("confirmed_requirements_gate", "author_result", "repair_result", "revise_result", "previous_author_result", "clarify_result"):
+        for dict_key in ("scope_snapshot", "confirmed_requirements_gate", "author_result", "repair_result", "revise_result", "previous_author_result", "clarify_result"):
             if dict_key in vc_inputs:
                 vc_inputs[dict_key] = _coerce_dict(vc_inputs[dict_key], dict_key)
-        return module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)
+        result = module.validate_contract_check(project_root, inputs=vc_inputs, run_id=run_id)
+        if "scope_snapshot" in vc_inputs:
+            result["author_request_id"] = vc_inputs.get("author_request_id")
+            result["scope_snapshot_digest"] = module.scope_digest(vc_inputs["scope_snapshot"])
+            if "review_proposal" in vc_inputs:
+                result["review_context"] = module.review_context(project_root)
+                proposal = _coerce_dict(vc_inputs["review_proposal"], "review_proposal") or {}
+                if proposal.get("outcome") == "PROPOSAL_READY":
+                    result["proposal_digest"] = module.governance_digest(proposal["candidate"])
+        return result
     if check_name == "validate_qa_coverage":
         qa_inputs = dict(resolved_inputs)
         for bool_key, default_val in (
@@ -493,6 +512,7 @@ def _dispatch_check(
             if bool_key in qa_inputs:
                 qa_inputs[bool_key] = _coerce_bool(qa_inputs[bool_key], default_val)
         for dict_key in (
+            "scope_snapshot",
             "confirmed_requirements_gate",
             "effective_context",
             "validate_contract_data",
@@ -507,14 +527,17 @@ def _dispatch_check(
         ):
             if list_key in qa_inputs:
                 qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
-        return module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
+        result = module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
+        if result.get("outcome") == "VALID" and qa_inputs.get("target_kind") in {"research", "refactor", "bug"}:
+            result["review_context"] = module.review_context(project_root)
+        return result
     if check_name == "cleanup_plan_check":
         cp_inputs = dict(resolved_inputs)
         if "planned_paths" in cp_inputs:
             cp_inputs["planned_paths"] = _coerce_list(cp_inputs["planned_paths"], "planned_paths")
         return module.cleanup_plan_check(project_root, inputs=cp_inputs)
     if check_name == "experiment_exit":
-        exp_inputs = dict(resolved_inputs)
+        exp_inputs = dict(resolved_inputs, run_id=run_id)
         for key in ("written_paths", "evidence_paths"):
             if key in exp_inputs:
                 exp_inputs[key] = _coerce_list(exp_inputs[key], key)
@@ -525,6 +548,16 @@ def _dispatch_check(
         ctx = _coerce_dict(resolved_inputs.get("effective_context"), "effective_context") or {}
         goal = str(resolved_inputs.get("user_goal") or "").strip()
         clars = _coerce_list(resolved_inputs.get("clarification_decisions"), "clarification_decisions") or []
+        if resolved_inputs.get("version") == 1:
+            feedback = _coerce_list(resolved_inputs.get("feedback"), "feedback") or []
+            revision = _coerce_dict(resolved_inputs.get("revision"), "revision") or {}
+            if feedback and revision:
+                ctx = {**ctx, **{k: revision[k] for k in (
+                    "scope_included", "scope_excluded", "scope_items", "delivery_obligations", "requirement_types", "matched_domains", "assumptions",
+                ) if k in revision}}
+            baseline = _coerce_dict(resolved_inputs.get("baseline"), "baseline") or {}
+            snapshot = {"version": 1, "baseline": baseline, "goal": goal, "context": ctx, "clarifications": clars, "feedback": feedback}
+            return {"valid": True, "violations": [], "snapshot": snapshot, "scope_snapshot_digest": module.scope_digest(snapshot)}
         return {"valid": True, "violations": [], "scope_snapshot_digest": module._compute_effective_context_digest(ctx, user_goal=goal, clarification_decisions=clars)}
     raise ValueError(f"Unknown validate check {check_name!r}.")
 
@@ -666,7 +699,16 @@ class ValidateStep(StepBase):
                     )
         if "persist" in config:
             persist = config["persist"]
-            if check_name not in _PERSIST_ALLOWED_CHECKS:
+            if check_name == "verify_authorization" and persist == {"review": "existing"}:
+                if config["inputs"].get("required_kind") != "DELIVERY_AUTHORIZATION":
+                    errors.append(prefix + "A build request requires delivery authorization.")
+            elif check_name == "validate_qa_coverage" and persist == {"review": "package"}:
+                if config["inputs"].get("target_kind") not in {"bug", "research", "refactor"}:
+                    errors.append(prefix + "Package approval requires a standalone work package.")
+            elif check_name == "validate_qa_coverage" and persist == {"review": "non_ui"}:
+                if "scope_snapshot" not in config.get("inputs", {}):
+                    errors.append(prefix + "Review settlement requires a scope snapshot.")
+            elif check_name not in _PERSIST_ALLOWED_CHECKS:
                 errors.append(
                     prefix + f"'persist' is only supported on {sorted(_PERSIST_ALLOWED_CHECKS)}."
                 )
@@ -720,13 +762,20 @@ class ValidateStep(StepBase):
             with FileHelper(Path(context.project_root or ".")) as files:
                 project_root = files.canonical_root
             module = _load_contract_check()
-            payload = _dispatch_check(
-                module,
-                check_name,
-                project_root,
-                resolved_inputs,
-                run_id=context.run_id or None,
-            )
+            payload = None
+            if check_name == "validate_qa_coverage" and config.get("persist") == {"review": "non_ui"}:
+                from sdd_workflow.core.review import pending_qa_result
+
+                qa_digest = module.scope_digest(resolved_inputs)
+                payload = pending_qa_result(project_root, context.run_id, resolved_inputs, qa_digest)
+            if payload is None:
+                payload = _dispatch_check(
+                    module,
+                    check_name,
+                    project_root,
+                    resolved_inputs,
+                    run_id=context.run_id or None,
+                )
         except (FileHelperError, OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
             msg = f"Validate step {config.get('id', '?')!r} ({check_name}) failed: {exc}"
             return StepResult(
@@ -746,7 +795,53 @@ class ValidateStep(StepBase):
         if payload.get("valid") is True:
             persisted: dict[str, Any] = {}
             persist_cfg = config.get("persist")
-            if isinstance(persist_cfg, dict):
+            if check_name == "verify_authorization" and persist_cfg == {"review": "existing"}:
+                from sdd_workflow.core.review import authorize_reviewed
+
+                if (payload.get("outcome") == "NEEDS_AUTHORIZATION" and context.inputs.get("delivery_intent") == "build"
+                        and resolved_inputs.get("review_approval_path") and not resolved_inputs.get("authorization_path")):
+                    try:
+                        auth = authorize_reviewed(project_root, context.run_id, resolved_inputs, context.inputs["goal"])
+                        if auth:
+                            payload = _dispatch_check(module, check_name, project_root,
+                                                      {**resolved_inputs, "authorization_path": auth}, run_id=context.run_id)
+                    except (FileHelperError, ValueError, OSError, KeyError, TypeError) as exc:
+                        return StepResult(status=StepStatus.FAILED, error=f"Build authorization failed: {exc}")
+                if payload.get("outcome") == "AUTHORIZED":
+                    payload.update(authorization_path=payload["authorization_ref"], authorized_refs=payload["included"],
+                                   excluded_refs=payload["excluded"])
+            elif check_name == "validate_qa_coverage" and persist_cfg == {"review": "package"}:
+                from sdd_workflow.core.review import authorize_package
+
+                if payload.get("outcome") == "VALID" and context.inputs.get("delivery_intent") == "build":
+                    try:
+                        args = dict(resolved_inputs)
+                        args["effective_context"] = _coerce_dict(args["effective_context"], "effective_context")
+                        snapshot = module._compute_effective_context_digest(
+                            args["effective_context"], user_goal=args["user_goal"],
+                            clarification_decisions=_coerce_list(args["clarification_decisions"], "clarification_decisions"),
+                        )
+                        args["rule_decisions"] = payload.get("rule_decisions", [])
+                        args["review_context"] = payload["review_context"]
+                        ref = authorize_package(project_root, context.run_id, args, payload["target_digest"], snapshot)
+                        if ref:
+                            persisted["decision_path"] = ref
+                    except (FileHelperError, ValueError, OSError, KeyError, TypeError) as exc:
+                        return StepResult(status=StepStatus.FAILED, error=f"Package authorization failed: {exc}")
+            elif check_name == "validate_qa_coverage" and persist_cfg == {"review": "non_ui"}:
+                from sdd_workflow.core.review import settle_review
+
+                draft = resolved_inputs["validate_contract_data"]
+                if payload.get("outcome") == "VALID" and draft.get("prototype_applicability") == "NOT_APPLICABLE":
+                    try:
+                        persisted = settle_review(
+                            project_root, context.run_id, {**draft, "rule_decisions": payload.get("rule_decisions", [])},
+                            qa={"input_digest": qa_digest, "result": payload},
+                            build_request=context.inputs["goal"] if context.inputs.get("delivery_intent") == "build" else "",
+                        )
+                    except (FileHelperError, ValueError, OSError, KeyError) as exc:
+                        return StepResult(status=StepStatus.FAILED, error=f"Review settlement failed: {exc}")
+            elif isinstance(persist_cfg, dict):
                 from sdd_workflow.core.data_contracts import write_scenario_state
 
                 state_path_raw = persist_cfg["state_path"]
@@ -778,6 +873,11 @@ class ValidateStep(StepBase):
                     raw_state_payload = evaluate_expression(raw_state_payload, context)
                 if not isinstance(raw_state_payload, dict) and isinstance(payload.get("state_payload"), dict):
                     raw_state_payload = payload["state_payload"]
+                if "verification_request" in resolved_inputs:
+                    occurrence = resolved_inputs["verification_request"]
+                    if not occurrence or not isinstance(raw_state_payload, dict):
+                        return StepResult(status=StepStatus.FAILED, error="Missing current verified exit or request identity.")
+                    raw_state_payload = dict(raw_state_payload, verification_request=occurrence, run_id=context.run_id)
                 write_res = write_scenario_state(
                     project_root,
                     rel_path=state_path,

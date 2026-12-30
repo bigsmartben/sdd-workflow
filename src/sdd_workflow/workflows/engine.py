@@ -1350,6 +1350,11 @@ class WorkflowEngine:
                 "verification before supplying inputs."
             )
 
+        if inputs and definition.id == "sdd" and "delivery_intent" in state.inputs:
+            for key in ("goal", "delivery_intent"):
+                if key in inputs and inputs[key] != state.inputs[key]:
+                    raise ValueError(f"Cannot change the original {key} during review. Start a new request.")
+
         merged_inputs = (
             self._merge_inputs(definition, state.inputs, inputs)
             if inputs

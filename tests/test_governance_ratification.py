@@ -112,8 +112,7 @@ def test_first_approval_revise_resume_and_continue_goal(tmp_path: Path) -> None:
     apply_proposal(driver, req)
     assert not apply_proposal(driver, req)["changed"]
     gate = driver.reply("apply-initial-governance", result={"outcome": "RATIFIED"}, evidence=[GOV])
-    assert gate["gate"]["step_id"] == "confirm-requirements"
-    analysis = driver.answer("confirm-requirements")["request"]
+    analysis = gate["request"]
     assert json.loads(analysis["args"])["goal"] == "Support offline use"
     author = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert author["request"]["mode"] == "AUTHOR"
@@ -135,7 +134,6 @@ def test_governance_lifecycle_and_index_are_independent(tmp_path: Path) -> None:
     assert first["ratified_at"] and first["delivery_phase"]["decided_by_decision_id"] == "DEC-001"
     revise = UnifiedDriver(tmp_path, "Add a boundary")
     revise.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    revise.answer("confirm-requirements")
     change = proposal(tmp_path)
     change["candidate"]["boundaries"] = [{
         "id": "SYS-APP", "kind": "SYS", "responsibility": "Offline app",
@@ -219,7 +217,6 @@ def test_resume_rechecks_decisions_without_consuming_pending_request(tmp_path: P
     ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, "Make a feature")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "summary": "Feature", "scope_included": ["ALL"]})
-    driver.answer("confirm-requirements")
     pending = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert pending["request"]["mode"] == "AUTHOR"
     decision = tmp_path / json.loads((tmp_path / GOV).read_bytes())["approved_decisions"][0]
@@ -280,7 +277,6 @@ def test_invalid_revision_never_reaches_author(tmp_path: Path) -> None:
     ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, "Revise governance for a new feature")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "summary": "Feature", "scope_included": ["ALL"]})
-    driver.answer("confirm-requirements")
     result = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "2.0.0"})
     assert result["status"] == "failed" and "request" not in result
     assert cc.check_engineering_governance(tmp_path)["usable"]
@@ -302,7 +298,6 @@ def test_declined_revision_keeps_last_ratified_policy(tmp_path: Path, choice: st
     before = cc.require_governance(tmp_path)
     driver = UnifiedDriver(tmp_path, "Change the baseline")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    driver.answer("confirm-requirements")
     change = proposal(tmp_path, "2.0.0")
     change["candidate"]["delivery_phase"]["compatibility_baseline"] = "v3.0.0"
     driver.reply("govern-propose", result=change)
@@ -315,7 +310,6 @@ def test_declined_revision_keeps_last_ratified_policy(tmp_path: Path, choice: st
 def _amend_ratified(root: Path, version: str, *, summary: str = "Amend charter") -> str:
     amend = UnifiedDriver(root, f"Amend governance to {version}")
     amend.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    amend.answer("confirm-requirements")
     change = proposal(root, version, summary)
     change["candidate"]["principles"] = [
         {"id": "PRN-001", "title": f"Rule {version}", "statement": f"Enforce {version}."}
@@ -340,7 +334,6 @@ def test_review_gates_show_human_summary_and_validate_revised_proposal(tmp_path:
 
     revise = UnifiedDriver(tmp_path, "Revise governance")
     revise.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    revise.answer("confirm-requirements")
     first = proposal(tmp_path, "1.1.0", "Add boundary summary")
     gate = revise.reply("govern-propose", result=first)
     assert "1.1.0" in gate["gate"]["message"] and "Add boundary summary" in gate["gate"]["message"]
@@ -352,13 +345,13 @@ def test_review_gates_show_human_summary_and_validate_revised_proposal(tmp_path:
 
 
 def _start_deliver_at_tasks(tmp_path: Path) -> tuple[UnifiedDriver, dict, str]:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, stage_deliver_exit
+    from tests.workflows._exit_fixtures import reference_delivery, reference_plan
 
     core_install(tmp_path, source="test-pin")
     ratify(tmp_path)
-    fx = stage_deliver_exit(tmp_path, state_name="gov-drift-deliver.json")
+    fx = reference_delivery(tmp_path, state_name="gov-drift-deliver.json")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
-    tasks_doc = make_deliver_exit_tasks_json()
+    tasks_doc = reference_plan()
     for task in tasks_doc["tasks"]:
         task["status"] = "PENDING"
         task["verified_evidence_refs"] = []
@@ -421,8 +414,7 @@ def test_stage05_tasks_ratified_drift_reenters_upstream_without_deadlock(tmp_pat
         result={"outcome": "DRAFT_READY", "contract_path": fx["contract_path"], "contract_revision": "v1"},
         evidence=[fx["contract_path"]],
     )
-    assert confirm["type"] == "gate" and confirm["gate"]["step_id"] == "confirm-requirements"
-    prop_req = driver.answer("confirm-requirements")["request"]
+    prop_req = confirm["request"]
     assert json.loads(prop_req["args"])["governance_fingerprint"] == f2
     next_change = proposal(tmp_path, "1.2.0", "Follow-up after drift")
     after_prop = driver.reply("govern-propose", result=next_change)
@@ -430,10 +422,10 @@ def test_stage05_tasks_ratified_drift_reenters_upstream_without_deadlock(tmp_pat
 
 
 def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_path: Path) -> None:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import reference_plan
 
     driver, fx, tasks_rel = _start_deliver_at_tasks(tmp_path)
-    state_doc = json.loads((tmp_path / fx["state_path"]).read_bytes())
+    state_doc = fx["converge"]
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
     (tmp_path / "qa.txt").write_text("QA pass", encoding="utf-8")
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
@@ -441,7 +433,7 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
 
     # Amend governance while implement is pending -> skips converge and routes to upstream-reentry-gate.
     f2 = _amend_ratified(tmp_path, "1.1.0")
-    done_tasks = make_deliver_exit_tasks_json(status="COMPLETED")
+    done_tasks = reference_plan(status="COMPLETED")
     (tmp_path / tasks_rel).write_text(json.dumps(done_tasks, indent=2) + "\n", encoding="utf-8")
     gate1 = _complete_inflight(
         driver,
@@ -462,12 +454,30 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
     tasks_req2 = driver.answer("authorize-expanded-scope")["request"]
     assert tasks_req2["step_id"] == "tasks"
     assert driver.next()["request"] == tasks_req2
-    pending_tasks = make_deliver_exit_tasks_json(status="PENDING")
+    def amended_plan(status):
+        plan = reference_plan(status=status)
+        task = next(t for t in plan["tasks"] if t["task_type"] == "FEATURE")
+        task["refs"].append("PRN-001")
+        plan["verification_coverage"].append({
+            "condition_id": "PRN-001/INTEGRATION", "source_id": "PRN-001",
+            "layer": "INTEGRATION", "kind": "OBJECTIVE",
+            "responsible_task": task["task_id"], "depends": [task["task_id"]],
+            "done_when": "Integration case enforces the amended principle.",
+        })
+        return plan
+
+    pending_tasks = amended_plan("PENDING")
     (tmp_path / tasks_rel).write_text(json.dumps(pending_tasks, indent=2) + "\n", encoding="utf-8")
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
     impl_req2 = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
     assert impl_req2["step_id"] == "implement"
-    done_tasks2 = make_deliver_exit_tasks_json(status="COMPLETED")
+    done_tasks2 = amended_plan("COMPLETED")
+    bindings = state_doc["test_reports"][-1]["case_bindings"]
+    binding = next(row for row in bindings if row["layer"] == "INTEGRATION")
+    binding["condition_refs"] = [*binding["condition_refs"], "PRN-001"]
+    condition = {"condition_ref": "PRN-001", "layer": "INTEGRATION"}
+    state_doc["required_conditions"].append(condition)
+    state_doc["required_verifications"].append({**condition, "tests": [binding["test_id"]]})
     (tmp_path / tasks_rel).write_text(json.dumps(done_tasks2, indent=2) + "\n", encoding="utf-8")
     conv_req = driver.reply(
         "implement",

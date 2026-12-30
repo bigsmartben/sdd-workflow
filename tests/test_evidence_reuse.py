@@ -113,6 +113,9 @@ def test_controlled_plan_rejects_unknown_and_incomplete_without_writing(tmp_path
 
     rel = _stage_valid_full_coverage_tasks(tmp_path)
     path = tmp_path / rel
+    from tests.workflows._exit_fixtures import reference_plan
+
+    path.write_text(json.dumps(reference_plan()))
     doc = json.loads(path.read_bytes())
     rows = doc["verification_coverage"]
 

@@ -39,9 +39,9 @@ class FakeHarness:
 
     def _deliver_exit_fx(self) -> dict:
         if self._exit_fx is None:
-            from tests.workflows._exit_fixtures import stage_deliver_exit
+            from tests.workflows._exit_fixtures import reference_delivery
 
-            self._exit_fx = stage_deliver_exit(self.project_dir)
+            self._exit_fx = reference_delivery(self.project_dir)
         return self._exit_fx
 
     def complete(self, payload: dict, status: str = "completed") -> dict:
@@ -91,14 +91,7 @@ class FakeHarness:
             elif step_base in exit_steps:
                 exit_fx = self._deliver_exit_fx()
                 if step_base == "converge":
-                    exit_state = json.loads((self.project_dir / exit_fx["state_path"]).read_text(encoding="utf-8"))
-                    result_args = ["--result", json.dumps({
-                        **exit_fx["converge"],
-                        "product_version": "1.0.0",
-                        "test_reports": exit_state["test_reports"],
-                        "evidence_records": exit_state["evidence_records"],
-                        "required_verifications": exit_state["domain_result"]["required_verifications"],
-                    })]
+                    result_args = ["--result", json.dumps(exit_fx["converge"])]
                     evidence = exit_fx["state_path"]
                 else:
                     if step_base == "record-authorization" and self._last_gate is not None:
@@ -115,24 +108,24 @@ class FakeHarness:
                     if step_base == "handoff-acceptance":
                         evidence = exit_fx["state_path"]
             elif step_base == "tasks":
-                from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+                from tests.workflows._exit_fixtures import reference_plan
 
                 self._deliver_exit_fx()
                 tpath = self.project_dir / tasks_rel
                 tpath.parent.mkdir(parents=True, exist_ok=True)
                 tpath.write_text(
-                    json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n",
+                    json.dumps(reference_plan(), indent=2) + "\n",
                     encoding="utf-8",
                 )
                 result_args = ["--result", json.dumps({
                     "outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER",
                 })]
             elif step_base == "implement":
-                from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+                from tests.workflows._exit_fixtures import reference_plan
 
                 tpath = self.project_dir / tasks_rel
                 tpath.write_text(
-                    json.dumps(make_deliver_exit_tasks_json(status="COMPLETED"), indent=2) + "\n",
+                    json.dumps(reference_plan(status="COMPLETED"), indent=2) + "\n",
                     encoding="utf-8",
                 )
                 evd_rel = "specs/001-wrong-char-retry/v1/EVD-801.json"
@@ -151,6 +144,7 @@ class FakeHarness:
                 result_args = ["--result", json.dumps({
                     "outcome": "COMPLETE", "completed_tasks": ["T001"],
                     "product_version": "1.0.0", "evidence_records": [evd_rel],
+                    "test_reports": [self._deliver_exit_fx()["converge"]["test_reports"][1]],
                 })]
             elif step_base in static_outcomes:
                 result_args = ["--result", json.dumps(static_outcomes[step_base])]

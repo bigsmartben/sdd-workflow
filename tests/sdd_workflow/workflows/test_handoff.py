@@ -337,7 +337,10 @@ class TestContracts:
         state = _start(project_dir)
         request = pending_request(state)
         jsonschema.validate(request, request_schema)
-        outcome = build_outcome(request["request_id"], "completed", output="ok")
+        outcome = build_outcome(
+            request["request_id"], "completed", output="ok",
+            invoked_role=request["role"], invoked_mode=request["mode"],
+        )
         jsonschema.validate(outcome, outcome_schema)
         resumed = _engine(project_dir).resume(state.run_id, outcome=outcome)
         jsonschema.validate(pending_request(resumed), request_schema)

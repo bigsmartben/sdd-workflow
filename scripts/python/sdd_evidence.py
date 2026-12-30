@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import data_contracts as dc
-from sdd_impact import ProjectInputs
+from sdd_impact import ProjectInputs, condition_changes, condition_gap, execution_changes
 
 
 def _read(root, path):
@@ -46,7 +46,7 @@ def _declaration(case):
     return {k: case[k] for k in ("test_id", "asset_path", "condition_refs", "layer", "components", "inputs")}
 
 
-def _snapshot(project, row):
+def _snapshot(project, row, *, condition_bound=False):
     for key in ("inputs", "components", "condition_refs"):
         if not isinstance(row[key], list) or not all(isinstance(v, str) and v.strip() for v in row[key]):
             raise ValueError(f"Expected a string array for {key}.")
@@ -54,7 +54,7 @@ def _snapshot(project, row):
         raise ValueError("Each case requires conditions and an objective layer.")
     if "scratch" in dc.validate_rel_path(row["asset_path"]).lower().split("/"):
         raise ValueError("Temporary scratch scripts cannot supply formal evidence.")
-    return project.snapshot(row)
+    return project.snapshot(row, condition_bound=condition_bound)
 
 
 def prepare(project, spec):
@@ -63,7 +63,7 @@ def prepare(project, spec):
     rows = []
     for case in _index(spec["cases"]).values():
         row = _declaration({"components": [], "inputs": [], **case})
-        row["source_digests"] = _snapshot(project, row)
+        row["source_digests"] = _snapshot(project, row, condition_bound=bool(spec.get("authorization_path")))
         rows.append(row)
     return rows, _contract(project, spec)
 
@@ -134,7 +134,13 @@ def preflight(cc, project, spec):
         _schema(before)
         if before["execution_status"] != "FAILED" or _version(before) == pver:
             raise ValueError("Regression needs a failed earlier build.")
-    return rows, contract, entry
+    acceptance = cc.evidence_acceptance(project.root, spec)
+    if acceptance:
+        current = condition_changes(acceptance, acceptance, build_changed=False)
+        for row in rows:
+            if gap := condition_gap(row, current):
+                raise ValueError(gap)
+    return rows, contract, entry, acceptance
 
 
 def _compare_before(root, prior, record):
@@ -159,7 +165,7 @@ def _compare_before(root, prior, record):
 
 
 def collect(cc, project, spec, evidence_id, metrics):
-    rows, contract, entry = preflight(cc, project, spec)
+    rows, contract, entry, acceptance = preflight(cc, project, spec)
     path, fmt = spec["report_path"], spec["format"]
     raw = _read(project.root, path)
     results = cc.parse_test_report(raw, fmt)
@@ -211,6 +217,8 @@ def collect(cc, project, spec, evidence_id, metrics):
             "case_results": rows,
         },
     }
+    if acceptance:
+        record["verification"]["acceptance"] = acceptance
     if baseline := spec.get("baseline"):
         scope = spec["refactor_id"]
         record["evidence_kind"] = "BEHAVIOR_BASELINE" if baseline == "behavior" else "REFACTOR_TARGET_CHECK"
@@ -253,7 +261,10 @@ def native_reports(record):
             "entrypoint": record["method"]["command_or_steps"],
             "product_version": _version(record),
             "contract_revision": binding["contract_ref"]["revision"],
-            "target_refs": sorted(targets),
+            "target_refs": _targets(block["case_results"]),
+            "case_bindings": [{k: c[k] for k in ("test_id", "layer", "condition_refs")} for c in block["case_results"]],
+            "environment": record["environment"],
+            "source_digests": binding["source_digests"],
             "target_tests": targets,
             "phase": "BEFORE_FIX"
             if record["execution_status"] == "FAILED" and record["evidence_kind"] == "REGRESSION_CHECK"
@@ -262,7 +273,7 @@ def native_reports(record):
     ]
 
 
-def validate(parse_report, root, record, *, live=True):
+def validate(parse_report, root, record, *, live=True, acceptance_resolver=None):
     """Recheck immutable report bindings even for historical and before-fix records."""
     _schema(record)
     block = record["verification"]
@@ -292,10 +303,19 @@ def validate(parse_report, root, record, *, live=True):
     ):
         raise ValueError("Failed test run cannot establish a passing result.")
     project = ProjectInputs(root) if live else None
+    current = block.get("acceptance")
+    if current and live:
+        if (not acceptance_resolver or acceptance_resolver(root, current) != current
+                or _contract(project, current) != record["version_binding"]["contract_ref"]):
+            raise ValueError("Revalidate evidence against the current approved conditions.")
+        bindings = condition_changes(current, current, build_changed=False)
+        for case in rows:
+            if gap := condition_gap(case, bindings):
+                raise ValueError(gap)
     for case in rows:
         if outcomes.get(case["test_id"]) != {case["status"]}:
             raise ValueError(f"Missing or mismatched report result for {case['test_id']}.")
-        if live and _snapshot(project, case) != case["source_digests"]:
+        if live and _snapshot(project, case, condition_bound=bool(current)) != case["source_digests"]:
             raise ValueError(f"Changed inputs for {case['test_id']}.")
     if origin := block.get("inherited_from"):
         source = _read(root, origin["path"])
@@ -304,7 +324,12 @@ def validate(parse_report, root, record, *, live=True):
             raise ValueError("Invalid original evidence reference.")
         if _version(original) != origin["product_version"] or original["environment"] != record["environment"]:
             raise ValueError("Inherited version or environment mismatch.")
-        if original["version_binding"]["contract_ref"] != record["version_binding"]["contract_ref"]:
+        previous = original["verification"].get("acceptance")
+        if previous or current:
+            changes = _compare_acceptance(original, current, record["version_binding"]["contract_ref"], _version(record))
+            if changes != origin.get("condition_changes") or any(condition_gap(row, changes) for row in rows):
+                raise ValueError("Inherited condition differs from the original execution.")
+        elif original["version_binding"]["contract_ref"] != record["version_binding"]["contract_ref"]:
             raise ValueError("Inherited contract mismatch.")
         refactor_kinds = {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"}
         if (
@@ -327,7 +352,8 @@ def validate(parse_report, root, record, *, live=True):
         for row in rows:
             if row not in original["verification"]["case_results"]:
                 raise ValueError("Inherited case differs from original.")
-            if live and _invalidation(project, row, _version(original), _version(record), origin["changed_paths"]):
+            if live and _invalidation(project, row, _version(original), _version(record), origin["changed_paths"],
+                                      snapshot=row["source_digests"]):
                 raise ValueError("Inherited case requires a fresh execution.")
     if pair := record["actual_result"].get("before_after"):
         before = _compare_before(root, pair["before_evidence_ref"], record)
@@ -342,6 +368,20 @@ def validate(parse_report, root, record, *, live=True):
         ):
             raise ValueError("Invalid before-fix evidence chain.")
         validate(parse_report, root, before, live=False)
+
+
+def _compare_acceptance(original, current, contract, version):
+    previous = original["verification"].get("acceptance")
+    old = original["version_binding"]["contract_ref"]
+    if not previous or not current or not old or not contract:
+        raise ValueError("REVALIDATE: Missing dependency binding on historical or current evidence.")
+    if previous["execution_policy_digest"] != current["execution_policy_digest"]:
+        raise ValueError("REVALIDATE: Governance changed the verification obligations.")
+    if old["contract_id"] != contract["contract_id"]:
+        raise ValueError("REVIEW: Different contract.")
+    if old != contract and old["revision"] == contract["revision"]:
+        raise ValueError("REVIEW: Changed content needs a newly approved revision.")
+    return condition_changes(previous, current, build_changed=_version(original) != version)
 
 
 def _invalidation(project, row, old, new, changes, *, snapshot=None):
@@ -370,12 +410,18 @@ def assess(cc, project, spec):
         raise ValueError("Expected cases in spec.")
     requests = _index(spec["cases"])
     changes = spec.get("changed_paths", [])
+    contract = _contract(project, spec)
+    acceptance = cc.evidence_acceptance(project.root, spec)
+    # Frozen revision data has its own condition impact calculation. Never
+    # discount changes to the execution manifest or a fresh product build.
+    changes = execution_changes(changes, acceptance, contract)
     result = project.impact(changes)
+    if acceptance:
+        result.update(acceptance=acceptance, condition_changes={})
     result.update({key: [] for key in ("reusable", "stale", "failed", "missing", "conflicting")})
     result["details"] = {}
     candidates = {key: [] for key in requests}
     seen = {}
-    contract = _contract(project, spec)
     paths = spec.get("evidence_records")
     if not isinstance(paths, list) or not spec.get("product_version") or not spec.get("environment"):
         raise ValueError("Expected evidence_records, product_version and environment.")
@@ -399,12 +445,13 @@ def assess(cc, project, spec):
             continue
         check = cc.check_evidence(project.root, ev, verify_source_digests=False)
         error = None
+        transitions = []
         if not check["valid"]:
             error = check["violations"][0]["message"]
         elif ev["environment"] != spec["environment"]:
             error = "Environment changed."
-        elif ev["version_binding"]["contract_ref"] != contract:
-            error = "Contract binding changed."
+        elif not acceptance and not ev["verification"].get("acceptance") and ev["version_binding"]["contract_ref"] != contract:
+            error = "Contract binding changed. Missing dependency binding requires revalidation."
         elif spec.get("entrypoint", ev["method"]["command_or_steps"]) != ev["method"]["command_or_steps"]:
             error = "Standard test entry changed."
         elif spec.get("refactor_id") and (
@@ -413,6 +460,12 @@ def assess(cc, project, spec):
             != {"behavior": "BEHAVIOR_BASELINE", "target": "REFACTOR_TARGET_CHECK"}.get(spec.get("baseline"))
         ):
             error = "Refactor scope or baseline changed."
+        if not error and (acceptance or ev["verification"].get("acceptance")):
+            try:
+                transitions = _compare_acceptance(ev, acceptance, contract, spec["product_version"])
+                result["condition_changes"][path] = transitions
+            except ValueError as exc:
+                error = str(exc)
         # Carry detected file changes into reverse-dependency selection as well as
         # checking declared workspace changes (including deletions and unowned paths).
         changed = set(changes)
@@ -420,7 +473,7 @@ def assess(cc, project, spec):
         if not error:
             for row in ev["verification"]["case_results"]:
                 try:
-                    actual = _snapshot(project, row)
+                    actual = _snapshot(project, row, condition_bound=bool(acceptance))
                 except (OSError, ValueError):
                     actual = {}
                 snapshots[row["test_id"]] = actual
@@ -438,6 +491,8 @@ def assess(cc, project, spec):
             reason = error
             if _declaration(row) != _declaration(target):
                 reason = "Test, layer or condition binding changed."
+            if not reason and transitions:
+                reason = condition_gap(row, transitions)
             if not reason and _version(ev) != spec["product_version"] and not changes:
                 reason = "Cross-build reuse requires the complete workspace change set."
             if not reason:
@@ -454,6 +509,8 @@ def assess(cc, project, spec):
                     project, row, _version(ev), spec["product_version"], sorted(changed), snapshot=snapshots[tid]
                 )
             status = "stale" if reason else "failed" if ev["execution_status"] != "PASSED" else "reusable"
+            if transitions and status == "reusable":
+                reason = "Equivalent conditions, matching layer, inputs, build policy and environment."
             candidates[tid].append((status, reason or row["status"], path, digest))
     for tid, items in candidates.items():
         current = [i for i in items if i[0] != "stale"]
@@ -483,10 +540,15 @@ def project_record(root, spec, decision, evidence_id):
     if "inherited_from" in block or "before_after" in ev["actual_result"]:
         raise ValueError("Use the original execution, not a derived or repair record.")
     project = ProjectInputs(root)
-    merged_changes = set(spec.get("changed_paths", []))
+    contract = _contract(project, spec)
+    current = decision.get("acceptance")
+    merged_changes = set(execution_changes(spec.get("changed_paths", []), current, contract))
+    if current:
+        ev["version_binding"]["contract_ref"] = contract
+        block["acceptance"] = current
     for row in block["case_results"]:
         try:
-            actual = _snapshot(project, row)
+            actual = _snapshot(project, row, condition_bound=bool(current))
         except (OSError, ValueError):
             actual = {}
         prev = row["source_digests"]
@@ -498,6 +560,8 @@ def project_record(root, spec, decision, evidence_id):
         "product_version": _version(ev),
         "changed_paths": sorted(merged_changes),
     }
+    if current:
+        block["inherited_from"]["condition_changes"] = decision["condition_changes"][path]
     block["case_results"] = rows
     ev["evidence_id"] = evidence_id
     ev["version_binding"]["product_version"] = {"version_id": spec["product_version"]}

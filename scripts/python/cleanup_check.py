@@ -33,7 +33,7 @@ def git(root, *args):
     return result.returncode, result.stdout
 
 
-def dirty_paths(status):
+def dirty_paths(status, *, ignore_decisions=False):
     """Parse ``git status --porcelain=v1 -z``; renames and copies carry a source field."""
     entries = iter(status.split("\0"))
     found = set()
@@ -47,6 +47,8 @@ def dirty_paths(status):
                 found.add(source)
         # Ignore untracked cleanup plan JSONs and workflow runtime state.
         if entry[:2] == "??" and rel.startswith((".sdd/cleanup/", ".sdd/workflows/runs/")):
+            continue
+        if ignore_decisions and entry[:2] == "??" and re.fullmatch(r"decisions/DEC-[0-9]+[.]json", rel):
             continue
         found.add(rel)
     return sorted(found)

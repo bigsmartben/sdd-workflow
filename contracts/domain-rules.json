@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "artifact": "domain-rules-catalog",
-  "rules_version": "1.0.0",
+  "rules_version": "1.0.1",
   "title": "SDD Multi-Domain Feature Matching, Targeted Clarification & Independent QA Coverage Rules",
   "description": "Declarative pure-data rules catalog covering the 7 requirement types, first 12 vertical domains, and cross-domain interaction rules. Loaded on demand by domain_id or requirement_type via read-artifact / sdd core read. Never loads .sdd/memory/domain.md.",
   "clarification_budget": {
@@ -213,7 +213,7 @@
   "domains": [
     {
       "domain_id": "DOM-WEB-UI",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "name": "Web / UI",
       "name_zh": "Web / UI",
       "criticality": "HIGH",
@@ -252,25 +252,25 @@
       "rules": [
         {
           "rule_id": "DOM-WEB-UI-001",
-          "version": "1.0.0",
+          "version": "1.0.1",
           "severity": "REQUIRED",
           "title": "Role journeys and primary UI interaction contract",
           "applicability_condition": "Scope introduces or modifies visible user screens or controls",
           "exclusion_condition": "Scope has zero visible UI or interaction changes",
           "deliverable_targets": ["stories", "requirements", "prototype.anchors", "uat.scenarios"],
-          "qa_positive_checks": ["Every changed screen/control traces to role journeys, anchors, and UAT"],
-          "qa_negative_checks": ["UI change without prototype anchors or user-visible story without UAT"]
+          "qa_positive_checks": ["Exercise every changed control in the product locale at each target viewport. Trace visible results both ways between requirements, anchors and UAT"],
+          "qa_negative_checks": ["Dead or invented controls, broken assets, clipped actions, missing permission states or unreachable journeys even with complete anchors"]
         },
         {
           "rule_id": "DOM-WEB-UI-002",
-          "version": "1.0.0",
+          "version": "1.0.1",
           "severity": "REQUIRED",
           "title": "Applicable UI states and failure recovery",
           "applicability_condition": "Interactive UI performs data fetch, validation, submission, or state feedback",
           "exclusion_condition": "Static non-interactive display without loading/error/input states",
           "deliverable_targets": ["requirements", "edge_cases", "prototype.anchors", "uat.scenarios"],
-          "qa_positive_checks": ["Normal, empty, loading, error, and disabled states defined with failure recovery"],
-          "qa_negative_checks": ["Submission failure loses user input or lacks clear error recovery feedback"]
+          "qa_positive_checks": ["Compare normal, empty, loading, validation, disabled, denied, error, recovery and success states where applicable. Verify persistence and real side effects"],
+          "qa_negative_checks": ["Retry drops input, direct requests evade permissions, or a required state differs outside the approved variation"]
         },
         {
           "rule_id": "DOM-WEB-UI-003",
