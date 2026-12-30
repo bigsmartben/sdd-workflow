@@ -19,7 +19,7 @@ from sdd_workflow.workflows.command_next import next_action
 from sdd_workflow.workflows.engine import RunState, WorkflowEngine
 from sdd_workflow.workflows.handoff import HandoffError, build_outcome
 from sdd_workflow.workflows.step.gate import GateResponse
-from tests.workflows._exit_fixtures import stage_deliver_exit
+from tests.workflows._exit_fixtures import reference_delivery, specialist_report
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "contracts"
 
@@ -32,7 +32,7 @@ def _write_tasks(
     task_type: str = "FEATURE",
     refs: str = "FR-001, F-001, REF-001, EXP-001",
 ) -> str:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, make_tasks_json
+    from tests.workflows._exit_fixtures import reference_plan, make_tasks_json
 
     if rel_path.endswith(".md"):
         rel_path = rel_path[:-3] + ".json"
@@ -46,7 +46,7 @@ def _write_tasks(
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     if rel_path == "specs/001-wrong-char-retry/v1/tasks.json":
-        doc = make_deliver_exit_tasks_json(status="COMPLETED" if checked else "PENDING", description="Work item", done_when="verified")
+        doc = reference_plan(status="COMPLETED" if checked else "PENDING", description="Work item", done_when="verified")
     else:
         parsed_refs = [r.strip() for r in refs.split(",") if r.strip()]
         src_id = (parsed_refs or ["T001"])[0]
@@ -55,9 +55,13 @@ def _write_tasks(
             vc.append({"condition_id": f"{src_id}/REGRESSION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": "verified"})
         elif kind == "refactor" and task_type == "REFACTOR":
             vc.append({"condition_id": f"{src_id}/BEHAVIOR", "source_id": src_id, "kind": "OBJECTIVE", "layer": "UNIT", "responsible_task": "T001", "depends": [], "done_when": "verified"})
-            vc.append({"condition_id": f"{src_id}/TARGET", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
+            vc.append({"condition_id": f"{src_id}/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
+            vc.append({"condition_id": f"{src_id}/TGT-001/INTEGRATION", "source_id": src_id, "kind": "OBJECTIVE", "layer": "INTEGRATION", "responsible_task": "T001", "depends": ["T001"], "done_when": "verified"})
         elif kind == "explore" and task_type == "DEMO":
             vc.append({"condition_id": f"{src_id}/DELIVERABLE", "source_id": src_id, "kind": "OBJECTIVE", "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": "verified"})
+        parsed_refs.append("GOV-PHASE")
+        vc.append({"condition_id": "GOV-PHASE/DELIVERABLE", "source_id": "GOV-PHASE", "kind": "OBJECTIVE",
+                   "layer": "DELIVERABLE", "responsible_task": "T001", "depends": [], "done_when": "Verify compatibility"})
         doc = make_tasks_json(
             [
                 {
@@ -256,7 +260,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": exp_tasks, "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
     explore.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, exp_tasks, checked=True, task_type="DEMO", refs="EXP-001")
-    explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd], "evidence_records": [exp_evd]})
+    explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd],
+        "test_reports": [specialist_report(proj, "EXP-001", "DELIVERABLE", source=f"{exp_dir}/probe.py")],
+        "evidence_records": [exp_evd]})
     explore.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [exp_evd]})
     assert explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])["type"] == "done"
 
@@ -282,7 +288,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implementer" not in specify.dispatched_roles()
 
     # 3. DELIVER
-    deliver_exit = stage_deliver_exit(proj)
+    deliver_exit = reference_delivery(proj)
     deliv_tasks = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.json", checked=False)
     deliver = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/contract.json")
     deliver.reply(
@@ -309,7 +315,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         target_refs=["FR-001", "T001"],
         contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"},
     )
-    deliver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [deliv_evd]})
+    deliver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [deliv_evd], "test_reports": [deliver_exit["converge"]["test_reports"][1]]})
     assert deliver.reply("converge", result=deliver_exit["converge"])["type"] == "done"
     assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in deliver.dispatched_requests())
 
@@ -339,7 +345,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     refactor.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": ref_tasks, "work_kind": "REFACTOR"})
     refactor.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
-    refactor.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ref_evd1, ref_evd2]})
+    refactor.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0",
+        "test_reports": [specialist_report(proj, "REF-001", "INTEGRATION", source="src/hanzi_practice/retry.py")],
+        "evidence_records": [ref_evd1, ref_evd2]})
     assert refactor.reply("converge", result={"outcome": "REFACTOR_VERIFIED", "state_path": ref_state_rel}, evidence=[ref_state_rel])["type"] == "done"
     assert not any(req.get("operation") == "sdd.specify" and req.get("mode") == "AUTHOR" for req in refactor.dispatched_requests())
 
@@ -487,7 +495,7 @@ def test_e2e_06_failure_and_negative_paths(tmp_path: Path) -> None:
     not_run_state.write_text(json.dumps(explore_invalid["unexecuted_masked_as_infeasible"]), encoding="utf-8")
     assert _run_validator(proj, "check-state", "--state", str(not_run_state)).returncode == 1
 
-    dlv_fx = stage_deliver_exit(proj, state_name="neg-dlv-state.json")
+    dlv_fx = reference_delivery(proj, state_name="neg-dlv-state.json")
     dlv = _E2ERunner(proj, "Conflicting contract spec")
     dlv.reply(
         "classify-goal",
@@ -524,7 +532,7 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
     record = json.loads(decision.read_bytes())
     record["target"]["content_digests"]["engineering-baseline.md"] = digest
     decision.write_text(json.dumps(record), encoding="utf-8")
-    dlv_fx = stage_deliver_exit(proj, state_name="gov-dlv-state.json")
+    dlv_fx = reference_delivery(proj, state_name="gov-dlv-state.json")
     tasks_rel = _write_tasks(proj, "specs/001-wrong-char-retry/v1/tasks.json", checked=False)
     e2e = _E2ERunner(proj, "Deliver specs/001-wrong-char-retry/v1/contract.json")
     e2e.reply(

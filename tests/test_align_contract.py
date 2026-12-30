@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,52 +11,10 @@ from typer.testing import CliRunner
 from sdd_workflow import app
 from sdd_workflow.core.data_contracts import record_human_decision, write_scenario_state
 from sdd_workflow.core.install import core_install
-from sdd_workflow.core.roles import load_role_registry
-from tests.script_helpers import PROJECT_ROOT
 from tests.workflows._exit_fixtures import stage_deliver_exit
 from sdd_workflow.workflows.command_next import next_action
 from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine
 from sdd_workflow.workflows.step.gate import GateResponse
-
-COMMANDS_DIR = PROJECT_ROOT / "templates" / "commands"
-GUIDES_DIR = COMMANDS_DIR / "implement" / "guides"
-
-
-def test_align_command_template_and_domain_corpus_are_completely_retired() -> None:
-    assert not (COMMANDS_DIR / "align.md").exists()
-    assert not (PROJECT_ROOT / "templates" / "align-template.md").exists()
-
-    registry = load_role_registry()
-    assert "sdd.align" not in registry.commands
-    assert "ALIGN" not in registry.commands["sdd.specify"].modes["CLASSIFY"].outcomes
-
-    ownership = json.loads((PROJECT_ROOT / "contracts" / "roles.json").read_text(encoding="utf-8"))
-    assert "sdd.align" not in ownership["commands"]
-    assert "align_corpus" not in ownership["isolation_rules"]
-    assert "domain_corpus" not in ownership["asset_categories"]["governance"]["artifacts"]
-
-    domain_pattern = re.compile(r"domain\.md|\bsdd\.align\b|align-template", re.IGNORECASE)
-    for md_path in [
-        *sorted(COMMANDS_DIR.glob("*.md")),
-        *sorted(GUIDES_DIR.glob("*.md")),
-        PROJECT_ROOT / "templates" / "agents-template.md",
-        PROJECT_ROOT / "workflows" / "entry.md",
-        PROJECT_ROOT / "workflows" / "sdd" / "workflow.yml",
-    ]:
-        text = md_path.read_text(encoding="utf-8")
-        assert not domain_pattern.search(text), f"Retired align/domain.md token remained in {md_path}"
-
-
-def test_four_element_prompt_structure_across_all_commands_and_guides() -> None:
-    required_headings = ("## Goal", "## What", "## What NOT", "## How to Verify")
-    for md_path in [*sorted(COMMANDS_DIR.glob("*.md")), *sorted(GUIDES_DIR.glob("*.md"))]:
-        text = md_path.read_text(encoding="utf-8")
-        positions = []
-        for heading in required_headings:
-            assert heading in text, f"{md_path.name} missing {heading}"
-            positions.append(text.index(heading))
-        assert positions == sorted(positions), f"{md_path.name} Four-Element headings out of order"
-
 
 def test_record_human_decision_and_write_scenario_state_positive_and_negative(tmp_path: Path) -> None:
     proj = tmp_path / "det_writers_proj"

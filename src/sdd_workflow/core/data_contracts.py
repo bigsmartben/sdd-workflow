@@ -35,9 +35,6 @@ def _init_gate_rules() -> dict[str, dict[str, Any]]:
         "requirement_contract", "finding", "bug_package", "acceptance_batch",
         "experiment", "refactor_proposal", "work_package",
     })
-    gov_objs = frozenset({
-        "requirement_contract", "governance", "constitution", "architecture", "architecture_assets",
-    })
     req_objs = frozenset({
         "requirement_contract", "requirement_summary", "governance", "constitution", "architecture",
     })
@@ -52,9 +49,14 @@ def _init_gate_rules() -> dict[str, dict[str, Any]]:
             "objects": frozenset({"governance"}),
             "exact": {"approve-governance": "APPROVE"},
         }),
-        (("review-prototype", "review-spec-summary", "review-governance-summary"), {
-            "kinds": frozenset({"REVIEW_APPROVAL", "GOVERNANCE_DECISION"}),
-            "objects": gov_objs,
+        (("review-governance-summary",), {
+            "kinds": frozenset({"GOVERNANCE_DECISION"}),
+            "objects": frozenset({"governance"}),
+            "exact": {"confirm-spec": "APPROVE"},
+        }),
+        (("review-prototype", "review-spec-summary"), {
+            "kinds": frozenset({"REVIEW_APPROVAL"}),
+            "objects": frozenset({"requirement_contract"}),
             "exact": {"confirm-prototype": "APPROVE", "confirm-spec": "APPROVE"},
         }),
         (("reapprove-after-reverify", "upstream-reapprove-spec", "upstream-reapprove-prototype"), {
@@ -407,7 +409,16 @@ def _allocate_decision_target(
                 existing.append((int(m.group(1)), rel, doc))
     if rel_path and decision_id:
         return rel_path, decision_id
-    next_num = max((n for n, _, _ in existing), default=0) + 1
+    # A crash may have published only the receipt. Keep all its reserved IDs
+    # unavailable to other decisions until the original gate is replayed.
+    highest = max((n for n, _, _ in existing), default=0)
+    if files.directory_exists("decisions/events"):
+        for path in files.iterdir("decisions/events", select=lambda name: name.endswith(".json")):
+            receipt = json.loads(files.read_bytes(path))
+            for reserved in receipt.get("records", {}):
+                if m := re.fullmatch(r"decisions/DEC-([0-9]+)\.json", reserved):
+                    highest = max(highest, int(m.group(1)))
+    next_num = highest + 1
     did = decision_id or f"DEC-{next_num:03d}"
     return rel_path or f"decisions/{did}.json", did
 
@@ -468,7 +479,7 @@ def record_human_decision(
                 return _err(str(rel_path), "GATE_KIND_MISMATCH", "gate", f"Gate step {base_step!r} does not authorize DEC records.")
             if decision_kind not in rule["kinds"]:
                 return _err(str(rel_path), "DECISION_KIND_MISMATCH", "decision_kind", f"Gate {base_step!r} authorizes {sorted(rule['kinds'])}, not {decision_kind!r}.")
-            allowed_objects = frozenset({"requirement_contract"}) if (base_step == "review-spec-summary" and decision_kind == "REVIEW_APPROVAL") else rule["objects"]
+            allowed_objects = rule["objects"]
             if object_kind not in allowed_objects:
                 return _err(str(rel_path), "GATE_TARGET_MISMATCH", "target.object_kind", f"Gate {base_step!r} ({decision_kind}) cannot target {object_kind!r}.")
 
@@ -531,6 +542,25 @@ def record_human_decision(
             effective_crev = contract_revision
             effective_prereqs = list(prerequisites) if prerequisites else []
 
+            if "review_context" in (binding or {}):
+                if base_step == "review-prototype":
+                    return _err(norm, "GATE_KIND_MISMATCH", "binding", "Use the complete review event.")
+                if (binding["review_context"] != cc.review_context(root)
+                        or list(content_digests.values()) != [binding["target_digest"]]):
+                    return _err(norm, "STALE_GATE_DIGEST", "target", "Repeat QA against the current package and policy.")
+            if decision_kind == "ACCEPTANCE_SIGNOFF" and (binding or {}).get("acceptance"):
+                entry = binding["acceptance"]
+                if ((object_id, contract_id, contract_revision, version)
+                        != (entry["contract_id"], entry["contract_id"], entry["contract_revision"], entry["product_version"])):
+                    return _err(norm, "STALE_GATE_DIGEST", "acceptance", "Signoff target changed.")
+                for rel, expected in entry["reviewed_inputs"].items():
+                    if dc.sha256_bytes(files.read_bytes(rel)) != expected:
+                        return _err(norm, "STALE_GATE_DIGEST", rel, "Repeat acceptance against the current build.")
+                    content_digests[rel] = expected
+                previous = binding.get("round", {}).get("ledger_digest")
+                if previous and previous != content_digests.get(entry["acceptance_path"]):
+                    return _err(norm, "STALE_GATE_DIGEST", "acceptance", "Feedback changed before signoff.")
+                cc.validate_uat_signoff(root, entry, persisted_choice, incl_list, excl_list, effective_granularity, content_digests)
             if binding is not None:
                 b_contract = binding.get("contract_path") if object_kind != "governance" else None
                 if isinstance(b_contract, str) and b_contract.strip():
@@ -602,8 +632,7 @@ def record_human_decision(
                     if incl_list == ["ALL"] and rev_inc and "ALL" not in rev_inc and all(_id_pat.fullmatch(x) for x in rev_inc):
                         incl_list = rev_inc
                     rev_exc = [x.strip() for x in (rev_scope.get("excluded") or ()) if isinstance(x, str) and x.strip()]
-                    if not excl_list and rev_exc and all(_id_pat.fullmatch(x) for x in rev_exc):
-                        excl_list = rev_exc
+                    excl_list = list(dict.fromkeys([*excl_list, *rev_exc]))
 
             source: dict[str, Any] = {
                 "channel": "workflow_gate",
@@ -678,7 +707,15 @@ def record_human_decision(
             files.mkdir(Path(lock_rel).parent, parents=True, exist_ok=True)
             with files.exclusive_lock(lock_rel):
                 files.mkdir(Path(norm).parent, parents=True, exist_ok=True)
-                files.write_bytes(norm, encoded, mode=0o644)
+                try:
+                    original = files.read_bytes(norm)
+                except FileNotFoundError:
+                    files.write_bytes(norm, encoded, mode=0o644)
+                else:
+                    prior = json.loads(original)
+                    if not isinstance(prior, dict) or {**prior, "decided_at": doc["decided_at"]} != doc:
+                        return _err(norm, "DECISION_CONFLICT", norm, "A different decision already owns this record.")
+                    encoded = original
             return {
                 "valid": True, "path": norm, "decision_id": eff_dec_id, "decision_kind": decision_kind,
                 "verdict": effective_verdict, "digest": "sha256:" + hashlib.sha256(encoded).hexdigest(), "violations": [],

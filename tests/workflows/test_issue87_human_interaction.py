@@ -11,7 +11,7 @@ from sdd_workflow.core.install import core_install
 from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.workflows.handoff import HandoffError
 from sdd_workflow.workflows.step.gate import GateResponse
-from tests.workflows._exit_fixtures import stage_deliver_exit
+from tests.workflows._exit_fixtures import reference_delivery
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 
@@ -50,9 +50,9 @@ def _assert_rejected_without_state_change(
 
 def test_ui_feature_single_review_full_delivery(project: Path) -> None:
     """One strict choice persists separate decisions before delivery."""
-    from tests.workflows._exit_fixtures import add_ui_evidence, make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import add_ui_evidence, reference_plan
 
-    fx = stage_deliver_exit(project)
+    fx = reference_delivery(project)
     cpath = project / fx["contract_path"]
     draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
     draft_doc["lifecycle_state"] = "DRAFT"
@@ -62,7 +62,7 @@ def test_ui_feature_single_review_full_delivery(project: Path) -> None:
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tpath = project / tasks_rel
     tpath.parent.mkdir(parents=True, exist_ok=True)
-    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
+    tpath.write_text(json.dumps(reference_plan(description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Build wrong-char retry UI feature")
 
     g1 = driver.reply(
@@ -108,19 +108,63 @@ def test_ui_feature_single_review_full_delivery(project: Path) -> None:
     plan_req = driver.answer("approve-and-build")["request"]
     assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
+    cc = _load_contract_check()
+    approval = max(p for p in (project / "decisions").glob("DEC-*.json")
+                   if json.loads(p.read_bytes())["decision_kind"] == "DELIVERY_AUTHORIZATION")
+    plan = json.loads(tpath.read_bytes())
+    finalized = cc.check_tasks_document(project, tasks_rel, plan, check_refs=True, finalize=True,
+                                        authorization_ref=approval.relative_to(project).as_posix())
+    assert finalized["valid"], finalized["violations"]
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
     assert impl_req["role"] == "sdd-implementer"
-    tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
+    tpath.write_text(json.dumps(reference_plan(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     record = fx["converge"]["evidence_records"][0]
     add_ui_evidence(project, fx["contract_path"], record)
-    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [record]})
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "test_reports": [fx["converge"]["test_reports"][1]], "evidence_records": [record]})
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
     assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}
     assert decs[-1]["source"]["gate_id"] == decs[-2]["source"]["gate_id"] == g2_id
     assert decs[-1]["prerequisites"] == [decs[-2]["decision_id"]]
+
+    # Follow this exact engine-generated state into acceptance. A completed
+    # workflow alone is not an engineering or human verdict.
+    steps = json.loads(driver.state_path.read_bytes())["step_results"]
+    assert steps["evaluate-cycle"]["output"]["data"]["outcome"] == "READY_FOR_ACCEPTANCE"
+    persisted = steps["persist-deliver-exit"]["output"]["persisted"]
+    state = json.loads((project / persisted["state_path"]).read_bytes())
+    assert state["human_decision_state"] == "PENDING"
+    expected = {row["condition_id"]: row for row in state["acceptance"]["conditions"]}
+    assert expected["FR-002/UNIT"]["responsible_task"] == "T001"
+    assert expected["UAT-001/SJ1/HUMAN_JUDGMENT"]["responsible_task"] is None
+    assert expected["GOV-PHASE/DELIVERABLE"]["dependency_digest"].startswith("sha256:")
+    assert state["verification_request"] == steps["converge"]["output"]["request"]["request_id"]
+
+    proof = {"run_id": state["run_id"], "verification_request": state["verification_request"], "verified_exit": persisted}
+    assert cc._verified_cycle_exit(project, proof, "READY_FOR_ACCEPTANCE", state["product_version"])
+    for key in ("run_id", "verification_request"):
+        assert not cc._verified_cycle_exit(project, {**proof, key: "previous"}, "READY_FOR_ACCEPTANCE", state["product_version"])
+    uat = project / "specs/001-wrong-char-retry/v1/uat.json"
+    original = uat.read_bytes()
+    modified = json.loads(original)
+    modified["scenarios"][0]["pass_criteria"].append("Retry must expire.")
+    uat.write_text(json.dumps(modified))
+    assert not cc.check_state(project, state)["valid"]
+    uat.write_bytes(original)
+
+    accept = UnifiedDriver(project, "Accept the inspected retry build")
+    gate = accept.reply("classify-goal", result={"outcome": "ACCEPT", "context_kind": "feature",
+                                                 "engineering_exit_path": persisted["state_path"]})
+    assert gate["gate"]["step_id"] == "collect-uat-feedback"
+    assert accept.answer("pass-batch")["gate"]["step_id"] == "confirm-signoff"
+    result = accept.answer("signoff-batch UAT-001 UAT-002")
+    assert result["status"] == "completed", result
+    signed = json.loads(accept.state_path.read_bytes())["step_results"]
+    assert any(step.get("output", {}).get("data", {}).get("outcome") == "ACCEPTED" for step in signed.values())
 
 
 def test_prototype_revision_rejects_stale_gate(project: Path) -> None:
@@ -181,7 +225,7 @@ def test_convergent_entry_paths_skip_summary_gates(project: Path) -> None:
 
 def test_issue87_partial_delivery_two_step_authorization_persists_scope(project: Path) -> None:
     """select-partial-scope uses Engine parse_scope_selection without authorizing, then requires separate strict confirmation."""
-    fx = stage_deliver_exit(project)
+    fx = reference_delivery(project)
     driver = UnifiedDriver(project, "Deliver only FR-001 from approved contract")
     g_auth = driver.reply(
         "classify-goal",

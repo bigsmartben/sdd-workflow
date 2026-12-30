@@ -213,7 +213,7 @@
   "domains": [
     {
       "domain_id": "DOM-WEB-UI",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "name": "Web / UI",
       "name_zh": "Web / UI",
       "criticality": "HIGH",
@@ -252,7 +252,7 @@
       "rules": [
         {
           "rule_id": "DOM-WEB-UI-001",
-          "version": "1.0.0",
+          "version": "1.0.1",
           "severity": "REQUIRED",
           "title": "Role journeys and primary UI interaction contract",
           "applicability_condition": "Scope introduces or modifies visible user screens or controls",
@@ -263,7 +263,7 @@
         },
         {
           "rule_id": "DOM-WEB-UI-002",
-          "version": "1.0.0",
+          "version": "1.0.1",
           "severity": "REQUIRED",
           "title": "Applicable UI states and failure recovery",
           "applicability_condition": "Interactive UI performs data fetch, validation, submission, or state feedback",

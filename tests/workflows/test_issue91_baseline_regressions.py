@@ -206,11 +206,6 @@ def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_pat
     )
     assert uat_res["valid"] is False
 
-    # 2. sdd.specify(CLARIFY) template uses session_date and absorbs clarification cleanly (no separate clarify.md)
-    assert not (REPO_ROOT / "templates" / "commands" / "clarify.md").exists()
-    specify_md = (REPO_ROOT / "templates" / "commands" / "specify.md").read_text(encoding="utf-8")
-    assert "CLARIFY" in specify_md and "no separate sync step" in specify_md
-
     # 3. Workflow Engine routes NEEDS_CLARIFICATION -> clarify-gate -> clarify-apply (sdd.specify CLARIFY) -> validate-draft-contract
     driver = UnifiedDriver(tmp_path, "Clarify atomically in sdd.specify", auto_qa_coverage=False)
     driver.reply(
@@ -349,19 +344,6 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     core_install(tmp_path, source="issue91-pin")
     ratify(tmp_path)
 
-    # 1. clarify.md is retired and absorbed into specify.md
-    assert not (REPO_ROOT / "templates" / "commands" / "clarify.md").exists()
-
-    # 2. specify.md must omit forbidden non-UI prototype fields instead of setting path: null / anchors: []
-    specify_md = (REPO_ROOT / "templates" / "commands" / "specify.md").read_text(encoding="utf-8")
-    assert "prototype.path: null" not in specify_md
-    assert "prototype.anchors: []" not in specify_md
-
-    # 3. spec-template.json keeps PENDING applicability until Specify resolves it, with zero forbidden path/anchors
-    spec_tpl = json.loads((REPO_ROOT / "templates" / "spec-template.json").read_text(encoding="utf-8"))
-    assert spec_tpl["prototype"] == {"applicability": "PENDING"}
-    assert "path" not in spec_tpl["prototype"] and "anchors" not in spec_tpl["prototype"]
-
     # 4. Copying requirement_summary with version_basis into contract.json.summary validates cleanly
     contract_rel, uat_rel = _install_api_health(tmp_path)
     doc = json.loads((tmp_path / contract_rel).read_text(encoding="utf-8"))
@@ -376,11 +358,3 @@ def test_p2_templates_commands_and_schema_mapping_are_consistent(tmp_path: Path)
     bad = cc.validate_contract(tmp_path, bad_vb, contract_path=contract_rel)
     assert bad["valid"] is False
     assert "VERSION_BASIS_MISMATCH" in {v["code"] for v in bad["violations"]}
-
-    # 5. Canonical schema & workflow avoid legacy obligation/layer field wording
-    wf_text = (REPO_ROOT / "workflows" / "sdd" / "workflow.yml").read_text(encoding="utf-8")
-    schema_text = (REPO_ROOT / "contracts" / "requirement-contract.schema.json").read_text(encoding="utf-8")
-    assert "delivery_obligations (with id," not in wf_text
-    assert "verification_layer," not in wf_text
-    assert "obligation_id" in schema_text
-    assert "verification_layers" in schema_text

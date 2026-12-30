@@ -30,6 +30,27 @@ def _existing(files: FileHelper, path: str) -> dict | None:
         return None
 
 
+def _receipt_key(run_id: str, gate_id: str) -> str:
+    return hashlib.sha256(_encode([run_id, gate_id])).hexdigest()
+
+
+def pending_qa_result(root: Path, run_id: str, inputs: dict[str, Any], digest: str) -> dict | None:
+    """Replay a validated QA result if freezing changed the draft before checkpointing."""
+    draft = inputs["validate_contract_data"]
+    if draft.get("prototype_applicability") != "NOT_APPLICABLE":
+        return None
+    gid = f"qa-{draft['scope_snapshot_digest']}-{draft['contract_digest']}"
+    with FileHelper(root) as files:
+        receipt = _existing(files, f"decisions/events/{_receipt_key(run_id, gid)}.json")
+    if not receipt or "qa" not in receipt:
+        return None
+    qa = receipt["qa"]
+    if qa["input_digest"] != digest or not qa["result"]["valid"] or qa["result"]["outcome"] != "VALID":
+        raise ValueError("Interrupted review belongs to different QA inputs.")
+    # settle_review still checks the policy, draft/frozen digest and all artifacts.
+    return qa["result"]
+
+
 def settle_review(
     root: Path,
     run_id: str,
@@ -37,8 +58,12 @@ def settle_review(
     *,
     gate: dict[str, Any] | None = None,
     build_request: str = "",
+    qa: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Commit the event only after every decision and the frozen revision are durable."""
+    from sdd_workflow.workflows.step.gate import compute_gate_binding_digest
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
     dc = _load_data_contracts()
     path = dc.validate_rel_path(binding["contract_path"])
     expected = binding["contract_digest"]
@@ -50,11 +75,12 @@ def settle_review(
         gate["step_id"] != "review-prototype"
         or choice == "qa-reviewed"
         or binding.get("qa_coverage_status") != "VERIFIED"
+        or compute_gate_binding_digest(binding) != gate.get("binding_digest")
     ):
         raise ValueError("Only a prototype decision may settle a UI review.")
     build = choice == "approve-and-build" if gate else bool(build_request)
     gid = gate["gate_id"] if gate else f"qa-{snapshot}-{expected}"
-    key = hashlib.sha256(_encode([run_id, gid])).hexdigest()
+    key = _receipt_key(run_id, gid)
     receipt = f"decisions/events/{key}.json"
     with FileHelper(root) as files:
         files.mkdir(".sdd/locks", parents=True, exist_ok=True)
@@ -67,8 +93,12 @@ def settle_review(
             if gate and proto["path"] != binding["prototype_path"]:
                 raise ValueError("Displayed prototype differs from the reviewed file.")
             external = doc["content_digests"]
+            uat = doc.get("uat") or {}
             if (
-                path in external
+                binding.get("content_digests") != external
+                or binding.get("contract_revision") != doc["revision"]
+                or (uat.get("applicability") == "REQUIRED" and uat.get("path") not in external)
+                or path in external
                 or (gate and proto["path"] not in external)
                 or any(_digest(files.read_bytes(p)) != sha for p, sha in external.items())
             ):
@@ -84,6 +114,12 @@ def settle_review(
                 "build": build,
                 "request": build_request,
             }
+            if "review_context" in binding:
+                if binding["review_context"] != _load_contract_check().review_context(root):
+                    raise ValueError("Review context changed. Repeat independent QA.")
+                event["review_context"] = binding["review_context"]
+                event["proposal_digest"] = binding.get("proposal_digest", "")
+                event["rule_decisions"] = binding.get("rule_decisions", [])
             journal = _existing(files, receipt)
             if journal is not None:
                 if journal["event"] != event:
@@ -165,6 +201,8 @@ def settle_review(
                         "prerequisites": [did],
                     }
                 journal = {"event": event, "records": records}
+                if qa:
+                    journal["qa"] = qa
                 files.mkdir("decisions/events", parents=True, exist_ok=True)
                 files.write_bytes(receipt, _encode(journal))
             if _digest(raw) != expected and raw != frozen:
@@ -208,7 +246,11 @@ def authorize_reviewed(root: Path, run_id: str, inputs: dict[str, Any], request:
             snapshot = review["source"].get("scope_snapshot_digest")
             if not snapshot or not request.strip() or path not in review["target"]["content_digests"]:
                 return ""
-            if review["target"]["content_digests"][path] != _digest(files.read_bytes(path)):
+            from sdd_workflow.workflows.step.validate import _load_contract_check
+
+            if not _load_contract_check().verify_authorization(
+                root, review, required_kind="REVIEW_APPROVAL", verify_digests=True
+            )["valid"]:
                 raise ValueError("Stale review.")
             scope = set(inputs.get("requested_scope") or [])
             if scope and scope not in ({"ALL"}, set(doc["summary"]["scope_included"])):
@@ -264,6 +306,8 @@ def authorize_package(root: Path, run_id: str, inputs: dict, digest: str, snapsh
                 "contract_path": path,
                 "scope_snapshot_digest": snapshot,
                 "kind": decision,
+                "review_context": inputs["review_context"],
+                "rule_decisions": inputs.get("rule_decisions", []),
             }
             return _publish_request(files, event, target, decision, {})
 

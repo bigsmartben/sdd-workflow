@@ -190,6 +190,14 @@ def test_bound_case_closes_two_conditions_only_at_recorded_layer(tmp_path, spec)
     from tests.workflows._exit_fixtures import stage_deliver_exit
 
     cc = _load_contract_check()
+    path = tmp_path / ".sdd/governance.json"
+    policy = json.loads(path.read_bytes())
+    for component in policy["boundaries"]:
+        component["parent_id"] = "SUB-APP"
+    for kind, parent in [("SYS", None), ("SUB", "SYS-APP")]:
+        policy["boundaries"].append({"id": kind + "-APP", "kind": kind, "parent_id": parent,
+                                     "responsibility": "Application", "owned_paths": [], "allowed_dependencies": []})
+    path.write_text(json.dumps(policy))
     ratify(tmp_path)
     fx = stage_deliver_exit(tmp_path)
     spec.update(product_version=fx["deliverable"]["product_version"], contract_path=fx["contract_path"])

@@ -345,13 +345,13 @@ def test_review_gates_show_human_summary_and_validate_revised_proposal(tmp_path:
 
 
 def _start_deliver_at_tasks(tmp_path: Path) -> tuple[UnifiedDriver, dict, str]:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json, stage_deliver_exit
+    from tests.workflows._exit_fixtures import reference_delivery, reference_plan
 
     core_install(tmp_path, source="test-pin")
     ratify(tmp_path)
-    fx = stage_deliver_exit(tmp_path, state_name="gov-drift-deliver.json")
+    fx = reference_delivery(tmp_path, state_name="gov-drift-deliver.json")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
-    tasks_doc = make_deliver_exit_tasks_json()
+    tasks_doc = reference_plan()
     for task in tasks_doc["tasks"]:
         task["status"] = "PENDING"
         task["verified_evidence_refs"] = []
@@ -422,10 +422,10 @@ def test_stage05_tasks_ratified_drift_reenters_upstream_without_deadlock(tmp_pat
 
 
 def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_path: Path) -> None:
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import reference_plan
 
     driver, fx, tasks_rel = _start_deliver_at_tasks(tmp_path)
-    state_doc = json.loads((tmp_path / fx["state_path"]).read_bytes())
+    state_doc = fx["converge"]
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
     (tmp_path / "qa.txt").write_text("QA pass", encoding="utf-8")
     impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
@@ -433,7 +433,7 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
 
     # Amend governance while implement is pending -> skips converge and routes to upstream-reentry-gate.
     f2 = _amend_ratified(tmp_path, "1.1.0")
-    done_tasks = make_deliver_exit_tasks_json(status="COMPLETED")
+    done_tasks = reference_plan(status="COMPLETED")
     (tmp_path / tasks_rel).write_text(json.dumps(done_tasks, indent=2) + "\n", encoding="utf-8")
     gate1 = _complete_inflight(
         driver,
@@ -454,12 +454,30 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
     tasks_req2 = driver.answer("authorize-expanded-scope")["request"]
     assert tasks_req2["step_id"] == "tasks"
     assert driver.next()["request"] == tasks_req2
-    pending_tasks = make_deliver_exit_tasks_json(status="PENDING")
+    def amended_plan(status):
+        plan = reference_plan(status=status)
+        task = next(t for t in plan["tasks"] if t["task_type"] == "FEATURE")
+        task["refs"].append("PRN-001")
+        plan["verification_coverage"].append({
+            "condition_id": "PRN-001/INTEGRATION", "source_id": "PRN-001",
+            "layer": "INTEGRATION", "kind": "OBJECTIVE",
+            "responsible_task": task["task_id"], "depends": [task["task_id"]],
+            "done_when": "Integration case enforces the amended principle.",
+        })
+        return plan
+
+    pending_tasks = amended_plan("PENDING")
     (tmp_path / tasks_rel).write_text(json.dumps(pending_tasks, indent=2) + "\n", encoding="utf-8")
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
     impl_req2 = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
     assert impl_req2["step_id"] == "implement"
-    done_tasks2 = make_deliver_exit_tasks_json(status="COMPLETED")
+    done_tasks2 = amended_plan("COMPLETED")
+    bindings = state_doc["test_reports"][-1]["case_bindings"]
+    binding = next(row for row in bindings if row["layer"] == "INTEGRATION")
+    binding["condition_refs"] = [*binding["condition_refs"], "PRN-001"]
+    condition = {"condition_ref": "PRN-001", "layer": "INTEGRATION"}
+    state_doc["required_conditions"].append(condition)
+    state_doc["required_verifications"].append({**condition, "tests": [binding["test_id"]]})
     (tmp_path / tasks_rel).write_text(json.dumps(done_tasks2, indent=2) + "\n", encoding="utf-8")
     conv_req = driver.reply(
         "implement",

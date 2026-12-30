@@ -50,6 +50,8 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
         if operation == "impact":
             if "changed_paths" not in spec:
                 raise ValueError("Expected changed_paths in spec.")
+            if spec.get("authorization_path") and "evidence_records" in spec:
+                return {"valid": True, **tools.assess(cc, project, spec)}
             return {"valid": True, **project.impact(spec["changed_paths"])}
         if output:
             dest = dc.validate_rel_path(output)
@@ -68,7 +70,7 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
                 raise ValueError("Collection requires --output.")
             metrics = {}
             if argv is not None:
-                before = tools.preflight(cc, project, spec)[:2]
+                before = tools.preflight(cc, project, spec)
                 metrics = _execute(croot, files, spec, argv)
                 project = tools.ProjectInputs(croot)
             record = tools.collect(cc, project, spec, eid, metrics)
@@ -79,6 +81,8 @@ def process(root: Path, operation: str, spec_path: str, output: str | None, argv
                         for row in record["verification"]["case_results"]
                     ],
                     record["version_binding"]["contract_ref"],
+                    record["method"]["command_or_steps"],
+                    record["verification"].get("acceptance"),
                 )
                 if before != after:
                     raise ValueError("Verification inputs changed during execution.")

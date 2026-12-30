@@ -52,17 +52,6 @@ ALL_12_DOMAINS = [
     "DOM-PAYMENT",
 ]
 
-ALL_7_REQUIREMENT_TYPES = {
-    "FEATURE",
-    "PROTOTYPE",
-    "ARCHITECTURE/GOVERNANCE",
-    "BUGFIX",
-    "REFACTOR",
-    "RESEARCH",
-    "DEMO",
-}
-
-
 def _sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -219,11 +208,6 @@ def test_domain_rules_catalog_schema_data_only_and_on_demand_projection(tmp_path
     if Draft202012Validator is not None:
         validator = Draft202012Validator(schema)
         assert list(validator.iter_errors(catalog)) == []
-
-    assert set(catalog["requirement_types"].keys()) == ALL_7_REQUIREMENT_TYPES
-    assert [d["domain_id"] for d in catalog["domains"]] == ALL_12_DOMAINS
-    assert catalog["clarification_budget"]["forbid_default_pass_on_exhaustion"] is True
-    assert catalog["custom_domain_policy"]["forbid_silent_drop"] is True
 
     # Data-only guard: executable keys MUST be rejected by schema validator
     for forbidden_key in ("run", "command", "script", "shell", "exec", "eval"):

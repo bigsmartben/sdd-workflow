@@ -67,7 +67,7 @@ When modifying a built-in, verify successful execution, invalid configuration
 and inputs, and pause/resume behavior when applicable. See the
 [user-facing step reference](../docs/workflow-steps/types.md).
 
-## Review settlement in workflow 4
+## Review settlement in workflows 4 and 5
 
 The Engine retains the original goal and delivery intent on resume. It binds
 each review to a versioned scope snapshot, draft digest and external files.
@@ -80,3 +80,35 @@ The Engine writes the decisions, freezes the contract and atomically marks
 the event committed. Verification requires the complete event and the published digest.
 A retry can finish an interrupted event without allocating new decisions.
 Saved older definitions retain their original persistence actions.
+
+Workflow 5 also binds the admitted governance fingerprint, rule catalog,
+independent QA applicability decisions and any proposed charter digest.
+Settlement compares the live review context before changing the draft.
+A separate governance decision must approve the exact proposed charter
+against that baseline. Product approval cannot create a new charter
+decision. Previously applied policies and completed records retain their
+historical meaning. If a pending legacy freeze lacks a matching draft
+digest, repeat independent review before authorizing the current revision.
+
+The receipt reserves decision IDs even if another run starts before
+recovery. For non-UI review it records the validated QA result and its
+input digest so replay can finish after the frozen file is written and
+before the commit marker is durable.
+
+## Product acceptance
+
+Stage 08 binds the contract, UAT and engineering exit digests to the
+feedback gate. The Harness preserves ordinary feedback verbatim. It
+translates an explicit pass or signoff into a gate action only for the
+user's chosen scenarios. Free text and pause preserve existing progress
+and deviations. A batch covers the authorized subset minus exclusions.
+A request to pass a scenario outside that scope fails before appending
+a round. Replaying a gate with the same response resumes its round.
+A conflicting response cannot replace it.
+
+A single-pass signoff first records feedback. Only a validated signoff
+decision and acceptance exit can publish `ACCEPTED`. If confirmation
+follows a pass, it binds the resulting ledger digest. After repair the
+Engine rechecks the authorized fixes and the previous product obligations
+on the new build before collecting fresh acceptance. Engineering readiness
+alone leaves human judgment pending.

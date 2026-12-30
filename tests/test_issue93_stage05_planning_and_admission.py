@@ -1070,10 +1070,6 @@ _ALL_12_DOMAINS = [
 ]
 
 
-def test_p2_all_12_domains_present_in_catalog() -> None:
-    assert len(_ALL_12_DOMAINS) == 12
-
-
 @pytest.mark.parametrize("domain_id", _ALL_12_DOMAINS)
 def test_p2_each_vertical_domain_hit_and_missing_rule_counterexample(tmp_path: Path, domain_id: str) -> None:
     cat = json.loads((REPO_ROOT / "contracts" / "domain-rules.json").read_text(encoding="utf-8"))

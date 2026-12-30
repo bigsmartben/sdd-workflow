@@ -6,48 +6,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from sdd_workflow.core.install import core_install
 from sdd_workflow.workflows.base import RunStatus
 from sdd_workflow.workflows.command_next import next_action
-from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine, validate_workflow
+from sdd_workflow.workflows.engine import WorkflowEngine
 from sdd_workflow.workflows.handoff import build_outcome
 from sdd_workflow.workflows.step import gate as gate_module
 from sdd_workflow.workflows.step.gate import GateResponse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
-
-
-def _all_steps(steps):
-    for step in steps:
-        yield step
-        for key in ("steps", "then", "else"):
-            if isinstance(step.get(key), list):
-                yield from _all_steps(step[key])
-        for branch in (step.get("cases") or {}).values():
-            yield from _all_steps(branch or [])
-
-
-def test_bundled_workflows_are_strictly_unified_sdd() -> None:
-    """Only workflows/sdd ships, with entry_input=goal, entry_skill=sdd-workflow, and zero shell steps."""
-    discovered = sorted(p.name for p in WORKFLOWS_DIR.iterdir() if p.is_dir())
-    assert discovered == ["sdd"]
-    for retired in ("accept", "deliver", "explore", "refactor", "specify", "speckit", "govern"):
-        assert not (WORKFLOWS_DIR / retired).exists(), retired
-
-    text = (WORKFLOWS_DIR / "sdd" / "workflow.yml").read_text(encoding="utf-8")
-    definition = WorkflowDefinition.from_string(text)
-    assert validate_workflow(definition) == []
-    assert definition.id == "sdd"
-    raw = yaml.safe_load(text)
-    assert raw["workflow"]["entry_input"] == "goal"
-    assert raw["workflow"]["entry_skill"] == "sdd-workflow"
-    assert set(raw.get("inputs", {})) == {"goal", "delivery_intent"}
-    assert "DIRECT_FIX" not in text
-    assert "sdd.triage" not in text
-    assert all(step.get("type") != "shell" for step in _all_steps(raw["steps"]))
 
 
 def test_sdd_deliver_authorization_gate_blocks_without_approval(

@@ -831,6 +831,18 @@ def _review_event_valid(root: Path, decision: dict[str, Any]) -> bool:
         path = event["contract_path"]
         if event["choice"] == "build-package":
             kinds = {event["kind"]}
+        if "review_context" in event:
+            current = review_context(root)
+            if current != event["review_context"]:
+                # A feature may have a separately approved charter proposal.
+                # Only that exact change against the reviewed baseline qualifies.
+                expected = event["review_context"]
+                gov = check_engineering_governance(root)
+                last = gov["decisions"][-1]["target"]
+                if (not event.get("proposal_digest") or last["governance_digest"] != event["proposal_digest"]
+                        or last["baseline_fingerprint"] != expected["governance_fingerprint"]
+                        or {**expected, "governance_fingerprint": current["governance_fingerprint"]} != current):
+                    return False
         if (journal.get("committed") is not True or event["event_id"] != key or event["run_id"] != source["run_id"]
                 or decision["target"]["content_digests"][path] != sha256_digest(checked_regular_file(root, path))
                 or decision not in records.values() or len(records) != len(kinds)
@@ -848,6 +860,7 @@ def _review_event_valid(root: Path, decision: dict[str, Any]) -> bool:
             return (source["channel"] == "user_request" and source["choice"] == "build" and bool(event["request"])
                     and review["decision_kind"] == "REVIEW_APPROVAL" and decision["decision_kind"] == "DELIVERY_AUTHORIZATION"
                     and review["target"] == decision["target"] and review["scope"] == decision["scope"]
+                    and review["source"].get("event_id") != key and _review_event_valid(root, review)
                     and review["source"]["scope_snapshot_digest"] == event["scope_snapshot_digest"])
         if event["choice"] == "qa-reviewed":
             return (source["channel"] == "independent_qa" and decision["decision_kind"] == "REVIEW_APPROVAL"
@@ -1044,6 +1057,9 @@ def verify_authorization(
                 r_inc = [x for x in (p_sc.get("included") or []) if isinstance(x, str)]
                 r_exc = [x for x in (p_sc.get("excluded") or []) if isinstance(x, str)]
                 sc_err = False
+                if "ALL" in inc and (lost := sorted(set(r_exc) - set(exc))):
+                    bad("OUT_OF_APPROVED_SCOPE", "scope.excluded", f"Missing exclusions from {pid!r}: {lost}.")
+                    sc_err = True
                 if ov := sorted(set(inc) & set(r_exc)):
                     bad("CONFLICTING_AUTHORIZATION_SCOPE", "scope.included", f"Includes excluded items from {pid!r}: {ov}.")
                     sc_err = True
@@ -1103,17 +1119,12 @@ def validate_governance_policy(project_root: Path, doc: Any) -> list[dict[str, s
     if not baseline or baseline.startswith("[") or (phase["phase"] == "ONLINE_MAINTENANCE" and baseline.upper() == "N/A"):
         _v(violations, "INVALID_COMPATIBILITY_BASELINE", "delivery_phase.compatibility_baseline",
            "Specify the actual supported baseline for the proposed phase.")
-    bounds = {b["id"]: b for b in doc["boundaries"]}
-    if len(bounds) != len(doc["boundaries"]):
-        _v(violations, "DUPLICATE_BOUNDARY_ID", "boundaries", "Use unique governance boundary IDs.")
-    for bid, b in bounds.items():
-        pid = b.get("parent_id")
-        if b["kind"] in ("SUB", "CMP") and pid and pid not in bounds:
-            _v(violations, "INVALID_BOUNDARY_PARENT", bid, f"Restore missing parent_id {pid!r}.")
+    for code, path, reason in _conditions().governance_errors(doc):
+        _v(violations, code, path, reason)
     return violations
 
 
-def governance_approval_errors(project_root: Path, decision: Any, ref: str) -> list[dict[str, str]]:
+def governance_approval_errors(project_root: Path, decision: Any, ref: str, *, applied: bool = False) -> list[dict[str, str]]:
     dc = _import_data_contracts()
     errors = dc.validate_schema(decision, dc.load_contract_schema(project_root, "human-decision"))
     if errors:
@@ -1129,8 +1140,10 @@ def governance_approval_errors(project_root: Path, decision: Any, ref: str) -> l
         "review-initial-governance": "approve-governance",
         "review-feature-governance": "approve-governance",
         "review-governance-summary": "confirm-spec",
-        "review-prototype": "confirm-prototype",
-        "review-spec-summary": "confirm-spec",
+        # Previously ratified policy remains readable. No new APPLY may
+        # derive governance authority from a product review.
+        "review-prototype": "confirm-prototype" if applied else None,
+        "review-spec-summary": "confirm-spec" if applied else None,
     }.get(source.get("step_id"))
     if (not ref.startswith("decisions/") or not ref.lower().endswith(".json")
             or source["channel"] != "workflow_gate" or not approval or source.get("choice") != approval
@@ -1200,7 +1213,7 @@ def _check_ratification(project_root, doc, snapshot, records, violations):
             raw = checked_regular_file(project_root, norm_ref).read_bytes()
             snapshot[norm_ref] = dc.sha256_bytes(raw)
             decision = dc.load_strict_json_bytes(raw, norm_ref)
-            errors = governance_approval_errors(project_root, decision, norm_ref)
+            errors = governance_approval_errors(project_root, decision, norm_ref, applied=True)
             if errors:
                 for err in errors:
                     violations.append({**err, "path": f"{norm_ref}:{err['path']}"})
@@ -1713,7 +1726,8 @@ def check_evidence(
 
     if "verification" in evidence_data and verify_files:
         try:
-            evidence_tools().validate(parse_test_report, project_root, evidence_data, live=verify_source_digests)
+            evidence_tools().validate(parse_test_report, project_root, evidence_data, live=verify_source_digests,
+                                      acceptance_resolver=evidence_acceptance)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             bad("STALE_EVIDENCE", "verification", str(exc))
 
@@ -1902,6 +1916,12 @@ def _parse_junit_report(raw: bytes) -> dict[str, set[str]]:
     return results
 
 
+def _conditions():
+    _import_data_contracts()
+    import sdd_conditions
+    return sdd_conditions
+
+
 def evidence_tools():
     _import_data_contracts()
     try:
@@ -2035,7 +2055,37 @@ def _load_report_set(
         except ValueError as exc:
             _v(violations, "INVALID_TEST_REPORT", f"{prefix}.path", str(exc))
             continue
+        bindings = report.get("case_bindings")
+        layer = report.get("layer")
+        if (layer is not None and layer not in ("UNIT", "INTEGRATION", "DELIVERABLE")) or (
+            bindings is not None and (not isinstance(bindings, list) or not bindings or not all(
+                isinstance(b, dict) and isinstance(b.get("test_id"), str) and b["test_id"] in parsed
+                and b.get("layer") in ("UNIT", "INTEGRATION", "DELIVERABLE")
+                and isinstance(b.get("condition_refs"), list) and b["condition_refs"]
+                and all(isinstance(ref, str) and ref.strip() for ref in b["condition_refs"]) for b in bindings
+            ))
+        ):
+            _v(violations, "INVALID_VERIFICATION_SCHEMA", prefix, "Invalid layer or per-case binding.")
+            continue
+        if (sources := report.get("source_digests")) is not None:
+            if phase == "BEFORE_FIX":
+                # The archived report predates the fix. Its original inputs need not be the live build.
+                if not isinstance(sources, dict) or not sources or any(
+                    not k or not isinstance(v, str) or not DIGEST_RE.fullmatch(v) for k, v in sources.items()
+                ):
+                    _v(violations, "INVALID_TEST_REPORT", prefix, "Invalid historical source digests.")
+            else:
+                _verify_digests_map(project_root, sources, violations, field_path=f"{prefix}.source_digests", missing_code="MISSING_SOURCE", mismatch_code="STALE_TEST_REPORT")
+        if report.get("environment") is not None:
+            try:
+                evidence_tools()._validate_env(report["environment"])
+            except ValueError as exc:
+                _v(violations, "INVALID_VERIFICATION_SCHEMA", f"{prefix}.environment", str(exc))
         loaded[report_id] = {
+            "source_digests": report.get("source_digests"),
+            "layer": layer,
+            "case_bindings": bindings,
+            "environment": report.get("environment"),
             "phase": phase,
             "product_version": report.get("product_version"),
             "results": parsed,
@@ -2174,6 +2224,8 @@ def _verify_state_verifications(
         after_by_id = _load_report_set(project_root, state_data.get("test_reports"), pver, rev, violations, allow_before=False)
         before_by_id = {}
         all_after = _merge_report_results(after_by_id)
+    if (deliver_baseline or {}).get("conditions"):
+        _check_execution_bindings(after_by_id, records_by_id.values(), violations)
     if human_state != "PENDING":
         _v(violations, "HUMAN_DECISION_NOT_PENDING", "human_decision_state", f"{outcome} must leave human_decision_state PENDING.")
     items = domain_result.get("required_verifications")
@@ -2244,7 +2296,19 @@ def _verify_state_verifications(
             if (repair_mode and pool is not None)
             else list(after_by_id.values())
         )
+        strict_bindings = bool((deliver_baseline or {}).get("conditions"))
+        # Inspect all explicitly mapped cases, including ones omitted by the QA summary.
+        if any(statuses != {"PASSED"} for report in after_by_id.values()
+               for test, statuses in report["results"].items()
+               if _conditions().report_matches(report, ref, layer, test, strict=True)):
+            ok = False
+            _v(violations, "CONFLICTING_VERIFICATION_RESULTS", pfx, f"Unsuccessful case for {ref}/{layer}.")
         for tid in tests:
+            if not any(report["results"].get(tid) == {"PASSED"} and _conditions().report_matches(
+                report, ref, layer, tid, strict=strict_bindings
+            ) for report in checked_reports):
+                ok = False
+                _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"Test {tid!r} is not bound to {ref}/{layer}.")
             sts = res_map.get(tid)
             all_sts = all_after.get(tid, set())
             if not sts:
@@ -2303,6 +2367,11 @@ def _verify_state_verifications(
                 continue
             targs = (rec.get("subject") or {}).get("target_refs") or []
             cases = rec.get("verification", {}).get("case_results", [])
+            if strict_bindings and not cases and not (
+                rec.get("method", {}).get("kind") == "live_product_run" and layer == "DELIVERABLE" and ref in targs
+            ):
+                ok = False
+                _v(violations, "MISSING_REQUIRED_VERIFICATION", pfx, f"Evidence {eid!r} lacks case binding for {ref}/{layer}.")
             if cases and not any(
                 c.get("status") == "PASSED" and c["layer"] == layer and ref in c["condition_refs"]
                 for c in cases
@@ -2620,6 +2689,14 @@ def check_accept_entry_readiness(
                 extra["contract_path"] = c_rel
                 extra["uat_path"] = u_rel
                 extra["acceptance_path"] = a_rel
+                extra["engineering_exit_path"] = exit_path
+                try:
+                    extra["reviewed_inputs"] = {
+                        p: sha256_digest(checked_regular_file(project_root, p))
+                        for p in (c_rel, u_rel, exit_path) if p
+                    }
+                except (OSError, ContractIOError) as exc:
+                    _v(violations, "MISSING_BOUND_ARTIFACT", "acceptance", str(exc))
             extra["uat_presentation"] = f"UAT scenarios for {cid} ({crev or 'v1'}, build {pver or 'current'})."
         if crev:
             extra["contract_revision"] = crev
@@ -2840,6 +2917,89 @@ def _normalize_bug_source_doc(doc: Any) -> Any:
     return doc
 
 
+def _verify_finding_regressions(findings, records, before, after, version, violations):
+    """A task-level or neighboring finding's regression cannot cover this finding."""
+    for ref in sorted(findings):
+        if any(
+            _is_valid_before_after_ev(record, version) and ref in _ev_target_refs(record)
+            and ref in _str_set(record["actual_result"]["before_after"].get("finding_refs"))
+            and (not record.get("verification", {}).get("case_results") or any(
+                case["layer"] == "UNIT" and ref in case["condition_refs"] and case["status"] == "PASSED"
+                for case in record["verification"]["case_results"]
+            )) for record in records
+        ):
+            continue
+        failing = {
+            test for report in before.values() if report["product_version"] != version
+            for test, statuses in report["results"].items()
+            if statuses == {"FAILED"} and _conditions().report_matches(report, ref, "UNIT", test, strict=True)
+        }
+        if not any(
+            report["results"].get(test) == {"PASSED"} and _conditions().report_matches(report, ref, "UNIT", test, strict=True)
+            for report in after.values() for test in failing
+        ):
+            _v(violations, "INVALID_BEFORE_AFTER_EVIDENCE", ref, f"Missing comparable regression for {ref}.")
+
+
+def _verify_specialist_proof(root, inputs, state, qa, auth, violations, *, repair):
+    """Persist and recheck all objective assignments, including unchanged or reused cases."""
+    pver = state["product_version"]
+    rows = _verify_reviewed_plan(root, inputs.get("plan_review"), violations, product_version=pver)
+    domain = state["domain_result"]
+    scope = domain.get("scope") or {}
+    kind = "FIX_AUTHORIZATION" if repair else "REFACTOR_AUTHORIZATION"
+    violations.extend(verify_authorization(root, auth, required_kind=kind, object_id=scope.get("object_id"))["violations"])
+    if violations:
+        return
+    summary = inputs["plan_review"]["coverage_summary"]
+    decision = f"decisions/{auth['decision_id']}.json"
+    if decision not in summary["reviewed_inputs"] or _load_strict_opt(root, decision) != auth:
+        _v(violations, "STALE_QA_TASK_REVIEW", decision, "Use the same authorization reviewed at planning.")
+        return
+    target = auth["target"]
+    revision = target.get("contract_revision") or summary["source_revision"]
+    reports = _load_report_set(root, state.get("test_reports"), pver, revision, violations, allow_before=repair)
+    if violations:
+        return
+    before = {key: r for key, r in reports.items() if r["phase"] == "BEFORE_FIX"}
+    after = {key: r for key, r in reports.items() if r["phase"] == "AFTER_FIX"}
+    records = [ev for ev in state.get("evidence_records", []) if ev["execution_status"] == "PASSED"]
+    _check_execution_bindings(reports, records, violations)
+    for task_id in dict.fromkeys(row.get("responsible_task") for row in rows):
+        _verify_task_proof({"task_id": task_id}, rows, after, records, violations)
+    domain["required_conditions"] = rows
+    domain["governance_reviews"] = _record_governance(root, rows, qa, violations)
+    if repair:
+        findings = {ref for ref in scope["included"] if FINDING_RE.fullmatch(ref)}
+        reviewed = {row["source_id"] for row in rows if FINDING_RE.fullmatch(row["source_id"])}
+        if not findings or reviewed != findings:
+            _v(violations, "OUT_OF_AUTHORIZED_SCOPE", "plan_review", "Review every authorized finding and only those findings.")
+        _verify_finding_regressions(findings, records, before, after, pver, violations)
+        for item in domain.get("required_verifications", []):
+            claims = set(item.get("finding_refs", []))
+            if FINDING_RE.fullmatch(item["condition_ref"]):
+                claims.add(item["condition_ref"])
+            if not claims <= findings:
+                _v(violations, "OUT_OF_AUTHORIZED_SCOPE", "finding_refs", "Claimed findings exceed authorization.")
+            for ref in claims:
+                for test in item.get("tests", []):
+                    if not any(report["results"].get(test) == {"PASSED"} and _conditions().report_matches(
+                        report, ref, item["layer"], test, strict=True
+                    ) for key, report in after.items() if key in (item.get("after_report_ids") or after)):
+                        _v(violations, "MISSING_REQUIRED_VERIFICATION", ref, f"Test {test} does not prove {ref}.")
+                if prior := item.get("before_fix"):
+                    report = before[prior["report_id"]]
+                    for test in prior.get("tests") or item.get("tests", []):
+                        if not _conditions().report_matches(report, ref, item["layer"], test, strict=True):
+                            _v(violations, "INVALID_BEFORE_AFTER_EVIDENCE", ref, f"Prior case {test} does not prove {ref}.")
+    else:
+        rid = target["object_id"]
+        if {r["source_id"] for r in rows if REFACTOR_RE.fullmatch(r["source_id"])} != {rid} or (
+            scope.get("contract_revision") != target.get("version")
+        ):
+            _v(violations, "OUT_OF_AUTHORIZED_SCOPE", "scope", "Refactor and reviewed package must match.")
+
+
 def check_accept_repair_exit(
     project_root: Path,
     *,
@@ -2859,6 +3019,8 @@ def check_accept_repair_exit(
         pver = str(deliv.get("product_version") or conv.get("product_version") or "")
         if not pver.strip():
             _v(violations, "INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "VERIFIED exit must report product_version.")
+        if inputs.get("acceptance_version") and conv.get("product_version", pver) != pver:
+            _v(violations, "VERSION_MISMATCH", "converge", "Implement and QA must verify the same build.")
         tobj, sobj = (auth or {}).get("target") or {}, (auth or {}).get("scope") or {}
         csc = conv.get("scope") if isinstance(conv.get("scope"), dict) else {}
         obj_id = str(tobj.get("object_id") or csc.get("object_id") or "BUG-001")
@@ -2885,6 +3047,8 @@ def check_accept_repair_exit(
             if synth:
                 st_data["domain_result"]["required_verifications"] = synth
         violations.extend(check_state(project_root, st_data, verify_files=True)["violations"])
+        if inputs.get("acceptance_version") and not violations:
+            _verify_specialist_proof(project_root, inputs, st_data, conv, auth, violations, repair=True)
         return _require_ratified_admission(project_root, _result(violations, outcome="VERIFIED", product_version=pver, state_payload=st_data))
     prepare = _load_json_input(inputs, "prepare", "SDD_ACCEPT_PREPARE", dict, violations, optional=True)
     fix_auth = _load_json_input(inputs, "fix_auth", "SDD_ACCEPT_FIX_AUTH", dict, violations)
@@ -2974,6 +3138,45 @@ def _parse_signoff_choice(choice: str, *, single_pass: bool) -> tuple[str | None
     return granularity, included, excluded, bool(included or excluded or has_excluded_clause)
 
 
+def uat_response(choice: str) -> tuple[str, list[str], list[str], str | None]:
+    """Only a complete action can advance progress. Preserve any other text as feedback."""
+    token = _leading_gate_token(choice)
+    if choice.strip().lower() == "pause":
+        return token, [], [], None
+    if token == "report-deviations":
+        _, inc, exc, _ = _parse_signoff_choice(choice, single_pass=False)
+        return token, [u for u in inc if UAT_RE.fullmatch(u)], [u for u in exc if UAT_RE.fullmatch(u)], None
+    positive = token in {"pass-batch", "confirm-and-signoff", *_ACCEPT_SIGNOFF_CHOICE_GRANULARITY}
+    suffix = choice.strip()[len(token):]
+    # Explicit IDs may be separated by spaces, commas, colons or semicolons.
+    ids = r"(?:[\s,:;]+UAT-[0-9]{3,})+"
+    label = r"(?:[\s,:;]+(?:\[(?:item|batch|release)\]|(?:granularity\s*=\s*)?(?:item|batch|release)))?"
+    grammar = (label if token == "confirm-and-signoff" else "") + rf"(?:{ids})?(?:[\s,:;]+(?:exclude|excluding|defer|deferred){ids})?"
+    if not positive or not re.fullmatch(grammar, suffix, re.IGNORECASE):
+        return "feedback", [], [], None
+    single = token == "confirm-and-signoff"
+    gran, inc, exc, _ = _parse_signoff_choice(choice, single_pass=single)
+    if single and not gran:
+        gran = "BATCH" if inc else "RELEASE"
+    if (gran == "ITEM" and len(inc) != 1 or gran == "BATCH" and not inc
+            or gran == "RELEASE" and (inc or exc) or set(inc) & set(exc)):
+        raise ValueError("SIGNOFF_SCOPE_MISMATCH: specify the exact, non-conflicting signoff scope.")
+    return token, inc, exc, gran
+
+
+def authorized_uats(scenarios: list[dict], included: list[str], excluded: list[str], contract=None) -> set[str]:
+    """Resolve the same scenario subset at planning, feedback and signoff."""
+    inc, exc = set(included), set(excluded)
+    if contract:
+        inventory = _build_contract_id_sets(contract, {"scenarios": scenarios}, None)
+        inc, exc, _ = _resolve_effective_authorized_closure(inc, exc, inventory)
+    return {
+        s["uat_id"] for s in scenarios
+        if ("ALL" in inc or s["uat_id"] in inc) and s["uat_id"] not in exc
+        and not set(s.get("requirement_refs") or []) & exc
+    }
+
+
 def _load_strict_opt(project_root: Path, rel: str | None) -> dict[str, Any] | None:
     if not rel:
         return None
@@ -3047,6 +3250,32 @@ def _reconcile_acceptance_ledger(
         if row["status"] != "ACCEPTED":
             (dfr if row["status"] == "DEFERRED" else blk if row["status"] == "BLOCKED" else rem).append(row["uat_id"])
     return prog, af, rem, dfr, blk
+
+
+def validate_uat_signoff(root: Path, entry: dict, choice: str, included: list[str], excluded: list[str],
+                         granularity: str, content: dict) -> None:
+    """Check the reviewed build, selected IDs and prior progress before publishing a decision."""
+    _, selected, omitted, gran = uat_response(choice)
+    if not gran or gran != granularity:
+        raise ValueError("UNVERIFIED_HUMAN_ACCEPTANCE: select a signoff action.")
+    scope = entry["included"]
+    exclusions = entry.get("excluded", [])
+    if (set(included) != set(selected or scope) or set(excluded) != set(omitted) | set(exclusions)
+            or entry["acceptance_path"] not in content):
+        raise ValueError("SIGNOFF_SCOPE_MISMATCH: signoff differs from the reviewed selection.")
+    uat = load_strict_json(checked_regular_file(root, entry["uat_path"]))
+    allowed = authorized_uats(uat["scenarios"], scope, exclusions, _load_strict_opt(root, entry.get("contract_path")))
+    if (not allowed or set(selected) - allowed or gran == "RELEASE"
+            and (excluded or len(allowed) != len(uat["scenarios"]))):
+        raise ValueError("OUT_OF_AUTHORIZED_SCOPE: sign off only verified scenarios.")
+    violations = []
+    _, _, pending, deferred, blocked = _reconcile_acceptance_ledger(
+        root, entry["acceptance_path"], entry["uat_path"], entry["contract_id"],
+        entry["product_version"], entry["contract_revision"], selected or sorted(allowed), excluded,
+        _load_strict_opt(root, entry.get("engineering_exit_path")), accepting=True, viols=violations,
+    )
+    if violations or gran == "RELEASE" and (pending or deferred or blocked):
+        raise ValueError("UNRESOLVED_ACCEPTANCE_ITEMS: unresolved scenarios or findings prevent signoff.")
 
 
 def _check_signoff_choice_scope(
@@ -3124,6 +3353,8 @@ def check_accept_exit(project_root: Path, *, inputs: Mapping[str, Any] | None = 
                 found = [found[0] or ra, found[1] or ru]
             return found[0], found[1]
         is_paused = _leading_gate_token(so_choice) == "pause" or (not so_choice and _leading_gate_token(fb_choice) == "pause")
+        if not so_choice and (round_res or {}).get("choice_token") == "feedback":
+            is_paused = True
         if is_paused:
             e_sc = ((exit_doc or {}).get("domain_result") or {}).get("scope") or {} if isinstance(exit_doc, dict) else {}
             cid = str((prepare or {}).get("contract_id") or e_sc.get("contract_id") or e_sc.get("object_id") or "")
@@ -3802,7 +4033,8 @@ def _plan_reference_errors(root, snapshot, finalize, authorization):
         _evaluate_stage05_plan_gates(
             root, snapshot, work_kind=work_kind, contract_path=None, uat_path=None, package_path=None,
             authorization_ref=authorization, authorized_refs=None if authorization else scope.get("included") or ["ALL"],
-            excluded_refs=None if authorization else scope.get("excluded"), expected_review_snapshot=None,
+            excluded_refs=None if authorization else scope.get("excluded"),
+            expected_review_snapshot={"acceptance_version": 1} if source["source_doc"] else None,
             qa_review_result=None, qa_review_evidence=None, governance_fingerprint=None,
             run_qa=False, require_rows=True, run_coverage=True, violations=errors,
         )
@@ -3820,6 +4052,110 @@ def check_tasks(project_root: Path, tasks_path: str, *, mode: str = "graph", **k
     return _require_ratified_admission(project_root, res) if mode in {"assignment", "completion"} else res
 
 
+def _verify_reviewed_inputs(root, binding, violations):
+    _verify_digests_map(root, binding.get("reviewed_inputs"), violations, field_path="reviewed_inputs",
+                        missing_code="MISSING_GOVERNING_SOURCE", mismatch_code="STALE_QA_TASK_REVIEW")
+    try:
+        if prefix := binding.get("reviewed_rounds"):
+            ledger = load_strict_json(checked_regular_file(root, prefix["path"]))
+            if scope_digest({**ledger, "rounds": ledger["rounds"][:prefix["count"]]}) != prefix["digest"]:
+                _v(violations, "STALE_QA_TASK_REVIEW", prefix["path"], "Reviewed acceptance history changed.")
+        if review_context(root) != binding.get("review_context"):
+            _v(violations, "STALE_QA_TASK_REVIEW", "review_context", "Governance or rules changed after review.")
+    except (ValueError, OSError, TypeError, KeyError) as exc:
+        _v(violations, "MISSING_GOVERNING_SOURCE", "review_context", str(exc))
+
+
+def _remaining_tasks(snapshot, summary):
+    active = set(summary.get("active_tasks", snapshot.by_id))
+    return [t["task_id"] for t in snapshot.tasks if t["task_id"] in active and not t["checked"]]
+
+
+def _verify_reviewed_plan(root, review, violations, *, product_version=None, completion=False):
+    if not isinstance(review, dict) or review.get("outcome") != "VALID":
+        _v(violations, "MISSING_QA_TASK_REVIEW", "plan_review", "Use this cycle's validated Stage 05 plan.")
+        return []
+    snapshot, errors = load_tasks_snapshot(root, review.get("tasks_path") or "")
+    violations.extend(errors)
+    if not snapshot or _import_data_contracts().compute_tasks_planning_digest(snapshot.doc) != review.get("tasks_planning_digest"):
+        _v(violations, "STALE_QA_TASK_REVIEW", "plan_review", "The implementation changed the reviewed task plan.")
+        return []
+    summary = review.get("coverage_summary") or {}
+    _verify_reviewed_inputs(root, summary, violations)
+    if summary.get("missing") or not summary.get("conditions"):
+        _v(violations, "MISSING_REQUIRED_VERIFICATION", "plan_review", f"Missing {summary.get('missing') or 'reviewed conditions'}.")
+    if not completion and (pending := _remaining_tasks(snapshot, summary)):
+        _v(violations, "MISSING_COMPLETED_TASKS", "plan_review", f"Pending tasks: {pending}.")
+    if claims := snapshot.doc.get("satisfied_by_evidence"):
+        _verify_satisfied_by_evidence(root, snapshot, summary["source_revision"], violations, contract_id=summary.get("contract_id"))
+        if any(claim.get("product_version") != product_version for claim in claims):
+            _v(violations, "STALE_SATISFIED_EVIDENCE", "product_version", "Reused proof targets another build.")
+    return summary.get("conditions", [])
+
+
+def _record_governance(root, rows, converge, violations):
+    observations = []
+    for row in rows:
+        ref = row["source_id"]
+        if not ref.startswith(("PRN-", "INV-")):
+            continue
+        matches = [item for item in converge.get("governance_reviews", []) if isinstance(item, dict)
+                   and item.get("condition_ref") == ref]
+        if len(matches) != 1 or not str(matches[0].get("basis") or "").strip() or matches[0].get("conclusion") != "PASS":
+            _v(violations, "UNVERIFIED_GOVERNANCE", ref, "Independent QA must explain the governing constraint and cite source.")
+            continue
+        item = matches[0]
+        _verify_digests_map(root, item.get("source_digests"), violations, field_path=ref,
+                            missing_code="MISSING_SOURCE", mismatch_code="STALE_EVIDENCE")
+        observations.append(item)
+    return observations
+
+
+def _check_implementation(root, violations):
+    try:
+        project = evidence_tools().ProjectInputs(root)
+        edges = _conditions().implementation_edges(project)
+    except (OSError, ValueError, SyntaxError, KeyError) as exc:
+        _v(violations, "UNVERIFIED_DEPENDENCY", GOVERNANCE_PATH, f"Cannot inspect implementation: {exc}")
+        return []
+    for edge in edges:
+        if not edge["allowed"]:
+            _v(violations, "PROHIBITED_DEPENDENCY", edge["path"],
+               f"{edge['source']} imports {edge['target']} at line {edge['line']}.")
+    return edges
+
+
+def _check_execution_bindings(reports, records, violations):
+    environments = []
+    for key, report in reports.items():
+        if not report.get("source_digests") or not report.get("environment"):
+            _v(violations, "UNBOUND_TEST_REPORT", key, "Collect this report with input digests and execution environment.")
+        environments.append(report.get("environment"))
+    environments.extend(record.get("environment") for record in records if record.get("verification", {}).get("case_results"))
+    if environments and any(env != environments[0] for env in environments):
+        _v(violations, "ENVIRONMENT_MISMATCH", "test_reports", "The results target different execution environments.")
+
+
+def _verify_task_proof(task, conditions, reports, records, violations):
+    tid = task["task_id"]
+    for item in conditions:
+        if item["layer"] == "HUMAN_JUDGMENT" or item.get("reused") and tid is not None:
+            continue
+        if item.get("responsible_task") != tid and not (
+            task.get("task_type") == "FEATURE" and item["source_id"] in task["refs"] and item["source_id"].startswith("FR-")
+        ):
+            continue
+        ref, layer = item["condition_ref"], item["layer"]
+        native = [statuses for report in reports.values() for test, statuses in report["results"].items()
+                  if _conditions().report_matches(report, ref, layer, test, strict=True)]
+        bound = [case["status"] for record in records for case in record.get("verification", {}).get("case_results", [])
+                 if case["layer"] == layer and ref in case["condition_refs"]]
+        if any(statuses != {"PASSED"} for statuses in native) or any(status != "PASSED" for status in bound):
+            _v(violations, "CONFLICTING_VERIFICATION_RESULTS", tid, f"Unsuccessful case for {ref}/{layer}.")
+        elif not native and not bound:
+            _v(violations, "MISSING_REQUIRED_VERIFICATION", tid, f"{tid} lacks exact proof for {ref}/{layer}.")
+
+
 def _validate_tasks_snapshot(
     project_root: Path, snapshot: TasksSnapshot, *, mode: str = "graph",
     assigned_tasks: list[str] | None = None, excluded_tasks: list[str] | None = None,
@@ -3830,6 +4166,7 @@ def _validate_tasks_snapshot(
     written_paths: list[str] | None = None,
     research_conclusions: Mapping[str, str] | None = None,
     authorized_refs: list[str] | None = None, excluded_refs: list[str] | None = None,
+    acceptance_version: int | None = None, plan_review: dict | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     viols: list[dict[str, str]] = list(snapshot.parse_violations)
@@ -3950,6 +4287,8 @@ def _validate_tasks_snapshot(
                     unexec_ev[ev["evidence_id"]] = ev
             elif isinstance(ev, dict):
                 st, eid = ev.get("execution_status"), ev["evidence_id"]
+                if eid in passed_ev and passed_ev[eid] != ev:
+                    bad("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Conflicting evidence {eid}.")
                 if st == "FAILED":
                     if not is_bf_before:
                         bad("CONFLICTING_VERIFICATION_RESULTS", f"evidence_records[{idx}]", f"Evidence {eid!r} failed.")
@@ -4028,17 +4367,25 @@ def _validate_tasks_snapshot(
         comp_list = list(completed_tasks or ())
         if not comp_list:
             bad("MISSING_COMPLETED_TASKS", "completed_tasks", "completed_tasks must list completed task IDs.")
+        conditions = []
+        if acceptance_version:
+            conditions = _verify_reviewed_plan(project_root, plan_review, viols, product_version=product_version, completion=True)
+            _check_implementation(project_root, viols)
+            if not product_version:
+                bad("VERSION_MISMATCH", "product_version", "Completion requires the verified build.")
         has_bf = any(t in by_id and by_id[t]["task_type"] == "BUGFIX" for t in comp_list)
         reps = _load_report_set(project_root, test_reports, product_version, contract_revision, viols, allow_before=has_bf)
         before_reps = {rid: r for rid, r in reps.items() if r["phase"] == "BEFORE_FIX"}
         after_reps = {rid: r for rid, r in reps.items() if r["phase"] == "AFTER_FIX"}
+        if acceptance_version:
+            _check_execution_bindings(after_reps, passed_ev.values(), viols)
         after_res = _merge_report_results(after_reps)
         has_fail = False
         for test_id, sts in after_res.items():
             if "FAILED" in sts:
                 has_fail = True
                 bad("CONFLICTING_VERIFICATION_RESULTS" if "PASSED" in sts else "REQUIRED_VERIFICATION_FAILED", "test_reports", f"Test {test_id!r} failed.")
-        pass_tests = {t for t, s in after_res.items() if "PASSED" in s and "FAILED" not in s}
+        pass_tests = {t for t, s in after_res.items() if s == {"PASSED"}}
         if after_res and not pass_tests and not has_fail:
             bad("REQUIRED_VERIFICATION_SKIPPED", "test_reports", "All recorded tests were skipped.")
         any_ev, any_rep = bool(evidence_records), bool(after_reps) or bool(after_res)
@@ -4068,12 +4415,25 @@ def _validate_tasks_snapshot(
             mf = [e for e in falsified_ev.values() if _ev_matches_task(e, task)]
             mu = [e for e in unexec_ev.values() if _ev_matches_task(e, task)]
             if tt == "FEATURE":
+                if acceptance_version:
+                    _verify_task_proof(task, conditions, after_reps, mp, viols)
                 ok_ev = any(e.get("evidence_kind") in {"UAT_EXECUTION", "REGRESSION_CHECK"} and (e.get("method") or {}).get("kind") in {"automated_test",
                     "live_product_run"} and (e.get("method") or {}).get("reproducible") is True for e in mp)
-                if not pass_tests and not ok_ev:
+                linked = any(
+                    _conditions().report_matches(report, ref, layer, test)
+                    for report in after_reps.values() for test in pass_tests & report["results"].keys()
+                    for ref in task["refs"] for layer in ("UNIT", "INTEGRATION", "DELIVERABLE")
+                )
+                if not linked and not ok_ev:
                     code = "UNEXECUTED_EVIDENCE" if (mu and not mp and not mf) else ("WRONG_EVIDENCE_TYPE" if any_ev else "MISSING_REQUIRED_VERIFICATION")
                     bad(code, loc, f"FEATURE {tid!r} lacks passing tests or UAT_EXECUTION/REGRESSION_CHECK evidence.")
             elif tt == "BUGFIX":
+                if acceptance_version:
+                    _verify_task_proof(task, conditions, after_reps, mp, viols)
+                    _check_execution_bindings(reps, mp, viols)
+                    _verify_finding_regressions({r for r in task["refs"] if FINDING_RE.fullmatch(r)},
+                                                mp, before_reps, after_reps, product_version, viols)
+                    continue
                 bp = [e for e in passed_ev.values() if _bugfix_ev_matches_task(e, task)]
                 bf = [e for e in falsified_ev.values() if _bugfix_ev_matches_task(e, task)]
                 bu = [e for e in unexec_ev.values() if _bugfix_ev_matches_task(e, task)]
@@ -4097,6 +4457,8 @@ def _validate_tasks_snapshot(
                     code = "UNEXECUTED_EVIDENCE" if mu else ("WRONG_EVIDENCE_TYPE" if (any_ev or any_rep) else "MISSING_REQUIRED_VERIFICATION")
                     bad(code, loc, f"RESEARCH {tid!r} lacks valid EXPERIMENT_RUN or SOURCE_INSPECTION evidence.")
             elif tt == "DEMO":
+                if acceptance_version:
+                    _verify_task_proof(task, conditions, after_reps, mp, viols)
                 d_exp = eff_exp if is_exp else None
                 if not any(_is_valid_demo_evidence(project_root, e, explore_dir=d_exp, verify_files=True) for e in mp):
                     if mu and not mp and not mf:
@@ -4111,6 +4473,12 @@ def _validate_tasks_snapshot(
                         bad("MISSING_REQUIRED_VERIFICATION", loc, f"DEMO {tid!r} lacks runnable demo evidence.")
                     bad("DEMO_NOT_RUNNABLE", loc, f"DEMO {tid!r} lacks a runnable demo verification.")
             elif tt == "REFACTOR":
+                if acceptance_version:
+                    _verify_task_proof(task, conditions, after_reps, mp, viols)
+                    by_eid = {e["evidence_id"]: e for e in mp}
+                    for ref in task["refs"]:
+                        if REFACTOR_RE.fullmatch(ref) and not _has_bound_refactor_evidence(by_eid, list(by_eid), ref, product_version):
+                            bad("INCOMPLETE_REFACTOR_EVIDENCE", loc, f"Both baselines must identify {ref}.")
                 pks = {e.get("evidence_kind") for e in mp if (e.get("method") or {}).get("reproducible") is True}
                 if not ({"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} <= pks):
                     if not (pks & {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"}):
@@ -4351,7 +4719,8 @@ def check_refactor_exit(
         return _result(violations)
     outcome = closeout.get("outcome")
     if outcome == "ALREADY_SATISFIED":
-        return _result(violations, outcome=outcome)
+        outcome = "REFACTOR_VERIFIED"
+        closeout = {**closeout, "outcome": outcome}
     if outcome not in {"REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         _v(violations, "INCOMPLETE_REFACTOR_EVIDENCE", "closeout.outcome", f"Unexpected refactor closeout outcome {outcome!r}.")
         return _result(violations)
@@ -4359,20 +4728,35 @@ def check_refactor_exit(
         state_data = _check_evidence_state_path(project_root, closeout, closeout_evidence, "closeout", violations)
         if state_data is None:
             return _result(violations)
-        violations.extend(check_state(project_root, state_data, verify_files=True)["violations"])
-        return _result(
-            violations,
-            outcome=outcome,
-            product_version=str(state_data.get("product_version") or "v0.1.0"),
-            state_payload=state_data,
+        if (state_data.get("scenario") != "refactor" or (state_data.get("domain_result") or {}).get("outcome") != outcome
+                or not state_data.get("product_version")
+                or any(result.get("product_version") and result["product_version"] != state_data.get("product_version")
+                       for result in (deliverable or {}, closeout))):
+            _v(violations, "INCOMPLETE_REFACTOR_EVIDENCE", "closeout", "Verify both baselines on this refactor build.")
+        pver = str(state_data.get("product_version") or "")
+        if inputs and inputs.get("acceptance_version"):
+            # A saved closeout may supplement the execution, never hide conflicting inputs.
+            for producer in (closeout, deliverable or {}):
+                merged = _build_engine_state_payload(
+                    project_root, scenario="refactor", outcome=outcome, product_version=pver,
+                    human_decision_state="NOT_REQUIRED", scope=None, converge=state_data, deliverable=producer,
+                )
+                for key in ("test_reports", "evidence_records"):
+                    if key in merged:
+                        state_data[key] = merged[key]
+    else:
+        pver = str(closeout.get("product_version") or "")
+        if not pver or ((deliverable or {}).get("product_version") and deliverable["product_version"] != pver):
+            _v(violations, "VERSION_MISMATCH", "closeout", "Require the actual refactor build.")
+        state_data = _build_engine_state_payload(
+            project_root, scenario="refactor", outcome=outcome, product_version=pver,
+            human_decision_state="NOT_REQUIRED", scope=closeout.get("scope") if isinstance(closeout.get("scope"), dict) else None,
+            converge=closeout, deliverable=deliverable,
         )
-    pver = str(closeout.get("product_version") or "v0.1.0")
-    state_data = _build_engine_state_payload(
-        project_root, scenario="refactor", outcome=outcome, product_version=pver,
-        human_decision_state="NOT_REQUIRED", scope=closeout.get("scope") if isinstance(closeout.get("scope"), dict) else None,
-        converge=closeout, deliverable=deliverable,
-    )
     violations.extend(check_state(project_root, state_data, verify_files=True)["violations"])
+    if inputs and inputs.get("acceptance_version") and not violations:
+        auth = _load_auth_or_dict(project_root, inputs.get("authorization"), violations, "authorization")
+        _verify_specialist_proof(project_root, inputs, state_data, closeout, auth, violations, repair=False)
     return _result(violations, outcome=outcome, product_version=pver, state_payload=state_data)
 
 
@@ -4568,6 +4952,207 @@ def _check_ui_exit(
     _check_ui_evidence(source, records, version, violations, scope=baseline)
 
 
+def _review_prerequisites(root, authorization):
+    # Older projects use descriptive suffixes after the stable decision ID.
+    for did in authorization.get("prerequisites", []):
+        if not isinstance(did, str) or not DECISION_RE.fullmatch(did):
+            continue
+        matches = []
+        for path in (root / "decisions").glob(f"{did}*.json"):
+            record = _load_strict_opt(root, path.relative_to(root).as_posix())
+            if record and record.get("decision_id") == did:
+                matches.append(record)
+        if len(matches) == 1:
+            yield matches[0]
+
+
+def _approved_rules(root, authorization, violations):
+    """Read only decisions associated with this exact review or its prerequisite."""
+    src = authorization.get("source") or {}
+    if event_id := src.get("event_id"):
+        if not _review_event_valid(root, authorization):
+            _v(violations, "CONTRACT_BINDING_MISMATCH", "authorization", "The reviewed event is incomplete or stale.")
+            return []
+        receipt = load_strict_json(checked_regular_file(root, f"decisions/events/{event_id}.json"))
+        event = receipt["event"]
+        if event["choice"] == "build":
+            return _approved_rules(root, receipt["records"][event["review_path"]], violations)
+        return event.get("rule_decisions", [])
+    if authorization.get("decision_kind") == "DELIVERY_AUTHORIZATION":
+        for prior in _review_prerequisites(root, authorization):
+            if (prior.get("decision_kind") == "REVIEW_APPROVAL"
+                    and prior.get("target", {}).get("content_digests") == authorization.get("target", {}).get("content_digests")):
+                return _approved_rules(root, prior, violations)
+    if src.get("channel") == "workflow_gate" and src.get("step_id") in {
+            "review-bug-triage", "review-refactor-plan", "authorize-research-delivery"}:
+        gate = _load_run_gate_record(root, src.get("run_id"), src.get("gate_id")) or {}
+        binding = gate.get("binding") or {}
+        if src.get("binding_digest") and (
+                src["binding_digest"] != scope_digest(binding) or gate.get("choice") != src.get("choice")
+                or binding.get("review_context") != review_context(root)
+                or binding.get("target_digest") not in authorization["target"]["content_digests"].values()):
+            _v(violations, "CONTRACT_BINDING_MISMATCH", "authorization", "Review the current package and policy.")
+            return []
+        if src.get("binding_digest"):
+            return binding.get("rule_decisions", [])
+    return []
+
+
+def _derive_baseline(root, source, authorization, violations, *, prior_rules=None):
+    """Use live frozen inputs and the authorization journal. Never accept QA's inventory."""
+    doc = source.get("source_doc")
+    if not doc:
+        _v(violations, "MISSING_GOVERNING_SOURCE", "source", "Load the authorized contract or package.")
+        return [], []
+    scope = authorization.get("scope") or authorization
+    inc, exc = _str_set(scope.get("included")), _str_set(scope.get("excluded"))
+    inv = _build_contract_id_sets(source["contract_doc"], source["uat_doc"], source["package_doc"])
+    if doc.get("artifact") == "explore-package":
+        exp = (doc.get("experiment_spec") or {}).get("experiment_id") or doc["package_id"]
+        inv["experiments"].add(exp)
+        inv["all_known"].add(exp)
+    # A quoted exclusion may be original scope prose. It cannot add deliverables.
+    unknown = (inc | exc) - inv["all_known"] - {"ALL"} - (exc & set(doc.get("summary", {}).get("scope_excluded", []) if isinstance(doc.get("summary"), dict) else ()))
+    if not inc or unknown or inc & exc or "ALL" in exc:
+        _v(violations, "OUT_OF_AUTHORIZED_SCOPE", "scope", f"Empty, conflicting or unresolved scope: {sorted(unknown | (inc & exc))}")
+    active, excluded, _ = _resolve_effective_authorized_closure(inc, exc, inv)
+    path = source["source_path"]
+    digests = (authorization.get("target") or {}).get("content_digests") or {}
+    if digests and digests.get(path) != source["source_digest"]:
+        _v(violations, "CONTRACT_BINDING_MISMATCH", path, "The approved snapshot no longer matches the source.")
+    if (doc.get("uat") or {}).get("applicability") == "REQUIRED" and not source["uat_doc"]:
+        _v(violations, "MISSING_GOVERNING_SOURCE", path, "Required UAT is missing.")
+    for rel, expected in (doc.get("content_digests") or {}).items():
+        if sha256_digest(checked_regular_file(root, rel)) != expected:
+            _v(violations, "CONTRACT_BINDING_MISMATCH", rel, "Frozen external input changed.")
+    approved = _approved_rules(root, authorization, violations) if prior_rules is None else prior_rules
+    decisions = []
+    if inv["domains"]:
+        catalog = _import_data_contracts().load_domain_rules_catalog(root)
+        decisions = _conditions().applicable_rules(doc, catalog, inv["domains"], [], approved=approved, active=active)
+    gov = check_engineering_governance(root, require_ratified=True, include_document=True)
+    violations.extend(gov["violations"])
+    rows, errors = _conditions().derive(source, inv, active, excluded, governance=gov.get("data"), decisions=decisions)
+    for error in errors:
+        _v(violations, "MISSING_VERIFICATION_COVERAGE", path, error)
+    if not rows:
+        _v(violations, "MISSING_VERIFICATION_COVERAGE", path, "No authorized conditions resolved.")
+    return rows, decisions
+
+
+def evidence_acceptance(root, spec):
+    """Bind a case collection to the same authorized conditions used by planning and QA."""
+    if not spec.get("authorization_path"):
+        return None
+    paths = {k: validate_rel_path(spec[k]) for k in ("contract_path", "authorization_path", "review_approval_path")}
+    check = verify_authorization_check(root, inputs=paths)
+    if check.get("outcome") != "AUTHORIZED":
+        raise ValueError(f"Renew review and authorization before reusing evidence: {check.get('summary')}")
+    source = _stage05_source_info(root, None, contract_path=paths["contract_path"])
+    authority = load_strict_json(checked_regular_file(root, paths["authorization_path"]))
+    violations = []
+    conditions, _ = _derive_baseline(root, source, authority, violations)
+    if violations:
+        raise ValueError(f"Revalidate acceptance conditions: {violations[0]['message']}")
+    return {
+        **paths, "authorization_digest": scope_digest(authority), "scope": authority["scope"],
+        "execution_policy_digest": scope_digest(load_strict_json(checked_regular_file(root, GOVERNANCE_PATH))["verification_obligations"]),
+        "conditions": [{k: row[k] for k in ("condition_id", "dependency_digest", "layer", "revision")}
+                       for row in conditions],
+    }
+
+
+def planning_conditions(root, path, authorization, work_kind):
+    """Expose the expected set to the planner before any tasks exist."""
+    key = "contract_path" if work_kind == "DELIVER" else "package_path"
+    source = _stage05_source_info(root, None, work_kind=work_kind, **{key: path})
+    decision = load_strict_json(checked_regular_file(root, authorization))
+    errors = []
+    rows, decisions = _derive_baseline(root, source, decision, errors)
+    return {"conditions": rows, "rule_decisions": decisions, "issues": errors}
+
+
+def _acceptance_inputs(root, source, auth_info, violations):
+    ref = auth_info.get("authorization_ref")
+    auth = (load_strict_json(checked_regular_file(root, ref)) if ref else
+            {"included": auth_info["authorized_refs"], "excluded": auth_info["excluded_refs"]})
+    return _derive_baseline(root, source, auth, violations)
+
+
+def _repair_conditions(root, auth, entry, baseline, violations):
+    """Review the authorized fixes and recheck the prior product scope on the new build."""
+    if not isinstance(entry, dict) or entry.get("outcome") != "CONTRACT_UAT":
+        raise ValueError("Missing verified acceptance entry for repair.")
+    if (entry["contract_id"], entry["contract_revision"]) != (baseline["contract_id"], baseline["contract_revision"]):
+        raise ValueError("Repair authorization targets a different product.")
+    if entry["product_version"] == baseline["product_version"]:
+        raise ValueError("Repair requires a fresh product build.")
+    paths = entry["reviewed_inputs"]
+    for key in ("contract_path", "uat_path", "engineering_exit_path"):
+        rel = entry[key]
+        if paths[rel] != sha256_digest(checked_regular_file(root, rel)):
+            raise ValueError("Acceptance input changed during repair: " + rel)
+    previous = load_strict_json(checked_regular_file(root, entry["engineering_exit_path"]))
+    scope = previous["domain_result"]["scope"]
+    if (previous["domain_result"]["outcome"] != "READY_FOR_ACCEPTANCE"
+            or previous["product_version"] != entry["product_version"]
+            or (scope["included"], scope.get("excluded", [])) != (entry["included"], entry.get("excluded", []))):
+        raise ValueError("Product scope differs from the previous engineering exit.")
+    violations.extend(verify_authorization(root, auth, required_kind="FIX_AUTHORIZATION")["violations"])
+    package, = auth["target"]["content_digests"]
+    fix = _stage05_source_info(root, None, package_path=package, work_kind="BUG_FIX")
+    planned, rules = _derive_baseline(root, fix, auth, violations)
+    source = _stage05_source_info(root, None, contract_path=entry["contract_path"])
+    if (source["source_id"], source["source_revision"]) != (entry["contract_id"], entry["contract_revision"]):
+        raise ValueError("Repair requires the original product contract.")
+    product, prior = _derive_baseline(root, source, scope, violations,
+                                     prior_rules=(previous.get("acceptance") or {}).get("rule_decisions", []))
+    baseline.update(conditions=planned, rule_decisions=prior + rules, included=scope["included"],
+                    excluded=scope.get("excluded", []))
+    return product + planned
+
+
+def _check_conditions_at_exit(root, auth, baseline, converge, violations, *, current, repair_entry=None):
+    if current and auth.get("decision_kind") == "FIX_AUTHORIZATION":
+        rows = _repair_conditions(root, auth, repair_entry, baseline, violations)
+        _require_submitted_conditions(rows, baseline, converge, violations)
+        return
+    paths = (auth.get("target") or {}).get("content_digests") or {}
+    path = next((p for p in paths if Path(p).name == "contract.json"), auth.get("contract_path"))
+    if not path:
+        if current:
+            _v(violations, "MISSING_GOVERNING_SOURCE", "authorization", "The exit must identify its frozen contract.")
+        return
+    source = _stage05_source_info(root, None, contract_path=path)
+    if not source["contract_doc"]:
+        _v(violations, "MISSING_GOVERNING_SOURCE", path, "Cannot derive the delivery conditions.")
+        return
+    if (source["source_id"], source["source_revision"]) != (baseline["contract_id"], baseline["contract_revision"]):
+        _v(violations, "CONTRACT_BINDING_MISMATCH", path, "Delivery and authorization identify different revisions.")
+    if current:
+        violations.extend(verify_authorization(root, auth, required_kind="DELIVERY_AUTHORIZATION",
+                                               prerequisites=tuple(_review_prerequisites(root, auth)))["violations"])
+        rows, decisions = _derive_baseline(root, source, auth, violations)
+        baseline.update(conditions=rows, rule_decisions=decisions)
+    else:
+        # Archived plans lack per-criterion assignments. Preserve their layer conventions.
+        inv = _build_contract_id_sets(source["contract_doc"], source["uat_doc"], None)
+        active, _, _ = _resolve_effective_authorized_closure(_str_set(baseline["included"]), _str_set(baseline["excluded"]), inv)
+        rows = [{"condition_ref": r["req_id"], "layer": layer}
+                for r in source["contract_doc"].get("requirements", []) if r["req_id"] in active
+                for layer in r.get("verification_layers") or ["UNIT"]]
+    _require_submitted_conditions(rows, baseline, converge, violations)
+
+
+def _require_submitted_conditions(rows, baseline, converge, violations):
+    submitted = {(str(r.get("condition_ref")), str(r.get("layer"))) for r in converge.get("required_conditions") or [] if isinstance(r, dict)}
+    for row in rows:
+        key = row["condition_ref"], row["layer"]
+        if key not in submitted:
+            _v(violations, "MISSING_REQUIRED_VERIFICATION", "required_conditions", f"Missing {key[0]}/{key[1]}.")
+    baseline["required_conditions"] = rows + list(converge.get("required_conditions") or [])
+
+
 def check_deliver_exit(project_root: Path, *, inputs: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Verify Deliver's READY_FOR_ACCEPTANCE against authorization, deliverable, and Converge."""
     violations: list[dict[str, str]] = []
@@ -4594,6 +5179,19 @@ def check_deliver_exit(project_root: Path, *, inputs: Mapping[str, Any] | None =
     exc = scope_obj.get("excluded") if "excluded" in scope_obj else auth.get("excluded", [])
     pver = deliverable.get("product_version") or converge.get("product_version") or ("" if engine_mode else None)
     baseline = {"contract_id": cid, "contract_revision": rev, "product_version": pver, "included": inc, "excluded": exc, "required_conditions": converge.get("required_conditions")}
+    current = bool((inputs or {}).get("acceptance_version"))
+    try:
+        _check_conditions_at_exit(project_root, auth, baseline, converge, violations, current=current,
+                                  repair_entry=(inputs or {}).get("repair_entry"))
+        if current and auth.get("decision_kind") == "FIX_AUTHORIZATION":
+            inc, exc = baseline["included"], baseline["excluded"]
+            auth = {**auth, "contract_path": inputs["repair_entry"]["contract_path"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        _v(violations, "MISSING_GOVERNING_SOURCE", "authorization", f"Cannot resolve baseline: {exc}")
+    if converge.get("product_version") and converge["product_version"] != pver:
+        _v(violations, "VERSION_MISMATCH", "converge", "The QA build differs from the delivered build.")
+    if any(converge.get(field) for field in ("remaining_items", "remaining_obligations", "blocked_items")):
+        _v(violations, "MISSING_REQUIRED_VERIFICATION", "converge", "Outstanding work prevents delivery.")
     _check_ui_exit(project_root, auth, converge, baseline, violations)
     if not isinstance(pver, str) or not pver.strip():
         _v(violations, "INVALID_VERIFICATION_SCHEMA", "deliverable.product_version", "DELIVERABLE_READY must report product_version.")
@@ -4603,6 +5201,29 @@ def check_deliver_exit(project_root: Path, *, inputs: Mapping[str, Any] | None =
             human_decision_state="PENDING", scope={"object_id": cid, "contract_id": cid, "contract_revision": rev, "included": list(inc or ()), "excluded": list(exc or ())},
             converge=converge, deliverable=deliverable,
         )
+        if current:
+            reviewed = _verify_reviewed_plan(project_root, inputs.get("plan_review"), violations, product_version=pver)
+            if {row["condition_id"]: row["dependency_digest"] for row in reviewed} != {
+                    row["condition_id"]: row["dependency_digest"] for row in baseline.get("conditions", [])}:
+                _v(violations, "STALE_QA_TASK_REVIEW", "plan_review", "Authorized conditions changed after planning.")
+            summary = (inputs.get("plan_review") or {}).get("coverage_summary", {})
+            baseline["reviewed_inputs"] = dict(summary.get("reviewed_inputs", {}))
+            if auth.get("decision_kind") == "FIX_AUTHORIZATION":
+                entry = inputs.get("repair_entry") or {}
+                # Subsequent UAT rounds append to the ledger. Preserve the exact reviewed prefix.
+                ledger_path = entry.get("acceptance_path")
+                if ledger_path in baseline["reviewed_inputs"]:
+                    ledger = load_strict_json(checked_regular_file(project_root, ledger_path))
+                    baseline["reviewed_rounds"] = {"path": ledger_path, "count": len(ledger["rounds"]), "digest": scope_digest(ledger)}
+                    del baseline["reviewed_inputs"][ledger_path]
+                for key in ("contract_path", "uat_path"):
+                    if entry.get(key):
+                        baseline["reviewed_inputs"][entry[key]] = entry["reviewed_inputs"][entry[key]]
+            baseline["review_context"] = summary.get("review_context")
+            baseline["conditions"] = reviewed
+            baseline["governance_reviews"] = _record_governance(project_root, reviewed, converge, violations)
+            baseline["dependencies"] = _check_implementation(project_root, violations)
+            state_data["acceptance"] = baseline
         violations.extend(check_state(project_root, state_data, verify_files=True, deliver_baseline=baseline)["violations"])
         return _require_ratified_admission(
             project_root,
@@ -4638,6 +5259,18 @@ def check_state(
     _check_routing_cleanliness(domain_result, violations)
     outcome = domain_result.get("outcome") if isinstance(domain_result, dict) else None
 
+    if outcome == "READY_FOR_ACCEPTANCE" and "acceptance" in state_data:
+        stored = state_data["acceptance"]
+        if not isinstance(stored, dict) or not stored.get("conditions"):
+            _v(violations, "MISSING_REQUIRED_VERIFICATION", "acceptance", "Missing verified conditions.")
+        else:
+            if verify_files:
+                _verify_reviewed_inputs(project_root, stored, violations)
+                for observation in stored.get("governance_reviews", []):
+                    _verify_digests_map(project_root, observation["source_digests"], violations, field_path="governance_reviews",
+                                        missing_code="MISSING_SOURCE", mismatch_code="STALE_EVIDENCE")
+            if deliver_baseline is None:
+                deliver_baseline = stored
     scenario = state_data.get("scenario")
     if scenario is not None:
         allowed = SCENARIO_OUTCOMES.get(scenario)
@@ -4693,6 +5326,8 @@ def check_state(
         _check_accept_repair_verification(project_root, state_data, domain_result, human_state, valid_by_id, violations)
 
     if outcome == "READY_FOR_ACCEPTANCE":
+        if deliver_baseline is None and "acceptance" in state_data:
+            deliver_baseline = state_data["acceptance"]
         _check_ready_for_acceptance(
             project_root, state_data, domain_result, human_state, valid_by_id, violations,
             deliver_baseline=deliver_baseline,
@@ -5190,7 +5825,7 @@ def _stage05_source_info(
         "uat_doc": uat_doc,
         "uat_digest": uat_digest,
         "package_path": p_rel,
-        "package_doc": source_doc if source_kind in {"bug", "refactor"} else None,
+        "package_doc": source_doc if source_kind in {"bug", "refactor", "experiment"} else None,
         "context": ctx,
     }
 
@@ -5379,10 +6014,17 @@ def _build_contract_id_sets(
             elif isinstance(f, str) and f.strip():
                 findings.add(f.strip())
 
+    for refs in obl_to_targets.values():
+        findings.update(ref for ref in refs if FINDING_RE.fullmatch(ref))
+    scopes = {row["scope_id"]: set(row.get("target_refs", [])) | set(row.get("obligation_refs", []))
+              for row in (contract_doc or {}).get("scope_items", [])}
+    cross_targets = {row["condition_id"]: set(row.get("target_refs", []))
+                     for row in (contract_doc or pkg_doc or {}).get("cross_domain_conditions", [])}
     all_known = (
-        frs | scs | stories | anchors | uats | obligations | findings | refactors | experiments | cross_conds | domains
+        set(scopes) | frs | scs | stories | anchors | uats | obligations | findings | refactors | experiments | cross_conds | domains
     )
     return {
+        "scopes": scopes, "cross_targets": cross_targets,
         "frs": frs,
         "scs": scs,
         "stories": stories,
@@ -5413,11 +6055,26 @@ def _resolve_effective_authorized_closure(
     inv: dict[str, Any],
 ) -> tuple[set[str], set[str], bool]:
     is_all = "ALL" in auth_refs
-    eff_excl = set(excl_refs)
+    def expand(refs):
+        pending = list(refs)
+        expanded = set(refs)
+        while pending:
+            key = pending.pop()
+            for ref in inv.get("scopes", {}).get(key, ()):
+                if ref not in expanded:
+                    expanded.add(ref)
+                    pending.append(ref)
+        return expanded
+
+    auth_refs = expand(auth_refs)
+    eff_excl = expand(excl_refs)
     for s_id in list(eff_excl):
         if s_id in inv["story_to_frs"]:
             eff_excl.update(inv["story_to_frs"][s_id])
 
+    for key, refs in inv.get("cross_targets", {}).items():
+        if refs and refs <= eff_excl:
+            eff_excl.add(key)
     if is_all:
         if eff_excl:
             for anc, reqs in inv["proto_to_frs"].items():
@@ -5472,6 +6129,9 @@ def _resolve_effective_authorized_closure(
             if target_frs and target_frs.issubset(auth_frs) and not (targets & eff_excl):
                 eff_auth.add(oid)
 
+    for key, refs in inv.get("cross_targets", {}).items():
+        if key not in eff_excl and refs & eff_auth:
+            eff_auth.add(key)
     full_contract_scope = bool(inv["frs"]) and inv["frs"].issubset(eff_auth) and not (inv["frs"] & eff_excl)
     return eff_auth, eff_excl, full_contract_scope
 
@@ -5486,6 +6146,7 @@ def _validate_authorization_boundaries(
     violations: list[dict[str, str]],
 ) -> tuple[set[str], set[str], bool]:
     eff_auth, eff_excl, full_scope = _resolve_effective_authorized_closure(auth_refs, excl_refs, inv)
+    eff_auth.update(inv.get("auxiliary", ()))
     if not auth_refs:
         return eff_auth, eff_excl, full_scope
     is_all = "ALL" in eff_auth
@@ -5638,7 +6299,7 @@ def _verify_satisfied_by_evidence(
     live_src_rev: str,
     violations: list[dict[str, str]],
     *,
-    contract_id: str | None = None,
+    contract_id: str | None = None, reused: set | None = None,
 ) -> tuple[set[str], set[str]]:
     rel = snapshot.rel_path
     verified: dict[str, dict] = {}
@@ -5686,6 +6347,10 @@ def _verify_satisfied_by_evidence(
                 }
                 if not matching:
                     raise ValueError(f"No bound passing case for {sid!r} in {er!r}.")
+                if reused is not None:
+                    reused.update((ref, row["layer"]) for row in ev["verification"]["case_results"]
+                                  if row["status"] == "PASSED" and row["layer"] in entry.get("verification_layers", [])
+                                  for ref in row["condition_refs"] if ref.split("/")[0] == sid)
                 layers.update(matching)
             if not set(entry.get("verification_layers") or ()) <= layers:
                 raise ValueError(f"Evidence does not prove all claimed layers for {sid!r}.")
@@ -5815,8 +6480,9 @@ def _validate_authorized_plan_coverage(
                 f"tasks.json targets refactor revision {ctx_prev!r}, but package is {live_prev!r}.")
 
     live_src_rev = source_info.get("source_revision") or ""
+    reused = set()
     satisfied_ids, satisfied_layers = _verify_satisfied_by_evidence(
-        project_root, snapshot, live_src_rev, violations, contract_id=(contract_doc or {}).get("contract_id")
+        project_root, snapshot, live_src_rev, violations, reused=reused, contract_id=(contract_doc or {}).get("contract_id")
     )
 
     for sid in satisfied_ids:
@@ -5907,7 +6573,7 @@ def _validate_authorized_plan_coverage(
                 continue
             linked.update(refs)
             owners = {t["task_id"] for t in ui_tasks if uid in t["refs"] and refs.issubset(t["refs"])}
-            if not any(r.get("source_id") == uid and r.get("layer") == "DELIVERABLE"
+            if uid not in satisfied_ids and not any(r.get("source_id") == uid and r.get("layer") == "DELIVERABLE"
                        and r.get("responsible_task") in owners and r.get("done_when") for r in obj_rows):
                 _v(violations, "MISSING_UI_OWNER", rel, f"{uid} needs a DELIVERABLE criterion owned by a UI task with {sorted(refs)}.")
         if unlinked := sorted(set(req_anchors) - linked):
@@ -5943,7 +6609,36 @@ def _validate_authorized_plan_coverage(
     xdom_total = 0
     domain_coverage_status = "UNVERIFIED_LEGACY" if is_legacy_contract else "VERIFIED"
 
-    if not is_legacy_contract and (inv["domains"] or qa_independent_domains):
+    coverage = {}
+    if "conditions" in source_info:
+        coverage = _conditions().assign(source_info["conditions"], snapshot.doc, reused)
+        coverage["active_tasks"] = sorted(
+            t["task_id"] for t in snapshot.tasks
+            if not set(t["refs"]) & eff_excl and ("ALL" in eff_auth or set(t["refs"]) & eff_auth)
+        )
+        coverage["source_revision"] = live_src_rev
+        coverage["contract_id"] = (contract_doc or {}).get("contract_id")
+        reviewed = {source_info["source_path"]: source_info["source_digest"]}
+        for rel, sha in [(source_info["uat_path"], source_info["uat_digest"]),
+                         (auth_info["authorization_ref"], auth_info["authorization_digest"])]:
+            if rel:
+                reviewed[rel] = sha
+        reviewed.update((source_info["source_doc"].get("content_digests") or {}))
+        try:
+            coverage["review_context"] = review_context(project_root)
+            for claim in snapshot.doc.get("satisfied_by_evidence", []):
+                for rel in claim["evidence_refs"]:
+                    reviewed[rel] = sha256_digest(checked_regular_file(project_root, rel))
+        except (ValueError, OSError, KeyError) as exc:
+            _v(violations, "MISSING_GOVERNING_SOURCE", "plan_review", str(exc))
+        coverage["reviewed_inputs"] = reviewed
+        coverage["rule_decisions"] = source_info["rule_decisions"]
+        coverage["exemptions"] = [r for r in source_info["rule_decisions"] if r["status"] == "EXEMPT"]
+        for key in coverage["missing"]:
+            _v(violations, "MISSING_VERIFICATION_COVERAGE", rel, f"Missing responsible task or exact reuse for {key}.")
+        for did in sorted(qa_independent_domains - inv["domains"]):
+            _v(violations, "OMITTED_DOMAIN_DETECTED", rel, f"QA identified missing domain {did}.")
+    elif not is_legacy_contract and (inv["domains"] or qa_independent_domains):
         try:
             catalog = dc.load_domain_rules_catalog(project_root)
         except Exception as exc:
@@ -6035,6 +6730,7 @@ def _validate_authorized_plan_coverage(
         _v(violations, "MISSING_PLANNED_COVERAGE", f"{rel}:$.zero_tasks_reason",
             "ALREADY_SATISFIED_BY_EVIDENCE requires at least one verified satisfied_by_evidence entry.")
     summary_out: dict[str, Any] = {
+        **coverage,
         "domain_coverage_status": domain_coverage_status,
         "authorized_obligations": _format_stage05_metric(passed_ob, total_ob, na_reason="No FR/finding obligations in source"),
         "requirements": _format_stage05_metric(len(req_frs) - len(miss_frs), len(req_frs), na_reason="No authorized FRs"),
@@ -6265,6 +6961,14 @@ def stage05_review_snapshot(
         except Exception:
             rules_ver = ""
 
+    expected = {}
+    if inputs.get("acceptance_version") and source_info.get("source_doc"):
+        issues = []
+        try:
+            conditions, decisions = _acceptance_inputs(project_root, source_info, auth_info, issues)
+            expected = {"conditions": conditions, "rule_decisions": decisions, "details": issues}
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            expected = {"details": [_violation("MISSING_GOVERNING_SOURCE", "source", str(exc))]}
     plan_digest = dc.compute_tasks_planning_digest(snapshot.doc)
     task_digests = dc.compute_task_planning_digests(snapshot.doc)
     binding_material = {
@@ -6309,6 +7013,8 @@ def stage05_review_snapshot(
         authorized_revision=auth_info["authorized_revision"],
         governance_fingerprint=gov_fp,
         rules_version=rules_ver,
+        acceptance_version=inputs.get("acceptance_version"),
+        expected_coverage=expected,
         review_binding_digest=binding_digest,
     )
 
@@ -6334,6 +7040,18 @@ def _evaluate_stage05_plan_gates(
             expected_review_snapshot=expected_review_snapshot, qa_review_result=qa_review_result,
             qa_review_evidence=qa_review_evidence, governance_fingerprint=governance_fingerprint, violations=violations,
         )
+    if (expected_review_snapshot or {}).get("acceptance_version") and src_info["source_doc"]:
+        try:
+            rows, decisions = _acceptance_inputs(project_root, src_info, auth_info, violations)
+            expected = expected_review_snapshot.get("expected_coverage") or {}
+            if run_qa and expected.get("conditions") and expected["conditions"] != rows:
+                _v(violations, "STALE_QA_TASK_REVIEW", "expected_coverage", "Condition inputs changed during review.")
+            src_info.update(conditions=rows, rule_decisions=decisions)
+            auxiliary = {r["source_id"] for r in rows} - inv["all_known"]
+            inv["all_known"].update(auxiliary)
+            inv["auxiliary"] = auxiliary
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            _v(violations, "MISSING_GOVERNING_SOURCE", "source", f"Cannot resolve conditions: {exc}")
     eff_auth, eff_excl, _ = _validate_authorization_boundaries(
         snapshot, auth_refs=set(auth_info["authorized_refs"]), excl_refs=set(auth_info["excluded_refs"]), inv=inv, work_kind=work_kind, violations=violations,
     )
@@ -6709,6 +7427,25 @@ def verify_authorization_check(
     )
 
 
+def _verified_cycle_exit(root, inputs, expected, version):
+    proof = inputs.get("verified_exit")
+    if not isinstance(proof, dict) or not inputs.get("verification_request") or not inputs.get("run_id"):
+        return False
+    try:
+        raw = checked_regular_file(root, proof["state_path"]).read_bytes()
+        data = _import_data_contracts()
+        if data.sha256_bytes(raw) != proof.get("state_digest"):
+            return False
+        state = data.load_strict_json_bytes(raw)
+        return (state.get("run_id") == inputs["run_id"]
+                and state.get("verification_request") == inputs["verification_request"]
+                and state["domain_result"]["outcome"] == expected
+                and state["product_version"] == version
+                and check_state(root, state, verify_files=True)["valid"])
+    except (ValueError, KeyError, TypeError, OSError):
+        return False
+
+
 def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> dict[str, Any]:
     """Deterministic workflow cycle transition & canonical progress fingerprint."""
     primary = str(inputs.get("primary_outcome") or "").strip()
@@ -6766,7 +7503,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
             return _result(list(gc["violations"]), outcome="BLOCKED", work_kind=work_kind, tasks_path=snap.rel_path, product_version=pver,
                 completed_tasks=[], remaining_obligations=rem_ob, gap_fingerprint=gap_fp, progress_fingerprint="")
         comp_tasks = sorted((t["task_id"] for t in snap.tasks if t["checked"]), key=_task_sort_key)
-        rem_cnt = sum(1 for t in snap.tasks if not t["checked"])
+        rem_cnt = len(_remaining_tasks(snap, s5_data.get("coverage_summary") or {}))
     gov_ok = _coerce_bool_strict(inputs.get("governance_valid"), True)
     gov_viols: list[dict[str, str]] = []
     if exp_gov := str(inputs.get("expected_governance_fingerprint") or "").strip():
@@ -6820,7 +7557,7 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
             else:
                 vf = not prev_pv or (bool(pver) and pver != prev_pv)
                 ex_ok = (bool(check_accept_entry_readiness(project_root,
-                    inputs={"prepare": {"product_version": pver} if pver else {},
+                    inputs={"prepare": {"outcome": "CONTRACT_UAT", "product_version": pver},
                     "engineering_exit_path": new_exit_p})["valid"]) and vf) if new_exit_p else (has_new_exit and vf)
                 outcome = "NEEDS_REACCEPTANCE" if (conv_out in {"CONVERGED", "DELIVERABLE_READY"} and ex_ok) else "REPAIR_VERIFIED_NEEDS_EXIT"
         elif pc:
@@ -6836,6 +7573,8 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     elif (work_kind == "REFACTOR" or primary == "REFACTOR") and conv_out in {"CONVERGED", "REFACTOR_VERIFIED", "PHASE_COMPLETED"}:
         if pc:
             outcome = "MORE_TASKS_REMAINING" if rem_ob else "PHASE_COMPLETED"
+        elif hand_out != "REFACTOR_VERIFIED" or rem_ob or rem_cnt:
+            outcome = "BLOCKED"
         elif "ALREADY_SATISFIED" in {ref_out, plan_out, assign_out}:
             outcome = "ALREADY_SATISFIED"
         else:
@@ -6861,6 +7600,15 @@ def evaluate_cycle_state(project_root: Path, *, inputs: Mapping[str, Any]) -> di
     else:
         outcome = "BLOCKED"
 
+    if inputs.get("acceptance_version") and outcome in {
+        "READY_FOR_ACCEPTANCE", "VERIFIED", "REFACTOR_VERIFIED", "ALREADY_SATISFIED", "CONVERGED", "NEEDS_REACCEPTANCE",
+    }:
+        expected = ("READY_FOR_ACCEPTANCE" if primary == "ACCEPT" else
+                    "REFACTOR_VERIFIED" if primary == "REFACTOR" or work_kind == "REFACTOR" else
+                    "VERIFIED" if primary == "BUG" or work_kind == "BUG_FIX" else "READY_FOR_ACCEPTANCE")
+        if (rem_ob or rem_cnt or hand_out != expected or s5_out != "VALID"
+                or not _verified_cycle_exit(project_root, inputs, expected, pver)):
+            outcome = "BLOCKED"
     extra: dict[str, Any] = {}
     if gov_viols:
         extra["governance_violations"] = gov_viols
@@ -7416,6 +8164,16 @@ def scope_digest(snapshot: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def review_context(root: Path) -> dict[str, str]:
+    """Identify the ratified policy and rule catalog seen by independent QA."""
+    gov = check_engineering_governance(root, require_ratified=True)
+    if not gov["usable"]:
+        raise ValueError("Cannot approve against invalid governance.")
+    catalog = _import_data_contracts().load_domain_rules_catalog(root)
+    return {"governance_fingerprint": gov["fingerprint"], "rules_version": catalog["rules_version"],
+            "catalog_digest": scope_digest(catalog)}
+
+
 def _compute_effective_context_digest(
     effective_context: Mapping[str, Any],
     *,
@@ -7837,6 +8595,8 @@ def validate_qa_coverage(
     if "scope_snapshot" in inputs:
         snapshot = inputs["scope_snapshot"]
         live_ctx = scope_digest(snapshot)
+        if "review_context" in vc_data and vc_data["review_context"] != review_context(project_root):
+            bad("STALE_QA_REVIEW", "review_context", "Review the current governance and rule catalog.")
         if vc_data.get("scope_snapshot_digest") != live_ctx or vc_data.get("contract_digest") != live_digest:
             bad("STALE_QA_REVIEW", "scope_snapshot", "Review the latest scope and draft together.")
         if report.get("scope_snapshot_digest") != live_ctx:
@@ -8095,7 +8855,14 @@ def validate_qa_coverage(
         len(dom_tot.get(d, set()))) for d in sorted(dom_tot)}
     fail_dims = [k for k, m in (*((d, summary[d]) for d in dims), *summary["domains"].items()) if m["status"] == "FAIL"]
     is_gap = bool(viols or fail_dims)
-    extra = dict(rules_version=cur_rv, target_digest=live_digest or "", coverage_summary=summary, optional_gaps=opt_gaps, deferred_items=deferred_it,
+    decisions = _conditions().applicable_rules(target_doc or {}, {"domains": list(cat_doms.values()),
+        "cross_domain_rules": cat_xdom, "rules_version": cur_rv}, union_doms, raw_items)
+    if inputs.get("acceptance_version"):
+        for decision in decisions:
+            if decision["status"] in {"FAILED", "UNRESOLVED"}:
+                bad("UNRESOLVED_APPLICABILITY", decision["rule_id"], "Evaluate the rule or justify its scoped exemption.")
+                is_gap = True
+    extra = dict(rule_decisions=decisions, rules_version=cur_rv, target_digest=live_digest or "", coverage_summary=summary, optional_gaps=opt_gaps, deferred_items=deferred_it,
         unauthorized_obligations=unauth_ob, conditional_obligations=cond_ob, gap_fingerprint=_gap_fp(fail_dims) if is_gap else "")
     if is_gap:
         return _result(viols if strict else [], outcome="GAPS_FOUND", details=viols, domain_coverage_status="FAILED", omitted_domains=omitted, **extra)
@@ -8110,7 +8877,7 @@ _CLEANUP_PROTECTED_PREFIXES = (
 
 
 def _is_cleanup_protected(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./").casefold()
     return any(norm == p.rstrip("/") or norm.startswith(p) for p in _CLEANUP_PROTECTED_PREFIXES)
 
 
@@ -8124,19 +8891,11 @@ def _git_status_paths(project_root: Path) -> tuple[bool, list[str], str]:
     )
     if status.returncode != 0:
         return False, [], "Git working tree status check failed."
-    dirty: list[str] = []
-    raw_entries = iter(status.stdout.decode("utf-8", errors="replace").split("\0"))
-    for entry in raw_entries:
-        if len(entry) < 4:
-            continue
-        code = entry[:2]
-        rel_path = entry[3:]
-        if code[0] in "RC" or code[1] in "RC":
-            next(raw_entries, "")
-        if code == "??" and (rel_path.startswith((".sdd/workflows/runs/", ".sdd/cleanup/")) or (rel_path.startswith("decisions/DEC-") and rel_path.endswith(".json"))):
-            continue
-        dirty.append(rel_path.replace("\\", "/"))
-    return True, sorted(set(dirty)), ""
+    _import_data_contracts()
+    from cleanup_check import dirty_paths
+
+    raw = status.stdout.decode("utf-8", errors="replace")
+    return True, dirty_paths(raw, ignore_decisions=True), ""
 
 
 def cleanup_plan_check(project_root: Path, *, inputs: Mapping[str, Any]) -> dict[str, Any]:
@@ -8146,9 +8905,13 @@ def cleanup_plan_check(project_root: Path, *, inputs: Mapping[str, Any]) -> dict
     if phase not in {"pre_apply", "post_apply"}:
         return _result([_violation("INVALID_CLEANUP_PHASE", "phase", f"Unknown phase {phase!r}.")], outcome="PLAN_DRIFTED",
             reason=f"Unknown phase {phase!r}.")
+    def drift(**details):
+        errors = [_violation("CLEANUP_PLAN_DRIFT", "expected_base_commit", details["reason"])] if phase == "post_apply" else []
+        return _result(errors, outcome="PLAN_DRIFTED", **details)
+
     exp_commit = str(inputs.get("expected_base_commit") or "").strip()
     if not exp_commit:
-        return _result([], outcome="PLAN_DRIFTED", reason="Missing expected_base_commit.")
+        return drift(reason="Missing expected_base_commit.")
     planned = [validate_rel_path(p) for p in _coerce_str_list(inputs.get("planned_paths"), "planned_paths")]
     if prot := sorted(p for p in planned if _is_cleanup_protected(p)):
         return _result([_violation("CLEANUP_PROTECTED_PATH", p, f"Protected path {p!r}.") for p in prot], outcome="PLAN_DRIFTED",
@@ -8156,16 +8919,16 @@ def cleanup_plan_check(project_root: Path, *, inputs: Mapping[str, Any]) -> dict
     try:
         head = subprocess.run(["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, check=False)
         if head.returncode != 0:
-            return _result([], outcome="PLAN_DRIFTED", reason="Repository lacks committed HEAD.")
+            return drift(reason="Repository lacks committed HEAD.")
         cur_commit = head.stdout.decode("ascii", errors="replace").strip()
         if cur_commit != exp_commit:
-            return _result([], outcome="PLAN_DRIFTED", expected_base_commit=exp_commit, current_base_commit=cur_commit,
+            return drift(expected_base_commit=exp_commit, current_base_commit=cur_commit,
                 reason=f"HEAD moved {exp_commit} -> {cur_commit}.")
         ok, dirty, err = _git_status_paths(project_root)
         if not ok:
-            return _result([], outcome="PLAN_DRIFTED", expected_base_commit=exp_commit, current_base_commit=cur_commit, reason=err)
+            return drift(expected_base_commit=exp_commit, current_base_commit=cur_commit, reason=err)
         if phase == "pre_apply":
-            return _result([], outcome="PLAN_DRIFTED", expected_base_commit=exp_commit, current_base_commit=cur_commit, dirty=dirty,
+            return drift(expected_base_commit=exp_commit, current_base_commit=cur_commit, dirty=dirty,
                 reason="Working tree dirty.") if dirty else _result([], outcome="PLAN_VALID", expected_base_commit=exp_commit,
                 current_base_commit=cur_commit, planned_paths=planned)
         if not planned:
@@ -8175,10 +8938,13 @@ def cleanup_plan_check(project_root: Path, *, inputs: Mapping[str, Any]) -> dict
         if unexp := sorted(p for p in dirty if p not in pset or _is_cleanup_protected(p)):
             return _result([_violation("CLEANUP_SCOPE_VIOLATION", p, f"Out-of-plan path {p!r}.") for p in unexp], outcome="SCOPE_VIOLATION",
                 expected_base_commit=exp_commit, current_base_commit=cur_commit, planned_paths=planned, unexpected_paths=unexp, reason=f"Out-of-plan: {', '.join(unexp)}.")
+        if untouched := sorted(pset - set(dirty)):
+            return _result([_violation("CLEANUP_INCOMPLETE", p, "Planned cleanup has no observable change.") for p in untouched],
+                           outcome="SCOPE_VIOLATION", planned_paths=planned, touched_paths=dirty)
         return _result([], outcome="CLEAN_SCOPE_VERIFIED", expected_base_commit=exp_commit, current_base_commit=cur_commit, planned_paths=planned,
             touched_paths=dirty)
     except OSError as exc:
-        return _result([], outcome="PLAN_DRIFTED", reason=f"Git check failed: {exc}")
+        return drift(reason=f"Git check failed: {exc}")
 
 
 def _emit_json(payload: dict[str, Any]) -> None:

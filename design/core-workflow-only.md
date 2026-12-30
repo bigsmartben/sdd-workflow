@@ -124,7 +124,7 @@ Non-Feature work uses isolated task directories without reading or writing
 
 ## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
 
-Workflow definition 4.0.0 retains the single Skill, five logical Roles and
+Workflow definition 5.0.0 retains the single Skill, five logical Roles and
 nine Commands. The Engine snapshots scope before authoring and again for
 review. Original intent, assumptions, clarifications, feedback and stable
 scope IDs accompany the versioned baseline. Independent QA MUST cite the
@@ -138,6 +138,8 @@ For non-UI changes an automated review record identifies QA as the actor.
 Only an explicit user request or delivery choice grants build authority.
 Charter changes, cleanup, expansion and release retain separate decisions.
 Readiness leaves any required human judgment pending.
+The [condition and verdict contract](../docs/workflows/evidence/acceptance.md)
+defines the Stage 05 to 08 checks and the transition from older runs.
 
 - **Pure-data versioned domain rules catalog**: `contracts/domain-rules.json`
   (`contracts/domain-rules.schema.json`) defines matching signals, exclusion

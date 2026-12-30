@@ -1143,11 +1143,11 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
     ratify(proj)
     fx = stage_deliver_exit(proj)
 
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    from tests.workflows._exit_fixtures import reference_plan
 
     trel = "specs/001-wrong-char-retry/v1/tasks.json"
     tpath = proj / trel
-    tasks_doc = make_deliver_exit_tasks_json(
+    tasks_doc = reference_plan(
         description="Task 1",
         done_when="t1",
         extra_tasks=[

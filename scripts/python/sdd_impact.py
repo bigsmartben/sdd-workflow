@@ -60,6 +60,39 @@ def _closure(initial, edges):
     return found
 
 
+def execution_changes(paths, acceptance, contract):
+    """Separate frozen, reviewed inputs from executable source changes."""
+    if not acceptance:
+        return paths
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        raise ValueError("changed_paths must be a list of project-relative paths.")
+    reviewed = {GOVERNANCE, ".sdd/contracts/domain-rules.json"}
+    reviewed.update(acceptance[k] for k in ("authorization_path", "review_approval_path", "contract_path"))
+    reviewed.update(p for p in contract["content_digests"] if p.endswith(("/uat.json", "/prototype.html")))
+    return [p for p in paths if p not in reviewed]
+
+
+def condition_changes(original, current, *, build_changed):
+    """Compare independently derived baselines, never a subset selected by test results."""
+    from sdd_conditions import compare
+
+    if not original or not current:
+        return []
+    return compare(original["conditions"], current["conditions"], build_changed=build_changed)
+
+
+def condition_gap(case, changes):
+    by_id = {row["condition_id"]: row for row in changes}
+    for ref in case["condition_refs"]:
+        key = f"{ref}/{case['layer']}"
+        row = by_id.get(key)
+        if not row:
+            return f"REVALIDATE {key}: Missing condition dependency binding."
+        if row["action"] != "CHECK_REUSE":
+            return f"{row['action']} {key}: {row['reason']}"
+    return None
+
+
 class ProjectInputs:
     """Resolve both source dependencies and reverse consumers from the same graph."""
 
@@ -197,7 +230,7 @@ class ProjectInputs:
             elif rel != "." and _matches(rel, pattern):
                 yield rel
 
-    def snapshot(self, case):
+    def snapshot(self, case, *, condition_bound=False):
         paths = set()
         asset_path = dc.validate_rel_path(case["asset_path"])
         components = set(case["components"])
@@ -217,4 +250,9 @@ class ProjectInputs:
         if not paths:
             raise ValueError("No source inputs found for the case.")
         paths.add(asset_path)
-        return {**self.shared, **{path: self.digest(path) for path in sorted(paths)}}
+        shared = dict(self.shared)
+        if condition_bound:
+            # A scoped claim binds the execution policy and relevant constraints
+            # separately. An explicit source dependency still hashes its bytes.
+            shared.pop(GOVERNANCE, None)
+        return {**shared, **{path: self.digest(path) for path in sorted(paths)}}
