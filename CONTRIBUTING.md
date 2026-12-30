@@ -168,6 +168,11 @@ For the smoothest review experience, validate changes in this order:
 1. **Run focused automated checks first** — use the quick verification commands [below](#automated-checks) to catch scaffolding and configuration regressions early.
 2. **Run manual workflow tests second** — if your change affects Skills or the
    workflow, follow [manual testing](#manual-testing) and record the results.
+3. **Validate the clean PR candidate** in one native environment. Fetch the base
+   with `git fetch origin main` and run `uv run --extra test python scripts/ci.py`
+   from the checkout root. The runner checks acceptance rules, FileHelper
+   boundaries, dependencies, lint, CLI startup and the full suite with a
+   freshly built wheel. Record both SHAs, results and skips in the PR.
 
 ### Automated checks
 
