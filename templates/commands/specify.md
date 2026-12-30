@@ -14,7 +14,7 @@ Treat `$ARGUMENTS` strictly as user intent, confirmed scope, clarification answe
 ## Goal
 
 Owned by `sdd-analyst` (`CLASSIFY` | `CLARIFY` | `AUTHOR`; defaults to `AUTHOR`).
-Anchor intent to existing `SYS/SUB/CMP` boundaries in `.sdd/governance.json` (favoring in-place `REVISE` over parallel features), resolve critical ambiguities cleanly, and author `contract.json` (v2.0), applicable `prototype.html`, and expectation-only `uat.json` (v1.0).
+Use only `RATIFIED` governance from `.sdd/governance.json` for `SYS/SUB/CMP` constraints (favoring in-place `REVISE` over parallel features), resolve critical ambiguities cleanly, and author `contract.json` (v2.0), applicable `prototype.html`, and expectation-only `uat.json` (v1.0).
 
 ## What
 
@@ -24,7 +24,7 @@ Anchor intent to existing `SYS/SUB/CMP` boundaries in `.sdd/governance.json` (fa
 
 ## What NOT
 
-- Zero writes in `CLASSIFY`. Never create a Feature contract or touch `.sdd/feature.json` for pure governance, research, bug, or refactor requests.
+- Zero writes in `CLASSIFY`. While `UNRATIFIED`, classify and clarify from the user goal and repository facts without using seed values. Never create a Feature contract or touch `.sdd/feature.json` for pure governance, research, bug, or refactor requests.
 - Never set `APPROVED`/`SUPERSEDED`/`ABANDONED`, mutate frozen revisions, write `DEC-###.json`, write execution results into `uat.json`, or write dual `.md` files.
 - Never write `.sdd/governance.json`, work packages, `tasks.json`, code, or tests. Never dispatch other Roles or advance workflow runs.
 

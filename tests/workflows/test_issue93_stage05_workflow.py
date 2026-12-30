@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from sdd_workflow.core.install import core_install
+from tests.governance import ratify
 from tests.workflows._exit_fixtures import make_tasks_json, stage_deliver_exit
 from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
@@ -16,6 +17,7 @@ from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     core_install(tmp_path, source="test-pin")
+    ratify(tmp_path)
     return tmp_path
 
 

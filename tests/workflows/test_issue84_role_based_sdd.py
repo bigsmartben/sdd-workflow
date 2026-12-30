@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from sdd_workflow.core.install import core_install
+from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.core.manifest import CoreManifest
 from sdd_workflow.core.roles import FORBIDDEN_ROLE_NAMES, REQUIRED_ROLES, load_role_registry
 from sdd_workflow.workflows.base import RunStatus
@@ -51,6 +52,7 @@ def _violation_codes(res: dict) -> set[str]:
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     core_install(tmp_path, source="issue84-pin")
+    ratify(tmp_path)
     return tmp_path
 
 
@@ -329,10 +331,11 @@ def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(projec
     assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
     gov_req = driver.answer("confirm-requirements")["request"]
     assert gov_req["role"] == "sdd-architect" and gov_req["operation"] == "sdd.govern" and gov_req["mode"] == "PROPOSE"
-    rev_gate = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY"})
+    rev_gate = driver.reply("govern-propose", result=proposal(project))
     assert rev_gate["type"] == "gate" and rev_gate["gate"]["step_id"] == "review-governance-summary"
     apply_req = driver.answer("confirm-spec")["request"]
     assert apply_req["role"] == "sdd-architect" and apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
+    apply_proposal(driver, apply_req)
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
@@ -566,6 +569,7 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         root = tmp_path / name
         root.mkdir()
         core_install(root, source="replay-pin")
+        ratify(root)
         from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
         fx = stage_deliver_exit(root)

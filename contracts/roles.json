@@ -281,13 +281,13 @@
       "default_mode": "PROPOSE",
       "modes": {
         "PROPOSE": {
-          "description": "Read-only governance, delivery-phase, and SYS/SUB/CMP architecture boundary proposal grounded in primary source code.",
+          "description": "Propose a complete initial charter or revision grounded in primary source code. Only RATIFIED governance supplies constraints.",
           "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages"],
           "writes": [],
           "outcomes": ["PROPOSAL_READY", "NO_ARCHITECTURAL_CHANGE", "UNCHANGED", "NEEDS_EVIDENCE", "NEEDS_CLARIFICATION", "NEEDS_DECISION", "BLOCKED"]
         },
         "APPLY": {
-          "description": "Apply human-approved governance, delivery phase, verification obligations, and SYS/SUB/CMP boundaries to .sdd/governance.json.",
+          "description": "Apply only the complete policy bound to the current baseline and verified GOVERNANCE_DECISION in .sdd/governance.json.",
           "reads": ["governance", "requirement_contract", "product_implementation", "test_assets.research_evidence", "delivery_acceptance_records.human_decision"],
           "writes": ["governance.policy"],
           "requires_human_decision": "GOVERNANCE_DECISION",

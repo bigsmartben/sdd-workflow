@@ -298,30 +298,20 @@ and the human reviewer. No new workflow step or engine state is needed.
 
 ## Delivery phase and cleanup contract
 
-This Skill-level amendment applies to Constitution, Specify, Tasks, Analyze,
-the constitution template and the new `sdd-cleanup` Skill. Implement,
-Clarify, Converge, the engine, the workflows and the existing JSON contracts
-stay unchanged.
-
-The constitution declares exactly one repository delivery phase in its
-`## Delivery Phase` section. Only an explicit owner decision sets or changes
-it. Agents never infer it from releases, device usage or existing data.
+The single charter is `.sdd/governance.json`. The installed template is
+`UNRATIFIED`. Only a verified full-policy `GOVERNANCE_DECISION` followed by
+`APPLY` establishes a delivery phase. First approval happens upstream of
+formal authoring. Existing projects retain their approved policy while
+a revision is being reviewed. See [governance admission](../docs/reference/agentic-sdd.md#governance-admission).
 
 | Phase | Strategy | Obligations |
 | --- | --- | --- |
 | `OFFLINE_ITERATION` | In-place upgrade | Support only the latest version. Overwrite the in-use test build and rebuild owner-confirmed disposable data. Never plan legacy compatibility, migration, dual read/write, rollback, parallel deployment or mixed old/new client work. |
 | `ONLINE_MAINTENANCE` | Online compatibility | Keep behavior released at or after the recorded `Compatibility Baseline` supported. Preserve historical data. Plan compatibility, upgrade and migration work when a change affects released behavior or data. |
 
-An absent or unfilled declaration means `ONLINE_MAINTENANCE`, which keeps
-existing repositories on their current behavior. Rebuildable data never
-authorizes deleting project files, real credentials or unknown data, and
-neither phase relaxes test fixtures, concurrency exclusion, account
-permissions or controlled browser isolation.
-
-A phase change is a MAJOR constitution amendment. An amendment that changes
-only the delivery phase proceeds on the explicit user decision without a
-`constitution-sync` snapshot and records that decision in the Sync Impact
-Report. Every other amendment keeps the evidence gates below.
+Missing or invalid declarations require recovery. A phase change is a
+MAJOR amendment. Neither phase permits deletion of unknown data or weakens
+test isolation.
 
 Specify and Tasks apply the current phase within their existing mechanisms,
 and Analyze reports mismatches as HIGH findings. Tasks never schedules
@@ -920,6 +910,7 @@ uvx --from <source> sdd install [--dest <dir>]
 | --- | --- |
 | `<engine> version` | Report the Core version and pinned source. |
 | `<engine> check` | Check Core prerequisites (`uv`, `git`, and a script runtime), without Agent CLIs. |
+| `<engine> core sync-index` | Maintain only marked static SDD pointers in `AGENTS.md` on behalf of `sdd-init`. |
 | `<engine> core install` | Materialize `.sdd/` (templates, scripts, contracts, roles, commands, workflow, governance seed) and the sole shared project Skill `.agents/skills/sdd-workflow/SKILL.md`, and record the pinned source in the Core manifest. |
 | `<engine> core status` | Report installed, modified, and missing Core files against the manifest. |
 | `<engine> core uninstall` | Remove unmodified Core-managed files, keeping user-modified files unless forced. |

@@ -392,7 +392,10 @@ def test_validate_task_steps_reject_uat_tasks_and_skipped_reports(tmp_path: Path
 
 
 def test_evaluate_cycle_and_deliver_exit_persist_atomic_state(tmp_path: Path) -> None:
+    from tests.governance import ratify
+
     fx = stage_deliver_exit(tmp_path, state_name="seed-deliver.json")
+    ratify(tmp_path)
     step = ValidateStep()
     ctx = StepContext(project_root=str(tmp_path))
 

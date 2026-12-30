@@ -112,6 +112,14 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: Specify at most one of --refactor-package, --explore-dir, or --bug-package", file=sys.stderr)
         return 1
 
+    from contract_check import require_governance
+
+    try:
+        require_governance(get_repo_root(Path(__file__)))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
     if package is not None or explore_dir is not None or bug_package is not None:
         from common import resolve_work_package_context
 

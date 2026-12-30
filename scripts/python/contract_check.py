@@ -1030,77 +1030,207 @@ def load_roles_raw(project_root: Path | None = None) -> dict[str, Any] | None:
     return None
 
 
+GOVERNANCE_PATH = ".sdd/governance.json"
+
+
+def governance_policy(doc: dict[str, Any]) -> dict[str, Any]:
+    """Projection reviewed by the human, excluding APPLY-generated bookkeeping."""
+    policy = {k: v for k, v in doc.items() if k not in {"ratified_at", "updated_at", "approved_decisions"}}
+    policy["delivery_phase"] = {k: v for k, v in doc["delivery_phase"].items() if k != "decided_by_decision_id"}
+    return policy
+
+
+def governance_digest(doc: dict[str, Any]) -> str:
+    raw = json.dumps(governance_policy(doc), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def validate_governance_policy(project_root: Path, doc: Any) -> list[dict[str, str]]:
+    dc = _import_data_contracts()
+    violations = dc.validate_schema(doc, dc.load_contract_schema(project_root, "governance"))
+    if violations:
+        return violations
+    phase = doc["delivery_phase"]
+    baseline = phase["compatibility_baseline"].strip()
+    if not baseline or baseline.startswith("[") or (phase["phase"] == "ONLINE_MAINTENANCE" and baseline.upper() == "N/A"):
+        _v(violations, "INVALID_COMPATIBILITY_BASELINE", "delivery_phase.compatibility_baseline",
+           "Specify the actual supported baseline for the proposed phase.")
+    bounds = {b["id"]: b for b in doc["boundaries"]}
+    if len(bounds) != len(doc["boundaries"]):
+        _v(violations, "DUPLICATE_BOUNDARY_ID", "boundaries", "Use unique governance boundary IDs.")
+    for bid, b in bounds.items():
+        pid = b.get("parent_id")
+        if b["kind"] in ("SUB", "CMP") and pid and pid not in bounds:
+            _v(violations, "INVALID_BOUNDARY_PARENT", bid, f"Restore missing parent_id {pid!r}.")
+    return violations
+
+
+def governance_approval_errors(project_root: Path, decision: Any, ref: str) -> list[dict[str, str]]:
+    dc = _import_data_contracts()
+    errors = dc.validate_schema(decision, dc.load_contract_schema(project_root, "human-decision"))
+    if errors:
+        return errors
+    check = verify_authorization(project_root, decision, required_kind="GOVERNANCE_DECISION",
+                                 object_id="project-governance", requested_scope=("ALL",))
+    errors = check["violations"]
+    if errors:
+        return errors
+    target = decision["target"]
+    source = decision["source"]
+    approval = {
+        "review-initial-governance": "approve-governance",
+        "review-governance-summary": "confirm-spec",
+        "review-prototype": "confirm-prototype",
+        "review-spec-summary": "confirm-spec",
+    }.get(source.get("step_id"))
+    if (not ref.startswith("decisions/") or not ref.lower().endswith(".json")
+            or source["channel"] != "workflow_gate" or not approval or source.get("choice") != approval
+            or not target["content_digests"].get("binding_digest")
+            or target.get("object_kind") != "governance" or decision["verdict"] != "APPROVE"
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(target.get("version")))
+            or decision["scope"].get("excluded") != [] or not DIGEST_RE.fullmatch(str(target.get("baseline_fingerprint")))
+            or not DIGEST_RE.fullmatch(str(target.get("governance_digest")))):
+        _v(errors, "INVALID_GOVERNANCE_DECISION", ref,
+           "Restore a complete project approval bound to the proposed governance and prior baseline.")
+    return errors
+
+
+def _missing_governance_action(root: Path) -> str:
+    folder = root / "decisions"
+    try:
+        if not folder.exists() and not folder.is_symlink():
+            return "INITIALIZE_GOVERNANCE"
+        if _is_symlink_or_reparse(folder):
+            return "RESTORE_GOVERNANCE"
+        for entry in folder.glob("*.json"):
+            decision = load_strict_json(checked_regular_file(root, f"decisions/{entry.name}"))
+            if _import_data_contracts().may_have_approved_governance(decision):
+                return "RESTORE_GOVERNANCE"
+    except (OSError, ValueError):
+        return "RESTORE_GOVERNANCE"
+    return "INITIALIZE_GOVERNANCE"
+
+
+def _check_ratification(project_root, doc, snapshot, records, violations):
+    refs = doc.get("approved_decisions", [])
+    phase_ref = doc["delivery_phase"].get("decided_by_decision_id")
+    ratified_at = doc.get("ratified_at")
+    if not refs:
+        if ratified_at is not None or phase_ref is not None:
+            _v(violations, "MISSING_GOVERNANCE_DECISION", "approved_decisions",
+               "Restore the decisions for the declared ratification or delivery phase.")
+        return "UNRATIFIED"
+    if not _parse_rfc3339(ratified_at):
+        _v(violations, "INVALID_RATIFICATION_TIME", "ratified_at", "Restore the first approval timestamp.")
+    seen = set()
+    dc = _import_data_contracts()
+    for i, ref in enumerate(refs):
+        try:
+            raw = checked_regular_file(project_root, validate_rel_path(ref)).read_bytes()
+            snapshot[ref] = dc.sha256_bytes(raw)
+            decision = dc.load_strict_json_bytes(raw, ref)
+            errors = governance_approval_errors(project_root, decision, ref)
+            if errors:
+                for err in errors:
+                    violations.append({**err, "path": f"{ref}:{err['path']}"})
+                continue
+            did = decision["decision_id"]
+            if did in seen:
+                raise ValueError(f"Duplicate approval {did}.")
+            seen.add(did)
+            target = decision["target"]
+            records.append({"decision": did, "record": ref, "target": target, "scope": decision["scope"]})
+            if i == 0 and decision["decided_at"] != ratified_at:
+                _v(violations, "RATIFICATION_TIME_MISMATCH", "ratified_at", f"Restore first approval time from {ref}.")
+            if i == len(refs) - 1:
+                if target["version"] != doc["version"] or target["governance_digest"] != governance_digest(doc):
+                    _v(violations, "GOVERNANCE_CONTENT_MISMATCH", ref,
+                       "Restore the approved policy. Propose changes against that baseline.")
+                if phase_ref != did:
+                    _v(violations, "GOVERNANCE_PHASE_MISMATCH", "delivery_phase.decided_by_decision_id",
+                       f"Restore the delivery phase approved by {did}.")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _v(violations, "INVALID_GOVERNANCE_DECISION", ref, f"Restore and verify {ref}: {exc}")
+    return "RATIFIED"
+
+
 def check_engineering_governance(
-    project_root: Path,
-    *,
-    expected: str | None = None,
-    approved_decision_path: str | None = None,
-    require_approved_decision: bool = False,
+    project_root: Path, *, expected: str | None = None, approved_decision_path: str | None = None,
+    require_approved_decision: bool = False, require_ratified: bool = False,
+    require_present: bool = False, proposal: dict[str, Any] | None = None,
+    include_document: bool = False, read_bytes=None,
 ) -> dict[str, Any]:
-    """Validate ``.sdd/governance.json`` schema, approved decisions, and snapshot fingerprint."""
+    """Inspect the live charter; admission and re-baselining additionally require ratification."""
     dc = _import_data_contracts()
     violations: list[dict[str, str]] = []
-    gov_rel = ".sdd/governance.json"
-    path = project_root / gov_rel
     records: list[dict[str, Any]] = []
-    snapshot: dict[str, Any] = {}
-    if path.exists() or path.is_symlink():
+    snapshot: dict[str, str] = {}
+    status = "INVALID"
+    doc = None
+    try:
         try:
-            gov_file = checked_regular_file(project_root, gov_rel)
-            doc = load_strict_json(gov_file)
-            schema = dc.load_contract_schema(project_root, "governance")
-            violations.extend(dc.validate_schema(doc, schema))
-            snapshot[gov_rel] = sha256_digest(gov_file)
-            if isinstance(doc, dict):
-                seen_bounds: dict[str, dict[str, Any]] = {}
-                for b in doc.get("boundaries") or ():
-                    if isinstance(b, dict) and isinstance(b.get("id"), str):
-                        if b["id"] in seen_bounds:
-                            _v(violations, "DUPLICATE_BOUNDARY_ID", gov_rel, f"Duplicate boundary ID {b['id']!r}.")
-                        seen_bounds[b["id"]] = b
-                for bid, b in seen_bounds.items():
-                    pid = b.get("parent_id")
-                    if b.get("kind") in ("SUB", "CMP") and pid and pid not in seen_bounds:
-                        _v(violations, "INVALID_BOUNDARY_PARENT", gov_rel, f"Boundary {bid!r} references missing parent_id {pid!r}.")
-                seen_dec: set[str] = set()
-                for ref in sorted(set(doc.get("approved_decisions") or ())):
-                    try:
-                        dfile = checked_regular_file(project_root, validate_rel_path(ref))
-                        decision = load_strict_json(dfile)
-                        check = verify_authorization(project_root, decision, required_kind="GOVERNANCE_DECISION")
-                        if not check["valid"]:
-                            violations.extend(check["violations"])
-                            continue
-                        if decision["decision_id"] in seen_dec:
-                            raise ContractIOError("Duplicate engineering decision ID.")
-                        seen_dec.add(decision["decision_id"])
-                        snapshot[ref] = sha256_digest(dfile)
-                        records.append({"decision": decision["decision_id"], "record": ref, "target": decision["target"], "scope": decision["scope"]})
-                    except (OSError, ValueError, KeyError, TypeError) as exc:
-                        _v(violations, "INVALID_GOVERNANCE_DECISION", str(ref), str(exc))
-        except (OSError, ValueError, ContractIOError) as exc:
-            _v(violations, "INVALID_GOVERNANCE_FILE", gov_rel, str(exc))
-    if require_approved_decision and not (isinstance(approved_decision_path, str) and approved_decision_path.strip()):
-        _v(violations, "MISSING_GOVERNANCE_DECISION", gov_rel, "Rebaselining governance requires an explicit verified GOVERNANCE_DECISION record.")
-    elif approved_decision_path:
-        try:
-            dec_rel = validate_rel_path(approved_decision_path)
-            dec_doc = load_strict_json(checked_regular_file(project_root, dec_rel))
-            dec_check = verify_authorization(project_root, dec_doc, required_kind="GOVERNANCE_DECISION")
-            if not dec_check["valid"]:
-                violations.extend(dec_check["violations"])
+            if read_bytes is None:
+                (project_root / GOVERNANCE_PATH).lstat()
+                raw = checked_regular_file(project_root, GOVERNANCE_PATH).read_bytes()
             else:
-                obj_kind = (dec_doc.get("target") or {}).get("object_kind")
-                allowed_kinds = {"constitution", "governance", "architecture", "architecture_assets", "requirement_contract"}
-                if obj_kind not in allowed_kinds:
-                    _v(violations, "INVALID_GOVERNANCE_DECISION", dec_rel,
-                        f"GOVERNANCE_DECISION target.object_kind {obj_kind!r} must be one of {sorted(allowed_kinds)}.")
-        except (OSError, ValueError, KeyError, TypeError, ContractIOError) as exc:
-            _v(violations, "INVALID_GOVERNANCE_DECISION", str(approved_decision_path), str(exc))
+                raw = read_bytes(GOVERNANCE_PATH)
+        except FileNotFoundError:
+            status = "MISSING"
+        else:
+            snapshot[GOVERNANCE_PATH] = dc.sha256_bytes(raw)
+            doc = dc.load_strict_json_bytes(raw, GOVERNANCE_PATH)
+            violations.extend(validate_governance_policy(project_root, doc))
+            if not violations:
+                status = _check_ratification(project_root, doc, snapshot, records, violations)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        _v(violations, "INVALID_GOVERNANCE_FILE", GOVERNANCE_PATH, f"Repair the governance file: {exc}")
+    if violations:
+        status = "INVALID"
+    action = {"INVALID": "REPAIR_GOVERNANCE", "UNRATIFIED": "PROPOSE_GOVERNANCE", "RATIFIED": "CONTINUE"}.get(status)
+    if status == "MISSING":
+        action = _missing_governance_action(project_root)
+    if proposal is not None:
+        candidate = proposal.get("candidate")
+        proposal_errors = validate_governance_policy(project_root, candidate)
+        if not proposal_errors and proposal.get("target_version") != candidate["version"]:
+            _v(proposal_errors, "GOVERNANCE_PROPOSAL_MISMATCH", "target_version", "Review the complete candidate version.")
+        if proposal_errors and not violations:
+            action = "REVISE_PROPOSAL"
+        violations.extend(proposal_errors)
+    if require_present and status == "MISSING":
+        hint = ("Restore the original charter and verify its decisions." if action == "RESTORE_GOVERNANCE"
+                else "Run sdd-init to install the governance seed.")
+        _v(violations, "MISSING_GOVERNANCE_FILE", GOVERNANCE_PATH, f"{action}: {hint}")
+    if require_approved_decision and not approved_decision_path:
+        _v(violations, "MISSING_GOVERNANCE_DECISION", GOVERNANCE_PATH, "Rebaselining requires the approved decision path.")
+    if approved_decision_path and (not records or records[-1]["record"] != approved_decision_path):
+        if status in {"UNRATIFIED", "RATIFIED"}:
+            action = "APPLY_APPROVED_GOVERNANCE"
+        _v(violations, "INVALID_GOVERNANCE_DECISION", approved_decision_path, "Apply the exact approved proposal before continuing.")
+    if (require_ratified or require_approved_decision) and status in {"MISSING", "UNRATIFIED"}:
+        _v(violations, "GOVERNANCE_NOT_RATIFIED", GOVERNANCE_PATH, f"{status}: {action} before continuing.")
     fingerprint = "sha256:" + hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode("utf-8")).hexdigest()
     if expected is not None and fingerprint != expected:
-        _v(violations, "GOVERNANCE_BASELINE_CHANGED", gov_rel, "Engineering governance changed since delivery started; reauthorize current scope.")
-    return _result(violations, fingerprint=fingerprint, decisions=records)
+        _v(violations, "GOVERNANCE_BASELINE_CHANGED", GOVERNANCE_PATH, "Governance changed; reauthorize current scope.")
+        if status == "RATIFIED":
+            action = "REAUTHORIZE"
+    reasons = [v["code"] for v in violations]
+    if not reasons and status != "RATIFIED":
+        reasons.append("MISSING_GOVERNANCE_FILE" if status == "MISSING" else "NO_APPROVED_DECISION")
+    result = _result(violations, fingerprint=fingerprint, decisions=records, status=status,
+                     usable=status == "RATIFIED" and not violations, reasons=reasons, next_action=action)
+    if include_document:
+        result.update(artifact="governance", path=GOVERNANCE_PATH, digest=snapshot.get(GOVERNANCE_PATH), data=doc)
+    return result
+
+
+def require_governance(project_root: Path) -> dict[str, Any]:
+    """Shared guard for formal project-script entry points."""
+    result = check_engineering_governance(project_root, require_ratified=True, include_document=True)
+    if not result["usable"]:
+        violation = result["violations"][0]
+        raise ContractIOError(f"{result['status']} {result['next_action']} at {violation['path']}: {violation['message']}")
+    return result
 
 
 def _mode_allows_write(mode_writes: list[str], targets: tuple[str, ...]) -> bool:
@@ -7540,7 +7670,7 @@ def _build_parser() -> argparse.ArgumentParser:
         (("--scope",), rep), (("--signoff-granularity",), {"choices": sorted(SIGNOFF_GRANULARITY_RANK)}),
         (("--prerequisite",), rep), (("--now",), {}), (("--no-verify-digests",), flag))
     add("check-engineering-governance", "Validate .sdd/governance.json and decisions.",
-        (("--compare",), flag), (("--approved-decision",), {}), (("--require-approved-decision",), flag))
+        (("--compare",), flag), (("--require-ratified",), flag), (("--approved-decision",), {}), (("--require-approved-decision",), flag))
     add("find-experiment-evidence", "Find Explore candidates in tests/explore.",
         (("--target-ref",), {"action": "append", "required": True}))
     add("check-ownership", "Check ownership against roles.json.",
@@ -7656,7 +7786,7 @@ def main(argv: list[str] | None = None) -> int:
                 root,
                 expected=expected,
                 approved_decision_path=args.approved_decision,
-                require_approved_decision=args.require_approved_decision,
+                require_approved_decision=args.require_approved_decision, require_ratified=args.require_ratified,
             )
         elif args.command == "find-experiment-evidence":
             payload = find_experiment_evidence(root, target_refs=tuple(args.target_ref))
@@ -7817,6 +7947,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
+    if payload["valid"] and (args.command in {
+        "check-deliver-exit", "check-accept-entry-readiness", "check-accept-repair-exit", "check-accept-exit"
+    } or (args.command == "check-tasks" and args.mode in {"assignment", "completion"})):
+        admission = check_engineering_governance(root, require_ratified=True)
+        if not admission["usable"]:
+            payload = admission
     _emit_json(payload)
     return 0 if payload["valid"] else 1
 

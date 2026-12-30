@@ -266,6 +266,13 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = get_repo_root(Path(__file__))
     specs_dir = repo_root / "specs"
     if not args.dry_run:
+        from contract_check import require_governance
+
+        try:
+            require_governance(repo_root)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
         specs_dir.mkdir(parents=True, exist_ok=True)
 
     if args.short_name:

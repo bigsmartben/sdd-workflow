@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from sdd_workflow.core.install import core_install
+from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.workflows.handoff import HandoffError
 from sdd_workflow.workflows.step.gate import GateResponse
 from tests.workflows._exit_fixtures import stage_deliver_exit
@@ -24,6 +25,7 @@ from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _write_task
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     core_install(tmp_path, source="issue87-pin")
+    ratify(tmp_path)
     return tmp_path
 
 
@@ -145,7 +147,7 @@ def test_issue87_ui_feature_three_independent_gates_full_delivery(project: Path)
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} == {"REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}
+    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}
 
 
 def test_issue87_requirement_revision_pause_and_prototype_revision_loops(project: Path) -> None:
@@ -264,10 +266,11 @@ def test_issue87_governance_decision_cannot_unlock_feature_engineering_without_d
     driver = UnifiedDriver(project, "Update governance without feature engineering")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False})
     driver.answer("confirm-requirements")
-    g2 = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY"})
+    g2 = driver.reply("govern-propose", result=proposal(project))
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-governance-summary"
     apply_req = driver.answer("confirm-spec")["request"]
     assert apply_req["role"] == "sdd-architect" and apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
+    apply_proposal(driver, apply_req)
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()

@@ -21,6 +21,15 @@ def next_action(state: Any) -> dict[str, Any]:
     if not is_resumable_checkpoint(state):
         action.update(type="none", legacy=True, error=legacy_checkpoint_error(state))
         return action
+    orphaned = status == "running" and not is_run_active(state.project_root, state.run_id)
+    if (status == "paused" or orphaned) and not getattr(state, "recovery", None):
+        from .step.validate import recheck_resume_guards
+
+        try:
+            recheck_resume_guards(state, settling=False)
+        except ValueError as exc:
+            action.update(type="resume", error=str(exc))
+            return action
     request = pending_request(state)
     if request is not None:
         action.update(type="request", request=request)
@@ -31,7 +40,7 @@ def next_action(state: Any) -> dict[str, Any]:
         recovery = getattr(state, "recovery", None)
         if recovery is not None:
             action["recovery"] = recovery
-    elif status == "running" and not is_run_active(state.project_root, state.run_id):
+    elif orphaned:
         assessment = assess_orphaned_run(state)
         action["orphaned"] = True
         action["recovery"] = assessment.to_dict()

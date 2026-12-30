@@ -82,7 +82,7 @@ uvx --from 'git+https://github.com/bigsmartben/sdd-workflow@<commit-or-tag>' sdd
 在每个要接入的 Harness（Codex CLI、agy CLI 或 GitHub Copilot CLI）中打开仓库并调用 `sdd-init`。三个 CLI 共用同一份 `.agents/skills/sdd-workflow/SKILL.md`，分别确认本地模型映射。模型升级后，重新运行 `sdd-init` 刷新当前 Harness 的角色实例。
 
 1. 安装锁定版本 Core 资产至 `.sdd/`（`.sdd/roles/`、`.sdd/commands/`、`.sdd/contracts/`、`.sdd/scripts/`、`.sdd/templates/`），并将唯一项目 Skill 直接安装至 `.agents/skills/sdd-workflow/SKILL.md`（由 `.sdd/core.manifest.json` 追踪）。
-2. 机械初始化或增量更新 `AGENTS.md` 中的受管入口段落，保留用户自有内容。治理规则仅保存在 `.sdd/governance.json` 中。
+2. 机械初始化或增量更新 `AGENTS.md` 中的受管入口段落，保留用户自有内容。治理规则仅保存在 `.sdd/governance.json` 中。初始文件仅为种子，首次正式工作前须完成[宪章审批](docs/reference/agentic-sdd.md#governance-admission)。
 3. 按确认的模型档位和推理强度生成并校验五个原生角色实例。
 4. 验证共享入口与工作流可用性（可选续跑 Hook `guard.py` 与 `verify.py` 随 `sdd-init` 分发，按需独立启用，不影响基础初始化）。
 

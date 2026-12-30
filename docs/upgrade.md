@@ -308,3 +308,14 @@ Repeat [connection setup](workflows/scenarios.md#connect-the-client) for each
 installed client after a pin or path change. To roll back, disconnect new
 handlers first, restore the previous reviewed pin and matching assets, and keep
 run directories and user evidence intact.
+
+## Project charter recovery
+
+Run `python .sdd/scripts/python/contract_check.py check-engineering-governance --json`
+after upgrading. Keep the original charter and decision files together.
+Legacy approvals without evidence binding the complete policy do not
+establish `RATIFIED`. Restore a verifiable approved pair from project
+history. If no such pair exists, preserve the old records and have the
+maintainer explicitly reconcile the proposed policy with the original
+decisions before submitting it as an unratified draft for fresh review.
+Never remove decision history or substitute the stock seed as a repair.

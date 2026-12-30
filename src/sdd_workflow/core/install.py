@@ -448,6 +448,25 @@ def _check_entry_skill_conflicts(
             )
 
 
+def _check_missing_governance(files: FileHelper) -> None:
+    try:
+        files.stat(".sdd/governance.json")
+    except FileNotFoundError:
+        if files.directory_exists("decisions"):
+            from .data_contracts import _load_data_contracts
+
+            dc = _load_data_contracts()
+            for entry in files.iterdir("decisions", select=lambda n: n.lower().endswith(".json")):
+                try:
+                    decision = dc.load_strict_json_bytes(files.read_bytes(entry), str(entry))
+                except (OSError, ValueError) as exc:
+                    raise CoreInstallError(f"Restore and verify {entry.name} before seeding governance.") from exc
+                if dc.may_have_approved_governance(decision):
+                    raise CoreInstallError(
+                        f"Restore .sdd/governance.json and reconcile decisions/{entry.name} before reinstalling."
+                    )
+
+
 def _ensure_governance(files: FileHelper) -> bool:
     gov = Path(".sdd/governance.json")
     template = Path(".sdd/templates/governance-template.json")
@@ -506,6 +525,7 @@ def core_install(
                     summary = "; ".join(f"{item['code']} ({item['path']}): {item['message']}" for item in locked_issues)
                     raise CoreInstallError(f"Data protocol compatibility preflight failed: {summary}")
                 _check_entry_skill_conflicts(files, planned, force=force)
+                _check_missing_governance(files)
                 _install_files(files, planned, result, force=force)
     except CoreInstallError:
         raise

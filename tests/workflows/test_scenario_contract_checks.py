@@ -355,6 +355,9 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
         env["SDD_FEATURE_DIRECTORY"] = "specs/100-unrelated"
     before = {path: path.read_bytes() for path in [pointer, *unrelated.glob("*")] if path.is_file()}
 
+    from tests.governance import ratify
+
+    ratify(project)
     setup_cmd = py_cmd(project, "setup-tasks", "--json", "--refactor-package", package_ref)
     baseline_source.write_bytes(b"score = 2\n")
     stale_planning = run(setup_cmd, project, env)

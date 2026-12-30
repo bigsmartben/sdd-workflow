@@ -54,7 +54,10 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unified sdd pauses cleanly at authorize-delivery when NEEDS_AUTHORIZATION, never auto-approves."""
+    from tests.governance import ratify
+
     core_install(tmp_path, source="test-pin")
+    ratify(tmp_path)
     engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
     definition = engine.load_workflow("sdd")
     assert definition.id == "sdd"

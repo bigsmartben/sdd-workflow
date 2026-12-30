@@ -15,7 +15,7 @@ steps:
   - id: check-governance-start
     type: validate
     check: engineering_governance
-    inputs: {}
+    inputs: {require_present: true}
 
   - id: classify-goal
     type: command
@@ -27,7 +27,7 @@ steps:
     binding:
       scope: {object_id: "{{ inputs.goal }}"}
     input:
-      args: '{"mode":"CLASSIFY","goal":{{ inputs.goal | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
+      args: '{"mode":"CLASSIFY","goal":{{ inputs.goal | to_json }},"governance_status":{{ steps.check-governance-start.output.data.status | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
 
   - id: handle-goal-classification
     type: switch
@@ -106,9 +106,104 @@ steps:
       PAUSED: []
       BLOCKED: []
 
+  # A seed permits discovery, never delivery. Bind the full proposal to the original snapshot.
+  - id: bootstrap-governance
+    type: if
+    condition: "{{ steps.check-governance-start.output.data.status == 'UNRATIFIED' and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE', 'DELIVER', 'BUG', 'REFACTOR', 'RESEARCH', 'ACCEPT', 'CLEANUP'] }}"
+    then:
+      - id: initial-governance-cycle
+        type: do-while
+        max_iterations: 5
+        on_exhausted: fail
+        condition: "{{ (steps.collect-initial-feedback.output.choice | default('')) != 'defer' and (steps.initial-governance-proposal.output.result.outcome in ['NEEDS_CLARIFICATION', 'NEEDS_DECISION', 'NEEDS_EVIDENCE'] or (steps.initial-governance-proposal.output.result.outcome == 'PROPOSAL_READY' and (steps.review-initial-governance.output.choice | default('')) == 'revise-spec')) }}"
+        progress_key: "{{ steps.initial-governance-proposal.output.result }}"
+        steps:
+          - id: initial-governance-proposal
+            type: command
+            command: sdd.govern
+            mode: PROPOSE
+            require_evidence: false
+            outcomes: [PROPOSAL_READY, NEEDS_CLARIFICATION, NEEDS_DECISION, NEEDS_EVIDENCE, BLOCKED]
+            input:
+              args: '{"mode":"PROPOSE","initial":true,"goal":{{ inputs.goal | to_json }},"context":{{ steps.reclassify-goal.output.result | default(steps.reclassify-version-mismatch.output.result | default(steps.classify-goal.output.result)) | to_json }},"feedback":{{ steps.collect-initial-feedback.output.choice | default("") | to_json }},"prior_proposal":{{ steps.initial-governance-proposal.output.result | default("") | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | to_json }}}'
+          - id: initial-proposal-ready
+            type: if
+            condition: "{{ steps.initial-governance-proposal.output.result.outcome == 'PROPOSAL_READY' }}"
+            then:
+              - id: validate-initial-proposal
+                type: validate
+                check: engineering_governance
+                inputs:
+                  proposal: "{{ steps.initial-governance-proposal.output.result }}"
+                  compare: true
+                  expected_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
+              - id: review-initial-governance
+                type: gate
+                record_decisions: true
+                strict_choice: true
+                on_reject: abort
+                options: [approve-governance, revise-spec, defer, reject]
+                message: "Review the initial delivery phase, compatibility baseline and project rules. {{ steps.initial-governance-proposal.output.result.candidate | to_json }}"
+                binding:
+                  stage: governance_review
+                  governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint }}"
+                  proposal: "{{ steps.initial-governance-proposal.output.result }}"
+                persist:
+                  - kind: record_decision
+                    when_choices: [approve-governance]
+                    decision_kind: GOVERNANCE_DECISION
+                    object_kind: governance
+                    object_id: project-governance
+                    version: "{{ steps.initial-governance-proposal.output.result.target_version }}"
+                    digest_files: []
+                    included: ["ALL"]
+          - id: clarify-initial-governance
+            type: if
+            condition: "{{ steps.initial-governance-proposal.output.result.outcome in ['NEEDS_CLARIFICATION', 'NEEDS_DECISION', 'NEEDS_EVIDENCE'] or (steps.initial-proposal-ready.output.condition_result and (steps.review-initial-governance.output.choice | default('')) == 'revise-spec') }}"
+            then:
+              - id: collect-initial-feedback
+                type: gate
+                record_decisions: true
+                allow_text: true
+                on_reject: abort
+                options: [defer, reject]
+                message: "{{ steps.initial-governance-proposal.output.result.question | default('Describe the missing evidence or changes to the initial charter.') }}"
+      - id: initial-approval
+        type: if
+        condition: "{{ steps.initial-governance-proposal.output.result.outcome == 'PROPOSAL_READY' and (steps.review-initial-governance.output.choice | default('')) == 'approve-governance' }}"
+        then:
+          - id: apply-initial-governance
+            type: command
+            command: sdd.govern
+            mode: APPLY
+            require_evidence: true
+            outcomes: [RATIFIED, APPLIED]
+            binding:
+              authorization: "{{ steps.review-initial-governance.output.persisted.decision_path }}"
+            input:
+              args: '{"mode":"APPLY","decision_path":{{ steps.review-initial-governance.output.persisted.decision_path | to_json }},"proposal":{{ steps.initial-governance-proposal.output.result | to_json }}}'
+          - id: rebaseline-initial
+            type: validate
+            check: engineering_governance
+            inputs:
+              approved_decision_path: "{{ steps.review-initial-governance.output.persisted.decision_path }}"
+              require_approved_decision: true
+
+  - id: check-governance-admission
+    type: if
+    condition: "{{ steps.check-governance-start.output.data.usable or (steps.initial-approval.output.condition_result | default(false)) }}"
+    then:
+      - id: admit-governance
+        type: validate
+        check: engineering_governance
+        inputs:
+          require_ratified: true
+          compare: true
+          expected_fingerprint: "{{ steps.rebaseline-initial.output.data.fingerprint | default(steps.check-governance-start.output.data.fingerprint) }}"
+
   - id: cleanup-branch
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'CLEANUP' }}"
+    condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'CLEANUP' }}"
     then:
       - id: cleanup-loop
         type: do-while
@@ -203,7 +298,7 @@ steps:
 
   - id: delivery-auth-check
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'DELIVER' }}"
+    condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'DELIVER' }}"
     then:
       - id: verify-deliver-auth
         type: validate
@@ -215,7 +310,7 @@ steps:
           review_approval_path: "{{ steps.reclassify-goal.output.result.review_approval_path | default(steps.reclassify-version-mismatch.output.result.review_approval_path | default(steps.classify-goal.output.result.review_approval_path | default(''))) }}"
           authorization_path: "{{ steps.reclassify-goal.output.result.authorization_path | default(steps.reclassify-version-mismatch.output.result.authorization_path | default(steps.classify-goal.output.result.authorization_path | default(''))) }}"
           requested_scope: "{{ steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.classify-goal.output.result.scope_included | default([]))) }}"
-          expected_governance_fingerprint: "{{ steps.check-governance-start.output.data.fingerprint | default('') }}"
+          expected_governance_fingerprint: "{{ steps.admit-governance.output.data.fingerprint | default('') }}"
 
   - id: snapshot-scope-context
     type: validate
@@ -234,7 +329,7 @@ steps:
     steps:
       - id: entry-routing
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE', 'DELIVER'] }}"
+        condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) in ['SPECIFY', 'ARCHITECTURE', 'DELIVER'] and not ((steps.bootstrap-governance.output.condition_result | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ARCHITECTURE') }}"
         then:
           - id: upstream-spec-phase
             type: if
@@ -307,7 +402,20 @@ steps:
                         require_evidence: false
                         outcomes: [PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, UNCHANGED, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED]
                         input:
-                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
+                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.admit-governance.output.data.fingerprint | default("") | to_json }}}'
+
+                      - id: check-governance-proposal
+                        type: if
+                        condition: "{{ steps.govern-propose.output.result.outcome == 'PROPOSAL_READY' }}"
+                        then:
+                          - id: validate-governance-proposal
+                            type: validate
+                            check: engineering_governance
+                            inputs:
+                              proposal: "{{ steps.govern-propose.output.result }}"
+                              require_ratified: true
+                              compare: true
+                              expected_fingerprint: "{{ steps.admit-governance.output.data.fingerprint }}"
 
                       - id: specify-author
                         type: if
@@ -444,6 +552,7 @@ steps:
                                               contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
                                               prototype_path: "{{ steps.validate-draft-contract.output.data.active_author_result.prototype_path | default(steps.specify.output.result.prototype_path) }}"
                                               qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
+                                              governance_fingerprint: "{{ steps.admit-governance.output.data.fingerprint }}"
                                               governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
                                               scope_summary_included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default([])) }}"
                                               scope_summary_excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
@@ -490,6 +599,7 @@ steps:
                                               contract_path: "{{ steps.validate-draft-contract.output.data.contract_path | default(steps.specify.output.result.contract_path) }}"
                                               contract_revision: "{{ steps.validate-draft-contract.output.data.contract_revision | default(steps.validate-draft-contract.output.data.active_author_result.contract_revision | default(steps.specify.output.result.contract_revision)) }}"
                                               qa_coverage_status: "{{ steps.validate-stage03-qa-coverage.output.data.domain_coverage_status | default('') }}"
+                                              governance_fingerprint: "{{ steps.admit-governance.output.data.fingerprint }}"
                                               governance_proposal: "{{ steps.govern-propose.output.result | default('{}') }}"
                                               scope_summary_included: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_included | default(steps.specify.output.result.scope_included | default([])) }}"
                                               scope_summary_excluded: "{{ steps.validate-draft-contract.output.data.active_author_result.scope_excluded | default(steps.specify.output.result.scope_excluded | default([])) }}"
@@ -565,6 +675,7 @@ steps:
                                     message: "Review proposed governance change in .sdd/governance.json."
                                     binding:
                                       stage: governance_review
+                                      governance_fingerprint: "{{ steps.admit-governance.output.data.fingerprint }}"
                                       proposal: "{{ (steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result) }}"
                                     persist:
                                       - kind: record_decision
@@ -596,7 +707,7 @@ steps:
                                           scope:
                                             govern_propose_request_id: "{{ steps.govern-propose.output.request.request_id }}"
                                         input:
-                                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"feedback":{{ steps.collect-governance-feedback.output.choice | to_json }},"prior_proposal":{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get("govern_propose_request_id")) | default("")) == (steps.govern-propose.output.request.request_id | default("__none__")))) | default(steps.govern-propose.output.result)) | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.check-governance-start.output.data.fingerprint | default("") | to_json }}}'
+                                          args: '{"mode":"PROPOSE","goal":{{ inputs.goal | to_json }},"feedback":{{ steps.collect-governance-feedback.output.choice | to_json }},"prior_proposal":{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get("govern_propose_request_id")) | default("")) == (steps.govern-propose.output.request.request_id | default("__none__")))) | default(steps.govern-propose.output.result)) | to_json }},"scope_included":{{ steps.revise-requirements-summary.output.result.scope_included | default(steps.revise-requirements-summary.output.result.requirement_summary.scope_included | default(steps.reclassify-goal.output.result.scope_included | default(steps.reclassify-goal.output.result.requirement_summary.scope_included | default(steps.reclassify-version-mismatch.output.result.scope_included | default(steps.reclassify-version-mismatch.output.result.requirement_summary.scope_included | default(steps.classify-goal.output.result.scope_included | default(steps.classify-goal.output.result.requirement_summary.scope_included | default([])))))))) | to_json }},"governance_fingerprint":{{ steps.admit-governance.output.data.fingerprint | default("") | to_json }}}'
                               - id: apply-governance-arch
                                 type: if
                                 condition: "{{ steps.review-governance-summary.output.choice == 'confirm-spec' and (((steps.revise-governance-proposal.output.result.outcome | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.govern-propose.output.result.outcome)) == 'PROPOSAL_READY') }}"
@@ -608,6 +719,8 @@ steps:
                                     require_evidence: true
                                     evidence_optional_for: [UNCHANGED, NEEDS_DECISION, BLOCKED]
                                     outcomes: [RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED]
+                                    binding:
+                                      authorization: "{{ steps.review-governance-summary.output.persisted.decision_path | default('') }}"
                                     input:
                                       args: '{"mode":"APPLY","decision_path":{{ steps.review-governance-summary.output.persisted.decision_path | default("") | to_json }},"proposal":{{ ((steps.revise-governance-proposal.output.result | when(((steps.revise-governance-proposal.output.request.scope | get("govern_propose_request_id")) | default("")) == (steps.govern-propose.output.request.request_id | default("__none__")))) | default(steps.govern-propose.output.result)) | to_json }}}'
                                   - id: rebaseline-governance-arch
@@ -688,7 +801,7 @@ steps:
 
       - id: research-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'RESEARCH' }}"
+        condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'RESEARCH' }}"
         then:
           - id: research
             type: command
@@ -772,7 +885,7 @@ steps:
 
       - id: refactor-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'REFACTOR' }}"
+        condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'REFACTOR' }}"
         then:
           - id: refactor
             type: command
@@ -856,7 +969,7 @@ steps:
 
       - id: accept-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' }}"
+        condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' }}"
         then:
           - id: validate-accept-entry
             type: validate
@@ -891,7 +1004,7 @@ steps:
 
       - id: bug-phase
         type: if
-        condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'BUG' or (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'report-deviations' }}"
+        condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'BUG' or (steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) == 'report-deviations' }}"
         then:
           - id: bug-triage
             type: command
@@ -1010,6 +1123,8 @@ steps:
                     require_evidence: true
                     evidence_optional_for: [UNCHANGED, NEEDS_DECISION, BLOCKED]
                     outcomes: [RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED]
+                    binding:
+                      authorization: "{{ ((steps.review-prototype.output.persisted.governance_decision_path | when((steps.gate2-ui-switch.output.condition_result | default(false)) == true)) | default((steps.review-spec-summary.output.persisted.governance_decision_path | when((steps.gate2-ui-switch.output.condition_result | default(false)) == false)) | default(''))) }}"
                     input:
                       args: '{"mode":"APPLY","decision_path":{{ ((steps.review-prototype.output.persisted.governance_decision_path | when((steps.gate2-ui-switch.output.condition_result | default(false)) == true)) | default((steps.review-spec-summary.output.persisted.governance_decision_path | when((steps.gate2-ui-switch.output.condition_result | default(false)) == false)) | default(""))) | to_json }},"proposal":{{ steps.govern-propose.output.result | to_json }}}'
                   - id: rebaseline-governance
@@ -1022,7 +1137,7 @@ steps:
               - id: verify-governance-stage05
                 type: validate
                 check: engineering_governance
-                inputs: {}
+                inputs: {require_ratified: true}
 
               - id: plan-audit-loop
                 type: do-while
@@ -1135,7 +1250,7 @@ steps:
                   - id: recheck-governance
                     type: validate
                     check: engineering_governance
-                    inputs: {}
+                    inputs: {require_ratified: true}
                   - id: stage06-after-gov-check
                     type: if
                     condition: "{{ (steps.recheck-governance.output.data.fingerprint | default('')) == (steps.verify-governance-stage05.output.data.fingerprint | default('')) }}"
@@ -1431,7 +1546,7 @@ steps:
 
   - id: accept-closeout-branch
     type: if
-    condition: "{{ (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' and (((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) in ['pass-batch', 'pause']) or ((steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '')) }}"
+    condition: "{{ (steps.admit-governance.output.data.usable | default(false)) and (steps.reclassify-goal.output.result.outcome | default(steps.reclassify-version-mismatch.output.result.outcome | default(steps.classify-goal.output.result.outcome))) == 'ACCEPT' and (((steps.collect-uat-feedback.output.persisted.choice_token | default(steps.collect-uat-feedback.output.choice | default(''))) in ['pass-batch', 'pause']) or ((steps.collect-uat-feedback.output.persisted.decision_path | default('')) != '')) }}"
     then:
       - id: confirm-signoff-branch
         type: if

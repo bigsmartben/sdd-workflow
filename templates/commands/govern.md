@@ -18,17 +18,15 @@ Keep `.sdd/governance.json` as the sole authority for delivery phase, verificati
 
 ## What
 
-- **Source-code SSOT**: Production source and executable manifests establish current repository facts (`main > test`; prose never proves current state). Use `{SCRIPT}` for scaffold defaults when initializing `.sdd/governance.json`.
-- **`PROPOSE` (read-only)**: Evaluate impact on `delivery_phase`, `verification_obligations`, `principles[]`, `boundaries[]` (`SYS-*`/`SUB-*`/`CMP-*` with `owned_paths` and `allowed_dependencies`), and `invariants[]`. Return `NO_ARCHITECTURAL_CHANGE` with binding existing module constraints when no governance edit is needed, `PROPOSAL_READY` with the candidate delta and downstream constraints when an edit is needed, `UNCHANGED` when already satisfied, `NEEDS_EVIDENCE` when decisive source facts are missing, or `NEEDS_DECISION` when human choice is required (e.g., `delivery_phase` or `compatibility_baseline` changes).
-- **`APPLY`**: Verify explicit human `GOVERNANCE_DECISION` matching the approved delta and live digests. Atomically update `.sdd/governance.json` (bumping semver: `MAJOR` for phase change or incompatible boundary removal, `MINOR` for additions, `PATCH` for clarifications; preserving `ratified_at`). Record approved `DEC-###` paths in `approved_decisions[]`.
+- **`PROPOSE` (read-only)**: Ground the proposal in production source and executable manifests. `{SCRIPT}` supplies a scaffold only. A seed has no approved phase, compatibility baseline, verification obligations or architecture. Clarify missing inputs with `NEEDS_CLARIFICATION`, `NEEDS_DECISION` or `NEEDS_EVIDENCE` and a focused `question`.
+- **`PROPOSAL_READY`**: Return `target_version`, the full intended `candidate` matching `governance.schema.json`, a human summary and downstream constraints. Highlight delivery phase, compatibility baseline, obligations, principles, boundaries, dependencies and invariants. Only a ratified policy can yield `NO_ARCHITECTURAL_CHANGE` or `UNCHANGED`. For amendments use MAJOR for a phase change or incompatible removal, MINOR for additions and PATCH for clarifications.
+- **`APPLY`**: Use `sdd core update --kind governance --path .sdd/governance.json --actor sdd.govern --mode APPLY` with the pending run/request IDs, live `--expected-digest` and approved `proposal.candidate` as `--patch`. Core validates the gate-bound `GOVERNANCE_DECISION`, preserves first ratification time and records the approval and phase reference atomically.
 
 ## What NOT
 
-- Zero writes in `PROPOSE`. Never modify `.sdd/governance.json` in `APPLY` without matching `GOVERNANCE_DECISION`.
-- Never infer or silently change `delivery_phase`. Never edit `AGENTS.md` or mirror governance there.
-- Never author feature `contract.json`, `prototype.html`, `uat.json`, `tasks.json`, product code, formal tests, or legacy `constitution.md`/`blueprint.md`/`user-case.md`. Never dispatch other Roles or advance runs.
+- Never infer the phase, treat a seed as approved, write during `PROPOSE`, edit `AGENTS.md`, or mirror governance there. Leave missing or invalid baselines intact for recovery.
+- Never edit feature artifacts, tasks, source, tests or decision records. Never dispatch other Roles or advance runs.
 
 ## How to Verify
 
-- Confirm `contract_check.py check-engineering-governance --json` passes against `.sdd/governance.json` (`governance.schema.json`), every `CMP-*` maps to one `SUB-*`/`SYS-*`, and `approved_decisions[]` digests match live `DEC-###.json` files.
-- Emit only declared mode outcomes (`PROPOSE`: `PROPOSAL_READY | NO_ARCHITECTURAL_CHANGE | UNCHANGED | NEEDS_EVIDENCE | NEEDS_CLARIFICATION | NEEDS_DECISION | BLOCKED`; `APPLY`: `RATIFIED | APPLIED | UNCHANGED | NEEDS_DECISION | BLOCKED`).
+- After `APPLY`, `contract_check.py check-engineering-governance --require-ratified --json` must return `RATIFIED` with `usable=true` for the approved decision. Return `RATIFIED` or `APPLIED` only on that result. Report `BLOCKED` for unresolved errors.

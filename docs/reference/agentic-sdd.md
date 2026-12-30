@@ -96,11 +96,42 @@ uv run --no-project --python ">=3.11" python -X utf8 .sdd/scripts/python/researc
 source anchors before proposing or (after `GOVERNANCE_DECISION`) applying a
 boundary update. Test coverage is measured separately.
 
+### Governance admission
+
+Inspect the project from its root with
+`python .sdd/scripts/python/contract_check.py check-engineering-governance --json`.
+The result includes `status`, `reasons`, `next_action`, `usable`, `fingerprint`,
+and decision references. `valid` describes the requested check. Use
+`--require-ratified` for downstream admission and check `usable` before
+applying constraints.
+
+| Status | Action |
+| --- | --- |
+| `MISSING` | Initialize a new project with `sdd-init`. If there is approval history, restore the original charter and verify the records. |
+| `UNRATIFIED` | Classify, clarify and inspect evidence. The workflow proposes the initial charter before specifications, planning, delivery or acceptance. |
+| `RATIFIED` | Use the approved phase, obligations and constraints. Delivery and acceptance still need their own authorization. |
+| `INVALID` | Repair the indicated field or restore the matching charter and decisions. Recheck before resuming the saved run. |
+
+A seed's phase, baseline and version are examples. The initial review
+shows the candidate policy and supports approval, revision, deferral and
+rejection. Only approval records a `GOVERNANCE_DECISION`. The Engine binds
+the candidate digest, target version and pre-change fingerprint. The
+`sdd.govern` APPLY request carries the approved proposal and decision path.
+`core update` checks both before writing. Core derives `ratified_at` from
+the first approval, appends to `approved_decisions` and binds the phase
+to the latest full-policy decision. Hashing excludes those generated
+fields and `updated_at`. Subsequent amendments retain the first date.
+
+After revalidation the original goal continues, or a governance-only run
+ends. A pending request remains recoverable after a missing decision is
+restored. A different approved baseline requires upstream reauthorization.
+Neither the status nor the policy is copied into `AGENTS.md`.
+
 ### Delivery phase
 
 The owner declares one phase in `.sdd/governance.json`. Specify and Tasks
 apply it, Implement follows the resulting tasks, and Analyze reports
-mismatches. An absent or unfilled declaration means `ONLINE_MAINTENANCE`.
+mismatches. No phase applies before ratification.
 
 | Phase | Strategy | Effect |
 | --- | --- | --- |

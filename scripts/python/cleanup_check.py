@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-PHASES = ("OFFLINE_ITERATION", "ONLINE_MAINTENANCE")
-DEFAULT_PHASE = "ONLINE_MAINTENANCE"
 MAX_TEXT_BYTES = 1_000_000
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 FIELD = re.compile(r"^\s*[-*]\s+\*\*(?P<name>[^*]+)\*\*\s*:\s*(?P<value>.*?)\s*$")
@@ -35,10 +33,6 @@ def git(root, *args):
     return result.returncode, result.stdout
 
 
-def unfilled(value):
-    return not value or (value.startswith("[") and value.endswith("]"))
-
-
 def dirty_paths(status):
     """Parse ``git status --porcelain=v1 -z``; renames and copies carry a source field."""
     entries = iter(status.split("\0"))
@@ -59,25 +53,11 @@ def dirty_paths(status):
 
 
 def read_phase(root):
-    gov_path = root / ".sdd" / "governance.json"
-    require(gov_path.is_file(), "Missing .sdd/governance.json")
-    try:
-        doc = json.loads(gov_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid .sdd/governance.json: {exc}") from exc
-    require(isinstance(doc, dict), ".sdd/governance.json must be a JSON object")
-    dp = doc.get("delivery_phase") or {}
-    require(isinstance(dp, dict), "governance.json delivery_phase must be an object")
-    phase = str(dp.get("phase") or "").strip()
-    baseline = str(dp.get("compatibility_baseline") or "").strip()
-    if unfilled(phase):
-        return {"phase": DEFAULT_PHASE, "phase_source": "default", "compatibility_baseline": None}
-    require(phase in PHASES, f"Unknown delivery phase: {phase}")
-    if phase == "ONLINE_MAINTENANCE":
-        require(not unfilled(baseline) and baseline.upper() != "N/A",
-                "ONLINE_MAINTENANCE requires a Compatibility Baseline")
-    else:
-        baseline = None
+    from contract_check import require_governance
+
+    declaration = require_governance(root)["data"]["delivery_phase"]
+    phase = declaration["phase"]
+    baseline = declaration["compatibility_baseline"].strip() if phase == "ONLINE_MAINTENANCE" else None
     return {"phase": phase, "phase_source": "declared", "compatibility_baseline": baseline}
 
 

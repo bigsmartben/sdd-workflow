@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from sdd_workflow.core.install import core_install
+from tests.governance import apply_proposal, proposal, ratify
 from sdd_workflow.core.roles import load_role_registry
 from sdd_workflow.workflows.command_next import next_action
 from sdd_workflow.workflows.engine import RunState, WorkflowDefinition, WorkflowEngine, validate_workflow
@@ -817,6 +818,7 @@ class UnifiedDriver:
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     core_install(tmp_path, source="test-pin")
+    ratify(tmp_path)
     return tmp_path
 
 
@@ -916,7 +918,7 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
     assert "sdd-planner" not in roles
     assert "sdd-implementer" not in roles
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} == {"REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL"}
+    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL"}
 
 
 def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolation(project: Path) -> None:
@@ -1848,26 +1850,17 @@ def test_unified_sdd_pure_arch_governance_mutates_file_and_passes_rebaseline(pro
         sys.path.insert(0, str(REPO_ROOT / "scripts" / "python"))
     import contract_check as cc
 
-    gov_path = project / ".sdd" / "governance.json"
-    gov_doc = json.loads((REPO_ROOT / "templates" / "governance-template.json").read_text(encoding="utf-8"))
-    gov_doc["version"] = "1.0.0"
-    gov_doc["approved_decisions"] = []
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
-
     driver = UnifiedDriver(project, "Ratify new subsystem boundary")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False})
     driver.answer("confirm-requirements")
-    driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.1.0", "summary": "Add SUB-001 boundary"})
+    driver.reply("govern-propose", result=proposal(project, "1.1.0", "Add SUB-001 boundary"))
     apply_req = driver.answer("confirm-spec")["request"]
     assert apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
     dec_path = json.loads(apply_req["args"])["decision_path"]
     dec_doc = json.loads((project / dec_path).read_text(encoding="utf-8"))
     assert dec_doc["decision_kind"] == "GOVERNANCE_DECISION"
     assert ".sdd/governance.json" not in dec_doc["target"]["content_digests"]
-    # Simulate real APPLY mutating .sdd/governance.json on disk
-    gov_doc["version"] = "1.1.0"
-    gov_doc["approved_decisions"] = [dec_path]
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    apply_proposal(driver, apply_req)
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert cc.check_engineering_governance(project)["valid"] is True
@@ -1878,16 +1871,10 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
 
-    gov_path = project / ".sdd" / "governance.json"
-    gov_doc = json.loads((REPO_ROOT / "templates" / "governance-template.json").read_text(encoding="utf-8"))
-    gov_doc["version"] = "1.0.0"
-    gov_doc["approved_decisions"] = []
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
-
     driver = UnifiedDriver(project, "Deliver feature with governance update")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"], "scope_excluded": [], "version_basis": "v1", "summary": "Feature + gov"})
     driver.answer("confirm-requirements")
-    driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.1.0", "summary": "Update boundary"})
+    driver.reply("govern-propose", result=proposal(project, "1.1.0", "Update boundary"))
     draft_c = json.loads((project / fx["contract_path"]).read_text(encoding="utf-8"))
     draft_c["lifecycle_state"] = "DRAFT"
     (project / fx["contract_path"]).write_text(json.dumps(draft_c, indent=2) + "\n", encoding="utf-8")
@@ -1912,9 +1899,7 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
     assert apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
     gov_dec_path = json.loads(apply_req["args"])["decision_path"]
     assert json.loads((project / gov_dec_path).read_text(encoding="utf-8"))["decision_kind"] == "GOVERNANCE_DECISION"
-    gov_doc["version"] = "1.1.0"
-    gov_doc["approved_decisions"] = [gov_dec_path]
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    apply_proposal(driver, apply_req)
     driver.reply("apply-governance", result={"outcome": "APPLIED"})
     (project / tasks_rel).write_text(json.dumps(make_deliver_exit_tasks_json(), indent=2) + "\n", encoding="utf-8")
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
@@ -2216,20 +2201,15 @@ def test_unified_sdd_repair_draft_needs_clarification_routes_to_clarify_gate_and
 
 
 def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(project: Path) -> None:
-    gov_path = project / ".sdd" / "governance.json"
-    gov_doc = json.loads((REPO_ROOT / "templates" / "governance-template.json").read_text(encoding="utf-8"))
-    gov_doc["version"] = "1.0.0"
-    gov_doc["approved_decisions"] = []
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
 
     driver = UnifiedDriver(project, "Refine governance boundary")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v1"})
     driver.answer("confirm-requirements")
-    g_action1 = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.1.0", "summary": "Add SUB-001"})
+    g_action1 = driver.reply("govern-propose", result=proposal(project, "1.1.0", "Add SUB-001"))
     assert g_action1["type"] == "gate" and "review-governance-summary" in g_action1["gate"]["step_id"]
     driver.answer("revise-spec")
     driver.answer("Include SUB-002 boundary")
-    g_action2 = driver.reply("revise-governance-proposal", result={"outcome": "PROPOSAL_READY", "target_version": "1.2.0", "summary": "Add SUB-001 and SUB-002"})
+    g_action2 = driver.reply("revise-governance-proposal", result=proposal(project, "1.2.0", "Add SUB-001 and SUB-002"))
     assert g_action2["type"] == "gate" and "review-governance-summary" in g_action2["gate"]["step_id"]
     assert g_action2["gate"]["binding"]["proposal"]["target_version"] == "1.2.0"
 
@@ -2237,7 +2217,7 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
     driver.answer("Expand to platform governance")
     driver.reply("revise-requirements-summary", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v2", "scope_included": ["SUB-001", "SUB-002"], "scope_excluded": [], "version_basis": "v2"})
     driver.answer("confirm-requirements")
-    g_action3 = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "1.3.0", "summary": "Platform governance 1.3.0"})
+    g_action3 = driver.reply("govern-propose", result=proposal(project, "1.3.0", "Platform governance 1.3.0"))
     assert g_action3["type"] == "gate" and "review-governance-summary" in g_action3["gate"]["step_id"]
     assert g_action3["gate"]["binding"]["proposal"]["target_version"] == "1.3.0"
     apply_req = driver.answer("confirm-spec")["request"]
@@ -2246,9 +2226,7 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
     assert apply_args["proposal"]["target_version"] == "1.3.0"
     dec_path = apply_args["decision_path"]
     assert json.loads((project / dec_path).read_text(encoding="utf-8"))["target"]["version"] == "1.3.0"
-    gov_doc["version"] = "1.3.0"
-    gov_doc["approved_decisions"] = [dec_path]
-    gov_path.write_text(json.dumps(gov_doc, indent=2) + "\n", encoding="utf-8")
+    apply_proposal(driver, apply_req)
     done = driver.reply("apply-governance-arch-cmd", result={"outcome": "APPLIED"})
     assert done["type"] == "done" and done["status"] == "completed"
 
@@ -2852,7 +2830,10 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
     # Canonical SCOPE-### subsets in an existing REVIEW_APPROVAL are still inherited into DELIVERY_AUTHORIZATION.
     from sdd_workflow.core.data_contracts import record_human_decision
 
-    rev_dec_path = project / "decisions" / "DEC-002.json"
+    rev_dec_path = next(
+        p for p in (project / "decisions").glob("DEC-*.json")
+        if json.loads(p.read_bytes())["decision_kind"] == "REVIEW_APPROVAL"
+    )
     rev_dec = json.loads(rev_dec_path.read_text(encoding="utf-8"))
     rev_dec["scope"] = {"included": ["SCOPE-001"], "excluded": []}
     rev_dec_path.write_text(json.dumps(rev_dec, indent=2) + "\n", encoding="utf-8")

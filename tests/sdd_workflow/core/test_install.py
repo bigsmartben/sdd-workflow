@@ -256,6 +256,9 @@ def test_installed_agents_template_resolves_and_supports_override(tmp_path: Path
                     reason="uv or git not available")
 def test_installed_cleanup_check_script_checks_clean_state_and_phase(tmp_path: Path) -> None:
     _install(tmp_path)
+    from tests.governance import ratify
+
+    ratify(tmp_path)
     command = (
         'uv run --no-project --python ">=3.11" python -X utf8 '
         ".sdd/scripts/python/cleanup_check.py --json"
