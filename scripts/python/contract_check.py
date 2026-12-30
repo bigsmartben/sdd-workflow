@@ -3008,7 +3008,8 @@ def _verify_specialist_proof(root, inputs, state, qa, auth, violations, *, repai
         _verify_task_proof({"task_id": task_id}, rows, after, records, violations)
     domain["required_conditions"] = rows
     domain["governance_reviews"] = _record_governance(root, rows, qa, violations)
-    _check_implementation(root, violations, summary)
+    implementation = {"reviewed_inputs": dict(summary["reviewed_inputs"])}
+    _check_implementation(root, violations, summary, binding=implementation if not repair else None)
     if repair:
         findings = {ref for ref in scope["included"] if FINDING_RE.fullmatch(ref)}
         reviewed = {row["source_id"] for row in rows if FINDING_RE.fullmatch(row["source_id"])}
@@ -3051,9 +3052,9 @@ def _verify_specialist_proof(root, inputs, state, qa, auth, violations, *, repai
         linked = [ev for ev in records if ev["evidence_id"] in domain.get("evidence_refs", [])]
         _check_observations(expected, linked, path, source["source_digest"], violations)
         tasks_path = inputs["plan_review"]["tasks_path"]
-        state["acceptance"] = {"review_context": summary["review_context"], "authorization": decision,
+        implementation["reviewed_inputs"][tasks_path] = sha256_digest(checked_regular_file(root, tasks_path))
+        state["acceptance"] = {**implementation, "review_context": summary["review_context"], "authorization": decision,
                                "plan_review": inputs["plan_review"],
-                               "reviewed_inputs": {**summary["reviewed_inputs"], tasks_path: sha256_digest(checked_regular_file(root, tasks_path))},
                                "conditions": rows, "governance_reviews": domain["governance_reviews"]}
 
 
@@ -4174,6 +4175,15 @@ def _record_governance(root, rows, converge, violations):
     return observations
 
 
+def _within_target_paths(path, summary, tasks):
+    def under(prefix):
+        prefix = prefix.rstrip("/")
+        return path == prefix or path.startswith(prefix + "/")
+
+    return (any(under(p) for tid in tasks for p in summary["writable_paths"].get(tid, []))
+            and not any(under(p) for p in summary["excluded_paths"]))
+
+
 def _check_implementation(root, violations, summary=None, written=(), *, binding=None):
     try:
         project = evidence_tools().ProjectInputs(root)
@@ -4183,6 +4193,11 @@ def _check_implementation(root, violations, summary=None, written=(), *, binding
             now = _conditions().owned_snapshot(project)
             changed = {p for p in before.keys() | now.keys() if before.get(p) != now.get(p)}
             paths = changed | set(written or []) | set(summary.get("affected_paths", []))
+            # The snapshot spans the entire reviewed plan, including earlier batches.
+            if "writable_paths" in summary:
+                for path in sorted(changed):
+                    if not _within_target_paths(path, summary, summary["writable_paths"]):
+                        _v(violations, "OUT_OF_AUTHORIZED_SCOPE", path, "Changed owned file outside reviewed task paths.")
         edges = _conditions().implementation_edges(project, paths)
         if summary is not None and project.nodes:
             rows = summary.get("conditions", [])
@@ -4584,9 +4599,7 @@ def _validate_tasks_snapshot(
                 continue
             if acceptance_version and conditions and "writable_paths" in plan_review["coverage_summary"]:
                 summary = plan_review["coverage_summary"]
-                permitted = [p for tid in assigned_set for p in summary["writable_paths"].get(tid, [])]
-                if (not any(nw == p or nw.startswith(p + "/") for p in permitted)
-                        or any(nw == p or nw.startswith(p.rstrip("/") + "/") for p in summary["excluded_paths"])):
+                if not _within_target_paths(nw, summary, assigned_set):
                     bad("OUT_OF_AUTHORIZED_SCOPE", nw, "Write outside assigned target paths.")
             if _is_protected_write_path(nw):
                 bad("OWNERSHIP_VIOLATION", nw, f"Implement write {nw!r} touches protected path.")

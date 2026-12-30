@@ -449,16 +449,21 @@ def implementation_edges(project, paths=None):
     results = []
     graph = {}
     reverse = {}
+    syntax_errors = {}
     for path in sorted(owners):
         source = modules[path[:-3].replace("/", ".").removesuffix(".__init__")][1]
         chain = lineage(project.nodes, source)
         uses = {ref for key in chain for ref in project.nodes[key].get("required_interfaces", [])}
-        tree = ast.parse(dc.checked_regular_file(project.root, path).read_bytes(), filename=path)
+        try:
+            tree = ast.parse(dc.checked_regular_file(project.root, path).read_bytes(), filename=path)
+        except SyntaxError as exc:
+            syntax_errors[path] = exc
+            continue
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 prefix = path.split("/")[:-node.level] if node.level else []
                 base = ".".join([*prefix, node.module or ""]).rstrip(".")
-                names = [base, *(f"{base}.{a.name}" for a in node.names)]
+                names = [f"{base}.{a.name}" if f"{base}.{a.name}" in modules else base for a in node.names]
             elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             else:
@@ -477,8 +482,10 @@ def implementation_edges(project, paths=None):
                     results.append({"source": source, "target": target, "path": path, "line": node.lineno,
                                     "target_path": destination, "allowed": permitted, "digest": project.digest(path),
                                     "target_digest": project.digest(destination)})
+    reachable = set(owners)
     if paths is not None:
         roots = {path for path in owners if any(_matches(path, p) for p in paths)}
         reachable = _closure(_closure(roots, reverse), graph)
-        return [row for row in results if row["path"] in reachable]
-    return results
+    for path in sorted(syntax_errors.keys() & reachable):
+        raise syntax_errors[path]
+    return [row for row in results if row["path"] in reachable]

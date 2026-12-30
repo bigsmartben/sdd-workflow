@@ -109,6 +109,28 @@ def test_order_filter_batch_and_unification(tmp_path):
     assert not inspect("orders/timeout.py", "orders/batch.py")[1]
 
 
+def test_unreported_changes_and_unrelated_sources(tmp_path):
+    orders(tmp_path)
+    project = cc.evidence_tools().ProjectInputs(tmp_path)
+    (tmp_path / "inventory/__init__.py").write_text("")
+    (tmp_path / "orders/unrelated.py").write_text("not valid python!")
+    (tmp_path / "orders/batch.py").write_text("from inventory import api")
+    summary = {
+        "affected_paths": ["orders/batch.py"], "owned_sources": cc._conditions().owned_snapshot(project),
+        "writable_paths": {"T001": ["orders/batch.py"]}, "excluded_paths": [],
+        "conditions": [{"source_id": "T-001", "governance_refs": ["SYS-APP", "SUB-ORDERS", "SUB-STOCK", "INV-001"]}],
+    }
+    errors = []
+    edges = cc._check_implementation(tmp_path, errors, summary)
+    assert not errors and edges[0]["target_path"] == "inventory/api.py"
+    (tmp_path / "orders/filter.py").write_text("status = 1")
+    cc._check_implementation(tmp_path, errors, summary)
+    assert [(e["code"], e["path"]) for e in errors] == [("OUT_OF_AUTHORIZED_SCOPE", "orders/filter.py")]
+    (tmp_path / "orders/batch.py").write_text("from . import unrelated")
+    cc._check_implementation(tmp_path, errors, summary)
+    assert errors[-1]["code"] == "UNVERIFIED_DEPENDENCY"
+
+
 def test_provider_resolution_inheritance_and_checker_scope(tmp_path):
     policy = orders(tmp_path)
     module = cc._conditions()
