@@ -16,24 +16,22 @@ The Harness starts the engine using the `source` value in
 uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Add a keyboard shortcut to save drafts' --json
 ```
 
-`sdd-workflow` runs `sdd.specify(CLASSIFY)` via `sdd-analyst` and pauses
-at **Requirement Confirmation** (`confirm-requirements`) so you confirm the
-concise requirement summary before any specification or prototype is written.
-After you confirm, `sdd-architect` evaluates governance (`sdd.govern(PROPOSE)`),
-`sdd-analyst` authors the internal structured JSON requirement contract
-(`contract.json`, expectation-only `uat.json`, and applicable
-`prototype.html`), and `sdd-qa` reviews it independently
-(`sdd.analyze(SPEC_REVIEW)`). The workflow then pauses at **Prototype / Non-UI
-Spec Review** (`review-prototype` or `review-spec-summary`) so you experience
-the prototype or review the concise summary and **freeze the specification only**
-(`REVIEW_APPROVAL`, persisted atomically by the Engine) — without having to
-read internal engineering files. When engineering is requested, a third separate
-gate (`authorize-delivery`) asks for independent **Delivery Authorization**
-(full scope, two-step partial scope, or defer). To deliver an already frozen
-contract in a later session:
+The Analyst derives scope from your request and repository facts. The Architect
+checks existing policy. Independent QA checks the draft against that scope.
+For a visible change, open the supplied `prototype.html` and try the shortcut.
+Describe any changes in your language. QA checks each revision before it returns
+to you. Choose **Approve design only** to stop or **Approve design and start
+development** to authorize the displayed version. You can also decline or pause.
+
+For CLI or API work there is no HTML or summary review. The Harness asks for
+development permission only when missing. Governance changes, expanded scope,
+destructive cleanup and release need separate authority.
+
+To build an unchanged approved design later, supply the explicit build request
+and its intent together.
 
 ```bash
-uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/contract.json' --json
+uvx --from '<pinned-source>' sdd workflow run sdd --input 'goal=Deliver specs/001-save-draft/v1/contract.json' --input delivery_intent=build --json
 ```
 
 `sdd-workflow` verifies the Engine-bound human `DELIVERY_AUTHORIZATION` decision

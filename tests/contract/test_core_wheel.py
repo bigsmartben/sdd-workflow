@@ -416,8 +416,8 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert not bin_dir.exists() or not list(bin_dir.iterdir())
 
 
-def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
-    """Cross-process built-wheel test of Engine-native three-gate strict-choice persistence and stripped security theater."""
+def test_prototype_strict_choice_cli_from_wheel(wheel, tmp_path):
+    """Cross-process persistence of both decisions from one strict choice."""
     import hashlib as _hashlib
 
     from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
@@ -498,60 +498,16 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
            "--actor", "sdd.govern", "--mode", "APPLY", "--run-id", run_id, "--request-id", apply_req["request_id"],
            "--expected-digest", "sha256:" + _hashlib.sha256((project / ".sdd/governance.json").read_bytes()).hexdigest(),
            "--patch", json.dumps(candidate))
-    g1 = complete_req("apply-initial-governance", {"outcome": "RATIFIED"})
-    assert g1["status"] == "paused" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
-    assert engine("workflow", "next", run_id)["type"] == "gate"
-    assert g1["gate"]["strict_choice"] is True
-    assert "require_provenance" not in g1["gate"]
-    assert "attestation_namespace" not in g1["gate"]
-    g1_id = g1["gate"]["gate_id"]
-    before_bytes = state_file.read_bytes()
-
-    # Negative 1: retired --gate-source flag is rejected by built wheel
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=confirm-requirements",
-        "--gate-source", "harness:wheel:native_select:g1:turn-1",
-        "--json",
-        cwd=project, env=env, expected=2,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 2: retired `sdd workflow attest` command is rejected by built wheel
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "attest", run_id,
-        "--gate", g1_id, "--choice", "confirm-requirements",
-        cwd=project, env=env, expected=2,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 3: natural language choice rejected on strict_choice gate without mutating state
-    run(
-        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
-        "--gate-response", f"{g1_id}=没问题，直接开始开发",
-        "--json",
-        cwd=project, env=env, expected=1,
-    )
-    assert state_file.read_bytes() == before_bytes
-
-    # Negative 4: bare resume keeps the exact same pending gate
-    paused = engine("workflow", "resume", run_id)
-    assert paused["status"] == "paused"
-    assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g1_id
-
-    # Settle Gate 1 -> Engine records REQUIREMENT_CONFIRMATION DEC and routes to sdd-architect govern-propose
-    after_g1 = engine("workflow", "resume", run_id, "--gate-response", f"{g1_id}=confirm-requirements")
+    after_g1 = complete_req("apply-initial-governance", {"outcome": "RATIFIED"})
     assert after_g1["request"]["role"] == "sdd-architect" and after_g1["request"]["operation"] == "sdd.govern"
     assert after_g1["request"]["mode"] == "PROPOSE"
     dec_files = sorted((project / "decisions").glob("DEC-*.json"))
-    assert len(dec_files) == 2
-    d1 = json.loads(dec_files[1].read_text(encoding="utf-8"))
-    assert d1["decision_kind"] == "REQUIREMENT_CONFIRMATION" and d1["source"]["gate_id"] == g1_id
+    assert len(dec_files) == 1
 
     after_gov = complete_req("govern-propose", {"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert after_gov["request"]["role"] == "sdd-analyst" and after_gov["request"]["mode"] == "AUTHOR"
 
-    # Author + QA -> Gate 2: review-prototype (Engine freezes contract.json -> APPROVED & writes REVIEW_APPROVAL DEC)
+    # Author + QA -> review-prototype (Engine freezes contract.json -> APPROVED & writes REVIEW_APPROVAL DEC)
     cat = _catalog()
     web_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-WEB-UI")
     c_rel = "specs/001-wrong-char-retry/v1/contract.json"
@@ -653,6 +609,7 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         "open_decisions": [],
         "prototype": {
             "applicability": "REQUIRED",
+            "comparison": {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"},
             "path": p_rel,
             "scope": "Retry entry UI",
             "design_basis": "Interactive button and states.",
@@ -697,8 +654,12 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             "qa_coverage_report": {
                 "rules_version": cat["rules_version"],
                 "target_digest": c_dig,
+                "ui_checks": [{
+                    "uat_id": "UAT-001", "viewport": "1280x800", "locale": "en", "role": "User",
+                    "visual": "PASSED", "behavior": "PASSED", "observed": "Only wrong characters appear.",
+                }],
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": json.loads(state_file.read_bytes())["step_results"]["review-scope"]["output"]["data"]["scope_snapshot_digest"],
                 "independent_domains": ["DOM-WEB-UI"],
                 "coverage_items": _make_domain_coverage_items(
                     ["DOM-WEB-UI"], scope_ids=["SCOPE-001"], obligation_ids=["OBL-001"]
@@ -708,18 +669,51 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
             },
         },
     )
-    assert g2["status"] == "paused" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
+    assert g2.get("gate", {}).get("step_id") == "review-prototype", g2
     assert "approve-and-authorize" not in g2["gate"]["options"]
     g2_id = g2["gate"]["gate_id"]
 
-    # Settle Gate 2 -> Engine freezes contract.json to APPROVED and writes REVIEW_APPROVAL DEC, then opens Gate 3
-    g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g2_id}=confirm-prototype")
-    assert json.loads((project / c_rel).read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
-    assert g3["status"] == "paused" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
-    g3_id = g3["gate"]["gate_id"]
-    assert g3_id != g2_id != g1_id
+    assert engine("workflow", "next", run_id)["type"] == "gate"
+    assert g2["gate"]["strict_choice"] is True
+    assert "require_provenance" not in g2["gate"]
+    assert "attestation_namespace" not in g2["gate"]
+    g2_id = g2["gate"]["gate_id"]
+    before_bytes = state_file.read_bytes()
 
-    # Negative 5: stale Gate 2 ID rejected at Gate 3 without mutating state.json
+    # Negative 1: retired --gate-source flag is rejected by built wheel
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g2_id}=approve-and-build",
+        "--gate-source", "harness:wheel:native_select:g1:turn-1",
+        "--json",
+        cwd=project, env=env, expected=2,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 2: retired `sdd workflow attest` command is rejected by built wheel
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "attest", run_id,
+        "--gate", g2_id, "--choice", "approve-and-build",
+        cwd=project, env=env, expected=2,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 3: natural language choice rejected on strict_choice gate without mutating state
+    run(
+        "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
+        "--gate-response", f"{g2_id}=没问题，直接开始开发",
+        "--json",
+        cwd=project, env=env, expected=1,
+    )
+    assert state_file.read_bytes() == before_bytes
+
+    # Negative 4: bare resume keeps the exact same pending gate
+    paused = engine("workflow", "resume", run_id)
+    assert paused["status"] == "paused"
+    assert engine("workflow", "next", run_id)["gate"]["gate_id"] == g2_id
+    after_g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g2_id}=approve-and-build")
+    assert json.loads((project / c_rel).read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
+    # Negative 5: stale review ID rejected during planning without mutating state.json
     before_g3 = state_file.read_bytes()
     run(
         "uvx", "--from", str(wheel), "sdd", "workflow", "resume", run_id,
@@ -728,9 +722,6 @@ def test_issue87_three_gate_strict_choice_cli_from_wheel(wheel, tmp_path):
         cwd=project, env=env, expected=1,
     )
     assert state_file.read_bytes() == before_g3
-
-    # Settle Gate 3 -> Engine writes DELIVERY_AUTHORIZATION DEC and dispatches sdd-planner sdd.tasks
-    after_g3 = engine("workflow", "resume", run_id, "--gate-response", f"{g3_id}=authorize-delivery")
     assert after_g3["request"]["role"] == "sdd-planner" and after_g3["request"]["operation"] == "sdd.tasks"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}
+    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"}

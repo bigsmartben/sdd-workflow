@@ -44,7 +44,7 @@ def test_bundled_workflows_are_strictly_unified_sdd() -> None:
     raw = yaml.safe_load(text)
     assert raw["workflow"]["entry_input"] == "goal"
     assert raw["workflow"]["entry_skill"] == "sdd-workflow"
-    assert set(raw.get("inputs", {})) == {"goal"}
+    assert set(raw.get("inputs", {})) == {"goal", "delivery_intent"}
     assert "DIRECT_FIX" not in text
     assert "sdd.triage" not in text
     assert all(step.get("type") != "shell" for step in _all_steps(raw["steps"]))
@@ -58,6 +58,9 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
 
     core_install(tmp_path, source="test-pin")
     ratify(tmp_path)
+    from tests.workflows._exit_fixtures import stage_deliver_exit
+
+    fx = stage_deliver_exit(tmp_path)
     engine = WorkflowEngine(tmp_path, allow_gate_prompt=False)
     definition = engine.load_workflow("sdd")
     assert definition.id == "sdd"
@@ -79,7 +82,7 @@ def test_sdd_deliver_authorization_gate_blocks_without_approval(
             req["request_id"],
             "completed",
             evidence=["evd.txt"],
-            result={"outcome": "DELIVER", "context_kind": "feature"},
+            result={"outcome": "DELIVER", "context_kind": "feature", "contract_path": fx["contract_path"]},
             invoked_role="sdd-analyst",
             invoked_mode="CLASSIFY",
         ),

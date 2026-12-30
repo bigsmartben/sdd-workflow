@@ -112,8 +112,7 @@ def test_first_approval_revise_resume_and_continue_goal(tmp_path: Path) -> None:
     apply_proposal(driver, req)
     assert not apply_proposal(driver, req)["changed"]
     gate = driver.reply("apply-initial-governance", result={"outcome": "RATIFIED"}, evidence=[GOV])
-    assert gate["gate"]["step_id"] == "confirm-requirements"
-    analysis = driver.answer("confirm-requirements")["request"]
+    analysis = gate["request"]
     assert json.loads(analysis["args"])["goal"] == "Support offline use"
     author = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert author["request"]["mode"] == "AUTHOR"
@@ -135,7 +134,6 @@ def test_governance_lifecycle_and_index_are_independent(tmp_path: Path) -> None:
     assert first["ratified_at"] and first["delivery_phase"]["decided_by_decision_id"] == "DEC-001"
     revise = UnifiedDriver(tmp_path, "Add a boundary")
     revise.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    revise.answer("confirm-requirements")
     change = proposal(tmp_path)
     change["candidate"]["boundaries"] = [{
         "id": "SYS-APP", "kind": "SYS", "responsibility": "Offline app",
@@ -219,7 +217,6 @@ def test_resume_rechecks_decisions_without_consuming_pending_request(tmp_path: P
     ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, "Make a feature")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "summary": "Feature", "scope_included": ["ALL"]})
-    driver.answer("confirm-requirements")
     pending = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert pending["request"]["mode"] == "AUTHOR"
     decision = tmp_path / json.loads((tmp_path / GOV).read_bytes())["approved_decisions"][0]
@@ -280,7 +277,6 @@ def test_invalid_revision_never_reaches_author(tmp_path: Path) -> None:
     ratify(tmp_path)
     driver = UnifiedDriver(tmp_path, "Revise governance for a new feature")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "summary": "Feature", "scope_included": ["ALL"]})
-    driver.answer("confirm-requirements")
     result = driver.reply("govern-propose", result={"outcome": "PROPOSAL_READY", "target_version": "2.0.0"})
     assert result["status"] == "failed" and "request" not in result
     assert cc.check_engineering_governance(tmp_path)["usable"]
@@ -302,7 +298,6 @@ def test_declined_revision_keeps_last_ratified_policy(tmp_path: Path, choice: st
     before = cc.require_governance(tmp_path)
     driver = UnifiedDriver(tmp_path, "Change the baseline")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    driver.answer("confirm-requirements")
     change = proposal(tmp_path, "2.0.0")
     change["candidate"]["delivery_phase"]["compatibility_baseline"] = "v3.0.0"
     driver.reply("govern-propose", result=change)
@@ -315,7 +310,6 @@ def test_declined_revision_keeps_last_ratified_policy(tmp_path: Path, choice: st
 def _amend_ratified(root: Path, version: str, *, summary: str = "Amend charter") -> str:
     amend = UnifiedDriver(root, f"Amend governance to {version}")
     amend.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    amend.answer("confirm-requirements")
     change = proposal(root, version, summary)
     change["candidate"]["principles"] = [
         {"id": "PRN-001", "title": f"Rule {version}", "statement": f"Enforce {version}."}
@@ -340,7 +334,6 @@ def test_review_gates_show_human_summary_and_validate_revised_proposal(tmp_path:
 
     revise = UnifiedDriver(tmp_path, "Revise governance")
     revise.reply("classify-goal", result={"outcome": "ARCHITECTURE"})
-    revise.answer("confirm-requirements")
     first = proposal(tmp_path, "1.1.0", "Add boundary summary")
     gate = revise.reply("govern-propose", result=first)
     assert "1.1.0" in gate["gate"]["message"] and "Add boundary summary" in gate["gate"]["message"]
@@ -421,8 +414,7 @@ def test_stage05_tasks_ratified_drift_reenters_upstream_without_deadlock(tmp_pat
         result={"outcome": "DRAFT_READY", "contract_path": fx["contract_path"], "contract_revision": "v1"},
         evidence=[fx["contract_path"]],
     )
-    assert confirm["type"] == "gate" and confirm["gate"]["step_id"] == "confirm-requirements"
-    prop_req = driver.answer("confirm-requirements")["request"]
+    prop_req = confirm["request"]
     assert json.loads(prop_req["args"])["governance_fingerprint"] == f2
     next_change = proposal(tmp_path, "1.2.0", "Follow-up after drift")
     after_prop = driver.reply("govern-propose", result=next_change)

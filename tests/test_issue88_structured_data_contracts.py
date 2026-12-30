@@ -1517,6 +1517,7 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
     # Stage DRAFT contract.json with exact live external digests for real Gate 1 -> Govern -> Specify -> QA -> Gate 2 flow
     draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
     draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     draft_doc["content_digests"] = {
         prel: _sha256_file(ppath),
         urel: _sha256_file(upath),
@@ -1545,7 +1546,6 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
             },
         },
     )
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -1631,36 +1631,34 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
         from sdd_workflow.workflows.step.gate import GateResponse
 
         failed_st = driver.engine().resume(driver.run, gate_response=GateResponse(g2_id, "confirm-prototype"))
-        assert failed_st.status is RunStatus.FAILED and "digest drift" in (failed_st.error or "")
+        assert failed_st.status is RunStatus.FAILED and "Reviewed artifacts changed" in (failed_st.error or "")
         assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "DRAFT"
     finally:
         ppath.write_bytes(proto_orig)
         driver.state_path.write_bytes(state_before_5c)
 
-    # 5d. Positive: settling Gate 2 atomically freezes contract.json -> APPROVED, writes REVIEW_APPROVAL DEC, opens Gate 3
+    # Design approval freezes the contract and stops here.
     g3 = driver.answer("confirm-prototype")
     assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
-    assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
+    assert g3["type"] == "done"
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((proj / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} >= {"REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL"}
+    assert "REVIEW_APPROVAL" in {d["decision_kind"] for d in decs}
+    assert "REQUIREMENT_CONFIRMATION" not in {d["decision_kind"] for d in decs}
 
 
 def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically(tmp_path: Path) -> None:
-    """All Gate 2 steps in workflow.yml execute Engine-native freeze_contract and record_decision on approval."""
+    """Engine settlement binds the displayed UI to the exact QA-reviewed snapshot."""
     import yaml
 
     from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _all_steps
 
     wf_doc = yaml.safe_load((REPO_ROOT / "workflows" / "sdd" / "workflow.yml").read_text(encoding="utf-8"))
     steps_by_id = {s["id"]: s for s in _all_steps(wf_doc["steps"]) if isinstance(s, dict) and "id" in s}
-    for gate_step_id in ("review-prototype", "review-spec-summary"):
-        persist = steps_by_id[gate_step_id]["persist"]
-        kinds = [p["kind"] for p in persist]
-        assert "freeze_contract" in kinds and "record_decision" in kinds, (gate_step_id, kinds)
-        binding = steps_by_id[gate_step_id]["binding"]
-        assert "contract_path" in binding and "contract_revision" in binding, gate_step_id
-
-    # Re-entry DELIVER with DRAFT contract routes to upstream confirm-requirements -> govern-propose -> specify -> QA -> Gate 2
+    step = steps_by_id["review-prototype"]
+    assert step["persist"][0]["kind"] == "settle_review"
+    assert {"contract_path", "contract_revision", "contract_digest", "scope_snapshot_digest"} <= step["binding"].keys()
+    assert "review-spec-summary" not in steps_by_id
+    assert steps_by_id["validate-stage03-qa-coverage"]["persist"] == {"review": "non_ui"}
     proj = tmp_path / "reapprove_proj"
     proj.mkdir()
     core_install(proj, source="test-pin-88")
@@ -1672,6 +1670,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
     prel = "specs/001-wrong-char-retry/v1/prototype.html"
     draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
     draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
     draft_doc["content_digests"] = {prel: _sha256_file(proj / prel), urel: _sha256_file(proj / urel)}
     cpath.write_bytes(dc.canonical_json_bytes(draft_doc))
     draft_bytes = cpath.read_bytes()
@@ -1679,7 +1678,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
 
     driver = UnifiedDriver(proj, "Re-approve unapproved v1 before delivery")
     g1 = driver.reply("classify-goal", result={"outcome": "DELIVER", "context_kind": "feature", "contract_path": crel})
-    assert g1["type"] == "gate" and g1["gate"]["step_id"].split(":")[-1] == "confirm-requirements"
+    assert g1["request"]["step_id"].endswith("govern-propose")
 
     # Standalone update_artifact MUST NOT freeze draft contract
     r_st = dc.standalone_update_artifact(
@@ -1696,7 +1695,6 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
     assert "ENGINE_FREEZE_REQUIRED" in {v["code"] for v in r_st["violations"]}
     assert cpath.read_bytes() == draft_bytes
 
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -1715,7 +1713,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
     g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     g3 = driver.answer("confirm-prototype")
-    assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
+    assert g3["type"] == "done"
     assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
 
 
@@ -1775,7 +1773,6 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
             },
         },
     )
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -1792,9 +1789,6 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
             "summary": "Internal non-UI/no-UAT draft ready.",
         },
     )
-    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-spec-summary"
-
     # Manual freeze via update_artifact is blocked even for non-UI drafts
     blocked = update_artifact(
         proj,
@@ -1809,7 +1803,7 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
     assert blocked["valid"] is False and "ENGINE_FREEZE_REQUIRED" in {v["code"] for v in blocked["violations"]}
     assert cpath.read_bytes() == draft_bytes
 
-    g3 = driver.answer("confirm-spec")
+    g3 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
     frozen = json.loads(cpath.read_text(encoding="utf-8"))
     assert frozen["lifecycle_state"] == "APPROVED"

@@ -17,7 +17,7 @@ from sdd_workflow.workflows.expressions import evaluate_expression
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _ALLOWED_PERSIST_KINDS = frozenset(
-    {"freeze_contract", "parse_scope_selection", "record_decision", "record_uat_round"}
+    {"settle_review", "freeze_contract", "parse_scope_selection", "record_decision", "record_uat_round"}
 )
 _SCOPE_ID_RE = re.compile(r"\b(?:ALL|(?:SCOPE|OBL|FR|SC|UAT|F|EXP|REF)-[0-9]+|US[0-9]+)\b")
 
@@ -348,7 +348,11 @@ def _execute_persist_actions(
             continue
         if "when" in action and not bool(_eval_value(action["when"], context)):
             continue
-        if kind == "freeze_contract":
+        if kind == "settle_review":
+            from sdd_workflow.core.review import settle_review
+
+            persisted.update(settle_review(project_root, context.run_id, decision_entry["binding"], gate=decision_entry))
+        elif kind == "freeze_contract":
             res = _execute_freeze_contract(action, project_root, context, decision_entry)
             persisted.update(res)
         elif kind == "parse_scope_selection":

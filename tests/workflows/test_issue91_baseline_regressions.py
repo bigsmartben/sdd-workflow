@@ -146,8 +146,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
             },
         },
     )
-    assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
-    driver.answer("confirm-requirements")
+    assert g1["request"]["step_id"].endswith("govern-propose")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
     # Analyst mistakenly delivers ONLY the 3rd item (001-api-health/v1)
@@ -235,7 +234,6 @@ def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_pat
             },
         },
     )
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",

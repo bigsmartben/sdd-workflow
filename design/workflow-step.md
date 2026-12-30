@@ -33,7 +33,7 @@ can register step types or expression functions.
   `allow_text: true`), persist `prompt_digest`, `binding`, and `binding_digest`
   in `state.json`, accept at most one `--gate-response` per `resume`, and
   support declarative `persist` actions (`record_decision`, `freeze_contract`,
-  `record_uat_round`, `parse_scope_selection`) executed atomically by the
+  `settle_review`, `record_uat_round`, `parse_scope_selection`) executed atomically by the
   Engine via `FileHelper` upon settlement. `validate` executes a fixed allowlist
   of read-only deterministic checks reusing the packaged `contract_check.py`
   (including `verify_authorization`, `stage05_review_snapshot`,
@@ -66,3 +66,17 @@ can register step types or expression functions.
 When modifying a built-in, verify successful execution, invalid configuration
 and inputs, and pause/resume behavior when applicable. See the
 [user-facing step reference](../docs/workflow-steps/types.md).
+
+## Review settlement in workflow 4
+
+The Engine retains the original goal and delivery intent on resume. It binds
+each review to a versioned scope snapshot, draft digest and external files.
+The UI gate records a single explicit choice. For non-UI work a passing
+`validate_qa_coverage` can settle independent review. A later explicit build
+request may reuse a verified review of the same revision.
+
+Each event under `decisions/events/` reserves its decision records for replay.
+The Engine writes the decisions, freezes the contract and atomically marks
+the event committed. Verification requires the complete event and the published digest.
+A retry can finish an interrupted event without allocating new decisions.
+Saved older definitions retain their original persistence actions.

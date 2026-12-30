@@ -244,6 +244,10 @@ def _build_contract_with_domains(
 # ---------------------------------------------------------------------------
 
 
+def _snapshot_digest(driver: UnifiedDriver) -> str:
+    state = json.loads(driver.state_path.read_bytes())
+    return state["step_results"]["review-scope"]["output"]["data"]["scope_snapshot_digest"]
+
 def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: Path) -> None:
     """3 stable obligations: research-only or feature-only blocks Gate 2; falsified research
     keeps independent Demo assignable while blocking conditional Feature integration."""
@@ -329,9 +333,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
             },
         },
     )
-    assert g1["gate"]["step_id"] == "confirm-requirements"
-    driver.answer("confirm-requirements")
-    g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
+    assert g1["request"]["step_id"] == "govern-propose"
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
     # First draft delivers Feature only -> must loop to repair-draft even if QA returns PASS!
@@ -367,7 +369,7 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
                 "rules_version": "1.0.0",
                 "target_digest": good_digest,
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": _snapshot_digest(driver),
                 "independent_domains": ["DOM-AI-ALGO"],
                 "coverage_items": _make_domain_coverage_items(
                     ["DOM-AI-ALGO"],
@@ -379,8 +381,8 @@ def test_scenario1_local_search_research_demo_and_conditional_feature(tmp_path: 
             },
         },
     )
-    assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-spec-summary"
-    assert g2["gate"]["binding"]["qa_coverage_status"] == "VERIFIED"
+    assert g2["type"] == "gate" and g2["gate"]["step_id"] == "authorize-delivery"
+    assert json.loads((tmp_path / good_rel).read_bytes())["lifecycle_state"] == "APPROVED"
 
     # Falsified research (T001=INFEASIBLE) preserves independent DEMO (T002) while blocking conditional FEATURE (T003)!
     tasks_rel = "specs/001-local-search/v1/tasks.json"
@@ -527,8 +529,6 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
             },
         },
     )
-    driver.answer("confirm-requirements")
-    g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
 
     # Specify requests clarification -> Clarify atomically updates contract/prototype/uat in Issue #97!
@@ -559,7 +559,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": _snapshot_digest(driver),
                 "independent_domains": domains,
                 "coverage_items": _make_domain_coverage_items(
                     domains,
@@ -593,7 +593,7 @@ def test_scenario2_mobile_offline_refund_and_payment_callback(tmp_path: Path) ->
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": _snapshot_digest(driver),
                 "independent_domains": domains,
                 "coverage_items": _make_domain_coverage_items(
                     domains,
@@ -686,8 +686,6 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
             },
         },
     )
-    driver.answer("confirm-requirements")
-    g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -703,7 +701,7 @@ def test_scenario3_order_export_admin_only_excludes_payment_even_with_payment_re
                 "ui_checks": [dict(uat_id="UAT-001", viewport="390x844", locale="zh-CN", role="User",
                                    visual="PASSED", behavior="PASSED", observed="Expected state reached on mobile.")],
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": _snapshot_digest(driver),
                 "independent_domains": domains,
                 "coverage_items": _make_domain_coverage_items(
                     domains,
@@ -892,8 +890,6 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
             },
         },
     )
-    driver.answer("confirm-requirements")
-    g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -913,7 +909,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
                 "target_revision": "v1",
-                "confirmed_gate_id": g1_id,
+                "scope_snapshot_digest": _snapshot_digest(driver),
                 "independent_domains": ["DOM-CLI-SDK"],
                 "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
                 "critical_open_count": 0,
@@ -921,7 +917,7 @@ def test_scenario5_cli_json_only_non_ui_zero_unrelated_questions(tmp_path: Path)
             },
         },
     )
-    assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-spec-summary"
+    assert g2["type"] == "gate" and g2["gate"]["step_id"] == "authorize-delivery"
     assert "clarify-goal-questions" not in {r["step_id"] for r in driver.dispatched_requests()}
 
 
@@ -957,7 +953,6 @@ def test_stage03_qa_spec_review_blocked_never_opens_gate2(tmp_path: Path) -> Non
             },
         },
     )
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -1012,7 +1007,6 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
             },
         },
     )
-    d_spec.answer("confirm-requirements")
     d_spec.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     d_spec.reply(
         "specify",
@@ -1056,11 +1050,10 @@ def test_p1_1_workflow_rejects_new_legacy_shaped_draft_and_specialist_without_qa
     assert "review-refactor-plan" not in d_ref.gates_by_step
 
 
-def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_contract_bytes(
+def test_rejects_missing_snapshot_digest_on_identical_contract_bytes(
     tmp_path: Path,
 ) -> None:
-    """PR #94 P1-3 workflow negative test: changing Gate 1 while contract.json bytes remain
-    identical must reject a QA report that omits confirmed_gate_id (cannot reuse prior QA)."""
+    """Even an unchanged contract requires the scope snapshot digest in the QA report."""
     core_install(tmp_path, source="issue91-pin")
     ratify(tmp_path)
     c_rel, u_rel, c_digest = _build_contract_with_domains(
@@ -1111,58 +1104,8 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
             },
         },
     )
-    driver.answer("confirm-requirements")
-    old_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    assert (
-        driver.reply(
-            "qa-spec-review",
-            result={
-                "outcome": "PASS",
-                "qa_coverage_report": {
-                    "rules_version": "1.0.0",
-                    "target_digest": c_digest,
-                    "target_revision": "v1",
-                    "confirmed_gate_id": old_g1,
-                    "independent_domains": ["DOM-CLI-SDK"],
-                    "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
-                },
-            },
-        )["gate"]["step_id"]
-        == "review-spec-summary"
-    )
-
-    # Re-confirm Gate 1 with a new gate_id while contract.json bytes stay identical!
-    driver.answer("return-to-requirements")
-    driver.answer("Reconfirm CLI JSON output")
-    driver.reply(
-        "revise-requirements-summary",
-        result={
-            "outcome": "SPECIFY",
-            "context_kind": "feature",
-            "requires_engineering": False,
-            "prototype_applicability": "NOT_APPLICABLE",
-            "domain_rules_version": "1.0.0",
-            "requirement_types": ["FEATURE"],
-            "matched_domains": ["DOM-CLI-SDK"],
-            "requirement_summary": {
-                "goal": "CLI JSON output",
-                "scope_included": ["CLI JSON output"],
-                "scope_excluded": ["GUI"],
-                "constraints": [],
-                "expected_outcome": "Valid JSON",
-                "open_items": [],
-                "version_basis": "v1",
-            },
-        },
-    )
-    driver.answer("confirm-requirements")
-    new_g1 = driver.gates_by_step["confirm-requirements"]["gate_id"]
-    assert new_g1 != old_g1
-    driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
-    driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    # QA tries to reuse prior review by omitting confirmed_gate_id -> MUST BE BLOCKED!
     omitted_blocked = driver.reply(
         "qa-spec-review",
         result={
@@ -1177,7 +1120,7 @@ def test_p1_3_workflow_rejects_omitted_gate1_id_after_gate1_change_on_identical_
         },
     )
     assert omitted_blocked["type"] == "request" and omitted_blocked["request"]["step_id"].endswith("repair-draft")
-    assert "MISSING_QA_GATE_BINDING" in omitted_blocked["request"]["args"]
+    assert "MISSING_QA_CONTEXT_BINDING" in omitted_blocked["request"]["args"]
 
 
 def test_clarification_budget_exhaustion_fails_and_readonly_paths_untouched(tmp_path: Path) -> None:
@@ -1225,9 +1168,8 @@ def test_specialist_qa_spec_review_blocked_never_opens_authorization_gate(
     assert end["type"] == "done" and end["status"] == "completed"
 
 
-def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(tmp_path: Path) -> None:
-    """Returning from Gate 2 to Gate 1 creates a new confirmed_gate_id; a fresh engine instance
-    (pause/resume) rejects any QA report still citing the old Gate 1 ID until freshly re-reviewed."""
+def test_scope_change_invalidates_stale_qa_after_resume(tmp_path: Path) -> None:
+    """A new scope applied to identical draft bytes requires a fresh QA report."""
     core_install(tmp_path, source="issue91-pin")
     ratify(tmp_path)
     c_rel, u_rel, c_digest = _build_contract_with_domains(
@@ -1279,31 +1221,12 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
             },
         },
     )
-    driver.answer("confirm-requirements")
-    old_g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    g2_first = driver.reply(
-        "qa-spec-review",
-        result={
-            "outcome": "PASS",
-            "qa_coverage_report": {
-                "rules_version": "1.0.0",
-                "target_digest": c_digest,
-                "target_revision": "v1",
-                "confirmed_gate_id": old_g1_id,
-                "independent_domains": ["DOM-CLI-SDK"],
-                "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
-            },
-        },
-    )
-    assert g2_first["gate"]["step_id"] == "review-spec-summary"
-
-    # Human returns to requirements to revise scope (triggers pause/resume with fresh engine inside driver.engine())
-    driver.answer("return-to-requirements")
-    driver.answer("Keep CLI JSON output and tighten exit code contract")
+    old_snapshot = _snapshot_digest(driver)
+    driver = UnifiedDriver(tmp_path, "CLI JSON output and strict exit codes", auto_qa_coverage=False)
     driver.reply(
-        "revise-requirements-summary",
+        "classify-goal",
         result={
             "outcome": "SPECIFY",
             "context_kind": "feature",
@@ -1323,12 +1246,10 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
             },
         },
     )
-    driver.answer("confirm-requirements")
-    new_g1_id = driver.gates_by_step["confirm-requirements"]["gate_id"]
-    assert new_g1_id != old_g1_id
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
-    # Stale QA citing old_g1_id MUST be rejected by validate-stage03-qa-coverage -> routes to repair-draft!
+    new_snapshot = _snapshot_digest(driver)
+    assert new_snapshot != old_snapshot
     stale_blocked = driver.reply(
         "qa-spec-review",
         result={
@@ -1337,7 +1258,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
                 "target_revision": "v1",
-                "confirmed_gate_id": old_g1_id,
+                "scope_snapshot_digest": old_snapshot,
                 "independent_domains": ["DOM-CLI-SDK"],
                 "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
             },
@@ -1346,7 +1267,7 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
     assert stale_blocked["type"] == "request" and stale_blocked["request"]["step_id"].endswith("repair-draft")
     assert "STALE_QA_REVIEW" in stale_blocked["request"]["args"]
 
-    # Fresh QA bound to new_g1_id passes cleanly!
+    # Fresh QA bound to new_snapshot passes cleanly!
     driver.reply("repair-draft", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     g2_fresh = driver.reply(
         "qa-spec-review",
@@ -1356,13 +1277,13 @@ def test_scope_change_recalculation_invalidates_stale_gate1_qa_and_pause_resume(
                 "rules_version": "1.0.0",
                 "target_digest": c_digest,
                 "target_revision": "v1",
-                "confirmed_gate_id": new_g1_id,
+                "scope_snapshot_digest": new_snapshot,
                 "independent_domains": ["DOM-CLI-SDK"],
                 "coverage_items": _make_domain_coverage_items(["DOM-CLI-SDK"]),
             },
         },
     )
-    assert g2_fresh["type"] == "gate" and g2_fresh["gate"]["step_id"] == "review-spec-summary"
+    assert g2_fresh["type"] == "gate" and g2_fresh["gate"]["step_id"] == "authorize-delivery"
 
 
 def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
@@ -1421,7 +1342,6 @@ def test_qa_spec_review_blocked_on_iteration2_settles_cleanly_without_gate2(
             },
         },
     )
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "contract_path": c_rel, "uat_path": u_rel, "prototype_applicability": "NOT_APPLICABLE", "prototype_reason": "CLI"})
     # Iteration 1: QA flags CRITICAL_ISSUES -> repair-draft

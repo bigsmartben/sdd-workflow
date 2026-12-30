@@ -124,9 +124,20 @@ Non-Feature work uses isolated task directories without reading or writing
 
 ## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
 
-Continuing #84, #87, and #88 while preserving the sole `sdd-workflow` Skill,
-five logical Roles, nine Command modules, five engineering task types, and
-three independent mandatory human gates:
+Workflow definition 4.0.0 retains the single Skill, five logical Roles and
+nine Commands. The Engine snapshots scope before authoring and again for
+review. Original intent, assumptions, clarifications, feedback and stable
+scope IDs accompany the versioned baseline. Independent QA MUST cite the
+current snapshot digest and draft digest. The historical `confirmed_scope`
+coverage dimension measures baseline coverage without claiming human approval.
+
+For UI changes the Harness opens only the localized prototype. Feedback
+revises the draft and requires new QA. `confirm-prototype` freezes design
+only. `approve-and-build` additionally authorizes that exact delivery.
+For non-UI changes an automated review record identifies QA as the actor.
+Only an explicit user request or delivery choice grants build authority.
+Charter changes, cleanup, expansion and release retain separate decisions.
+Readiness leaves any required human judgment pending.
 
 - **Pure-data versioned domain rules catalog**: `contracts/domain-rules.json`
   (`contracts/domain-rules.schema.json`) defines matching signals, exclusion
@@ -143,9 +154,9 @@ three independent mandatory human gates:
   `contract.json`, `prototype.html`, `uat.json`, and external `content_digests`
   in one pass (eliminating the retired `sdd.clarify` command and
   `sync-after-clarify` step).
-- **Independent QA admission (`validate_qa_coverage`)**: before Gate 2 freeze or
+- **Independent QA admission (`validate_qa_coverage`)** before freeze or
   specialist work-package authorization, deterministic Engine checks verify
-  Layer 1/2 structural and bidirectional confirmed-scope coverage, checklist
+  Layer 1/2 structural and bidirectional scope coverage, checklist
   non-BLOCKED status, non-empty evidence, live digest/revision/rules_version/gate
   freshness, independent QA domain union (`OMITTED_DOMAIN_DETECTED`), and
   independent 100% per-dimension coverage without global-average masking. Legacy
@@ -612,7 +623,7 @@ independent scenario workflows (`explore`, `specify`, `deliver`, `accept`,
   expectation-only UAT contract authored solely by Specify. Execution results,
   evidence, deviations, and human signoffs are forbidden inside `uat.md` and
   recorded separately in version-bound `EVD-###` evidence records and `DEC-###`
-  human decision records. Approved `v1` and draft `v2` revisions coexist without
+  decision records. Approved `v1` and draft `v2` revisions coexist without
   mutating `v1`.
 - **Content-bound human authorization**
   (`contracts/human-decision.schema.json`): requires verified human provenance

@@ -818,6 +818,47 @@ def validate_contract(
         derived_ids={k: sorted(v) for k, v in {**pids, "prototype_anchors": proto_anc}.items()})
 
 
+def _review_event_valid(root: Path, decision: dict[str, Any]) -> bool:
+    """A v4 decision is usable only with its entire committed review event."""
+    source = decision["source"]
+    key = source.get("event_id")
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key):
+        return False
+    try:
+        journal = load_strict_json(checked_regular_file(root, f"decisions/events/{key}.json"))
+        event, records = journal["event"], journal["records"]
+        kinds = {"REVIEW_APPROVAL", "DELIVERY_AUTHORIZATION"} if event["build"] else {"REVIEW_APPROVAL"}
+        path = event["contract_path"]
+        if event["choice"] == "build-package":
+            kinds = {event["kind"]}
+        if (journal.get("committed") is not True or event["event_id"] != key or event["run_id"] != source["run_id"]
+                or decision["target"]["content_digests"][path] != sha256_digest(checked_regular_file(root, path))
+                or decision not in records.values() or len(records) != len(kinds)
+                or {r["decision_kind"] for r in records.values()} != kinds
+                or event["scope_snapshot_digest"] != source["scope_snapshot_digest"]
+                or not all(load_strict_json(checked_regular_file(root, p)) == r for p, r in records.items())):
+            return False
+        if event["choice"] == "build-package":
+            return (source["channel"] == "user_request" and source["choice"] == "build" and bool(event["request"])
+                    and (event["kind"], decision["target"]["object_kind"]) in {
+                        ("REVIEW_APPROVAL", "work_package"), ("REFACTOR_AUTHORIZATION", "work_package"),
+                        ("FIX_AUTHORIZATION", "bug_package")})
+        if event["choice"] == "build":
+            review = records[event["review_path"]]
+            return (source["channel"] == "user_request" and source["choice"] == "build" and bool(event["request"])
+                    and review["decision_kind"] == "REVIEW_APPROVAL" and decision["decision_kind"] == "DELIVERY_AUTHORIZATION"
+                    and review["target"] == decision["target"] and review["scope"] == decision["scope"]
+                    and review["source"]["scope_snapshot_digest"] == event["scope_snapshot_digest"])
+        if event["choice"] == "qa-reviewed":
+            return (source["channel"] == "independent_qa" and decision["decision_kind"] == "REVIEW_APPROVAL"
+                    or source["channel"] == "user_request" and decision["decision_kind"] == "DELIVERY_AUTHORIZATION"
+                    and source["choice"] == "build" and bool(event["request"]))
+        return (source["channel"] == "workflow_gate" and source["step_id"] == "review-prototype"
+                and source["choice"] == event["choice"] == ("approve-and-build" if event["build"] else "confirm-prototype"))
+    except (KeyError, AttributeError, TypeError, OSError, ValueError, ContractIOError):
+        return False
+
+
 def verify_authorization(
     project_root: Path,
     decision_data: Any,
@@ -857,18 +898,23 @@ def verify_authorization(
     elif verdict not in {"APPROVE", "PARTIAL_APPROVE"}:
         bad("DECISION_NOT_APPROVED", "verdict", f"Verdict {verdict!r} does not authorize.")
 
+    src = decision_data.get("source")
+    event = isinstance(src, dict) and ("event_id" in src or src.get("channel") in ("independent_qa", "user_request")
+                                      or src.get("choice") == "approve-and-build")
+    qa_review = event and src.get("channel") == "independent_qa" and kind == "REVIEW_APPROVAL"
+    if event and not _review_event_valid(project_root, decision_data):
+        bad("INVALID_REVIEW_EVENT", "source", "Review event is incomplete or does not match the decisions.")
     actor = decision_data.get("actor")
     if not isinstance(actor, dict) or not isinstance(actor.get("actor_id"), str) or not actor["actor_id"].strip():
         bad("INVALID_DECISION_SCHEMA", "actor", "Actor requires actor_id, actor_kind, role.")
-    elif actor.get("actor_kind") != "human":
+    elif actor.get("actor_kind") != "human" and not qa_review:
         bad("NON_HUMAN_DECISION_ACTOR", "actor.actor_kind", f"Actor {actor.get('actor_kind')!r} cannot approve.")
 
-    src = decision_data.get("source")
     if not isinstance(src, dict):
         bad("UNAUTHORIZED_DECISION_SOURCE", "source", "Missing decision source metadata.")
     else:
         trust, ch, ref = src.get("trust_level"), src.get("channel"), src.get("reference")
-        if trust != "verified_human" or ch in {"agent_claimed", "automation_default", None} or not isinstance(ref, str) or not ref.strip():
+        if trust != ("automated" if qa_review else "verified_human") or ch in {"agent_claimed", "automation_default", None} or not isinstance(ref, str) or not ref.strip():
             bad("UNAUTHORIZED_DECISION_SOURCE", "source", f"Untrusted source (channel={ch!r}, trust_level={trust!r}).")
         for k in ("run_id", "gate_id", "step_id", "choice", "harness", "interaction_id"):
             if k in src and (not isinstance(src[k], str) or not src[k].strip()):
@@ -989,7 +1035,9 @@ def verify_authorization(
                 comb_err = False
                 for sk, lbl in (("reference", "source.reference"), ("gate_id", "source.gate_id")):
                     av, pv = a_src.get(sk), p_src.get(sk)
-                    if isinstance(av, str) and av and av == pv:
+                    combined = (event and a_src.get("choice") == "approve-and-build" and a_src == p_src
+                                and decision_data.get("scope") == p_doc.get("scope") and did != pid)
+                    if isinstance(av, str) and av and av == pv and not combined:
                         bad("COMBINED_DECISION_FORBIDDEN", f"prerequisites.{pid}.{lbl}", f"Cannot share {lbl} with {pid!r}.")
                         comb_err = True
                 p_sc = p_doc.get("scope") if isinstance(p_doc.get("scope"), dict) else {}
@@ -1079,6 +1127,7 @@ def governance_approval_errors(project_root: Path, decision: Any, ref: str) -> l
     source = decision["source"]
     approval = {
         "review-initial-governance": "approve-governance",
+        "review-feature-governance": "approve-governance",
         "review-governance-summary": "confirm-spec",
         "review-prototype": "confirm-prototype",
         "review-spec-summary": "confirm-spec",
@@ -6825,7 +6874,25 @@ def validate_contract_check(
                 "Clarify flagged downstream artifact synchronization (requires_specify_sync/sync_targets), but sdd.specify(AUTHOR) sync did not complete with DRAFT_READY.",
                target="sync-after-clarify", missing=f"sdd.specify(AUTHOR) sync for {clarify_result.get('sync_targets') or ['contract artifacts']}", owner="sdd-analyst (sdd.specify)")
 
-    if require_confirmed or confirmed_gate not in (None, ""):
+    snapshot = inputs.get("scope_snapshot")
+    binding = None
+    if snapshot is not None:
+        if not isinstance(snapshot, dict) or snapshot.get("version") != 1 or not snapshot.get("goal"):
+            raise ValueError("Invalid scope snapshot.")
+        binding = snapshot["context"]
+        baseline = snapshot.get("baseline", {}).get("context", {})
+        original_ids = {
+            item["summary"].strip().casefold(): item["scope_id"]
+            for item in baseline.get("scope_items") or []
+            if isinstance(item, dict) and item.get("scope_id") and isinstance(item.get("summary"), str)
+        }
+        for item in binding.get("scope_items") or []:
+            if not isinstance(item, dict):
+                continue
+            prior = original_ids.get(str(item.get("summary", "")).strip().casefold())
+            if prior and item.get("scope_id") != prior:
+                _v(req_violations, "UNSTABLE_SCOPE_ID", "scope_items", f"Preserve {prior} for unchanged scope.")
+    elif require_confirmed or confirmed_gate not in (None, ""):
         gate_obj = dict(confirmed_gate) if isinstance(confirmed_gate, dict) else {}
         gid = str(gate_obj.get("gate_id") or "").strip()
         if not gid:
@@ -6858,6 +6925,7 @@ def validate_contract_check(
                     "Author draft cites a stale confirmed requirement prompt_digest.",
                    target=gate_id, missing="draft aligned with current Requirement Confirmation prompt_digest", owner="sdd-analyst (sdd.specify)")
         binding = verified_gate.get("binding") if isinstance(verified_gate.get("binding"), dict) else {}
+    if binding is not None:
         req_sum = binding.get("requirement_summary") if isinstance(binding.get("requirement_summary"), dict) else {}
 
         def _bs(k: str) -> list[str]:
@@ -7029,7 +7097,7 @@ def validate_contract_check(
                 continue
             csid = str(csi.get("scope_id") or "")
             csum = str(csi.get("summary") or "").strip()
-            covered = (csid and csid in scope_item_ids_active) or (
+            covered = (csid and csid in scope_item_ids_active) or (not (snapshot and csid) and
                 csum and (csum.casefold() in summary_inc_norm or csum.casefold() in scope_item_sum_norm)
             )
             if not covered:
@@ -7052,6 +7120,8 @@ def validate_contract_check(
             matched = False
             if coid and coid in ob_by_id and ob_by_id[coid].get("kind") == ckind:
                 matched = True
+            elif snapshot and coid:
+                matched = False
             elif csum and csum.casefold() in ob_summaries_norm and ob_kinds_counts.get(ckind, 0) > matched_kind_used.get(ckind, 0):
                 matched = True
             elif ob_kinds_counts.get(ckind, 0) > matched_kind_used.get(ckind, 0):
@@ -7081,6 +7151,8 @@ def validate_contract_check(
             contract_path=contract_path,
             contract_revision=contract_rev,
             contract_digest=contract_digest,
+            prototype_applicability=contract_doc["prototype"]["applicability"],
+            prototype_path=contract_doc["prototype"].get("path", ""),
             content_digests=ext_digests,
             confirmed_requirements_gate_id=confirmed_gate_id,
             active_author_result=author_result,
@@ -7173,6 +7245,11 @@ def _validate_specialist_package_essentials(
 
 
 _QA_TOKEN_ID_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b")
+
+
+def scope_digest(snapshot: dict[str, Any]) -> str:
+    raw = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
 def _compute_effective_context_digest(
@@ -7593,6 +7670,15 @@ def validate_qa_coverage(
     live_ctx = _compute_effective_context_digest(eff_ctx, user_goal=str(inputs.get("user_goal") or "").strip(),
         clarification_decisions=inputs.get("clarification_decisions") if isinstance(inputs.get("clarification_decisions"), list) else [])
 
+    if "scope_snapshot" in inputs:
+        snapshot = inputs["scope_snapshot"]
+        live_ctx = scope_digest(snapshot)
+        if vc_data.get("scope_snapshot_digest") != live_ctx or vc_data.get("contract_digest") != live_digest:
+            bad("STALE_QA_REVIEW", "scope_snapshot", "Review the latest scope and draft together.")
+        if report.get("scope_snapshot_digest") != live_ctx:
+            bad("MISSING_QA_CONTEXT_BINDING", "scope_snapshot_digest", "Independent QA must cite the current snapshot.")
+        eff_ctx = snapshot["context"]
+
     for sname, sobj in (("qa_review_result", qa_review), ("qa_coverage_report", report)):
         if not sobj:
             continue
@@ -7611,6 +7697,8 @@ def validate_qa_coverage(
                 target=exp_rv)
 
     gate_binding = auth_gate.get("binding") if isinstance(auth_gate.get("binding"), dict) else {}
+    if "scope_snapshot" in inputs:
+        gate_binding = eff_ctx
     has_dom = isinstance(target_doc, dict) and (
         any(k in target_doc for k in ("domain_rules_version", "domain_assessments", "cross_domain_conditions", "scope_items"))
         or (isinstance(target_doc.get("scope"), Mapping) and bool(target_doc["scope"].get("scope_items")))

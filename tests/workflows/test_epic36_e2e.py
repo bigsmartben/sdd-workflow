@@ -260,10 +260,9 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore.reply("converge", result={"outcome": "DELIVERABLE_READY", "evidence_refs": [exp_evd]})
     assert explore.reply("evaluate-experiment", result={"outcome": "FEASIBLE", "written_paths": [f"{exp_dir}/probe.py", exp_evd]}, evidence=[exp_evd])["type"] == "done"
 
-    # 2. SPECIFY (spec-only: Requirement Confirmation -> Govern Propose -> Spec/Prototype Review -> Engine Freeze; defer delivery)
+    # 2. SPECIFY (spec-only: Architect proposal -> Prototype review -> Engine freeze)
     specify = _E2ERunner(proj, "Wrong-char retry contract v1")
     specify.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature", "requires_engineering": False, "scope_included": ["Deliver feature"], "scope_excluded": []})
-    specify.gate("confirm-requirements")
     specify.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     specify.reply(
         "specify",
@@ -279,8 +278,7 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
         },
     )
     specify.reply("qa-spec-review", result={"outcome": "PASS"})
-    specify.gate("confirm-prototype")
-    assert specify.gate("defer-delivery")["type"] == "done"
+    assert specify.gate("confirm-prototype")["type"] == "done"
     assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implementer" not in specify.dispatched_roles()
 
     # 3. DELIVER
@@ -407,7 +405,7 @@ def test_e2e_03_interruption_and_cross_session_recovery(tmp_path: Path) -> None:
     )
 
     gate_action = next_action(RunState.load(run_id, proj))
-    assert gate_action["type"] == "gate" and gate_action["gate"]["step_id"] == "confirm-requirements"
+    assert gate_action["request"]["step_id"].endswith("govern-propose")
 
     before = (proj / ".sdd/workflows/runs" / run_id / "state.json").read_bytes()
     with pytest.raises(HandoffError):
@@ -426,11 +424,7 @@ def test_e2e_03_interruption_and_cross_session_recovery(tmp_path: Path) -> None:
 
     engine3 = WorkflowEngine(proj, allow_gate_prompt=False)
     assert engine3.resume(run_id).status is RunStatus.PAUSED
-    after_gate = engine3.resume(
-        run_id,
-        gate_response=GateResponse(gate_action["gate"]["gate_id"], "confirm-requirements"),
-    )
-    assert after_gate.status is RunStatus.PAUSED
+    assert next_action(RunState.load(run_id, proj))["request"]["request_id"] == gate_action["request"]["request_id"]
     assert next_action(RunState.load(run_id, proj))["request"]["step_id"].split(":")[-1] == "govern-propose"
 
 

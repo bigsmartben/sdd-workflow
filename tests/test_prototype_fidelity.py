@@ -21,7 +21,6 @@ def test_anchors_alone_do_not_admit_a_prototype(tmp_path, gap):
     driver = UnifiedDriver(tmp_path, "Build an order list")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature",
                                          "scope_included": ["Deliver feature"], "scope_excluded": []})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED",
                                     "contract_revision": "v1", "contract_id": "fixture"})

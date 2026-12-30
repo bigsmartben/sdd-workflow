@@ -15,7 +15,9 @@ from sdd_workflow.core.install import core_install
 from sdd_workflow.core.roles import load_role_registry
 from tests.script_helpers import PROJECT_ROOT
 from tests.workflows._exit_fixtures import stage_deliver_exit
-from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
+from sdd_workflow.workflows.command_next import next_action
+from sdd_workflow.workflows.engine import WorkflowDefinition, WorkflowEngine
+from sdd_workflow.workflows.step.gate import GateResponse
 
 COMMANDS_DIR = PROJECT_ROOT / "templates" / "commands"
 GUIDES_DIR = COMMANDS_DIR / "implement" / "guides"
@@ -66,26 +68,33 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
     ratify(proj)
     fx = stage_deliver_exit(proj)
 
-    driver = UnifiedDriver(proj, "Confirm requirements and test deterministic writers")
-    g1 = driver.reply(
-        "classify-goal",
-        result={
-            "outcome": "SPECIFY",
-            "context_kind": "feature",
-            "requires_engineering": False,
-            "requirement_summary": {
-                "goal": "Retry wrong characters",
-                "scope_included": ["FR-001"],
-                "scope_excluded": ["Cloud sync"],
-                "constraints": ["Offline"],
-                "expected_outcome": "Wrong characters retried",
-                "open_items": [],
-                "version_basis": "v1",
-            },
-        },
-    )
-    gate_id = g1["gate"]["gate_id"]
-    driver.answer("confirm-requirements")
+    # An existing run keeps its pinned v3 decision semantics after the v4 cutover.
+    legacy = WorkflowDefinition.from_string("""
+schema_version: "1.0"
+workflow:
+  id: sdd
+  name: Historical requirement confirmation
+  version: "3.0.0"
+steps:
+  - id: confirm-requirements
+    type: gate
+    message: Confirm the original scope?
+    options: [confirm-requirements, pause, reject]
+    strict_choice: true
+    record_decisions: true
+    binding:
+      scope_included: [FR-001]
+      scope_excluded: [Cloud sync]
+      version_basis: v1
+""")
+
+    def historical_decision(choice: str) -> tuple[str, str]:
+        state = WorkflowEngine(proj, allow_gate_prompt=False).execute(legacy, {})
+        gate = next_action(state)["gate"]
+        WorkflowEngine(proj, allow_gate_prompt=False).resume(state.run_id, gate_response=GateResponse(gate["gate_id"], choice))
+        return state.run_id, gate["gate_id"]
+
+    run_id, gate_id = historical_decision("confirm-requirements")
 
     # Positive: record_human_decision binds real persisted Gate 1 record & live file digests (idempotent per run+gate+kind)
     dec_rel = "decisions/DEC-100-req-confirm.json"
@@ -100,7 +109,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         digest_paths=[fx["contract_path"]],
         included=["FR-001"],
         excluded=["Cloud sync"],
-        run_id=driver.run,
+        run_id=run_id,
         gate_step_or_id=gate_id,
     )
     assert ok_dec["valid"] is True, ok_dec
@@ -147,7 +156,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         digest_paths=[fx["contract_path"]],
         included=["FR-001"],
         excluded=["Cloud sync"],
-        run_id=driver.run,
+        run_id=run_id,
         gate_step_or_id="nonexistent-gate-id",
     )
     assert bad_dec["valid"] is False
@@ -156,23 +165,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
 
     # Negative 2: rejected or paused human Gate cannot be recorded as an approved DEC
     for non_approving_choice in ("reject", "pause"):
-        neg_driver = UnifiedDriver(proj, f"Gate choice {non_approving_choice}")
-        neg_g1 = neg_driver.reply(
-            "classify-goal",
-            result={
-                "outcome": "SPECIFY",
-                "context_kind": "feature",
-                "requires_engineering": False,
-                "requirement_summary": {
-                    "goal": "Retry wrong characters",
-                    "scope_included": ["FR-001"],
-                    "scope_excluded": ["Cloud sync"],
-                    "version_basis": "v1",
-                },
-            },
-        )
-        neg_gid = neg_g1["gate"]["gate_id"]
-        neg_driver.answer(non_approving_choice)
+        neg_run_id, neg_gid = historical_decision(non_approving_choice)
         rej_rel = f"decisions/DEC-103-{non_approving_choice}.json"
         rej_res = record_human_decision(
             proj,
@@ -186,7 +179,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
             digest_paths=[fx["contract_path"]],
             included=["FR-001"],
             excluded=["Cloud sync"],
-            run_id=neg_driver.run,
+            run_id=neg_run_id,
             gate_step_or_id=neg_gid,
         )
         assert rej_res["valid"] is False
@@ -207,7 +200,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         digest_paths=[fx["contract_path"]],
         included=["FR-001"],
         excluded=["Cloud sync"],
-        run_id=driver.run,
+        run_id=run_id,
         gate_step_or_id=gate_id,
     )
     assert wrong_kind["valid"] is False
@@ -227,7 +220,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
         digest_paths=[fx["contract_path"]],
         included=["FR-001", "FR-999"],
         excluded=[],
-        run_id=driver.run,
+        run_id=run_id,
         gate_step_or_id=gate_id,
     )
     assert tampered_scope["valid"] is False
@@ -278,7 +271,7 @@ def test_record_human_decision_and_write_scenario_state_positive_and_negative(tm
                 "--kind",
                 "REQUIREMENT_CONFIRMATION",
                 "--run-id",
-                driver.run,
+                run_id,
                 "--gate",
                 "confirm-requirements",
                 "--object-kind",

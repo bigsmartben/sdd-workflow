@@ -242,7 +242,7 @@ def _legacy_materialize_stage_artifact(
     out = dict(result)
     state = json.loads((root / ".sdd" / "workflows" / "runs" / run_id / "state.json").read_text(encoding="utf-8"))
     sr = state.get("step_results") or {}
-    g1_binding = (sr.get("confirm-requirements", {}).get("output", {}).get("binding") or {})
+    g1_binding = sr.get("scope-baseline", {}).get("output", {}).get("data", {}).get("snapshot", {}).get("context", {})
     eff = (
         sr.get("revise-requirements-summary", {}).get("output", {}).get("result")
         or sr.get("reclassify-version-mismatch", {}).get("output", {}).get("result")
@@ -294,6 +294,9 @@ def _legacy_materialize_stage_artifact(
             digests = {u_rel: "sha256:" + hashlib.sha256((root / u_rel).read_bytes()).hexdigest()}
             if proto_app == "REQUIRED":
                 digests[p_rel] = "sha256:" + hashlib.sha256((root / p_rel).read_bytes()).hexdigest()
+            summary = g1_binding.get("requirement_summary")
+            if isinstance(summary, dict):
+                g1_binding = {**summary, **g1_binding}
             scope_inc = list(g1_binding.get("scope_included") or ["Deliver feature"])
             scope_exc = list(g1_binding.get("scope_excluded") or [])
             domains = ["DOM-WEB-UI"] if proto_app == "REQUIRED" else ["DOM-CLI-SDK"]
@@ -487,9 +490,8 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
 
     state = json.loads((root / ".sdd" / "workflows" / "runs" / run_id / "state.json").read_text(encoding="utf-8"))
     sr = state.get("step_results") or {}
-    g1 = sr.get("confirm-requirements", {}).get("output", {}).get("last_decision") or {}
-    g1_id = str(g1.get("gate_id") or "")
-    g1_binding = g1.get("binding") if isinstance(g1.get("binding"), dict) else {}
+    snapshot = sr.get("review-scope", {}).get("output", {}).get("data", {})
+    g1_binding = snapshot.get("snapshot", {}).get("context", {})
     eff = (
         sr.get("revise-requirements-summary", {}).get("output", {}).get("result")
         or sr.get("reclassify-version-mismatch", {}).get("output", {}).get("result")
@@ -672,8 +674,8 @@ def _legacy_build_qa_coverage_report(root: Path, run_id: str, step: str) -> dict
         rep["target_digest"] = live_digest
     if live_rev:
         rep["target_revision"] = live_rev
-    if g1_id and step in {"qa-spec-review", "upstream-qa-spec-review"}:
-        rep["confirmed_gate_id"] = g1_id
+    if snapshot and step in {"qa-spec-review", "upstream-qa-spec-review"}:
+        rep["scope_snapshot_digest"] = snapshot["scope_snapshot_digest"]
     else:
         user_goal = str((state.get("inputs") or {}).get("goal") or "")
         clar_dec = (sr.get("clarify-goal-gate", {}).get("output", {}).get("decisions") or [])
@@ -694,12 +696,13 @@ class UnifiedDriver:
         goal: str = "test goal",
         *,
         auto_qa_coverage: bool = True,
+        delivery_intent: str = "ask",
     ):
         self.root = root
         self.auto_qa_coverage = auto_qa_coverage
         definition = WorkflowDefinition.from_yaml(SDD_WORKFLOW_PATH)
         assert validate_workflow(definition) == []
-        state = self.engine().execute(definition, {"goal": goal})
+        state = self.engine().execute(definition, {"goal": goal, "delivery_intent": delivery_intent})
         self.run = state.run_id
         self.state_path = state.runs_dir / "state.json"
         self.last_gate: dict | None = None
@@ -837,11 +840,12 @@ def test_unified_sdd_workflow_structural_invariants() -> None:
 
     assert validate_workflow(definition) == []
     assert raw["workflow"]["id"] == "sdd"
-    assert raw["workflow"]["version"] == "3.0.0"
+    assert raw["workflow"]["version"] == "4.0.0"
     assert raw["workflow"]["entry_input"] == "goal"
     assert raw["workflow"]["entry_skill"] == "sdd-workflow"
     assert raw["workflow"]["max_steps"] == 200
-    assert set(raw["inputs"]) == {"goal"}
+    assert set(raw["inputs"]) == {"goal", "delivery_intent"}
+    assert raw["inputs"]["delivery_intent"]["default"] == "ask"
     assert "spec" not in raw["inputs"]
     assert "DIRECT_FIX" not in text
     assert "sdd.triage" not in text
@@ -889,11 +893,7 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
             "scope_excluded": [],
         },
     )
-    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
-    assert req_gate["gate"]["strict_choice"] is True
-    assert "require_provenance" not in req_gate["gate"]
-
-    gov_req = driver.answer("confirm-requirements")["request"]
+    gov_req = req_gate["request"]
     assert gov_req["role"] == "sdd-architect" and gov_req["operation"] == "sdd.govern" and gov_req["mode"] == "PROPOSE"
     req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})["request"]
     assert req["role"] == "sdd-analyst" and req["operation"] == "sdd.specify" and req["mode"] == "AUTHOR"
@@ -914,18 +914,17 @@ def test_unified_sdd_specify_approves_without_tasks_or_implement(project: Path) 
 
     gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-prototype"
-    assert "approve-and-authorize" not in gate["gate"]["options"]
+    assert "approve-and-build" in gate["gate"]["options"]
     auth_gate = driver.answer("confirm-prototype")
     assert json.loads((project / "specs/001-fixture/v1/contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
-    assert auth_gate["type"] == "gate" and auth_gate["gate"]["step_id"] == "authorize-delivery"
-    done = driver.answer("defer-delivery")
+    done = auth_gate
     assert done["type"] == "done" and done["status"] == "completed"
     roles = driver.dispatched_roles()
     assert "sdd-analyst" in roles and "sdd-architect" in roles and "sdd-qa" in roles
     assert "sdd-planner" not in roles
     assert "sdd-implementer" not in roles
     decs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((project / "decisions").glob("DEC-*.json"))]
-    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REQUIREMENT_CONFIRMATION", "REVIEW_APPROVAL"}
+    assert {d["decision_kind"] for d in decs} == {"GOVERNANCE_DECISION", "REVIEW_APPROVAL"}
 
 
 def test_unified_sdd_research_experiment_runs_unified_loop_and_validates_isolation(project: Path) -> None:
@@ -1859,7 +1858,6 @@ def test_unified_sdd_pure_arch_governance_mutates_file_and_passes_rebaseline(pro
 
     driver = UnifiedDriver(project, "Ratify new subsystem boundary")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result=proposal(project, "1.1.0", "Add SUB-001 boundary"))
     apply_req = driver.answer("confirm-spec")["request"]
     assert apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
@@ -1880,7 +1878,6 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
 
     driver = UnifiedDriver(project, "Deliver feature with governance update")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": ["US1", "FR-001", "FR-002", "SC-001", "UAT-001", "UAT-002"], "scope_excluded": [], "version_basis": "v1", "summary": "Feature + gov"})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result=proposal(project, "1.1.0", "Update boundary"))
     draft_c = json.loads((project / fx["contract_path"]).read_text(encoding="utf-8"))
     draft_c["lifecycle_state"] = "DRAFT"
@@ -1902,8 +1899,9 @@ def test_unified_sdd_feature_with_governance_proposal_persists_both_decisions_an
         evidence=[fx["contract_path"]],
     )
     driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    driver.answer("confirm-prototype")
-    apply_req = driver.answer("authorize-delivery")["request"]
+    governance = driver.answer("approve-and-build")
+    assert governance["gate"]["step_id"] == "review-feature-governance"
+    apply_req = driver.answer("approve-governance")["request"]
     assert apply_req["operation"] == "sdd.govern" and apply_req["mode"] == "APPLY"
     gov_dec_path = json.loads(apply_req["args"])["decision_path"]
     assert json.loads((project / gov_dec_path).read_text(encoding="utf-8"))["decision_kind"] == "GOVERNANCE_DECISION"
@@ -1953,32 +1951,30 @@ def test_unified_sdd_stale_resume_implement_does_not_skip_cycle2_gap_loop(projec
     assert "derive-prerequisites" in c2_next["step_id"]
 
 
-def test_unified_sdd_requirement_revision_multiple_changed_rounds_and_unchanged_termination(project: Path) -> None:
-    # Positive: two distinct requirement revisions with changed summaries/scopes continue cleanly to confirmation.
+def test_unified_sdd_prototype_feedback_updates_scope_across_multiple_rounds(project: Path) -> None:
+    # Revising scope at the prototype invalidates the previous review.
     driver = UnifiedDriver(project, "Iterative requirement scoping")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v1", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
-    driver.answer("revise-requirements")
+
+    def change_scope() -> None:
+        driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+        driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"})
+        driver.reply("qa-spec-review", result={"outcome": "PASS"})
+        driver.answer("return-to-requirements")
+
+    change_scope()
     driver.answer("Add US2")
     driver.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v2", "scope_included": ["US1", "US2"], "scope_excluded": [], "version_basis": "v2"})
-    driver.answer("revise-requirements")
+    change_scope()
     driver.answer("Exclude US3 and add FR-002")
     driver.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "iter-req", "summary": "Scope v3", "scope_included": ["US1", "US2", "FR-002"], "scope_excluded": ["US3"], "version_basis": "v3"})
-    driver.answer("confirm-requirements")
     spec_req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})["request"]
     assert spec_req["step_id"] == "specify"
     spec_args = json.loads(spec_req["args"])
     assert spec_args["scope_included"] == ["US1", "US2", "FR-002"]
     assert spec_args["scope_excluded"] == ["US3"]
 
-    # Negative: repeating identical summary/scope/version_basis still fails closed with progress_key repeated.
-    stuck = UnifiedDriver(project, "Unchanged requirement revision")
-    stuck.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "stuck-req", "summary": "Same scope", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
-    stuck.answer("revise-requirements")
-    stuck.answer("Clarify wording")
-    stuck.reply("revise-requirements-summary", result={"outcome": "SPECIFY", "contract_id": "stuck-req", "summary": "Same scope", "scope_included": ["US1"], "scope_excluded": [], "version_basis": "v1"})
-    failed = stuck.answer("revise-requirements")
-    assert failed["type"] == "resume" and failed["status"] == "failed"
-    assert "progress_key repeated" in failed["error"]
+    assert "confirm-requirements" not in driver.gates_by_step
 
 
 def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_authorizes_and_delivers(project: Path) -> None:
@@ -2019,7 +2015,6 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
     scope_inc = list(fx["auth"]["scope"]["included"])
     driver = UnifiedDriver(project, "Deliver revised contract")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -2050,13 +2045,10 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
         evidence=[rev_c_rel],
     )
     driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    driver.answer("confirm-prototype")
+    tasks_req = driver.answer("approve-and-build")["request"]
     assert json.loads((rev_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
     assert json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "DRAFT"
 
-    driver.answer("select-partial-scope")
-    driver.answer(", ".join(scope_inc))
-    tasks_req = driver.answer("authorize-selected-scope")["request"]
     assert tasks_req["step_id"] == "tasks"
     tasks_args = json.loads(tasks_req["args"])
     assert tasks_args["contract_path"] == rev_c_rel
@@ -2101,7 +2093,7 @@ def test_unified_sdd_repair_then_revise_draft_new_contract_path_and_revision_aut
     assert done["type"] == "done" and done["status"] == "completed"
 
 
-def test_unified_sdd_reclassified_goal_scope_binds_requirement_confirmation_and_contract_validation(project: Path) -> None:
+def test_unified_sdd_reclassified_goal_binds_snapshot_and_contract_validation(project: Path) -> None:
     fx = stage_deliver_exit(project, state_name="deliver-reclassified.json")
     init_c_rel = "specs/001-wrong-char-retry/v1/contract.json"
     init_u_rel = "specs/001-wrong-char-retry/v1/uat.json"
@@ -2137,17 +2129,14 @@ def test_unified_sdd_reclassified_goal_scope_binds_requirement_confirmation_and_
             "version_basis": "v2",
         },
     )
-    assert g1_action["type"] == "gate" and g1_action["gate"]["step_id"] == "confirm-requirements"
-    assert "Include US1 and full retry scope" in g1_action["gate"]["message"]
-    assert g1_action["gate"]["binding"]["scope_included"] == full_scope
-    assert g1_action["gate"]["binding"]["scope_excluded"] == []
-    assert g1_action["gate"]["binding"]["version_basis"] == "v2"
-    driver.answer("confirm-requirements")
-    g1_dec = json.loads(sorted((project / "decisions").glob("DEC-*.json"))[-1].read_text(encoding="utf-8"))
-    assert g1_dec["decision_kind"] == "REQUIREMENT_CONFIRMATION"
-    assert g1_dec["target"]["version"] == "v2"
-    assert g1_dec["scope"]["included"] == full_scope
-    assert g1_dec["scope"]["excluded"] == []
+    assert g1_action["request"]["step_id"].endswith("govern-propose")
+    state = json.loads(driver.state_path.read_text(encoding="utf-8"))
+    snapshot = state["step_results"]["scope-baseline"]["output"]["data"]["snapshot"]
+    assert snapshot["context"]["scope_included"] == full_scope
+    assert snapshot["context"]["scope_excluded"] == []
+    assert snapshot["context"]["version_basis"] == "v2"
+    assert all(json.loads(path.read_bytes())["decision_kind"] != "REQUIREMENT_CONFIRMATION"
+               for path in (project / "decisions").glob("DEC-*.json"))
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -2187,7 +2176,6 @@ def test_unified_sdd_repair_draft_needs_clarification_routes_to_clarify_gate_and
 
     driver = UnifiedDriver(project, "Deliver feature with repair clarification")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -2217,7 +2205,6 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
 
     driver = UnifiedDriver(project, "Refine governance boundary")
     driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v1"})
-    driver.answer("confirm-requirements")
     g_action1 = driver.reply("govern-propose", result=proposal(project, "1.1.0", "Add SUB-001"))
     assert g_action1["type"] == "gate" and "review-governance-summary" in g_action1["gate"]["step_id"]
     driver.answer("revise-spec")
@@ -2229,7 +2216,6 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
     driver.answer("return-to-requirements")
     driver.answer("Expand to platform governance")
     driver.reply("revise-requirements-summary", result={"outcome": "ARCHITECTURE", "requires_engineering": False, "summary": "Gov v2", "scope_included": ["SUB-001", "SUB-002"], "scope_excluded": [], "version_basis": "v2"})
-    driver.answer("confirm-requirements")
     g_action3 = driver.reply("govern-propose", result=proposal(project, "1.3.0", "Platform governance 1.3.0"))
     assert g_action3["type"] == "gate" and "review-governance-summary" in g_action3["gate"]["step_id"]
     assert g_action3["gate"]["binding"]["proposal"]["target_version"] == "1.3.0"
@@ -2244,7 +2230,7 @@ def test_unified_sdd_pure_arch_governance_revise_and_return_to_requirements(proj
     assert done["type"] == "done" and done["status"] == "completed"
 
 
-def test_unified_sdd_revise_prototype_to_non_ui_confirm_spec_does_not_reprompt_feedback(project: Path) -> None:
+def test_unified_sdd_revise_prototype_to_non_ui_does_not_reprompt_feedback(project: Path) -> None:
     import copy
 
     fx = stage_deliver_exit(project, state_name="deliver-ui-to-cli.json")
@@ -2261,7 +2247,6 @@ def test_unified_sdd_revise_prototype_to_non_ui_confirm_spec_does_not_reprompt_f
 
     driver = UnifiedDriver(project, "Switch UI contract to CLI-only")
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "contract_id": "wrong-char-retry", "scope_included": scope_inc, "scope_excluded": [], "version_basis": "v1", "summary": "Feature"})
-    driver.answer("confirm-requirements")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -2322,9 +2307,7 @@ def test_unified_sdd_revise_prototype_to_non_ui_confirm_spec_does_not_reprompt_f
         evidence=[init_c_rel],
     )
     g2_cli = driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    assert g2_cli["type"] == "gate" and "review-spec-summary" in g2_cli["gate"]["step_id"]
-    after_confirm = driver.answer("confirm-spec")
-    assert after_confirm["type"] == "gate" and after_confirm["gate"]["step_id"] == "authorize-delivery"
+    assert g2_cli["type"] == "gate" and g2_cli["gate"]["step_id"] == "authorize-delivery"
     assert json.loads((init_dir / "contract.json").read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
 
 
@@ -2357,7 +2340,7 @@ def test_unified_sdd_bug_retriage_new_package_path_propagates_to_tasks_and_deliv
     driver.reply("bug-revise", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-002", "package_path": bug2_rel, "findings": ["F-002"]})
     g_bug2 = driver.reply("qa-bug-review", result={"outcome": "PASS"})
     assert g_bug2["type"] == "gate" and "review-bug-triage" in g_bug2["gate"]["step_id"]
-    assert bug2_rel in g_bug2["gate"]["message"]
+    assert bug2_rel not in g_bug2["gate"]["message"]
     tasks_req = driver.answer("approve-all")["request"]
     assert tasks_req["step_id"] == "tasks"
     tasks_args = json.loads(tasks_req["args"])
@@ -2734,9 +2717,7 @@ def test_unified_sdd_specify_blocked_skips_qa_spec_review(project: Path) -> None
             "prototype_applicability": "NOT_APPLICABLE",
         },
     )
-    assert gate1["type"] == "gate" and gate1["gate"]["step_id"] == "confirm-requirements"
-    nxt = driver.answer("confirm-requirements")
-    assert nxt["request"]["step_id"] == "govern-propose"
+    assert gate1["request"]["step_id"].endswith("govern-propose")
     spec_req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert spec_req["request"]["step_id"] == "specify"
     done = driver.reply("specify", result={"outcome": "BLOCKED", "summary": "Cannot author draft yet."})
@@ -2814,8 +2795,7 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
             "prototype_applicability": "NOT_APPLICABLE",
         },
     )
-    assert g1["type"] == "gate" and g1["gate"]["step_id"] == "confirm-requirements"
-    driver.answer("confirm-requirements")
+    assert g1["request"]["step_id"].endswith("govern-propose")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply(
         "specify",
@@ -2829,9 +2809,7 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
         },
     )
     g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    assert g2["type"] == "gate" and g2["gate"]["step_id"].endswith("review-spec-summary")
-    g3 = driver.answer("confirm-spec")
-    assert g3["type"] == "gate" and g3["gate"]["step_id"] == "authorize-delivery"
+    assert g2["type"] == "gate" and g2["gate"]["step_id"] == "authorize-delivery"
     tasks_req = driver.answer("authorize-delivery")
     assert tasks_req["request"]["step_id"] == "tasks"
     tasks_args = json.loads(tasks_req["request"]["args"])
@@ -2841,7 +2819,7 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
     assert dec["decision_kind"] == "DELIVERY_AUTHORIZATION"
     assert dec["scope"] == {"included": ["ALL"], "excluded": []}
 
-    # Canonical SCOPE-### subsets in an existing REVIEW_APPROVAL are still inherited into DELIVERY_AUTHORIZATION.
+    # Editing a settled review cannot silently change the authorized scope.
     from sdd_workflow.core.data_contracts import record_human_decision
 
     rev_dec_path = next(
@@ -2871,6 +2849,5 @@ def test_authorize_delivery_persists_all_scope_when_specify_uses_prose_scope(pro
         gate_step_or_id="authorize-delivery",
         gate_decision=g3_entry,
     )
-    assert rec_scope["valid"] is True, rec_scope["violations"]
-    dec_inh = json.loads((project / rec_scope["path"]).read_text(encoding="utf-8"))
-    assert dec_inh["scope"] == {"included": ["SCOPE-001"], "excluded": []}
+    assert not rec_scope["valid"]
+    assert "PREREQUISITE_INVALID" in {v["code"] for v in rec_scope["violations"]}

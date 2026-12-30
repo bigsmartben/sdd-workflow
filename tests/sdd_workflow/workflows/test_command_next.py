@@ -101,12 +101,10 @@ def test_interrupted_harness_continues_from_next(project_dir):
             assert gate["strict_choice"] is True
             assert gate.get("prompt_digest", "").startswith("sha256:")
             assert gate.get("binding_digest", "").startswith("sha256:")
-            if step_base == "confirm-requirements":
-                assert gate["options"] == ["confirm-requirements", "revise-requirements", "pause", "reject"]
-                choice = "confirm-requirements"
-            elif step_base == "review-prototype":
+            if step_base == "review-prototype":
                 assert gate["options"] == [
                     "confirm-prototype",
+                    "approve-and-build",
                     "revise-prototype",
                     "return-to-requirements",
                     "defer",
@@ -114,14 +112,6 @@ def test_interrupted_harness_continues_from_next(project_dir):
                     "reject",
                 ]
                 choice = "confirm-prototype"
-            elif step_base in {"authorize-delivery", "authorize-post-freeze-delivery"}:
-                assert gate["options"] == [
-                    "authorize-delivery",
-                    "select-partial-scope",
-                    "defer-delivery",
-                    "reject",
-                ]
-                choice = "defer-delivery"
             else:
                 raise AssertionError(f"Unexpected gate step: {step_base}")
             gate_id = gate["gate_id"]
@@ -137,8 +127,8 @@ def test_interrupted_harness_continues_from_next(project_dir):
             )
         else:
             break
-    assert gates_seen == ["confirm-requirements", "review-prototype", "authorize-delivery"]
-    assert seen == ["request", "gate", "request", "request", "request", "gate", "gate", "done"]
+    assert gates_seen == ["review-prototype"]
+    assert seen == ["request", "request", "request", "request", "gate", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

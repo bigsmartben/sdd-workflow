@@ -95,7 +95,7 @@ For mandatory human confirmation or authorization gates, add:
   cross-checked by downstream `validate` steps and Engine persistence against
   recorded `DEC-###` decisions.
 - `persist`: optional list of declarative Engine-native persistence actions
-  (`record_decision`, `freeze_contract`, `record_uat_round`,
+  (`settle_review`, `record_decision`, `freeze_contract`, `record_uat_round`,
   `parse_scope_selection`) executed atomically via `FileHelper` upon gate
   settlement. At most one `--gate-response` is accepted per `workflow resume`
   call.
@@ -121,9 +121,14 @@ allows execution fields (`run`, `command`, `script`, `shell`, `eval`, `exec`,
 ```
 
 On success, output records `valid: true`, `check`, `data`, and `violations: []`.
-On failure, the step fails cleanly with structured `violations` and leaves no
-side effects, so fixing the underlying artifact/state file and resuming the run
-re-executes only the `validate` step.
+The Engine may persist records after a successful check. In workflow 4,
+`validate_qa_coverage` with `persist: {review: non_ui}` publishes independent
+review of a non-UI contract. The `package` variant records existing explicit
+authority for a standalone experiment, refactor or fix. The `existing`
+variant of `verify_authorization` can bind a subsequent build request to
+an unchanged reviewed contract. Each returns its persisted references.
+Validation failures report violations. If publication is interrupted,
+resume the saved run to complete the original event.
 
 ## Retired `shell` step
 

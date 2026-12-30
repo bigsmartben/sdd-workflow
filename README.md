@@ -14,13 +14,15 @@ Express your goal through one unified project Skill — `sdd-workflow` — witho
 | **Nine on-demand Command modules & five Guides** | Stored under `.sdd/commands/` and `.sdd/commands/implement/guides/` (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`). Loaded on demand by their owning Role — never registered as separate business Skills or Agents. |
 | **Deterministic Workflow Engine** | Executes the single bundled `workflows/sdd/workflow.yml` (`checkpoint_schema: 4`, `data_contract_version: 3`), persists `DEC-###.json`, frozen `contract.json` (`APPROVED`/`ABANDONED`), `acceptance.json` UAT rounds, and scenario state atomically via `FileHelper`, enforces strict-choice human gates and read-only `validate` checks (`validate_contract`, `validate_qa_coverage`, `verify_authorization`, `compute_task_assignment`, `evaluate_cycle`, governance and exit guards), with zero `shell` steps, zero `prompt` steps, and zero human decision gates inside Stages 05–07. |
 
-Human interaction is kept to two modes: (1) reading concise summaries or experiencing the interactive prototype and giving plain-language feedback in the same chat, and (2) making explicit strict selections at **three separate, independent mandatory gates** (never combined and never inferred from natural-language remarks):
+For a visible change, try the working `prototype.html` in the product language after independent QA. Give feedback in your own words. If you want a smaller scope, review the revised prototype before approving it.
 
-1. **Requirement Confirmation** — confirm the concise requirement summary (goal, scope, exclusions, constraints, version basis) before authoring any specification or prototype.
-2. **Prototype / Non-UI Spec Review** — experience `prototype.html` (for UI changes) or review the concise specification summary (when UI is `NOT_APPLICABLE`) to **freeze the specification only** (`REVIEW_APPROVAL`).
-3. **Independent Delivery Authorization** — explicitly authorize full delivery, select and separately confirm a partial scope, or defer development (`DELIVERY_AUTHORIZATION`).
+- **Approve design only** freezes that revision and stops. A later explicit request can start development of the unchanged revision.
+- **Approve design and start development** records both decisions for that revision in one action.
+- **Pause or decline** leaves development unauthorized. Actions inside the prototype affect sample data only.
 
-Internal engineering artifacts (`.sdd/governance.json`, `contract.json`, expectation-only `uat.json`, `tasks.json`, `acceptance.json`, work-package JSONs, `EVD-###.json`, and `DEC-###.json`) remain versioned, schema-validated machine contracts — only `AGENTS.md` and applicable `prototype.html` are non-JSON persisted project artifacts. Read on demand by ID (including `.sdd/contracts/domain-rules.json`, covering 7 requirement types and 12 vertical domains) and updated atomically via controlled field-level writes. Before any spec freeze or specialist work-package authorization, deterministic Engine checks and independent QA verify confirmed-scope coverage, applicable vertical-domain and cross-domain rules (100% per dimension). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
+For work without a visible interface, the workflow uses the native contract and the authority in your request. It asks only for missing decisions or permissions.
+
+Internal engineering artifacts (`.sdd/governance.json`, `contract.json`, expectation-only `uat.json`, `tasks.json`, `acceptance.json`, work-package JSONs, `EVD-###.json`, and `DEC-###.json`) remain versioned, schema-validated machine contracts — only `AGENTS.md` and applicable `prototype.html` are non-JSON persisted project artifacts. Read on demand by ID (including `.sdd/contracts/domain-rules.json`, covering 7 requirement types and 12 vertical domains) and updated atomically via controlled field-level writes. Before any spec freeze or specialist work-package authorization, deterministic Engine checks and independent QA verify scope snapshot coverage, applicable vertical-domain and cross-domain rules (100% per dimension). Pure governance, research, bug, or refactor requests never fabricate a Feature contract or touch `.sdd/feature.json`.
 
 ## Example goals with `sdd-workflow`
 
@@ -32,7 +34,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Add order CSV export for all orders matching the active filters across all pages (order ID, timestamp, amount). Analyze and deliver it.
   ```
 
-  Analyst aligns requirements for your **Requirement Confirmation**; after you confirm, Analyst authors the internal spec, UAT, and interactive prototype while QA reviews independently; you review and freeze the prototype/spec (**Prototype / Spec Review**), then separately grant **Delivery Authorization** (full or two-step partial scope); Planner, Implementer, and QA autonomously build, verify, and remediate in-scope gaps without asking extra business questions during Stages 05–07.
+  Try exporting across pages, including empty selections and failures. Ask for changes or approve the reviewed behavior and start development.
 
 - **Specification and prototype only (Stages 01–04, no engineering)**
 
@@ -40,7 +42,7 @@ Send your intent directly to `sdd-workflow` (for example `$sdd-workflow` in Code
   Only design and review the member points requirement and prototype — do not start development yet.
   ```
 
-  Ends cleanly after Requirement Confirmation, QA review, and your freeze confirmation with zero delivery authorization prompt, zero Planner/Implementer calls, and zero code changes.
+  Approving the design ends the run before planning or implementation.
 
 - **Fix a bug against an approved rule**
 

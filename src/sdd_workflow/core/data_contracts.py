@@ -47,7 +47,7 @@ def _init_gate_rules() -> dict[str, dict[str, Any]]:
             "objects": req_objs,
             "exact": {"confirm-requirements": "APPROVE"},
         }),
-        (("review-initial-governance",), {
+        (("review-initial-governance", "review-feature-governance"), {
             "kinds": frozenset({"GOVERNANCE_DECISION"}),
             "objects": frozenset({"governance"}),
             "exact": {"approve-governance": "APPROVE"},

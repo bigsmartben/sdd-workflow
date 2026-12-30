@@ -254,7 +254,7 @@
       "default_mode": "AUTHOR",
       "modes": {
         "CLASSIFY": {
-          "description": "Read-only intent classification, SYS/SUB/CMP anchoring (REVISE vs CREATE), requirement types, and domain-rule matching.",
+          "description": "Read-only English scope baseline with stable IDs, original intent and explicit assumptions, SYS/SUB/CMP anchoring (REVISE vs CREATE), requirement types, and domain-rule matching.",
           "reads": ["governance", "requirement_contract", "product_implementation", "test_assets", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "delivery_acceptance_records.acceptance_ledger", "delivery_acceptance_records.evidence_records", "delivery_acceptance_records.human_decision"],
           "writes": [],
           "outcomes": ["SPECIFY", "ARCHITECTURE", "RESEARCH", "REFACTOR", "DELIVER", "ACCEPT", "BUG", "AUDIT", "CLEANUP", "NEEDS_CLARIFICATION", "VERSION_MISMATCH", "DEFERRED", "PAUSED", "BLOCKED"]
@@ -417,7 +417,7 @@
       "default_mode": "TASK_REVIEW",
       "modes": {
         "SPEC_REVIEW": {
-          "description": "Zero-write pre-freeze review of spec/work-package clarity, independent 12-domain QA coverage, and SYS/SUB/CMP architectural fit.",
+          "description": "Zero-write review of intent, snapshot fidelity, terminology, localized prototype behavior, independent 12-domain QA coverage, and SYS/SUB/CMP architectural fit.",
           "reads": ["governance", "requirement_contract", "product_implementation", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "test_assets.research_evidence"],
           "writes": [],
           "outcomes": ["PASS", "ISSUES_FOUND", "CRITICAL_ISSUES", "NEEDS_CLARIFICATION", "BLOCKED"]

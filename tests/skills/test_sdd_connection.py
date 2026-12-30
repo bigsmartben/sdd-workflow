@@ -175,9 +175,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
 
     rejected = workflow("run", "sdd", "--input", "goal=decline")
     run = rejected["run_id"]
-    req_gate = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["gate"]
-    assert req_gate["step_id"].endswith("confirm-requirements")
-    gov_req = resume_gate(run, req_gate, "confirm-requirements")["request"]
+    gov_req = complete(rejected["request"], "--result", '{"outcome":"SPECIFY","context_kind":"feature"}')["request"]
     spec_req = complete(gov_req, "--result", '{"outcome":"NO_ARCHITECTURAL_CHANGE"}')["request"]
     spec_res = _legacy_materialize_stage_artifact(
         tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}

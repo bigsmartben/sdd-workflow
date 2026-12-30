@@ -25,7 +25,7 @@ required) ∩ request scope (plus non-empty Engine assignment for
 | Asset category | Typical artifacts | Authority & versioning | Isolation & invalidation |
 | --- | --- | --- | --- |
 | `governance` | `.sdd/governance.json`, `AGENTS.md`, `.sdd/contracts/*.json` | `.sdd/governance.json` is the sole policy authority (`sdd-architect` via `sdd.govern(APPLY)` with full-policy `GOVERNANCE_DECISION`; installed seed is `UNRATIFIED` until approved); `sdd-init` maintains only marked static pointers in `AGENTS.md` while project prose belongs to maintainers; `.sdd/contracts/` is read-only Core policy | Only `RATIFIED` governance authorizes downstream delivery, verification, or cleanup; modifications require verified `GOVERNANCE_DECISION` and Engine re-baselining |
-| `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0) | `sdd-analyst` (`sdd.specify`) authors drafts and resolves clarifications atomically; authoritative once Engine persists human `REVIEW_APPROVAL` binding revision + SHA-256 digests and freezes `contract.json` | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
+| `requirement_contract` | `specs/<feature>/contract.json` (v2.0), `prototype.html` (if `REQUIRED`), `uat.json` (v1.0) | `sdd-analyst` (`sdd.specify`) authors drafts and resolves clarifications atomically; authoritative once Engine persists `REVIEW_APPROVAL` binding revision + SHA-256 digests and freezes `contract.json` | `APPROVED` / `SUPERSEDED` / `ABANDONED` revisions are immutable; any byte edit invalidates approval |
 | `product_implementation` | Target repository source, config, build, and migration paths | Written exclusively by `sdd-implementer` on non-empty Engine assignments (plus `sdd.implement(CLEANUP_APPLY)` deletion of approved wholly retired items) | Never imports experimental `test_assets`; code changes invalidate prior affected evidence |
 | `test_assets` | Formal suites (`TST-###`) + isolated Explore experiments (`tests/explore/<EXP-###>-<slug>/`) | Formal tests written by `sdd-implementer` (`sdd-qa` never mutates code/tests); experiments are non-authoritative | Experiments require `ci_discovery: "excluded"`, `contains_sensitive_data: false`, and zero reverse imports |
 | `delivery_acceptance_records` | `tasks.json` (v1.0), `DEC-###`, `EVD-###`, `acceptance.json` (`F-###`), `refactors/.../work-package.json`, `bugs/.../bug-package.json` | Version-bound execution records, QA verification evidence (`evidence/qa/`), human decisions (Engine-persisted), and triage history | Separate from `uat.json` expectations; `tasks.json` forbids runtime continuation pointers |
@@ -57,7 +57,7 @@ required) ∩ request scope (plus non-empty Engine assignment for
   runtime continuation pointers (`assigned_tasks`, `current_batch`, `run_id`, `cursor`, `resume_from`) are forbidden.
   All writes go through controlled locked atomic field-level updates (`sdd core update` or
   `contract_check.py update-artifact` with optimistic concurrency `expected_digest` / `expected_revision`;
-  `APPROVED` contract freeze transitions are exclusively handled via pinned Core `sdd core update --kind contract ... --gate-id <gate2_id>` with cryptographic Gate 2 signature and live digest verification),
+  the Engine alone publishes `APPROVED` with the reviewed artifact digests and decisions),
   and scoped reads use by-ID projection (`sdd core read` or `contract_check.py read-artifact`).
 - **`specs/<feature>/acceptance.json`** (`contracts/acceptance-ledger.schema.json` v1.0):
   append-only JSON acceptance ledger. Engine atomically appends UAT rounds on
@@ -110,52 +110,48 @@ against a `v2` contract revision.
 
 ## 4. Human Decisions and Minimal Cross-Session Flow
 
-`contracts/human-decision.schema.json` (`1.0`) recognizes seven non-transferable
-decision kinds:
+The decision schema retains the following kinds across workflow versions.
 
-- `REQUIREMENT_CONFIRMATION` — confirms the concise requirement summary and
-  scope boundaries before `AUTHOR` produces specification/prototype drafts
-  (never authorizes delivery).
-- `REVIEW_APPROVAL` — approves and freezes a requirement contract revision
-  (`v1`), **not** implementation.
-- `DELIVERY_AUTHORIZATION` — authorizes implementation for a specific
-  `APPROVED` revision and scope; requires a matching `REVIEW_APPROVAL`
-  prerequisite with identical `content_digests` **from a separate human gate**
-  (sharing `gate_id` or `source.reference` fails closed with
-  `COMBINED_DECISION_FORBIDDEN`). Pass the review record with `--prerequisite`
-  so the validator can verify it.
+- `REQUIREMENT_CONFIRMATION` remains valid for historical workflows. New runs
+  preserve an English scope baseline, original request and feedback internally.
+  The snapshot digest identifies the scope reviewed by QA.
+- `REVIEW_APPROVAL` freezes a reviewed revision. It records a human decision
+  for UI changes or independent QA for a change without a visible interface.
+- `DELIVERY_AUTHORIZATION` requires a matching review of the same revision,
+  digests and compatible scope. Supply the review as `--prerequisite`. Only
+  `approve-and-build` may share a gate, using distinct decision IDs and the
+  same committed event. A subsequent explicit build request may reuse the
+  unchanged review. A design decision alone grants no delivery authority.
 - `FIX_AUTHORIZATION` — approves a specific subset (`included` vs `excluded`) of
   reproduced findings for remediation without changing requirements.
 - `ACCEPTANCE_SIGNOFF` — human acceptance at `ITEM`, `BATCH`, or `RELEASE`
   granularity (`ITEM`/`BATCH` never implies `RELEASE`).
 - `REFACTOR_AUTHORIZATION` — confirms allowed refactor scope, primary/composite
   types, and verifiable targets.
+- `CLEANUP_CONFIRMATION` authorizes deletion of explicitly reviewed retired paths.
 - `GOVERNANCE_DECISION` — ratifies repository delivery phase and major
   constitution/architecture governance amendments (`sdd-architect(APPLY)` only;
   never unlocks feature engineering).
 
-Both `actor.actor_kind == "human"` and `source.trust_level == "verified_human"`
-are mandatory. For workflow-gate decisions under Engine-native persistence,
-`source` also carries Engine fields (`run_id`, `gate_id`, `step_id`, `choice`,
-`prompt_digest`, and `binding_digest`), and `verify_authorization` cross-checks
-the `DEC-###` record against the persisted Engine `state.json` gate record
-(rejecting forged, stale, combined, or out-of-scope decisions). Matching
-`content_digests` proves artifact bytes did not change, but **never** grants
-authority when the actor is an agent, script, CI job, or silent default.
-Modifying any byte of `contract.json`, `prototype.html`, or `uat.json` immediately
-causes `CONTENT_DIGEST_MISMATCH`.
+Human authority requires a human actor and `verified_human` provenance.
+The Engine records the explicit gate or user request that authorized work.
+Only an independent non-UI review can use an automated QA actor. It cannot
+grant implementation permission or signoff.
+
+The Engine binds each new review event to the scope snapshot, target digest
+and decision records under `decisions/events/`. Incomplete publication,
+stale artifacts and divergent decision records invalidate the event.
+A retry may finish the same publication without duplicating decisions.
 
 Minimal cross-session sequence (exercised in
 `tests/fixtures/contracts/minimal_cross_session.json`):
 
 1. Session 1 (`sdd-workflow`, specify goal): `REVIEW_APPROVAL` (`DEC-001`) approves `v1`
    and ends without generating tasks or writing code.
-2. Session 2 (`sdd-workflow`, deliver goal): `DELIVERY_AUTHORIZATION` (`DEC-002`)
-   references `DEC-001` (from a distinct human gate) and starts delivery for `v1`
-   without the first session.
-3. Tampering with `contract.json`, combining `REVIEW_APPROVAL` and
-   `DELIVERY_AUTHORIZATION` on one gate, or substituting an agent-claimed
-   approval fails `verify-authorization` fail-closed.
+2. A later explicit request records `DELIVERY_AUTHORIZATION` (`DEC-002`),
+   references `DEC-001` and starts delivery for the unchanged revision.
+3. Altering the contract or asserting a shared gate without a matching
+   combined event invalidates authorization.
 
 ## 5. Three-Dimensional State Separation and Shared Run Fields
 
@@ -459,7 +455,7 @@ executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
 - **Deterministic pre-gate QA coverage (`validate_qa_coverage` / `check-qa-coverage`)**:
   enforces Layer 1/2 non-override, checklist `DESIGN`/`RECORD_REVIEW` non-BLOCKED
   status, non-empty QA evidence, live `target_digest`/`target_revision`/
-  `rules_version`/`confirmed_gate_id` freshness, independent QA domain union
+  `rules_version`/`scope_snapshot_digest` freshness, independent QA domain union
   (flagging `OMITTED_DOMAIN_DETECTED` if Analyst omitted an entire domain),
   verified exemptions only (`qa_approved_exemption: true` + concrete rationale),
   specialist package essentials (`research`, `refactor` including `COMPOSITE`,

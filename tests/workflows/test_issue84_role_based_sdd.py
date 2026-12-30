@@ -197,18 +197,23 @@ def test_handoff_rejects_wrong_role_mode_and_routing_pollution(project: Path) ->
 
 
 def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_loop_gates(project: Path) -> None:
-    """E2E-01 + #87: Three independent strict gates (confirm-requirements -> review-prototype -> authorize-post-freeze-delivery) with zero in-loop gates."""
-    from tests.workflows._exit_fixtures import make_deliver_exit_tasks_json
+    """One combined decision begins delivery with no extra engineering gates."""
+    from tests.workflows._exit_fixtures import (
+        add_ui_evidence,
+        make_deliver_exit_tasks_json,
+    )
 
     fx = stage_deliver_exit(project)
     cpath = project / fx["contract_path"]
     draft_doc = json.loads(cpath.read_text(encoding="utf-8"))
+    draft_doc["lifecycle_state"] = "DRAFT"
+    draft_doc["prototype"]["comparison"] = {"locale": "en", "viewports": ["1280x800"], "allowed_variation": "None"}
+    cpath.write_text(json.dumps(draft_doc), encoding="utf-8")
     tasks_rel = "specs/001-wrong-char-retry/v1/tasks.json"
     tpath = project / tasks_rel
     tpath.parent.mkdir(parents=True, exist_ok=True)
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(description="Add favorites toggle"), indent=2) + "\n", encoding="utf-8")
     driver = UnifiedDriver(project, "Add favorites feature, analyze and implement it")
-    # Gate 1/3: Independent Requirement Confirmation (even on direct SPECIFY classification)
     req_gate = driver.reply(
         "classify-goal",
         result={
@@ -223,9 +228,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
             },
         },
     )
-    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
-    assert req_gate["gate"]["strict_choice"] is True
-    gov_req = driver.answer("confirm-requirements")["request"]
+    gov_req = req_gate["request"]
     assert gov_req["role"] == "sdd-architect" and gov_req["operation"] == "sdd.govern" and gov_req["mode"] == "PROPOSE"
     spec_req = driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})["request"]
     assert spec_req["role"] == "sdd-analyst" and spec_req["operation"] == "sdd.specify" and spec_req["mode"] == "AUTHOR"
@@ -248,24 +251,16 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     assert proto_gate["type"] == "gate" and proto_gate["gate"]["step_id"] == "review-prototype"
     assert "approve-and-authorize" not in proto_gate["gate"]["options"]
     assert "approve-partial" not in proto_gate["gate"]["options"]
-    auth_gate = driver.answer("confirm-prototype")
+    next_after_auth = driver.answer("approve-and-build")
     assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
-    assert auth_gate["type"] == "gate" and auth_gate["gate"]["step_id"] == "authorize-delivery"
-    assert "sdd-planner" not in driver.dispatched_roles()
-    assert "sdd-implementer" not in driver.dispatched_roles()
-
-    next_after_auth = driver.answer("authorize-delivery")
-    assert next_after_auth["type"] == "request" and next_after_auth["request"]["step_id"].endswith("tasks")
+    assert next_after_auth["type"] == "request" and next_after_auth["request"]["step_id"].endswith("tasks"), next_after_auth
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     driver.reply("qa-task-review", result={"outcome": "PASS"})
 
     tpath.write_text(json.dumps(make_deliver_exit_tasks_json(status="COMPLETED", description="Add favorites toggle"), indent=2) + "\n", encoding="utf-8")
-    ev_rel = _write_task_evidence(
-        project, "specs/001-wrong-char-retry/v1/EVD-901.json", evidence_id="EVD-901",
-        evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0",
-        contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"},
-    )
-    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [ev_rel]})
+    record = fx["converge"]["evidence_records"][0]
+    add_ui_evidence(project, fx["contract_path"], record)
+    driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "evidence_records": [record]})
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
 
@@ -274,7 +269,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
         sid for sid, rec in state_json["step_results"].items()
         if isinstance(rec, dict) and isinstance(rec.get("output"), dict) and "choice" in rec["output"]
     ]
-    assert gates_fired == ["confirm-requirements", "review-prototype", "authorize-delivery"]
+    assert gates_fired == ["review-prototype"]
 
 
 def test_e2e_05_readonly_audit_with_deviations_leaves_assets_untouched(project: Path) -> None:
@@ -328,8 +323,7 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
 def test_architecture_governance_only_applies_rebaselines_with_zero_tasks(project: Path) -> None:
     driver = UnifiedDriver(project, "Update system governance and delivery phase")
     req_gate = driver.reply("classify-goal", result={"outcome": "ARCHITECTURE", "requires_engineering": False})
-    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
-    gov_req = driver.answer("confirm-requirements")["request"]
+    gov_req = req_gate["request"]
     assert gov_req["role"] == "sdd-architect" and gov_req["operation"] == "sdd.govern" and gov_req["mode"] == "PROPOSE"
     rev_gate = driver.reply("govern-propose", result=proposal(project))
     assert rev_gate["type"] == "gate" and rev_gate["gate"]["step_id"] == "review-governance-summary"
@@ -742,8 +736,9 @@ def test_cross_artifact_sync_roles_ownership_workflow_templates_and_agents() -> 
 
 def test_b1_reject_at_authorize_delivery_never_enters_engineering(project: Path) -> None:
     driver = UnifiedDriver(project, "Deliver unapproved spec")
-    gate = driver.reply("classify-goal", result={"outcome": "DELIVER"})
-    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "confirm-requirements"
+    fx = stage_deliver_exit(project)
+    gate = driver.reply("classify-goal", result={"outcome": "DELIVER", "contract_path": fx["contract_path"]})
+    assert gate["gate"]["step_id"] == "authorize-delivery"
     aborted = driver.answer("reject")
     assert aborted["status"] == "aborted"
     assert "sdd-planner" not in driver.dispatched_roles()
@@ -933,18 +928,12 @@ def test_evaluate_cycle_canonical_fingerprint_partial_loop_and_stale_resume_guar
 
 
 def test_e2e_02_spec_only_no_engineering_authorization_or_tasks(project: Path) -> None:
-    driver = UnifiedDriver(project, "Only clarify member points requirements, do not implement")
+    driver = UnifiedDriver(project, "Only clarify member points requirements, do not implement", delivery_intent="design")
     req_gate = driver.reply("classify-goal", result={"outcome": "SPECIFY", "requires_engineering": False})
-    assert req_gate["type"] == "gate" and req_gate["gate"]["step_id"] == "confirm-requirements"
-    driver.answer("confirm-requirements")
+    assert req_gate["request"]["step_id"].endswith("govern-propose")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "NOT_APPLICABLE"})
-    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
-    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-spec-summary"
-    assert "approve-and-authorize" not in gate["gate"]["options"]
-    auth_gate = driver.answer("confirm-spec")
-    assert auth_gate["type"] == "gate" and auth_gate["gate"]["step_id"] == "authorize-delivery"
-    done = driver.answer("defer-delivery")
+    done = driver.reply("qa-spec-review", result={"outcome": "PASS"})
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
     assert "sdd-implementer" not in driver.dispatched_roles()

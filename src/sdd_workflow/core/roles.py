@@ -338,6 +338,12 @@ def render_role_markdown(
             "3. Operate strictly within the active Command+Mode scope, verified human authorization, and ratified `SYS/SUB/CMP` architectural boundaries.",
             "4. Report factual domain outcomes and verifiable evidence only. Never return routing commands, never invoke other Roles, and never start or advance workflow runs.",
             "",
+            (
+                "Use precise English for engineering prose. Reuse canonical domain terms and define ambiguous terms once. "
+                "State mandatory rules with MUST or MUST NOT, naming the actor, condition, action and observable result. "
+                "Never invent thresholds. Preserve original quotes, localized product strings, accessible names, identifiers, paths, logs and raw evidence exactly."
+            ),
+            "",
             "## Operation Index",
             "",
             "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |",

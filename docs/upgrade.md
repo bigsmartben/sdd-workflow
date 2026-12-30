@@ -228,15 +228,25 @@ never need to read or edit internal JSON artifacts during routine reviews.
 - **Rollback**: restore the previous reviewed pin and matching assets while
   leaving run directories and user artifacts intact.
 
-## Human-interaction minimization & separate mandatory gates (Issue #87)
+## Prototype review in workflow definition 4.0.0
+
+New runs bind the request and feedback to a versioned scope snapshot.
+`review-prototype` accepts design approval alone or a combined approval and
+build request. Non-UI review uses independent QA. Neither path creates a
+human requirement-confirmation record. Delivery still needs explicit authority.
+Existing resumable runs use their saved workflow definition, choices and
+decision rules. Leave their records intact. Workflow definition versions
+are independent of checkpoint schema versions.
+
+## Historical human interaction protocol (Issue #87)
 
 Issue #87 stays backward-compatible with `checkpoint_schema: 3`, existing
 `sdd workflow` commands, `request_id` handoff, and historical `DEC-###` files
 (`human-decision.schema.json` remains `1.0` with additive `REQUIREMENT_CONFIRMATION`
 and optional `source` provenance fields):
 
-- **Three separate mandatory strict-choice gates**: new runs under
-  `workflows/sdd/workflow.yml` enforce `confirm-requirements` before `AUTHOR`,
+- **Historical strict-choice gates** applied to runs created under the original
+  `workflows/sdd/workflow.yml` with `confirm-requirements` before `AUTHOR`,
   freeze-only `review-prototype` / `review-spec-summary` (`REVIEW_APPROVAL`
   only; combined `approve-and-authorize` is removed), and separate
   `DELIVERY_AUTHORIZATION` (`authorize-post-freeze-delivery`,
