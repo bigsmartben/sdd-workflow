@@ -212,14 +212,14 @@
       "what"
     ]
   },
-  "- For `VERIFY`, return `product_version`, `evidence_records`, `evidence_refs`, `remaining_obligations` and `summary`. Map `required_conditions` to `required_verifications` by `condition_ref`, layer and evidence ID. For each affected boundary, principle or invariant, provide a `governance_reviews[]` entry with `condition_ref`, `conclusion`, a `basis` citing observed edges or source locations, and `source_digests`.": {
-    "zh": "`VERIFY` 返回 `product_version`、`evidence_records`、`evidence_refs`、`remaining_obligations` 和 `summary`。按 `condition_ref`、层级和证据 ID 将 `required_conditions` 映射到 `required_verifications`。为每条受影响的边界、原则和不变量提供一条 `governance_reviews[]`，包括 `condition_ref`、`conclusion`、引用实际依赖关系或源码位置的 `basis` 和 `source_digests`。",
+  "- For `VERIFY`, return `product_version`, `evidence_records`, `evidence_refs`, `remaining_obligations` and `summary`. Map `required_conditions` to `required_verifications` by `condition_ref`, layer and evidence ID. For each affected boundary, principle or invariant, provide a `governance_reviews[]` entry with `condition_ref`, `conclusion`, a `basis` citing observed edges or source locations, and project-relative `source_refs`. Core computes their digests. Follow the active call path for undeclared configuration and generated inputs. Report missing bindings and request affected checks even if registered inputs match.": {
+    "zh": "`VERIFY` 返回 `product_version`、`evidence_records`、`evidence_refs`、`remaining_obligations` 和 `summary`。按 `condition_ref`、层级和证据 ID 将 `required_conditions` 映射到 `required_verifications`。为每条受影响的边界、原则和不变量提供一条 `governance_reviews[]`，包括 `condition_ref`、`conclusion`、引用实际依赖关系或源码位置的 `basis` 和项目相对路径 `source_refs`。Core 计算摘要。沿生效的调用路径查找遗漏的配置和生成输入。即使已登记输入相符，也要报告绑定缺口并要求补验受影响部分。",
     "fields": [
       "output"
     ]
   },
-  "- For `AUDIT`, return the examined scope, severity, evidence and unknowns. Whenever correction is needed in either mode, supply deduplicated `remediation_items` and a stable `gap_fingerprint`. Identify the unmet condition, expected and observed results, evidence, impact and required correction. Leave the repair and its planning to the responsible owners.": {
-    "zh": "`AUDIT` 返回审计范围、严重程度、证据与未知项。两种模式只要需要修正，都提供去重的 `remediation_items` 和稳定的 `gap_fingerprint`。说明未满足的条件、预期与实际结果、证据、影响及修正要求。由相应责任人规划和实施修复。",
+  "- For `AUDIT`, return the examined scope, severity, evidence and unknowns. Group semantically equivalent findings in `remediation_items`. Core removes exact duplicates and computes the gap fingerprint. Identify the unmet condition, expected and observed results, evidence, impact and required correction. Leave the repair and its planning to the responsible owners.": {
+    "zh": "`AUDIT` 返回审计范围、严重程度、证据与未知项。在 `remediation_items` 中合并语义重复的发现。Core 去除完全重复的记录并计算缺口指纹。说明未满足的条件、预期与实际结果、证据、影响及修正要求。由相应责任人规划和实施修复。",
     "fields": [
       "output"
     ]
@@ -436,8 +436,8 @@
       "output"
     ]
   },
-  "- Check `work-package.schema.json`. For a refactor, use `check-evidence` to verify the `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` records against live sources. Match each `T-###/AC-###` in `subject.target_refs` to its value in `actual_result.metrics`. A successful measurement can show violations.": {
-    "zh": "按 `work-package.schema.json` 校验。重构时，用 `check-evidence` 对照当前源码核实 `BEHAVIOR_BASELINE` 和 `REFACTOR_TARGET_CHECK` 记录。将 `subject.target_refs` 中每个 `T-###/AC-###` 与 `actual_result.metrics` 中的实测值对应起来。测量执行成功时，结果仍可能显示存在违规。",
+  "- Check `work-package.schema.json`. For a refactor, use `check-evidence` to verify the `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` records against live sources before authorization. On recovery, read the approved originals, verify current writes against authorization and measure both behavior and architecture on the changed product. Match each `T-###/AC-###` in `subject.target_refs` to its value in `actual_result.metrics`. A successful measurement can show violations.": {
+    "zh": "按 `work-package.schema.json` 校验。重构时，授权前用 `check-evidence` 对照当前源码核实 `BEHAVIOR_BASELINE` 和 `REFACTOR_TARGET_CHECK` 记录。恢复时，读取获批的原始记录，核对当前写入是否经过授权，并在变更后的产品上验证行为和架构。将 `subject.target_refs` 中每个 `T-###/AC-###` 与 `actual_result.metrics` 中的实测值对应起来。测量执行成功时，结果仍可能显示存在违规。",
     "fields": [
       "verify"
     ]
@@ -508,8 +508,8 @@
       "what"
     ]
   },
-  "- **`CLASSIFY`** is read-only. Compare the request with existing capabilities, decisions and ratified `SYS/SUB/CMP` boundaries in `.sdd/governance.json`. Use `sdd core read --kind domain-rules` to identify requirement types, domains and obligations. Summarize in English while preserving the original wording, quotes, stable scope IDs and explicitly labeled assumptions.": {
-    "zh": "**`CLASSIFY`** 只读。将请求与现有能力、已有决策及 `.sdd/governance.json` 中已批准的 `SYS/SUB/CMP` 边界对照。用 `sdd core read --kind domain-rules` 识别需求类型、领域和交付义务。用英文概述需求，保留原话、引文和稳定的范围 ID，明确标注假设。",
+  "- **`CLASSIFY`** is read-only. Compare the request with existing capabilities, decisions and ratified `SYS/SUB/CMP` boundaries in `.sdd/governance.json`. Use `sdd core read --kind domain-rules` to identify requirement types, domains and obligations. Summarize in English while preserving the original wording, quotes, stable scope IDs and explicitly labeled assumptions. Trace the configured request path before claiming an existing capability. A cache module alone cannot establish that a request uses it.": {
+    "zh": "**`CLASSIFY`** 只读。将请求与现有能力、已有决策及 `.sdd/governance.json` 中已批准的 `SYS/SUB/CMP` 边界对照。用 `sdd core read --kind domain-rules` 识别需求类型、领域和交付义务。用英文概述需求，保留原话、引文和稳定的范围 ID，明确标注假设。判断已有能力前，沿生效配置追踪请求路径。仅凭缓存模块存在无法证明请求使用了缓存。",
     "fields": [
       "what"
     ]
@@ -622,8 +622,8 @@
       "what"
     ]
   },
-  "- **`PLAN`**. Group work by the owning `SYS/SUB/CMP` modules or existing paths where boundaries are empty. Apply phase, compatibility, allowed dependencies and invariants. Reuse existing tests and fixtures. Use `sdd core impact` and `sdd core verify-evidence` to identify valid results for `satisfied_by_evidence`.": {
-    "zh": "**`PLAN`** 按负责的 `SYS/SUB/CMP` 模块拆分工作，尚未划定边界时按现有路径拆分。落实交付阶段、兼容性、允许的依赖和不变量。复用现有测试与夹具。用 `sdd core impact` 和 `sdd core verify-evidence` 找出可计入 `satisfied_by_evidence` 的有效结果。",
+  "- **`PLAN`**. Group work by the owning `SYS/SUB/CMP` modules or existing paths where boundaries are empty. Apply phase, compatibility, allowed dependencies and invariants. Reuse existing tests and fixtures. Use `sdd core impact` and `sdd core verify-evidence` to identify valid results for `satisfied_by_evidence`. Cite original evidence paths, `test_ids`, target layers, build, environment and basis. Plan missing checks, including delivery on each new build.": {
+    "zh": "**`PLAN`** 按负责的 `SYS/SUB/CMP` 模块拆分工作，尚未划定边界时按现有路径拆分。落实交付阶段、兼容性、允许的依赖和不变量。复用现有测试与夹具。用 `sdd core impact` 和 `sdd core verify-evidence` 找出可计入 `satisfied_by_evidence` 的有效结果。引用原始证据路径、`test_ids`、目标层级、构建、环境与依据。安排缺失检查，包括每次新构建的交付验证。",
     "fields": [
       "what"
     ]
@@ -1023,8 +1023,8 @@
       "what"
     ]
   },
-  "- Select affected cases with `sdd core impact` and `sdd core verify-evidence`. Support filtered and full runs through the standard test entry without an agent. Preserve raw reports. Collect self-checks in `evidence/implement/` with `sdd core collect-evidence`. Use `sdd core update` for execution fields, verified citations and applicable repair links.": {
-    "zh": "使用 `sdd core impact` 和 `sdd core verify-evidence` 选取受影响的用例。通过标准测试入口支持筛选运行和全量运行，无需智能体参与。保留原始报告，用 `sdd core collect-evidence` 将自检证据保存至 `evidence/implement/`。用 `sdd core update` 更新执行字段、已核实的引用和适用的修复链接。",
+  "- Select affected cases with `sdd core impact` and `sdd core verify-evidence`. Support filtered and full runs through the standard test entry without an agent. Preserve raw reports. Collect self-checks in `evidence/implement/` with `sdd core collect-evidence`. Preserve before-fix failures and link each new execution to its predecessor. Declare runtime configuration, generated inputs and dependencies used by the actual path. Use `sdd core update` for execution fields, verified citations and applicable repair links.": {
+    "zh": "使用 `sdd core impact` 和 `sdd core verify-evidence` 选取受影响的用例。通过标准测试入口支持筛选运行和全量运行，无需智能体参与。保留原始报告，用 `sdd core collect-evidence` 将自检证据保存至 `evidence/implement/`。保留修复前的失败，关联前后执行记录。声明实际路径使用的运行配置、生成输入及依赖。用 `sdd core update` 更新执行字段、已核实的引用和适用的修复链接。",
     "fields": [
       "what"
     ]
@@ -1353,7 +1353,7 @@
   "Keep execution results, evidence and signoff out of the expectations. Define scenarios only for user-visible outcomes that require acceptance and report missing or ambiguous criteria instead of inventing expectations. If approved criteria and a prototype disagree, identify the conflict and preserve the disputed expectation until the intent is resolved.": "验收预期中不包含执行结果、证据或签署记录。仅为需要验收的用户可见成果定义场景；标准缺失或含糊时报告缺口，不得自行编造预期。若已批准的标准与原型不一致，指出冲突，意图明确前保留有争议的预期。",
   "Use the requirements revision or work package, UAT expectations, public interfaces, architecture constraints, known failure modes, defect history and existing cases.": "依据需求版本或工作包、UAT 预期、公开接口、架构约束、已知失效模式、历史缺陷和现有用例开展设计。",
   "Check required and prohibited effects, including real integrations, and trace applicable boundary and policy obligations to actual dependencies. For UI journeys, compare the approved prototype and actual build under matching roles, data, states, locale and viewports. Record deviations against the allowed variation.": "检查必需和禁止发生的效果，包括真实集成，并将适用的边界和策略义务追溯到实际依赖。对于界面旅程，在角色、数据、状态、语言区域和视口一致的条件下，对照已批准的原型和实际构建。按允许的差异范围记录偏差。",
-  "Return an inline assessment using `audit-template.md`, with examined and unexamined scope, conclusions, residual risk and one stably referenced entry per gap. When correction is needed, include `remediation_items` with a stable `gap_fingerprint`.": "按 `audit-template.md` 直接在回复中给出评估，说明已检查和未检查的范围、结论、剩余风险，并为每个缺口提供一个引用稳定的条目。需要修正时，提供带稳定 `gap_fingerprint` 的 `remediation_items`。",
+  "Return an inline assessment using `audit-template.md`, with examined and unexamined scope, conclusions, residual risk and one stably referenced entry per gap. When correction is needed, include `remediation_items` with affected source references for Core to fingerprint.": "按 `audit-template.md` 直接在回复中给出评估，说明已检查和未检查的范围、结论、剩余风险，并为每个缺口提供一个引用稳定的条目。需要修正时，在 `remediation_items` 中引用受影响的来源，由 Core 计算指纹。",
   "Deliver one Consistency Report with `analyze-template.md` and insert the comparison section of each applicable Guide form. Give each finding an owner and an observable completion criterion. Return read-only results inline.": "使用 `analyze-template.md` 交付一份一致性报告，并插入每个适用指南表单中的对照段落。为每项发现指定归属人和可观察的完成条件。只读结果直接在回复中给出。",
   "Include a Review Checklist only for questions requiring judgment, selected by goal, scope, revision and risk. If only questions are ready, mark the review pending and identify the unexamined scope.": "仅在问题需要专业判断时附评审清单，并按目标、范围、版本和风险选择问题。若仅准备了问题，将评审标记为待完成并指出尚未检查的范围。",
   "Independently, include a Linter Rule Specification only for a stable, repeatable predicate. Justify any addition, revision or retirement against existing checks and consumers.": "Linter 规则规格独立可选，仅用于稳定、可重复判定的条件。结合已有检查及使用方说明新增、修订或退役的理由。",
@@ -1383,5 +1383,11 @@
   "Match the quality basis to the deliverable: regression for a repair, preserved behavior and measured targets for a refactor, sources and limits for research, disclosed simulations for a demo and rendered fidelity for a user interface.": "按交付物选择质量依据：缺陷修复看回归，重构看行为保持和目标度量，研究看来源和结论边界，演示看已披露的模拟，用户界面看渲染保真度。",
   "Use `uat-template.json` to define the expectations in `uat.json` for the specified `contract_id` and `contract_revision`. Preserve stable `uat_id` values and list `subjective_judgments` only where a person must decide.": "按 `uat-template.json` 为指定的 `contract_id` 和 `contract_revision` 在 `uat.json` 中定义验收预期。保持 `uat_id` 稳定，仅在必须由人判断时列出 `subjective_judgments`。",
   "Use `verify-template.json` for JSON evidence records. Replace every example value with the actual observation and include `actual_result.ui_checks` when applicable.": "使用 `verify-template.json` 记录 JSON 证据。用实际观察替换所有示例值，适用时包含 `actual_result.ui_checks`。",
-  "Never write rule or test code. Keep implementation steps, executable test cases and acceptance verdicts out of the checklist. Creating review items establishes no pass.": "不得编写规则或测试代码。清单中不包含实现步骤、可执行测试用例和验收结论。生成评审项不代表评审通过。"
+  "Never write rule or test code. Keep implementation steps, executable test cases and acceptance verdicts out of the checklist. Creating review items establishes no pass.": "不得编写规则或测试代码。清单中不包含实现步骤、可执行测试用例和验收结论。生成评审项不代表评审通过。",
+  "### Engineering Principle": "工程原则",
+  "Use code for deterministic computation and rule-based verification. Use agent reasoning to interpret evidence, assess its sufficiency and explain uncertainty.": "用程序进行确定性计算和规则校验。由智能体解释证据、评估充分性并说明不确定性。",
+  "### Evidence": "证据",
+  "Evidence is an immutable snapshot of an action and its outcome.": "证据是对一次行为及其结果的不可改写的快照。",
+  "Ground implementation claims in the effective source code, configuration, dependencies and execution paths for the version in question. Use observed results to establish what happened during a run. Treat documentation, comments and assertions as leads to verify.": "根据目标版本中实际生效的源码、配置、依赖和执行路径判断实现。用实测结果说明运行中发生了什么。文档、注释和陈述可作为待核实的线索。",
+  "Preserve historical evidence. Reuse it for a current claim only when the relevant conditions still hold. Identify any gaps in the evidence.": "保留历史证据。仅在相关条件仍成立时用它支持当前结论。指出证据缺口。"
 }

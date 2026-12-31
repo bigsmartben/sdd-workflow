@@ -1595,6 +1595,7 @@ def check_evidence(
     check_promotion: bool = False,
     verify_files: bool = True,
     verify_source_digests: bool = True,
+    historical: bool = False,
 ) -> dict[str, Any]:
     viols: list[dict[str, str]] = []
     def bad(code, path, msg):
@@ -1604,6 +1605,8 @@ def check_evidence(
         return _result(viols, reusable=False)
     if evidence_data.get("schema_version") != "1.0":
         bad("INVALID_EVIDENCE_SCHEMA", "schema_version", "schema_version must be '1.0'.")
+    if historical:
+        verify_source_digests = False
     eid = evidence_data.get("evidence_id", "")
     if not isinstance(eid, str) or not EVIDENCE_RE.fullmatch(eid):
         bad("INVALID_ID", "evidence_id", f"Invalid evidence_id: {eid!r}.")
@@ -1634,12 +1637,12 @@ def check_evidence(
             bad("CONTRACT_MISMATCH", "version_binding.contract_ref", f"Expected contract {contract_id!r}.")
         if contract_revision is not None and (not isinstance(cref, dict) or cref.get("revision") != contract_revision):
             bad("WRONG_VERSION_REFERENCE", "version_binding.contract_ref.revision", f"Expected revision {contract_revision!r}.")
-        if verify_files and verify_source_digests:
+        if verify_files and not historical:
             if isinstance(cref, dict) and isinstance(cref.get("content_digests"), dict) and cref["content_digests"]:
                 _verify_digests_map(project_root, cref["content_digests"], viols, field_path="version_binding.contract_ref.content_digests",
                     missing_code="STALE_EVIDENCE", mismatch_code="STALE_EVIDENCE")
             # Case-bound records re-expand and compare all inputs below (including empty package markers).
-            if "verification" not in evidence_data and isinstance(sd := binding.get("source_digests"), dict) and sd:
+            if "verification" not in evidence_data and verify_source_digests and isinstance(sd := binding.get("source_digests"), dict) and sd:
                 _verify_digests_map(project_root, sd, viols, field_path="version_binding.source_digests",
                                     missing_code="STALE_EVIDENCE", mismatch_code="STALE_EVIDENCE")
 

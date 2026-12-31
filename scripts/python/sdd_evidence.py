@@ -550,7 +550,7 @@ def assess(project, spec, check_record, resolve_acceptance):
         if "verification" not in ev:
             result["reasons"].append(f"No case bindings in legacy record: {path}")
             continue
-        check = check_record(project.root, ev, verify_source_digests=False)
+        check = check_record(project.root, ev, historical=True)
         error = None
         transitions = []
         execution = ev["verification"].get("execution", {})

@@ -566,7 +566,7 @@ def resolve_work_package_context(
         kinds, eids = set(), set()
         for b, r, sm in zip(baselines, recs, smaps, strict=True):
             _ok(check_evidence(root, r, product_version=bver, expected_target_refs=(rid,),
-                               verify_source_digests=not require_authorization))
+                               historical=require_authorization))
             if r["execution_status"] != "PASSED" or r["subject"].get("object_kind") != "refactor_scope" or r["subject"]["object_id"] != rid:
                 raise ValueError(f"{b} must be passing baseline evidence for {rid}")
             if not sm:
