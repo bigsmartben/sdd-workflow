@@ -326,7 +326,20 @@ def _validate_steps(
             continue
 
         step_impl = STEP_REGISTRY.get(step_type)
-        if step_impl:
+        if step_type == "flow":
+            from ._flow import validate_flow
+
+            if inside_fan_out:
+                errors.append(
+                    f"Flow step {step_id!r}: 'flow' is not supported inside fan-out templates."
+                )
+            errors.extend(validate_flow(step_config, input_defs=input_defs))
+            if isinstance(step_config.get("states"), dict):
+                for state_id in step_config["states"]:
+                    if state_id in seen_ids:
+                        errors.append(f"Duplicate step ID {state_id!r}.")
+                    seen_ids.add(state_id)
+        elif step_impl:
             step_errors = step_impl.validate(step_config)
             errors.extend(step_errors)
 
@@ -473,6 +486,9 @@ def _steps_contain_step_type(steps: Any, target_type: str) -> bool:
         fan_step = step.get("step")
         if isinstance(fan_step, dict) and _steps_contain_step_type([fan_step], target_type):
             return True
+        if step.get("type") == "flow" and isinstance(step.get("states"), dict):
+            if _steps_contain_step_type(list(step["states"].values()), target_type):
+                return True
     return False
 
 

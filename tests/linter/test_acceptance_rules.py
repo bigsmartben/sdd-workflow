@@ -130,27 +130,24 @@ def test_cross_file_evidence_and_scope(checkout):
 
 def test_lint_parses_embedded_expressions_after_yaml_decoding(checkout):
     path = checkout / "workflows/sdd/workflow.yml"
-    text = path.read_text(encoding="utf-8")
-    # YAML decodes a doubled quote in a single-quoted scalar as one quote.
-    text = text.replace("review-feature-governance.output.persisted.decision_path | default(\"\")",
-                        "review-feature-governance.output.persisted.decision_path | default('')")
-    text = text.replace("steps.validate-governance-proposal.output.data.proposal_summary",
-                        "steps.missing.output.data.proposal_summary")
-    path.write_text(text, encoding="utf-8")
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    states = workflow["steps"][0]["states"]
+    states["apply-governance"]["params"]["decision_path"] = "{{ legacy }}"
+    states["review-feature-governance"]["message"] = "Approve? ${steps.missing.data.proposal_summary}"
+    path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
-    assert "apply-governance.input.args: unclosed expression" in result.stderr
-    assert "unknown step reference steps.missing" in result.stderr
+    assert "legacy '{{ ... }}' template expression is forbidden" in result.stderr
+    assert "unknown state 'missing'" in result.stderr
 
 
 @pytest.mark.parametrize("kind", ["research", "refactor", "bug"])
 def test_package_settlement_requires_matching_qa(checkout, kind):
     path = checkout / "workflows/sdd/workflow.yml"
-    text = path.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
     name = f"validate-{kind}-qa-coverage"
-    before, after = text.split(f"- id: {name}\n")
-    after = after.replace("persist: {review: package}", "", 1)
-    path.write_text(before + f"- id: {name}\n" + after, encoding="utf-8")
+    workflow["steps"][0]["states"][name].pop("persist", None)
+    path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
     assert f"{name}: package settlement requires the matching QA check" in result.stderr, result.stderr
@@ -159,45 +156,45 @@ def test_package_settlement_requires_matching_qa(checkout, kind):
 def test_workflow_lint_rejects_bypasses(checkout):
     path = checkout / "workflows/sdd/workflow.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-
-    def index(seq):
-        for step in seq:
-            yield step["id"], step
-            for branch in ("steps", "then", "else"):
-                yield from index(step.get(branch, []))
-
-    steps = dict(index(workflow["steps"]))
+    steps = workflow["steps"][0]["states"]
     workflow["inputs"]["delivery_intent"]["default"] = "build"
     steps["review-prototype"]["options"] = ["confirm-prototype", "approve-and-build", "reject"]
     steps["review-prototype"]["persist"][0]["when_choices"].append("defer")
-    steps["review-prototype"]["binding"]["contract_digest"] = "{{ steps.specify.output.result.contract_digest }}"
-    steps["validate-stage03-qa-coverage"]["inputs"]["scope_snapshot"] = "{{ steps.qa-spec-review.output.result }}"
-    steps["stage03-after-qa"]["condition"] = "{{ true }}"
+    steps["review-prototype"]["binding"]["contract_digest"] = "$steps.specify.result.contract_digest"
+    steps["validate-stage03-qa-coverage"]["inputs"]["scope_snapshot"] = "$steps.qa-spec-review.result"
+    steps["review-after-qa"]["rules"] = [{"to": "validate-stage03-qa-coverage"}]
     steps["reassign-after-prerequisites"]["inputs"].pop("require_coverage_check")
     steps["assign-tasks"]["inputs"]["require_qa_review"] = False
-    steps["implement"]["binding"]["scope"] = "{{ steps.tasks.output.result.authorized_refs }}"
+    steps["implement"]["binding"]["scope"] = "$steps.tasks.result.authorized_refs"
     steps["resume-implement"]["evidence_optional_for"].append("COMPLETE")
     steps["refactor-revise"]["evidence_optional_for"].append("ALREADY_SATISFIED")
-    steps["validate-accept-exit"]["inputs"]["record_signoff"] = "{{ steps.implement.output.result }}"
+    steps["validate-accept-exit"]["inputs"]["record_signoff"] = "$steps.implement.result"
     steps["persist-bug-exit"]["inputs"]["authorization"] = ""
-    steps["validate-prereq-review"]["inputs"]["expected_review_snapshot"] = "{{ steps.snapshot-task-review.output.data }}"
+    steps["validate-prereq-review"]["inputs"]["expected_review_snapshot"] = "$steps.snapshot-task-review.data"
     steps["validate-bug-qa-coverage"]["inputs"]["require_coverage_report"] = False
-    steps["validate-refactor-qa-coverage"]["inputs"]["qa_review_result"] = "{{ steps.refactor.output.result }}"
-    steps["validate-research-qa-coverage"]["inputs"]["effective_context"] = "{{ steps.qa-research-review.output.result }}"
-    # The expected predicate is still present but no longer necessary.
-    gate = steps["gate2-freeze"]
-    gate["condition"] = gate["condition"][:-2] + " or true }}"
+    steps["validate-refactor-qa-coverage"]["inputs"]["qa_review_result"] = "$steps.refactor.result"
+    steps["validate-research-qa-coverage"]["inputs"]["effective_context"] = "$steps.qa-research-review.result"
+    # Weaken prototype review guard so prototype_applicability == 'REQUIRED' is no longer necessary.
+    steps["review-freeze-check"]["rules"] = [{"to": "review-prototype"}]
     steps["confirm-partial-auth"]["persist"][0]["included"] = ["ALL"]
     steps["confirm-signoff"]["persist"][0]["when_choices"].append("reject")
     steps["review-feature-governance"]["persist"][0]["when_choices"].append("reject")
-    steps["validate-deliver-exit"]["condition"] = "{{ true }}"
+    steps["exit-deliver-check"]["rules"] = [{"to": "persist-deliver-exit"}]
     steps["validate-accept-exit"]["persist"]["state_path"] = "evidence/state/bug-exit.json"
-    steps["validate-task-completion"]["inputs"]["evidence_records"] = "{{ steps.implement.output.result.evidence_records }}"
-    steps["feature-charter-needed"]["condition"] = (
-        "{{ (steps.govern-propose.output.result.outcome | default('')) == 'PROPOSAL_READY' "
-        "and (steps.authorize-delivery.output.persisted.decision_path | default('')) != '' }}"
-    )
-    steps["evaluate-cycle"]["inputs"]["bug_auth_outcome"] = "{{ '' }}"
+    steps["validate-task-completion"]["inputs"]["evidence_records"] = "$steps.implement.result.evidence_records"
+    steps["feature-charter-check"]["rules"] = [
+        {
+            "when": {
+                "all": [
+                    {"eq": ["$steps.govern-propose.result.outcome", "PROPOSAL_READY"]},
+                    {"present": "$steps.authorize-delivery.persisted.decision_path"},
+                ]
+            },
+            "to": "review-feature-governance",
+        },
+        {"to": "engineering-check"},
+    ]
+    steps["evaluate-cycle"]["inputs"]["bug_auth_outcome"] = ""
     path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
@@ -214,7 +211,7 @@ def test_workflow_lint_rejects_bypasses(checkout):
                   "validate-accept-exit: wrong", "evidence_records missing resume-implement",
                   "refactor-revise: successful", "record_signoff missing confirm-signoff",
                   "authorization missing review-bug-triage",
-                  "feature-charter-needed: charter review must cover every delivery authorization path",
+                  "feature-charter-check: charter review must cover every delivery authorization path",
                   "evaluate-cycle: bug_auth_outcome must reflect both package and gate authorization"):
         assert error in result.stderr, result.stderr
 
@@ -256,14 +253,12 @@ def test_active_rules_exemption_basis_and_task_refs(checkout):
 
 @pytest.mark.parametrize("kind", ["deliver", "bug", "refactor"])
 def test_exit_must_use_current_acceptance_version_and_plan(checkout, kind):
-    from linter.rules.sdd.workflow import walk
-
     path = checkout / "workflows/sdd/workflow.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
     name = f"persist-{kind}-exit"
-    inputs = next(step["inputs"] for step, _ in walk(workflow["steps"]) if step["id"] == name)
+    inputs = workflow["steps"][0]["states"][name]["inputs"]
     inputs.pop("acceptance_version")
-    inputs["plan_review"] = "{{ steps.validate-task-review.output.data }}"
+    inputs["plan_review"] = "$steps.validate-task-review.data"
     path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1, result.stderr
@@ -272,52 +267,57 @@ def test_exit_must_use_current_acceptance_version_and_plan(checkout, kind):
 
 
 def test_governance_drift_at_completion_blocks_verification_and_cycle(checkout):
-    from linter.rules.sdd.workflow import walk
-
     path = checkout / "workflows/sdd/workflow.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    steps = {s["id"]: s for s, _ in walk(workflow["steps"])}
-    verify = steps["stage07-verify-and-exit"]
-    verify["condition"] = verify["condition"].replace("steps.completion-after-gov-check.", "steps.stage06-after-gov-check.")
-    cycle = steps["evaluate-cycle"]["inputs"]
-    cycle["governance_valid"] = cycle["governance_valid"].replace("steps.completion-after-gov-check.", "steps.stage06-after-gov-check.")
+    steps = workflow["steps"][0]["states"]
+    steps["stage07-check"]["rules"][0]["when"]["any"][1]["all"] = [
+        {"settled_in": ["implement", "sdd-cycle"]},
+        {"in": ["$implementation.outcome", ["COMPLETE", "PHASE_COMPLETED"]]},
+    ]
+    steps["evaluate-cycle"]["inputs"]["governance_valid"] = True
     path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
-    assert "stage07-verify-and-exit: condition" in result.stderr, result.stderr
+    assert "stage07-check: condition" in result.stderr, result.stderr
     assert "evaluate-cycle: governance_valid" in result.stderr, result.stderr
 
 
 def test_lint_blocks_stale_and_failed_routes_and_orphaned_inputs(checkout):
-    from linter.rules.sdd.workflow import walk
-
     path = checkout / "workflows/sdd/workflow.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    steps = {s["id"]: s for s, _ in walk(workflow["steps"])}
+    flow = workflow["steps"][0]
+    steps = flow["states"]
     workflow["inputs"].pop("goal")
     workflow["inputs"]["unauthorized"] = {"type": "string"}
     steps["recheck-governance-completion"]["inputs"]["require_ratified"] = False
-    steps["completion-after-gov-check"]["condition"] = "{{ true }}"
-    steps["evaluate-experiment-branch"]["condition"] = "{{ true }}"
+    steps["gov-completion-check"]["rules"] = [{"to": "validate-task-completion"}]
+    steps["exit-experiment-check"]["rules"] = [{"to": "validate-experiment-exit"}]
     steps["evaluate-cycle"]["inputs"].pop("experiment_exit")
     steps["evaluate-cycle"]["inputs"]["has_new_version_exit"] = True
-    steps["evaluate-cycle"]["inputs"]["verified_exit"] = "{{ steps.persist-deliver-exit.output.persisted }}"
+    steps["evaluate-cycle"]["inputs"]["verified_exit"] = "$steps.persist-deliver-exit.persisted"
     steps["persist-refactor-exit"]["inputs"].pop("verification_request")
-    steps["evaluate-cycle"]["inputs"]["handoff_outcome"] = "{{ steps.converge.output.result.outcome }}"
+    steps["evaluate-cycle"]["inputs"]["handoff_outcome"] = "$steps.converge.result.outcome"
     steps["snapshot-prereq-review"]["inputs"].pop("acceptance_version")
     steps["review-prototype"]["binding"].pop("review_context")
     steps["review-bug-triage"]["binding"].pop("rule_decisions")
     steps["persist-deliver-exit"]["inputs"].pop("repair_entry")
-    steps["validate-task-completion"]["inputs"]["test_reports"] = (
-        "{{ steps.resume-implement.output.result.test_reports | default(steps.implement.output.result.test_reports) }}"
-    )
-    steps["stage07-verify-and-exit"]["condition"] = "{{ steps.tasks.output.result.outcome == 'ALREADY_SATISFIED' }}"
-    steps["validate-refactor-exit-branch"]["condition"] = "{{ steps.converge.output.result.outcome == 'BLOCKED' }}"
-    steps["evaluate-experiment-branch"]["then"].reverse()
+    steps["validate-task-completion"]["inputs"]["test_reports"] = {
+        "$ref": "steps.resume-implement.result.test_reports",
+        "default": "$steps.implement.result.test_reports",
+    }
+    steps["stage07-check"]["rules"] = [
+        {"when": {"eq": ["$steps.tasks.result.outcome", "ALREADY_SATISFIED"]}, "to": "recheck-governance-stage07"},
+        {"to": "evaluate-cycle"},
+    ]
+    steps["exit-refactor-check"]["rules"] = [
+        {"when": {"eq": ["$steps.converge.result.outcome", "BLOCKED"]}, "to": "persist-refactor-exit"},
+        {"to": "exit-experiment-check"},
+    ]
+    steps["exit-experiment-check"]["rules"] = [{"to": "evaluate-experiment"}]
+    steps["validate-experiment-exit"]["next"] = "evaluate-cycle"
+    steps["evaluate-experiment"]["next"] = "validate-experiment-exit"
     steps["check-cleanup-post"]["inputs"]["phase"] = "pre_apply"
-    assignment = steps["assign-tasks-if-reviewed"]
-    assignment["else"] = assignment.pop("then")
-    assignment["then"] = []
+    steps["assign-check"]["rules"] = [{"to": "assign-tasks"}]
     path.write_text(yaml.safe_dump(workflow, sort_keys=False, width=100000), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
@@ -326,9 +326,9 @@ def test_lint_blocks_stale_and_failed_routes_and_orphaned_inputs(checkout):
                        "evaluate-cycle: experiment_exit", "validate-experiment-exit: must be gated by converge",
                        "snapshot-prereq-review: acceptance_version", "review-prototype: review_context",
                        "review-bug-triage: rule_decisions", "persist-deliver-exit: repair_entry",
-                       "validate-task-completion: test_reports", "stage07-verify-and-exit: condition",
+                       "validate-task-completion: test_reports", "stage07-check: condition",
                        "persist-refactor-exit: must be gated", "evaluate-experiment: must follow", "cleanup requires a post_apply",
-                       "assign-tasks: expected path", "recheck-governance-completion: ratification required",
+                       "assign-tasks: must be gated", "recheck-governance-completion: ratification required",
                        "validate-task-completion: must be gated by recheck-governance-completion"):
         assert diagnostic in result.stderr, result.stderr
 
@@ -408,7 +408,7 @@ def test_pin_is_a_complete_case_insensitive_commit():
 def test_refactor_gate_must_use_reviewed_version(checkout):
     path = checkout / "workflows/sdd/workflow.yml"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("{{ steps.validate-refactor-qa-coverage.output.data.revision }}", "v1"), encoding="utf-8")
+    path.write_text(text.replace("$steps.validate-refactor-qa-coverage.data.revision", "v1"), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
     assert "review-refactor-plan.version" in result.stderr

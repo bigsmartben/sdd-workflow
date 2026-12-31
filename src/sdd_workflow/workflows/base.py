@@ -54,6 +54,9 @@ class StepContext:
 
     allow_gate_prompt: bool = True
 
+    literal: bool = False
+    """Engine-materialized flow states carry literal values; never evaluate them."""
+
 
 @dataclass
 class StepResult:

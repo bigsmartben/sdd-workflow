@@ -41,6 +41,7 @@ def _register_builtin_steps() -> None:
     from .step.do_while import DoWhileStep
     from .step.fan_in import FanInStep
     from .step.fan_out import FanOutStep
+    from .step.flow import FlowStep
     from .step.gate import GateStep
     from .step.if_then import IfThenStep
     from .step.prompt import PromptStep
@@ -53,6 +54,7 @@ def _register_builtin_steps() -> None:
     _register_step(DoWhileStep())
     _register_step(FanInStep())
     _register_step(FanOutStep())
+    _register_step(FlowStep())
     _register_step(GateStep())
     _register_step(WorkflowStep())
     _register_step(IfThenStep())

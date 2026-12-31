@@ -104,7 +104,7 @@ class TestStepRegistry:
 
         expected = {
             "command", "validate", "prompt", "gate", "if", "switch",
-            "while", "do-while", "fan-out", "fan-in", "workflow",
+            "while", "do-while", "fan-out", "fan-in", "workflow", "flow",
         }
         assert set(STEP_REGISTRY) == expected
 

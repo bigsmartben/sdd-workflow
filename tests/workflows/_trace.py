@@ -77,9 +77,6 @@ class Recorder:
             except ValueError:
                 pass
         canonical = json.dumps(self._normalize(value), sort_keys=True, ensure_ascii=False, default=str)
-        if os.environ.get("SDD_TRACE_DEBUG"):
-            with open(os.environ["SDD_TRACE_DEBUG"], "a", encoding="utf-8") as fh:
-                fh.write(canonical + "\n")
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
     def observe(self, state: Any, config: dict[str, Any], node: dict[str, Any]) -> None:
