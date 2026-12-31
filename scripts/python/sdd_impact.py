@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 import stat
+import subprocess
 from pathlib import Path
 
 import data_contracts as dc
@@ -93,14 +95,90 @@ def condition_gap(case, changes):
     return None
 
 
+def _git(root, *args):
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
+    if result.returncode:
+        raise ValueError(f"Cannot establish workspace baseline with git {args[0]}.")
+    return result.stdout.decode("utf-8").rstrip("\n")
+
+
+def _product_file(path):
+    # Core journals, outputs and task progress have their own validators.
+    return not (path.startswith(("evidence/", "decisions/", ".sdd/locks/", ".sdd/workflows/"))
+                or path.startswith(("specs/", "refactors/")) and path.endswith("/tasks.json")
+                or re.fullmatch(r"refactors/REF-[0-9]+/v[0-9]+/(?:migration-writes|closeout|EVD-[0-9]+)\.json", path))
+
+
+def differences(before, after):
+    return {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+
+
+def workspace_changes(before, after):
+    if (not isinstance(before, dict) or not after or set(before) != {"commit", "index", "files"}
+            or not isinstance(before["files"], dict) or not isinstance(before["index"], dict)):
+        raise ValueError("Missing workspace baseline. Revalidate the affected inputs.")
+    if bool(before["commit"]) != bool(after["commit"]):
+        raise ValueError("Git baseline unavailable. Revalidate the affected inputs.")
+    return differences(before["files"], after["files"]) | differences(before["index"], after["index"])
+
+
+def check_legacy_writes(project, path, authorization, sources, writable, excluded):
+    """Old packages can explain transitions for known files, never establish a new plan."""
+    try:
+        raw = dc.checked_regular_file(project.root, path).read_bytes()
+    except FileNotFoundError:
+        writes = {}
+    else:
+        data = dc.load_strict_json_bytes(raw)
+        if not isinstance(data, dict) or data.get("authorization_digest") != project.digest(authorization):
+            raise ValueError(f"STALE_EVIDENCE: {path} must bind the original authorization.")
+        writes = data.get("writes")
+        if not isinstance(writes, dict) or not writes:
+            raise ValueError(f"INVALID_MIGRATION_WRITES: {path}")
+    for name, value in writes.items():
+        if (not isinstance(value, dict) or value.keys() != {"before", "after"}
+                or not any(name in src and src[name] == value["before"] for src in sources)
+                or value["before"] == value["after"]):
+            raise ValueError(f"INVALID_MIGRATION_WRITES: {name}")
+        check_scope(name, writable, excluded)
+    for source in sources:
+        for name, original in source.items():
+            try:
+                actual = project.digest(name)
+            except FileNotFoundError:
+                actual = None
+            if actual != writes.get(name, {}).get("after", original):
+                raise ValueError(f"STALE_EVIDENCE: {name} differs from its approved legacy transition.")
+
+
+def check_scope(path, writable, excluded):
+    import os
+
+    def matches(path, scopes):
+        path = os.path.normcase(path)
+        for scope in scopes:
+            prefix = os.path.normcase(scope.rstrip("/"))
+            if scope == "ALL" or path == prefix or path.startswith(prefix + os.sep):
+                return True
+        return False
+
+    if not matches(path, writable) or matches(path, excluded):
+        raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: {path}")
+
+
+def authorized_changes(before, after, writable, excluded):
+    """Compare real index and working bytes independently of reported writes."""
+    changed = workspace_changes(before, after)
+    for path in sorted(changed):
+        check_scope(path, writable, excluded)
+    return changed
+
+
 class ProjectInputs:
     """Resolve both source dependencies and reverse consumers from the same graph."""
 
-    def __init__(self, root: Path, *, verified_before_digests=None):
+    def __init__(self, root: Path):
         self.root = root
-        # Only the baseline resolver supplies these after verifying authorization,
-        # original digests and current bytes (including confirmed deletions).
-        self.verified_before_digests = verified_before_digests or {}
         self.governance = {}
         self.shared = {}
         try:
@@ -153,10 +231,45 @@ class ProjectInputs:
             except FileNotFoundError:
                 continue
 
+    def workspace(self):
+        """Capture content identities only, including uncommitted and staged inputs."""
+        index = {}
+        commit = None
+        if (self.root / ".git").exists():
+            # An initialized repository may have an index but no first commit.
+            head = _git(self.root, "rev-parse", "--revs-only", "HEAD")
+            commit = head or None
+            for entry in _git(self.root, "ls-files", "--stage", "-z").split("\0"):
+                if entry:
+                    meta, path = entry.split("\t", 1)
+                    if not meta.endswith(" 0"):
+                        raise ValueError(f"Unmerged index entry: {path}")
+                    if _product_file(path):
+                        index[path] = meta
+            paths = set(index) | set(self.shared)
+            paths.update(_git(self.root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+            paths.discard("")
+        else:
+            paths = self._files("**", workspace=True)
+        files = {}
+        for path in sorted(paths):
+            if not _product_file(path):
+                continue
+            try:
+                files[path] = self.digest(path)
+            except FileNotFoundError:
+                if path not in index:
+                    raise ValueError(f"Workspace changed while reading {path}.") from None
+        return {"commit": commit, "index": index, "files": files}
+
     def digest(self, path):
-        if path in self.verified_before_digests:
-            return self.verified_before_digests[path]
         return dc.sha256_bytes(dc.checked_regular_file(self.root, path).read_bytes())
+
+    def direct_input(self, case, path):
+        return (path == case["asset_path"] or path in self.shared or Path(path).name in _SHARED
+                or any(_matches(path, pattern) for pattern in case["inputs"])
+                or any(_matches(path, pattern) for key in case["components"]
+                       for pattern in self.nodes.get(key, {}).get("owned_paths", [])))
 
     def impact(self, changed):
         if not isinstance(changed, list) or not all(isinstance(path, str) for path in changed):
@@ -201,12 +314,9 @@ class ProjectInputs:
                 parent = self.nodes[parent].get("parent_id")
         return found
 
-    def _files(self, pattern):
+    def _files(self, pattern, *, workspace=False):
         """Expand a file, directory, or glob without walking links or escaping the root."""
         pattern = dc.validate_rel_path(pattern.rstrip("/"))
-        for path in self.verified_before_digests:
-            if _matches(path, pattern):
-                yield path
         prefix = []
         for part in pattern.split("/"):
             if any(c in part for c in "*?["):
@@ -232,10 +342,10 @@ class ProjectInputs:
                 raise ValueError(f"Linked input: {path}")
             rel = "." if path == self.root else path.relative_to(self.root).as_posix()
             if stat.S_ISDIR(mode):
-                if rel in _IGNORED_REL_DIRS:
+                if rel in _IGNORED_REL_DIRS or (workspace and rel in {"evidence", "decisions"}):
                     continue
                 pending.extend(p for p in path.iterdir() if p.name not in _IGNORED_DIRS)
-            elif rel != "." and rel not in self.verified_before_digests and _matches(rel, pattern):
+            elif rel != "." and _matches(rel, pattern):
                 yield rel
 
     def snapshot(self, case, *, condition_bound=False):

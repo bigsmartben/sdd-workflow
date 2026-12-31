@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -246,6 +247,9 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert not (project / ".sdd" / "skills").exists()
     assert {p.parent.name for p in (project / ".agents" / "skills").glob("*/SKILL.md")} == {"sdd-workflow"}
     assert {p.stem for p in (project / ".sdd" / "roles").glob("*.md")} == ROLES
+    for role in ROLES:
+        rendered = (project / ".sdd/roles" / f"{role}.md").read_text(encoding="utf-8")
+        assert rendered.count("### Evidence") == rendered.count("### Engineering Principle") == 1
     assert {p.stem for p in (project / ".sdd" / "commands").glob("*.md")} == COMMANDS
     for guide in ("bugfix", "demo", "feature", "refactor", "research"):
         assert (project / ".sdd" / "commands" / "implement" / "guides" / f"{guide}.md").is_file()
@@ -258,14 +262,17 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert engine("version")["source"] == PIN
 
     # Exercise built-wheel evidence CLI (`collect-evidence`, `verify-evidence`, `impact`)
-    (project / "wheel_test_asset.py").write_text("def test_ok(): pass\n", encoding="utf-8")
     (project / "wheel_src.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (project / "wheel_report.json").write_text('{"cases":[{"test_id":"wheel.ok","status":"PASSED"}]}\n', encoding="utf-8")
+    (project / "wheel_test_asset.py").write_text(
+        'from wheel_src import VALUE\nassert VALUE == 1\nprint(\'{"cases":[{"test_id":"wheel.ok","status":"PASSED"}]}\')\n',
+        encoding="utf-8",
+    )
     (project / "wheel_ev_spec.json").write_text(
         json.dumps({
             "product_version": "1.0.0",
             "format": "test-json",
             "report_path": "wheel_report.json",
+            "capture": "stdout",
             "entrypoint": "pytest",
             "environment": {
                 "os": "Linux",
@@ -288,6 +295,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     )
     collected_ev = engine(
         "core", "collect-evidence", "--spec", "wheel_ev_spec.json", "--output", "evidence/implement/EVD-801.json",
+        "--argv", json.dumps([sys.executable, "wheel_test_asset.py"]),
     )
     assert collected_ev["valid"] is True and collected_ev["execution_status"] == "PASSED"
     verified_ev = engine("core", "verify-evidence", "--spec", "wheel_ev_spec.json")

@@ -918,6 +918,7 @@ def reuse_reference_plan(root, fx):
     spec = {"cases": [{**case, "asset_path": "fixture-suite.py", "inputs": [fx["contract_path"]]}
                       for case in report["case_bindings"]], "format": "test-json", "report_path": report["path"],
             "entrypoint": "fixture-suite", "product_version": "1.0.0", "environment": env, "contract_path": fx["contract_path"]}
+    spec["execution_inputs"] = tools._union(tools.prepare(tools.ProjectInputs(root), spec)[0])
     ev = tools.collect(cc, tools.ProjectInputs(root), spec, "EVD-401", {})
     (root / "prior.json").write_text(json.dumps(ev))
     plan = make_tasks_json([])
@@ -947,7 +948,10 @@ def specialist_report(root, target, layer, *, version="1.0.0", source=None, env=
     ]
     if target.startswith("REF-"):
         bindings.append({"test_id": "metric", "layer": "INTEGRATION", "condition_refs": ["T-001/AC-001"]})
+    (root / "evidence").mkdir(exist_ok=True)
     path = (root / source).with_suffix(".results.json")
+    if target.startswith("REF-"):
+        path = root / "evidence" / path.name
     path.write_text(json.dumps({"cases": [{"test_id": b["test_id"], "status": "PASSED"} for b in bindings]}))
     return {
         "report_id": "specialist", "format": "test-json", "path": path.relative_to(root).as_posix(),

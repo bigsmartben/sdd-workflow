@@ -249,7 +249,7 @@ of five types:
 | `BUGFIX` | Verify root cause (`F-###`), reproduce, write failing regression first, apply minimal scoped fix, verify impact | Reproducible before-fix `FAILED` / after-fix `PASSED` automated regression proof. Root-cause invalidation or expansion stops and reports a gap. |
 | `RESEARCH` | Hypothesis, controls, safe samples, isolated run/inspection, raw measurements | Reproducible `EXPERIMENT_RUN` (`PASSED` or `FALSIFIED`) or non-experiment `SOURCE_INSPECTION` (`PASSED`). Credible counterevidence completes research while blocking feasibility-dependent downstream tasks; env failures report `BLOCKED`. |
 | `DEMO` | Experience goal, mock boundaries, safe samples, runnable entry & core-path walkthrough | `PASSED` `demo_execution`/`live_product_run` with `demo_runnable: true` and verified artifacts (isolated in `tests/explore/` for exploratory Demos). Research reports alone never complete a Demo. |
-| `REFACTOR` | Dual pre-change baselines, live digest guard (`migration-writes.json`), characterization tests, staged migration, residual-path scan | Both passing reproducible `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` on target build. Either failing blocks the stage exit. |
+| `REFACTOR` | Dual pre-change baselines, independent authorization and workspace comparison, characterization tests, staged migration, residual-path scan | Both passing reproducible `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` on target build. Either failing blocks the stage exit. |
 
 Rules:
 
@@ -452,8 +452,10 @@ The Harness authorizes test execution. Core normalizes native reports and
 binds cases to conditions, layers, assets and inputs. Stage 07 receives
 the current Stage 06 results, including on resume. Merge independent QA
 supplements by identity, rejecting conflicting records. Reuse requires
-matching inputs and environment. Derived evidence preserves the original
-execution and revalidates its applicability. A new build requires fresh
+matching conditions, inputs and environment. Plans cite the original
+execution by path and case. Core rechecks the native report independently
+of current applicability and compares the live workspace with the
+authorization snapshot on recovery. A new build requires fresh
 deliverable verification. See [the evidence CLI](../docs/workflows/evidence.md).
 
 ## Acceptance triage contract

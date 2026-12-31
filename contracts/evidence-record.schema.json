@@ -217,6 +217,27 @@
       "required": ["format", "report_path", "report_digest", "case_results"],
       "properties": {
         "format": {"enum": ["junit-xml", "cargo", "cargo-json", "flutter-machine", "unittest", "test-json"]},
+        "execution": {
+          "type": "object",
+          "required": ["mode", "inputs", "started_at", "argv_digest"],
+          "properties": {
+            "mode": {"enum": ["direct", "import"]},
+            "inputs": {"enum": ["observed", "declared", "unknown"]},
+            "started_at": {"type": ["string", "null"], "format": "date-time"},
+            "argv_digest": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+            "workspace": {
+              "type": "object",
+              "required": ["commit", "index", "files"],
+              "properties": {
+                "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
+                "index": {"type": "object", "additionalProperties": {"type": "string"}},
+                "files": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "report_path": {"type": "string", "minLength": 1},
         "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "acceptance": {
@@ -261,7 +282,8 @@
               "components": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^(?:SYS|SUB|CMP)-[A-Z0-9-]+$"}},
               "status": {"enum": ["PASSED", "FAILED"]},
               "source_digests": {
-                "type": "object", "minProperties": 1,
+                "type": "object",
+                "description": "Empty only for imports with unknown execution inputs.",
                 "additionalProperties": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
               }
             },

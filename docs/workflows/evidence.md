@@ -51,9 +51,19 @@ Only an explicit `--argv` array runs a process. By default the runner must
 create a fresh `report_path` file. Use `capture: "stdout"` or
 `capture: "stderr"` for streamed reports. Core checks the declared inputs
 before and after the command. It records the actual exit code and elapsed
-time. To import an existing report from the declared build, omit `--argv`.
-The caller must know which inputs produced that report. An import cannot
-reconstruct historical source files, exit codes or elapsed time.
+time. The standard entry in `method.command_or_steps` is declared.
+`verification.execution` records the observed start, the digest of the
+actual argument array (including filters) and the workspace before launch.
+Keep secrets out of the entry and reports. For a local run and a filtered
+run compare argument digests and the case IDs in each native report.
+
+Omit `--argv` to import. Provide `execution_inputs` only from the original
+run, as a map of all bound project paths to their `sha256:…` digests.
+Core compares that declaration with the selected case manifests. Without
+it the report remains historical, with unknown inputs and no reusable
+binding. `recorded_at` dates collection. An import has no observed start,
+argument digest, Git stamp or exit code. Keep fresh reports and changing
+query files under `evidence/` so they stay outside product changes.
 
 | Format | Input and test ID |
 | --- | --- |
@@ -98,9 +108,13 @@ Without component ownership, list the relevant source files or directories
 in `inputs`. Do not include output directories in these inputs.
 
 Add `"evidence_records": ["evidence/implement/EVD-001.json"]` to the
-request and set the desired current build and environment. Provide
-`changed_paths` as the complete project-relative change set since the
-original build, including new and deleted files and both ends of renames.
+request and set the desired current build and environment. A direct run
+retains the Git revision, stage entries and working file digests, including
+non-ignored untracked files. Core compares both manifests, including dirty
+inputs, additions, deletions and both ends of renames. Outside Git it compares
+the retained file digests. Declare ignored runtime dependencies in `inputs`.
+Use `changed_paths` for supplemental changes or standalone impact queries.
+An incomplete historical baseline cannot establish cross-build equivalence.
 For example, `{"changed_paths":["src/api/route.py"]}` is sufficient for
 the impact query alone.
 
@@ -115,10 +129,11 @@ also compares live input manifests. Inspect `reusable`, `stale`, `missing`,
 `failed`, `conflicting`, `rerun` and per-case `details`. A successful
 query means the assessment ran. Only `reusable` identifies usable results.
 
-For a subset from one original execution, add
-`--output evidence/qa/EVD-002.json` to publish a separate current-build
-record with the original path, digest, version, timestamp and change set.
-Use the original record for each reassessment. Cross-build reuse needs
+Inspect `details` for record validity, case and batch status, source version,
+test asset, conditions, layer and native report. A passing case in a failed
+batch is `blocked`. Only failed cases appear in `failed` for that batch.
+Cite the original record for each reassessment. The optional `--output`
+projection remains available to readers of inherited records. Cross-build reuse needs
 known changes and component ownership. A new product build always needs
 current `DELIVERABLE` verification.
 
@@ -161,9 +176,9 @@ Only a case listed in `reusable` has cleared the execution checks.
 For example, changing the retry criterion reopens a retry case. A separate
 visibility case can survive if all its dependencies remain equivalent.
 A single execution covering both must still prove each named criterion.
-Use `verify-evidence --output` to publish the subset. The derived EVD
-preserves the original execution time and records the old and new
-dependency digests and reasons under `verification.inherited_from`.
+Select the passing subset by `test_ids` and cite the original EVD. For
+a revised contract include its `authorization_path` and `review_approval_path`
+in the claim. Legacy `verification.inherited_from` links remain checked.
 Replaying verification with unchanged inputs yields the same outstanding
 checks. Historical EVDs without dependency bindings remain readable.
 They cannot establish equivalence across revisions.
@@ -183,3 +198,21 @@ meaningful assertions, negative paths, actual boundaries and architecture,
 then supplies independent findings and any supplemental results. The exit
 merges both sets and rejects conflicts. Acceptance retains every user
 journey, even when one automated test verifies several expectations.
+
+## Recovery and judgment
+
+Before approving a refactor, check both original observations against A.
+Authorization captures the workspace, including shared and unowned files.
+On resume Core reads the approved records and their reports at A, checks
+actual writes against allowed and excluded paths, and rechecks B against
+each criterion. Keep A unchanged. Publish a fresh EVD for B. Behavior tests
+can establish preserved behavior while an architectural constraint still
+lacks measurement. Legacy migration logs can explain old writes only.
+
+Trace a request through the active configuration. A cache mentioned in a
+README may be unreachable. An undeclared runtime switch can invalidate a
+claim even when the known hashes match. Record the gap, bind the switch and
+rerun affected checks. A dependency change signals possible impact. Inspect
+whether a changed comment is ordinary prose or a generator directive and
+check generated output when relevant. Explain uncertainty and obey required
+regression checks in either case.

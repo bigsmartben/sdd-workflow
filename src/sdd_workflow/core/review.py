@@ -317,6 +317,9 @@ def authorize_package(root: Path, run_id: str, inputs: dict, digest: str, snapsh
                 "rule_decisions": inputs.get("rule_decisions", []),
             }
             if branch == "refactor":
+                from sdd_workflow.workflows.step.validate import _load_contract_check
+
+                target["workspace"] = _load_contract_check().authorization_workspace(root, path)
                 event["scope"] = {k: package["scope"][k] for k in ("included", "excluded")}
                 for rel, expected in package["content_digests"].items():
                     if _digest(files.read_bytes(dc.validate_rel_path(rel))) != expected:

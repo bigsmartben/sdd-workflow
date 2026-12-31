@@ -56,7 +56,9 @@ Make the scope and evidence for a structural change or retirement explicit.
 
 - Check `work-package.schema.json`. For a refactor, use `check-evidence` to
   verify the `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` records against
-  live sources. Match each `T-###/AC-###` in `subject.target_refs` to its
+  live sources before authorization. On recovery, read the approved originals,
+  verify current writes against authorization and measure both behavior and
+  architecture on the changed product. Match each `T-###/AC-###` in `subject.target_refs` to its
   value in `actual_result.metrics`. A successful measurement can show violations.
 - For retirement, require a clean tree via `cleanup_check.py --json` and
   confirm no protected paths or active dependencies. Report a dirty

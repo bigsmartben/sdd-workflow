@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import data_contracts as dc
-from sdd_impact import ProjectInputs, condition_changes, condition_gap, execution_changes
+from sdd_impact import ProjectInputs, condition_changes, condition_gap, differences, execution_changes, workspace_changes
 
 
 def _read(root, path):
@@ -176,6 +176,8 @@ def _compare_before(root, prior, record):
     _schema(before)
     if before["execution_status"] != "FAILED" or _version(before) == _version(record):
         raise ValueError("Regression needs a failed earlier build.")
+    if any(r["verification"].get("execution", {}).get("inputs") == "unknown" for r in (before, record)):
+        raise ValueError("Regression requires comparable execution inputs.")
     old = before["verification"]["case_results"]
     new = record["verification"]["case_results"]
     if (
@@ -192,7 +194,7 @@ def _compare_before(root, prior, record):
     return before
 
 
-def collect(cc, project, spec, evidence_id, metrics):
+def collect(cc, project, spec, evidence_id, metrics, execution=None):
     rows, contract, entry, acceptance = preflight(cc, project, spec)
     path, fmt = spec["report_path"], spec["format"]
     raw = _read(project.root, path)
@@ -204,11 +206,7 @@ def collect(cc, project, spec, evidence_id, metrics):
         row["status"] = next(iter(statuses))
     refs = _targets(rows)
     findings = [r for r in refs if cc.FINDING_RE.fullmatch(r)]
-    failed = any(row["status"] == "FAILED" for row in rows)
-    if metrics.get("exit_code", 0) and not failed:
-        raise ValueError("A failed command cannot supply a passing record.")
-    if not failed and any("FAILED" in s for s in results.values()):
-        raise ValueError("Report contains failures outside the selected cases.")
+    failed = bool(metrics.get("exit_code")) or any("FAILED" in statuses for statuses in results.values())
     record = {
         "schema_version": "1.0",
         "evidence_id": evidence_id,
@@ -245,6 +243,20 @@ def collect(cc, project, spec, evidence_id, metrics):
             "case_results": rows,
         },
     }
+    if execution is None:
+        declared = spec.get("execution_inputs")
+        if declared is not None and declared != _union(rows):
+            raise ValueError("Imported execution inputs differ from the selected manifest.")
+        execution = {"mode": "import", "inputs": "unknown" if declared is None else "declared",
+                     "started_at": None, "argv_digest": None}
+    if execution["inputs"] == "unknown":
+        # The report proves its native outcomes, never the importer's current bytes.
+        record["version_binding"]["source_digests"] = {}
+        record["version_binding"]["contract_ref"] = None
+        acceptance = None
+        for row in rows:
+            row["source_digests"] = {}
+    record["verification"]["execution"] = execution
     if acceptance:
         record["verification"]["acceptance"] = acceptance
     if baseline := spec.get("baseline"):
@@ -276,7 +288,10 @@ def native_reports(record):
     """Expose directly consumable testReport objects only for their actual build."""
     binding = record["version_binding"]
     block = record["verification"]
-    if not binding["contract_ref"] or "inherited_from" in block:
+    if (not binding["contract_ref"] or "inherited_from" in block
+            or (record["execution_status"] == "FAILED" and not any(
+                row["status"] == "FAILED" for row in block["case_results"]))
+            or block.get("execution", {}).get("inputs") == "unknown"):
         return []
     targets = {}
     for case in block["case_results"]:
@@ -303,7 +318,7 @@ def native_reports(record):
     ]
 
 
-def validate(parse_report, root, record, *, live=True, acceptance_resolver=None, verified_before_digests=None):
+def validate(parse_report, root, record, *, live=True, acceptance_resolver=None):
     """Recheck immutable report bindings even for historical and before-fix records."""
     _schema(record)
     block = record["verification"]
@@ -331,14 +346,31 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None,
                     if k.startswith(("T-", "REF-")) and k in record["subject"]["target_refs"]}
         if reported != expected_metrics or any(type(reported[k]) is not type(v) for k, v in expected_metrics.items()):
             raise ValueError("Refactor observations disagree with the native report.")
-    expected = "FAILED" if any(r["status"] == "FAILED" for r in rows) else "PASSED"
+    failed = bool(record["actual_result"]["metrics"].get("exit_code")) or any(
+        "FAILED" in statuses for statuses in outcomes.values()
+    )
+    expected = "FAILED" if failed else "PASSED"
     if expected != record["execution_status"]:
         raise ValueError("Aggregate status does not match case results.")
-    if expected == "PASSED" and (
-        record["actual_result"]["metrics"].get("exit_code", 0) or any("FAILED" in s for s in outcomes.values())
-    ):
-        raise ValueError("Failed test run cannot establish a passing result.")
-    project = ProjectInputs(root, verified_before_digests=verified_before_digests) if live else None
+    execution = block.get("execution")
+    if execution:
+        if execution["mode"] == "direct":
+            if (execution["inputs"] != "observed" or not execution["started_at"] or not execution["argv_digest"]
+                    or not execution.get("workspace") or "exit_code" not in record["actual_result"]["metrics"]):
+                raise ValueError("Missing direct execution facts.")
+        elif (execution["inputs"] == "observed" or execution["started_at"] is not None
+              or execution["argv_digest"] is not None or "workspace" in execution):
+            raise ValueError("Imported results cannot claim observed execution facts.")
+        if execution["inputs"] == "unknown" and (record["version_binding"]["source_digests"]
+                                                  or record["version_binding"]["contract_ref"]):
+            raise ValueError("Unknown execution inputs cannot supply original digests.")
+        if live and execution["inputs"] == "unknown":
+            raise ValueError("Unknown execution inputs. Collect a bound result.")
+    if not execution or execution["inputs"] != "unknown":
+        for case in rows:
+            if case["asset_path"] not in case["source_digests"]:
+                raise ValueError("Missing historical test asset binding.")
+    project = ProjectInputs(root) if live else None
     current = block.get("acceptance")
     if current and live:
         if (not acceptance_resolver or acceptance_resolver(root, current) != current
@@ -348,11 +380,18 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None,
         for case in rows:
             if gap := condition_gap(case, bindings):
                 raise ValueError(gap)
+    changed = []
+    if live and execution and execution.get("workspace"):
+        changed = _execution_delta(record, project.workspace(), current, record["version_binding"]["contract_ref"])
+    impact = project.impact(changed) if live else None
     for case in rows:
         if outcomes.get(case["test_id"]) != {case["status"]}:
             raise ValueError(f"Missing or mismatched report result for {case['test_id']}.")
-        if live and _snapshot(project, case, condition_bound=bool(current)) != case["source_digests"]:
-            raise ValueError(f"Changed inputs for {case['test_id']}.")
+        if live:
+            reason = _invalidation(project, case, _version(record), _version(record), changed, impact=impact,
+                                   snapshot=_snapshot(project, case, condition_bound=bool(current)))
+            if reason:
+                raise ValueError(f"{case['test_id']}: {reason}")
     if origin := block.get("inherited_from"):
         source = _read(root, origin["path"])
         original = dc.load_strict_json_bytes(source)
@@ -380,16 +419,21 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None,
         ):
             raise ValueError("Inherited refactor baseline or scope mismatch.")
         validate(parse_report, root, original, live=False)
+        if (block.get("execution") != original["verification"].get("execution")
+                or record["recorded_at"] != original["recorded_at"]
+                or original["verification"].get("execution", {}).get("inputs") == "unknown"):
+            raise ValueError("Inherited execution facts differ from the original.")
         if (
             original["execution_status"] != "PASSED"
             or original["verification"]["report_digest"] != block["report_digest"]
         ):
             raise ValueError("Cannot inherit this execution.")
+        origin_impact = project.impact(origin["changed_paths"]) if live else None
         for row in rows:
             if row not in original["verification"]["case_results"]:
                 raise ValueError("Inherited case differs from original.")
             if live and _invalidation(project, row, _version(original), _version(record), origin["changed_paths"],
-                                      snapshot=row["source_digests"]):
+                                      snapshot=row["source_digests"], impact=origin_impact):
                 raise ValueError("Inherited case requires a fresh execution.")
     if pair := record["actual_result"].get("before_after"):
         before = _compare_before(root, pair["before_evidence_ref"], record)
@@ -420,41 +464,68 @@ def _compare_acceptance(original, current, contract, version):
     return condition_changes(previous, current, build_changed=_version(original) != version)
 
 
-def _invalidation(project, row, old, new, changes, *, snapshot=None):
-    if old != new:
-        if row["layer"] == "DELIVERABLE":
-            return "New build needs deliverable verification."
-        if not changes or not row["components"]:
-            return "Missing change set or component ownership."
-    impact = project.impact(changes)
-    if (
-        impact["full_regression"]
-        or (changes and (not row["components"] or any(not key.startswith("CMP-") for key in row["components"])))
-        or set(row["components"]) & set(impact["affected_components"])
-    ):
-        return "Affected component or unresolved input."
-    if snapshot is None:
-        snapshot = _snapshot(project, row)
-    if snapshot != row["source_digests"]:
-        return "Input manifest changed."
+def _execution_delta(record, workspace, acceptance, contract):
+    block = record["verification"]
+    delta = workspace_changes(block["execution"]["workspace"], workspace)
+    delta.discard(block["report_path"])
+    if record["subject"]["object_kind"] == "refactor_scope":
+        # The proposal is assembled after its pre-change observations.
+        # A package measured by a post-change check remains a direct input.
+        prefix = "refactors/" + record["subject"]["object_id"] + "/"
+        delta = {p for p in delta if not (p.startswith(prefix) and p.endswith("/work-package.json")
+                                          and p not in record["version_binding"]["source_digests"])}
+    return execution_changes(sorted(delta), acceptance, contract)
+
+
+def _invalidation(project, row, old, new, changes, *, snapshot, impact, complete=False):
+    if old != new and row["layer"] == "DELIVERABLE":
+        return "New build needs deliverable verification."
+    delta = differences(snapshot, row["source_digests"])
+    if any(project.direct_input(row, p) for p in delta):
+        return "Direct input manifest changed."
+    if old != new and not complete and not changes:
+        return "Missing change set for cross-build reuse."
+    if project.gaps:
+        return "Dependency gap: " + "; ".join(project.gaps)
+    if impact["full_regression"]:
+        return "Mandatory regression: " + "; ".join(impact["reasons"])
+    if (changes or old != new) and (not row["components"] or any(
+        not key.startswith("CMP-") for key in row["components"]
+    )):
+        return "Missing component ownership."
+    if delta or set(row["components"]) & set(impact["affected_components"]):
+        return "Potential dependency impact. Recheck affected behavior."
     return None
 
 
-def assess(cc, project, spec):
+def assess(project, spec, check_record, resolve_acceptance):
     """Assess only requested tests, against their current obligations and inputs."""
     if "cases" not in spec:
         raise ValueError("Expected cases in spec.")
     requests = _index(spec["cases"])
     changes = spec.get("changed_paths", [])
     contract = _contract(project, spec)
-    acceptance = cc.evidence_acceptance(project.root, spec)
+    acceptance = resolve_acceptance(project.root, spec)
     # Frozen revision data has its own condition impact calculation. Never
     # discount changes to the execution manifest or a fresh product build.
     changes = execution_changes(changes, acceptance, contract)
-    result = project.impact(changes)
+    if not isinstance(changes, list) or not all(isinstance(path, str) for path in changes):
+        raise ValueError("changed_paths must be a list of project-relative paths.")
+    impacts = {}
+
+    def impact_for(paths):
+        key = tuple(sorted(set(paths)))
+        if key not in impacts:
+            impacts[key] = project.impact(list(key))
+        return impacts[key]
+
+    result = dict(impact_for(changes))
+    result["changed_paths"] = sorted(set(changes))
+    result["reasons"] = list(result["reasons"])
+    workspace = None
     if acceptance:
         result.update(acceptance=acceptance, condition_changes={})
-    result.update({key: [] for key in ("reusable", "stale", "failed", "missing", "conflicting")})
+    result.update({key: [] for key in ("reusable", "stale", "failed", "blocked", "missing", "conflicting")})
     result["details"] = {}
     candidates = {key: [] for key in requests}
     seen = {}
@@ -479,16 +550,20 @@ def assess(cc, project, spec):
         if "verification" not in ev:
             result["reasons"].append(f"No case bindings in legacy record: {path}")
             continue
-        check = cc.check_evidence(project.root, ev, verify_source_digests=False)
+        check = check_record(project.root, ev, verify_source_digests=False)
         error = None
         transitions = []
+        execution = ev["verification"].get("execution", {})
         if not check["valid"]:
-            error = check["violations"][0]["message"]
+            error = "Historical record: " + check["violations"][0]["message"]
+        elif execution.get("inputs") == "unknown":
+            error = "Unknown execution inputs. Collect a bound result."
         elif ev["environment"] != spec["environment"]:
             error = "Environment changed."
         elif not acceptance and not ev["verification"].get("acceptance") and ev["version_binding"]["contract_ref"] != contract:
             error = "Contract binding changed. Missing dependency binding requires revalidation."
-        elif spec.get("entrypoint", ev["method"]["command_or_steps"]) != ev["method"]["command_or_steps"]:
+        elif (spec.get("entrypoint") or project.governance.get("verification_obligations", {}).get("standard_test_entry")
+              or ev["method"]["command_or_steps"]) != ev["method"]["command_or_steps"]:
             error = "Standard test entry changed."
         elif spec.get("refactor_id") and (
             ev["subject"]["object_id"] != spec["refactor_id"]
@@ -506,6 +581,14 @@ def assess(cc, project, spec):
         # checking declared workspace changes (including deletions and unowned paths).
         changed = set(changes)
         snapshots = {}
+        baseline = execution.get("workspace")
+        if baseline and not error:
+            try:
+                if workspace is None:
+                    workspace = project.workspace()
+                changed.update(_execution_delta(ev, workspace, acceptance, contract))
+            except (OSError, ValueError) as exc:
+                error = str(exc)
         if not error:
             for row in ev["verification"]["case_results"]:
                 try:
@@ -514,8 +597,9 @@ def assess(cc, project, spec):
                     actual = {}
                 snapshots[row["test_id"]] = actual
                 previous = row["source_digests"]
-                changed.update(k for k in actual.keys() | previous.keys() if actual.get(k) != previous.get(k))
-        impact = project.impact(sorted(changed))
+                changed.update(differences(previous, actual))
+        impact = impact_for(changed)
+        result["changed_paths"] = sorted(set(result["changed_paths"]) | changed)
         result["affected_components"] = sorted(set(result["affected_components"]) | set(impact["affected_components"]))
         result["reasons"] = sorted(set(result["reasons"]) | set(impact["reasons"]))
         result["full_regression"] |= impact["full_regression"]
@@ -525,11 +609,11 @@ def assess(cc, project, spec):
                 continue
             target = {"components": [], "inputs": [], **requests[tid]}
             reason = error
-            if _declaration(row) != _declaration(target):
+            if not reason and _declaration(row) != _declaration(target):
                 reason = "Test, layer or condition binding changed."
             if not reason and transitions:
                 reason = condition_gap(row, transitions)
-            if not reason and _version(ev) != spec["product_version"] and not changes:
+            if not reason and _version(ev) != spec["product_version"] and not changes and not baseline:
                 reason = "Cross-build reuse requires the complete workspace change set."
             if not reason:
                 if origin := ev["verification"].get("inherited_from"):
@@ -539,22 +623,42 @@ def assess(cc, project, spec):
                         origin["product_version"],
                         _version(ev),
                         origin["changed_paths"],
-                        snapshot=snapshots[tid],
+                        snapshot=snapshots[tid], impact=impact_for(origin["changed_paths"]),
                     )
                 reason = reason or _invalidation(
-                    project, row, _version(ev), spec["product_version"], sorted(changed), snapshot=snapshots[tid]
+                    project, row, _version(ev), spec["product_version"], changed, snapshot=snapshots[tid],
+                    impact=impact, complete=bool(baseline),
                 )
-            status = "stale" if reason else "failed" if ev["execution_status"] != "PASSED" else "reusable"
+            if reason:
+                status = "stale"
+            elif row["status"] == "FAILED":
+                status = "failed"
+            elif ev["execution_status"] != "PASSED":
+                status, reason = "blocked", "Passing case in a failed batch. Rerun before acceptance."
+            else:
+                status = "reusable"
             if transitions and status == "reusable":
                 reason = "Equivalent conditions, matching layer, inputs, build policy and environment."
-            candidates[tid].append((status, reason or row["status"], path, digest))
+            candidates[tid].append((status, {
+                "record_valid": check["valid"], "case_status": row["status"], "batch_status": ev["execution_status"],
+                "reason": reason or row["status"], "evidence": path, "digest": digest,
+                "product_version": _version(ev), "condition_refs": row["condition_refs"], "layer": row["layer"],
+                "recorded_at": ev["recorded_at"], "report_path": ev["verification"]["report_path"],
+                "asset_path": row["asset_path"], "changed_paths": sorted(changed),
+            }))
     for tid, items in candidates.items():
         current = [i for i in items if i[0] != "stale"]
-        status, reason, path, digest = (current or items or [("missing", "No recorded execution.", None, None)])[0]
-        if len({item[0] for item in current}) > 1:
-            status, reason, path, digest = "conflicting", "Both passing and failing results.", None, None
+        status, detail = (current or items or [
+            ("missing", {"reason": "No recorded execution.", "evidence": None, "digest": None, "record_valid": False})
+        ])[0]
+        if len({item[1]["case_status"] for item in current}) > 1:
+            status = "conflicting"
+            detail = {"reason": "Both passing and failing results.", "evidence": None, "digest": None,
+                      "observations": [item[1] for item in current]}
+        elif current:
+            status, detail = next((item for item in current if item[0] == "reusable"), current[0])
         result[status].append(tid)
-        result["details"][tid] = {"reason": reason, "evidence": path, "digest": digest}
+        result["details"][tid] = detail
     result["rerun"] = sorted(set(requests) - set(result["reusable"]))
     return result
 
@@ -578,7 +682,7 @@ def project_record(root, spec, decision, evidence_id):
     project = ProjectInputs(root)
     contract = _contract(project, spec)
     current = decision.get("acceptance")
-    merged_changes = set(execution_changes(spec.get("changed_paths", []), current, contract))
+    merged_changes = set(decision["changed_paths"])
     if current:
         ev["version_binding"]["contract_ref"] = contract
         block["acceptance"] = current

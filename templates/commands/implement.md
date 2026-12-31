@@ -52,7 +52,9 @@ Solve the assigned engineering problem and demonstrate the result.
 - Select affected cases with `sdd core impact` and `sdd core verify-evidence`.
   Support filtered and full runs through the standard test entry without an
   agent. Preserve raw reports. Collect self-checks in `evidence/implement/` with
-  `sdd core collect-evidence`. Use `sdd core update` for execution fields,
+  `sdd core collect-evidence`. Preserve before-fix failures and link each new
+  execution to its predecessor. Declare runtime configuration, generated inputs
+  and dependencies used by the actual path. Use `sdd core update` for execution fields,
   verified citations and applicable repair links.
 
 ### `CLEANUP_APPLY`

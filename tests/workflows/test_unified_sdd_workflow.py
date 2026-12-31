@@ -527,7 +527,8 @@ class UnifiedDriver:
             result = _legacy_materialize_stage_artifact(self.root, self.run, step, result)
         if evidence is None:
             safe = re.sub(r"[^A-Za-z0-9_.-]", "_", request["step_id"])
-            ev_name = f".evd-{safe}.txt"
+            (self.root / "evidence").mkdir(exist_ok=True)
+            ev_name = f"evidence/.evd-{safe}.txt"
             (self.root / ev_name).write_text(f"fixture for {step}", encoding="utf-8")
             evidence = [ev_name]
         if request["kind"] == "command":

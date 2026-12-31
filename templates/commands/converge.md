@@ -49,10 +49,13 @@ Establish which agreed conditions the evidence proves and where quality risks re
   `required_verifications` by `condition_ref`, layer and evidence ID.
   For each affected boundary, principle or invariant, provide a
   `governance_reviews[]` entry with `condition_ref`, `conclusion`, a `basis`
-  citing observed edges or source locations, and `source_digests`.
+  citing observed edges or source locations, and project-relative
+  `source_refs`. Core computes their digests. Follow the active call path
+  for undeclared configuration and generated inputs. Report missing bindings
+  and request affected checks even if registered inputs match.
 - For `AUDIT`, return the examined scope, severity, evidence and unknowns.
-  Whenever correction is needed in either mode, supply deduplicated
-  `remediation_items` and a stable `gap_fingerprint`. Identify the unmet
+  Group semantically equivalent findings in `remediation_items`. Core removes
+  exact duplicates and computes the gap fingerprint. Identify the unmet
   condition, expected and observed results, evidence, impact and required
   correction. Leave the repair and its planning to the responsible owners.
 
