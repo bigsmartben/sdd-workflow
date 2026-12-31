@@ -1,17 +1,16 @@
 """Structural rules for repository prompts and guide discovery."""
 
+import posixpath
 import re
 from pathlib import Path
 
-import yaml
-
+from sdd_workflow.core.render import split_frontmatter
 from sdd_workflow.core.roles import load_role_registry, render_role_markdown
 
 from linter.diagnostics import Finding
 
 
 EXPECTED_SCRIPTS = {
-    "analyze": "check-prerequisites --json --require-spec --include-tasks",
     "bug": "resolve-template bug-template --json",
     "converge": "check-prerequisites --json --include-tasks",
     "govern": "resolve-template governance-template --json",
@@ -86,6 +85,8 @@ def find_vertical_skill_coupling_violations(text: str) -> list[str]:
 
 
 SECTIONS = ("Goal", "What", "What NOT", "How to Verify")
+AUTHORITY_FIELDS = {"commands", "guides", "permission_ceiling", "permissions", "reads", "writes",
+                    "requires_human_decision", "requires_non_empty_assignment", "outcomes"}
 RETIRED = re.compile(
     r"domain\.md|\bsdd\.align\b|align-template|extensions\.yml|hooks\.(?:before|after)_|"
     r"Extension Hooks?|\b(?:Pre|Post)-Execution Checks\b|\.sdd/(?:presets|extensions)|"
@@ -94,11 +95,33 @@ RETIRED = re.compile(
 )
 
 
-def sections(text):
+def command_dependencies(text: str, owner: str | None = None, source: str = "") -> list[str]:
+    """Identify foreign Command files, without treating shared artifacts or IDs as calls."""
+    dependencies = []
+    for match in re.finditer(r"(?<![\w./-])(?:[\w.-]+/)*([\w-]+)\.md(?![\w/-])", text.replace("\\", "/")):
+        ref, name = match[0], match[1]
+        if name.endswith("-template"):
+            continue
+        relative = posixpath.join(posixpath.dirname(source), ref)
+        if source.startswith("templates/prompts/") and any(
+            re.fullmatch(r"templates/prompts/.+/(?:role|command|guides/[\w-]+)\.md", posixpath.normpath(path))
+            for path in (ref, relative)
+        ):
+            dependencies.append(ref)
+            continue
+        if name not in EXPECTED_SCRIPTS or owner == f"sdd.{name}":
+            continue
+        if any(posixpath.dirname(posixpath.normpath(path)) in (".sdd/commands", "templates/commands")
+               for path in (ref, relative)):
+            dependencies.append(ref)
+    return dependencies
+
+
+def sections(text, *, command=False):
     headings = {}
     current = None
     fence = ""
-    for line in text.splitlines():
+    for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
         if line.startswith(('```', '~~~')):
             fence = "" if line.startswith(fence) and fence else line[:3]
             continue
@@ -113,12 +136,30 @@ def sections(text):
             headings[current].append(line)
     if tuple(h for h in headings if h in SECTIONS) != SECTIONS:
         yield f"expected headings in order {SECTIONS}"
-    for name in SECTIONS:
-        if name in headings and not any(line.strip() for line in headings[name]):
+    required = (*SECTIONS, "Input", "Output") if command else SECTIONS
+    for name in required:
+        if name not in headings:
+            yield f"missing section {name}"
+        elif not any(line.strip() for line in headings[name]):
             yield f"empty section {name}"
     numbers = [int(m[1]) for line in headings.get("What", []) if (m := re.match(r"^(\d+)\. ", line))]
     if numbers != list(range(1, len(numbers) + 1)):
         yield f"What section ordinals must start at 1 and increase by one, got {numbers}"
+
+
+def check_guide(rel, meta, body, mapping):
+    forbidden = AUTHORITY_FIELDS | {"operation", "role", "modes", "default_mode", "command_path",
+                                    "script", "scripts", "handoffs"}
+    for key in sorted(forbidden & meta.keys()):
+        yield Finding("ROLE301", rel, f"Guide may not declare {key}")
+    if "{SCRIPT}" in body:
+        yield Finding("ROLE301", rel, "Guide cannot expand {SCRIPT}")
+    kind = Path(rel).stem.upper()
+    title = body.lstrip().partition("\n")[0]
+    if mapping.get(kind) != rel.replace("templates/", ".sdd/", 1):
+        yield Finding("ROLE301", rel, "unregistered Command support file")
+    elif not title.startswith("# ") or re.findall(r"`([A-Z_]+)`", title) != [kind]:
+        yield Finding("ROLE301", rel, f"Guide title must identify task type {kind}")
 
 
 def check(root: Path, registry: dict):
@@ -129,35 +170,58 @@ def check(root: Path, registry: dict):
         yield f"command registry differs from script contracts {sorted(expected ^ EXPECTED_SCRIPTS.keys())}"
     for name in sorted(expected ^ {p.stem for p in commands.glob("*.md")}):
         yield f"unexpected or missing command {name}.md"
-    mapping = registry["commands"]["sdd.implement"]["guides"]
+    for op, definition in registry["commands"].items():
+        name = op.removeprefix("sdd.")
+        for field, value in (("name", name), ("command_path", f".sdd/commands/{name}.md")):
+            if definition.get(field) != value:
+                yield Finding("PROMPT101", "contracts/roles.json", f"{op}.{field} must be {value}")
+        if op != "sdd.implement" and definition.get("guides"):
+            yield Finding("ROLE301", "contracts/roles.json", f"{op}.guides belong only to sdd.implement")
+    mapping = registry["commands"].get("sdd.implement", {}).get("guides", {})
     guide_types = {"FEATURE", "BUGFIX", "RESEARCH", "DEMO", "REFACTOR"}
     if set(mapping) != guide_types or {p.stem.upper() for p in guides.glob("*.md")} != guide_types:
         yield "guides must match the five registered task types"
     for kind, rel in mapping.items():
-        if rel != f".sdd/commands/implement/guides/{kind.lower()}.md" or not (guides / f"{kind.lower()}.md").is_file():
-            yield f"incorrect implementation guide reference {kind} -> {rel}"
+        source = guides / f"{kind.lower()}.md"
+        if rel != f".sdd/commands/implement/guides/{kind.lower()}.md" or not source.is_file():
+            yield Finding("PROMPT101", "contracts/roles.json", f"incorrect implementation guide reference {kind} -> {rel}")
+        if not source.is_file():
+            yield Finding("ROLE301", source.relative_to(root).as_posix(), f"missing registered Guide {kind}")
     if (root / "templates/align-template.md").exists():
         yield "remove retired align-template.md"
     entry = root / "workflows/entry.md"
     for path in [entry, *sorted(commands.rglob("*.md"))]:
         rel = path.relative_to(root).as_posix()
         text = path.read_text(encoding="utf-8")
-        for reason in sections(text):
+        meta, body = split_frontmatter(text)
+        for reason in sections(body, command=path.parent == commands):
             yield Finding("PROMPT101", rel, reason)
         if path != entry:
+            owner = path.stem if path.parent == commands else path.relative_to(commands).parts[0]
+            for ref in command_dependencies(text, f"sdd.{owner}", rel):
+                yield Finding("ROLE202", rel, f"references another Command prompt {ref}")
             for reason in find_vertical_skill_coupling_violations(text):
                 yield Finding("PROMPT102", rel, reason)
+            if path.parent != commands:
+                yield from check_guide(rel, meta, body, mapping)
         if path.parent == commands:
-            parts = text.split("---", 2)
-            meta = yaml.safe_load(parts[1]) if len(parts) == 3 and not parts[0].strip() else {}
-            script, *args = meta.get("script", "").split() or [""]
+            op = f"sdd.{path.stem}"
+            definition = registry["commands"].get(op, {})
+            modes = definition.get("modes", {})
+            for key in sorted(AUTHORITY_FIELDS & meta.keys()):
+                yield Finding("PROMPT101", rel, f"{op} frontmatter may not grant {key}")
+            identity = {key: definition.get(key) for key in ("name", "role", "command_path", "default_mode",
+                                                              "explicit_only")}
+            for key, expected_value in dict(identity, operation=op, modes=list(modes)).items():
+                if key in meta and meta[key] != expected_value:
+                    yield Finding("PROMPT101", rel, f"{op} frontmatter {key} conflicts with registry")
+            script, *args = str(meta.get("script", "")).split() or [""]
             source = Path(script)
             actual = " ".join([source.stem.replace("_", "-"), *args])
             if ({"scripts", "handoffs"} & meta.keys() or source.parent.as_posix() != "scripts/python"
                     or source.suffix != ".py" or not (root / source).is_file()
                     or actual != EXPECTED_SCRIPTS.get(path.stem)):
                 yield Finding("PROMPT101", rel, "frontmatter has a handoff or incorrect Python script")
-            modes = registry["commands"].get(f"sdd.{path.stem}", {}).get("modes", {})
             for mode in modes:
                 if not re.search(rf"\b{re.escape(mode)}\b", text):
                     yield Finding("PROMPT101", rel, f"missing mode {mode}")

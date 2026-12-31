@@ -45,7 +45,7 @@ def test_product_gate_cannot_ratify_a_valid_governance_proposal(project):
 
 def test_legacy_freeze_does_not_approve_same_revision_edit(project):
     driver = _draft(project)
-    binding = driver.reply("qa-spec-review", result={"outcome": "PASS"})["gate"]["binding"]
+    binding = driver.next()["gate"]["binding"]
     p = project / CONTRACT
     original = p.read_bytes()
     p.write_bytes(original + b" ")
@@ -58,7 +58,7 @@ def test_legacy_freeze_does_not_approve_same_revision_edit(project):
 @pytest.mark.parametrize("target", ["draft", "prototype", "uat", "catalog"])
 def test_review_invalidated_before_freeze(project, target):
     driver = _draft(project)
-    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})["gate"]
+    gate = driver.next()["gate"]
     contract = json.loads((project / CONTRACT).read_bytes())
     if target == "catalog":
         rules = project / ".sdd/contracts/domain-rules.json"
@@ -243,7 +243,7 @@ def test_no_decision_published_for_unpassed_scenarios(project):
 
 
 def test_recover_non_ui_approval_after_frozen_write(project, monkeypatch):
-    driver = _draft(project, "build", ui=False)
+    driver = _draft(project, "build", ui=False, before_author=True)
     write = FileHelper.write_bytes
 
     class Interrupted(BaseException):
@@ -257,7 +257,9 @@ def test_recover_non_ui_approval_after_frozen_write(project, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(FileHelper, "write_bytes", crash)
         with pytest.raises(Interrupted):
-            driver.reply("qa-spec-review", result={"outcome": "PASS"})
+            driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "NOT_APPLICABLE",
+                                            "contract_id": "fixture", "contract_revision": "v1",
+                                            "scope_included": ["Deliver feature"]})
     partial = _decisions(project)
     assert not _load_contract_check().verify_authorization(project, partial["REVIEW_APPROVAL"])["valid"]
     driver.engine().resume(driver.run)
@@ -268,7 +270,6 @@ def test_recover_non_ui_approval_after_frozen_write(project, monkeypatch):
 
 def test_catalog_change_requires_fresh_review_even_after_freeze(project):
     driver = _draft(project)
-    driver.reply("qa-spec-review", result={"outcome": "PASS"})
     driver.answer("confirm-prototype")
     review = _decisions(project)["REVIEW_APPROVAL"]
     cc = _load_contract_check()

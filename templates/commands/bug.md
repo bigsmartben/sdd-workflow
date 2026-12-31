@@ -1,42 +1,53 @@
 ---
-description: Triage bugs and acceptance deviations into version-bound 3D F-### findings with reproduction baselines and owning-module fix boundaries in JSON.
+description: Record defect diagnoses, reproduction evidence and repair boundaries.
 script: scripts/python/resolve_template.py bug-template --json
 ---
 
-## User Input
+## Input
 
 ```text
 $ARGUMENTS
 ```
 
-Treat `$ARGUMENTS` strictly as defect reports, acceptance observations, logs, or `F-###` identifiers.
+Use the report or acceptance round, tested `product_version`, applicable
+approved contract revision, logs and any diagnosis, prior findings or feedback.
 
 ## Goal
 
-As `sdd-architect` in `TRIAGE`, distinguish a reproducible defect from a
-change to agreed behavior. Locate the responsible `SYS/SUB/CMP` module.
+Connect each reported deviation to its evidence and repair boundary.
 
 ## What
 
-1. Use `{SCRIPT}` for `bugs/<BUG-id>/bug-package.json` or `acceptance-template` for a Feature's `acceptance.json`. Match the tested
-   `product_version` to its approved contract revision when applicable.
-2. Reproduce with desensitized samples. Save the baseline in
-   `evidence/architect/EVD-###.json`. Append each new `F-###` with independent
-   judgments of `finding_nature`, `reproduction_evidence` and `disposition`
-   per `scenario-state.schema.json` findings.
-3. For `FIX` identify root cause at `path:line`, escape cause if known,
-   included and excluded scope, affected domain rules and comparable
-   `BEFORE_FIX` and `AFTER_FIX` checks at the lowest sufficient layer.
+- In `TRIAGE`, compare observed and agreed behavior on the tested version.
+  Reproduce with desensitized samples using existing tools. Judge
+  `finding_nature`, `reproduction_evidence` and `disposition` independently.
+- For each `FIX`, cite the diagnosed root cause at `path:line` in the
+  responsible `SYS/SUB/CMP` module. Label unproven causes as hypotheses.
+  Explain why the defect escaped detection if known. Record included and
+  excluded scope, affected domain rules and comparable `BEFORE_FIX` and
+  `AFTER_FIX` observations at the lowest sufficient layer.
+
+## Output
+
+- Save the reproduction baseline in `evidence/architect/EVD-###.json`.
+  Record standalone findings in `bugs/<BUG-id>/bug-package.json` using
+  `{SCRIPT}`. For acceptance deviations, append only new `F-###` findings
+  to the relevant round in `acceptance.json` using `acceptance-template`.
+- Return `findings` and a `summary` with the standalone `bug_id` and
+  `package_path` or the relevant `acceptance_path`. Flag proposed behavior
+  changes separately for the user.
 
 ## What NOT
 
+- The Implementer owns the engineering diagnosis and repair. Under the current
+  binding, `sdd-architect` records findings and reproduction baselines.
+  Keep standalone bugs outside Feature state.
 - Never overwrite prior findings, assign IDs to passing scenarios, include
   `SPEC_CONFORMING` changes in repair scope or propose caller workarounds.
-  Keep standalone bugs outside Feature state.
 
 ## How to Verify
 
-- Check the work package or acceptance ledger schema. Require `REPRODUCED`
-  evidence and disjoint, governance-aligned scope for every repair. Return
-  `findings`, the standalone `package_path` when applicable and a concise
-  `summary`.
+Check findings against `scenario-state.schema.json` and the corresponding
+work package or acceptance ledger schema. Require `REPRODUCED` evidence for
+each proposed repair on that version. Check that included and excluded scope
+are disjoint and respect the ratified boundaries.

@@ -95,7 +95,7 @@ def test_ui_feature_single_review_full_delivery(project: Path) -> None:
             "scope_excluded": ["Cloud sync"],
         },
     )
-    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2 = driver.next()
     assert g2["type"] == "gate" and g2["gate"]["step_id"] == "review-prototype"
     assert g2["gate"]["strict_choice"] is True
     assert "approve-and-authorize" not in g2["gate"]["options"]
@@ -118,7 +118,7 @@ def test_ui_feature_single_review_full_delivery(project: Path) -> None:
                                         authorization_ref=approval.relative_to(project).as_posix())
     assert finalized["valid"], finalized["violations"]
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    impl_req = driver.next()["request"]
     assert impl_req["role"] == "sdd-implementer"
     tpath.write_text(json.dumps(reference_plan(status="COMPLETED", description="Build retry flow"), indent=2) + "\n", encoding="utf-8")
     record = fx["converge"]["evidence_records"][0]
@@ -194,7 +194,7 @@ def test_prototype_revision_rejects_stale_gate(project: Path) -> None:
             "contract_revision": "v1",
         },
     )
-    g2_r0 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2_r0 = driver.next()
     assert g2_r0.get("gate", {}).get("step_id") == "review-prototype", g2_r0
     g2_r0_id = g2_r0["gate"]["gate_id"]
 
@@ -211,7 +211,7 @@ def test_prototype_revision_rejects_stale_gate(project: Path) -> None:
             "contract_revision": "v1",
         },
     )
-    g2_r1 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2_r1 = driver.next()
     assert g2_r1["gate"]["step_id"] == "review-prototype"
     assert g2_r1["gate"]["gate_id"] != g2_r0_id
     _assert_rejected_without_state_change(driver, gate_id=g2_r0_id, choice="confirm-prototype")

@@ -36,7 +36,7 @@
         "UAT-001"
       ],
       "depends": [],
-      "done_when": "Normal, error, boundary, and state-change checks pass from the project's standard test entry without an Agent",
+      "done_when": "Replace with the required effect, preserved behavior and prohibited effect this task must demonstrate from the standard test entry without an Agent",
       "status": "PENDING",
       "verified_evidence_refs": [],
       "research_conclusion": null
@@ -44,22 +44,22 @@
   ],
   "verification_coverage": [
     {
-      "condition_id": "FR-001",
+      "condition_id": "FR-001/UNIT",
       "source_id": "FR-001",
       "kind": "OBJECTIVE",
       "layer": "UNIT",
       "responsible_task": "T001",
       "depends": [],
-      "done_when": "Normal, error, boundary, and state-change cases pass from the standard test entry"
+      "done_when": "Replace with the input, expected effect and prohibited effect this check observes for FR-001"
     },
     {
-      "condition_id": "UAT-001",
+      "condition_id": "UAT-001/PC1/DELIVERABLE",
       "source_id": "UAT-001",
       "kind": "OBJECTIVE",
       "layer": "DELIVERABLE",
       "responsible_task": "T001",
       "depends": [],
-      "done_when": "The actual build starts and reaches the agreed entry in the acceptance environment"
+      "done_when": "Replace with the observable result of the first UAT-001 pass criterion on the actual build"
     }
   ],
   "research_evidence": []

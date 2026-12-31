@@ -9,9 +9,9 @@ checked deterministically by `.sdd/scripts/python/contract_check.py`.
 
 `contracts/roles.json` (v2.0; retired `asset-ownership.json` is merged and
 deleted) defines five logical Roles (`sdd-analyst`, `sdd-architect`,
-`sdd-planner`, `sdd-implementer`, `sdd-qa`), nine Command modules
+`sdd-planner`, `sdd-implementer`, `sdd-qa`), eight Command modules
 (`sdd.specify`, `sdd.govern`, `sdd.research`, `sdd.bug`, `sdd.refactor`,
-`sdd.tasks`, `sdd.implement`, `sdd.analyze`, `sdd.converge`), and controlled
+`sdd.tasks`, `sdd.implement`, `sdd.converge`), and controlled
 modes alongside `workflow-engine`, `human`, `explore-experiment`, and
 `external-producer`. Retired actors such as `sdd-tasks`, `sdd-cleanup`, and
 legacy commands (`sdd.align`, `sdd.clarify`, `sdd.checklist`,
@@ -51,7 +51,7 @@ required) ∩ request scope (plus non-empty Engine assignment for
   `zero_tasks_reason`, `satisfied_by_evidence`, `planning_scope`), `verification_coverage`
   (including `verification_kind`, `domain_ids`, `rule_ids`, `participating_tasks`, and
   `not_applicable_reason`), and `research_evidence[].planning_citation`;
-  `sdd-qa` (`sdd.converge(AUDIT)` / `sdd.analyze(TASK_REVIEW)`) is strictly read-only and never edits `tasks.json`;
+  `sdd-qa` (`sdd.converge(AUDIT)`) is strictly read-only and never edits `tasks.json`;
   `sdd-implementer` (`sdd.implement`) exclusively owns `status`, `verified_evidence_refs`,
   `research_conclusion`, `verified_conditions` (`RESEARCH` only), and `research_evidence[].verified_citation` strictly on `assigned_tasks`;
   runtime continuation pointers (`assigned_tasks`, `current_batch`, `run_id`, `cursor`, `resume_from`) are forbidden.
@@ -114,9 +114,9 @@ The decision schema retains the following kinds across workflow versions.
 
 - `REQUIREMENT_CONFIRMATION` remains valid for historical workflows. New runs
   preserve an English scope baseline, original request and feedback internally.
-  The snapshot digest identifies the scope reviewed by QA.
+  The snapshot digest identifies the scope used by the linter.
 - `REVIEW_APPROVAL` freezes a reviewed revision. It records a human decision
-  for UI changes or independent QA for a change without a visible interface.
+  for UI changes or an automated lint result for non-UI work.
 - `DELIVERY_AUTHORIZATION` requires a matching review of the same revision,
   digests and compatible scope. Supply the review as `--prerequisite`. Only
   `approve-and-build` may share a gate, using distinct decision IDs and the
@@ -452,7 +452,7 @@ An explicit `verification_layer` adds a test obligation. For semantic
 review QA cites the rule, actual sources and contract in `governance_reviews`.
 The phase and compatibility check always applies to engineering delivery.
 
-## 7. Versioned Domain Rules Catalog and Independent QA Coverage (Issue #91)
+## 7. Versioned Domain Rules Catalog and Specification Lint
 
 Core ships a strictly declarative, read-only rule catalog at
 `.sdd/contracts/domain-rules.json` validated against
@@ -480,20 +480,10 @@ executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
   `sdd.specify(CLARIFY)` atomically updates editable draft `contract.json`,
   `prototype.html`, `uat.json`, and external `content_digests` in one pass
   (no separate `sync-after-clarify` step).
-- **Deterministic pre-gate QA coverage (`validate_qa_coverage` / `check-qa-coverage`)**:
-  enforces Layer 1/2 non-override, checklist `DESIGN`/`RECORD_REVIEW` non-BLOCKED
-  status, non-empty QA evidence, live `target_digest`/`target_revision`/
-  `rules_version`/`scope_snapshot_digest` freshness, independent QA domain union
-  (flagging `OMITTED_DOMAIN_DETECTED` if Analyst omitted an entire domain),
-  verified exemptions only (`qa_approved_exemption: true` + concrete rationale),
-  specialist package essentials (`research`, `refactor` with per-criterion checks,
-  `bug` separating `SPEC_CONFORMING`), and independent 100% required coverage
-  across every dimension (`confirmed_scope`, `delivery_obligations`, each
-  applicable `DOM-*`, `cross_domain`, `acceptance_mapping`) with zero
-  global-average masking. Legacy contracts lacking domain coverage evidence
-  remain readable and valid under their original version (`validate-contract`),
-  while strict coverage checks return `UNVERIFIED_LEGACY`
-  (`MISSING_DOMAIN_COVERAGE_EVIDENCE`) and never mark them passed.
+- **Specification lint** checks scope and obligation identifiers, domain rule
+  bindings, external digests and specialist package requirements. Task lint
+  checks authorized coverage, dependencies and verification layers before
+  execution. Neither check certifies product behavior.
 
 ## Deterministic Validation CLI
 

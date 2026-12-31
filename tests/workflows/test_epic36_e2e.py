@@ -163,20 +163,10 @@ class _E2ERunner:
         assert base_id == step, f"Expected {step}, got {req['step_id']}"
         if isinstance(result, dict):
             from tests.workflows.test_unified_sdd_workflow import (
-                _legacy_build_qa_coverage_report,
                 _legacy_materialize_stage_artifact,
             )
 
             result = _legacy_materialize_stage_artifact(self.root, self.run_id, base_id, result)
-            if (
-                base_id in {"qa-spec-review", "qa-research-review", "qa-refactor-review", "qa-bug-review", "upstream-qa-spec-review"}
-                and result.get("outcome") in {"PASS", "ISSUES_FOUND"}
-                and "qa_coverage_report" not in result
-                and "independent_domains" not in result
-                and "coverage_items" not in result
-            ):
-                result = dict(result)
-                result["qa_coverage_report"] = _legacy_build_qa_coverage_report(self.root, self.run_id, base_id)
         if evidence is None:
             safe = re.sub(r"[^A-Za-z0-9_.-]", "_", req["step_id"])
             evd = self.root / f"{safe}-{self.run_id}.txt"
@@ -255,10 +245,8 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     explore = _E2ERunner(proj, "Verify offline speech fallback vs local wrong-char retry store")
     explore.reply("classify-goal", result={"outcome": "RESEARCH", "context_kind": "experiment"})
     explore.reply("research", result={"outcome": "NEEDS_EVIDENCE", "explore_dir": exp_dir, "experiment_id": "EXP-001"})
-    explore.reply("qa-research-review", result={"outcome": "PASS"})
     explore.gate("approve")
     explore.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": exp_tasks, "work_kind": "EXPERIMENT", "explore_dir": exp_dir})
-    explore.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, exp_tasks, checked=True, task_type="DEMO", refs="EXP-001")
     explore.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "written_paths": [f"{exp_dir}/probe.py", exp_evd],
         "test_reports": [specialist_report(proj, "EXP-001", "DELIVERABLE", source=f"{exp_dir}/probe.py")],
@@ -283,7 +271,6 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
             "scope_excluded": [],
         },
     )
-    specify.reply("qa-spec-review", result={"outcome": "PASS"})
     assert specify.gate("confirm-prototype")["type"] == "done"
     assert "sdd-planner" not in specify.dispatched_roles() and "sdd-implementer" not in specify.dispatched_roles()
 
@@ -305,7 +292,6 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     )
     deliver.gate("authorize-delivery")
     deliver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": deliv_tasks, "work_kind": "DELIVER"})
-    deliver.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, deliv_tasks, checked=True)
     deliv_evd = _write_evd(
         proj,
@@ -344,10 +330,8 @@ def test_e2e_01_hanzi_product_lifecycle(tmp_path: Path) -> None:
     package_path = "refactors/REF-001/v1/work-package.json"
     (proj / package_path).write_text(json.dumps(refactor_package(proj, source="src/hanzi_practice/retry.py")))
     refactor.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "refactor_id": "REF-001", "package_path": package_path})
-    refactor.reply("qa-refactor-review", result={"outcome": "PASS"})
     refactor.gate("approve")
     refactor.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": ref_tasks, "work_kind": "REFACTOR"})
-    refactor.reply("qa-task-review", result={"outcome": "PASS"})
     _write_tasks(proj, ref_tasks, checked=True, task_type="REFACTOR", refs="REF-001")
     from tests.workflows._exit_fixtures import bind_refactor_result
 
@@ -380,7 +364,6 @@ def test_e2e_02_fresh_install_yields_single_skill_five_roles_and_nine_commands(t
         "sdd-qa",
     ]
     assert sorted(p.stem for p in (proj / ".sdd/commands").glob("*.md")) == [
-        "analyze",
         "bug",
         "converge",
         "govern",
@@ -555,18 +538,15 @@ def test_deliver_governance_drift(tmp_path: Path) -> None:
         },
     )
     e2e.gate("authorize-delivery")
-    e2e.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    # Drift while QA is working: no new handoff, and an in-flight PASS must escalate.
+    # Drift while planning must prevent assignment.
     req = e2e.next()["request"]
-    assert req["step_id"] == "qa-task-review"
+    assert req["step_id"] == "tasks"
     baseline.write_text("Engine B", encoding="utf-8")
     assert e2e.next()["type"] == "resume"
-    (proj / "qa.txt").write_text("QA reviewed", encoding="utf-8")
-    e2e.engine.resume(e2e.run_id, outcome=build_outcome(
-        req["request_id"], "completed", evidence=["qa.txt"], result={"outcome": "PASS"},
-        invoked_role=req["role"], invoked_mode=req["mode"],
-    ))
-    gate = e2e.next()
+    with pytest.raises(ValueError, match="REPAIR_GOVERNANCE"):
+        e2e.engine.resume(e2e.run_id, outcome=build_outcome(
+            req["request_id"], "completed", evidence=[tasks_rel],
+            result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"},
+            invoked_role=req["role"], invoked_mode=req["mode"],
+        ))
     assert "sdd-implementer" not in e2e.dispatched_roles()
-    assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
-    assert "GOVERNANCE_DRIFT" in gate["gate"]["message"]

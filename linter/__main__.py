@@ -1,6 +1,7 @@
 """Run repository governance checks from the checkout root."""
 
 import argparse
+from functools import cache
 from pathlib import Path
 import subprocess
 import sys
@@ -15,8 +16,8 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/python")]
 from data_contracts import load_contract_schema, load_domain_rules_catalog, load_strict_json  # noqa: E402
 from linter.rules.architecture import boundary, file_helper, naming  # noqa: E402
 from linter.rules.ci import actions  # noqa: E402
-from linter.rules.prompts import structure  # noqa: E402
-from linter.rules.sdd import catalog, contracts, workflow  # noqa: E402
+from linter.rules.prompts import model, structure  # noqa: E402
+from linter.rules.sdd import authority, catalog, contracts, workflow  # noqa: E402
 
 
 def inspect(root: Path, base: str, head: str):
@@ -36,9 +37,15 @@ def inspect(root: Path, base: str, head: str):
     def templates():
         yield from contracts.check_templates(root, load_domain_rules_catalog(None))
 
+    def prompt_templates():
+        index = load_strict_json(root / model.OUTPUT_INDEX)
+        yield from model.check_outputs(root, index)
+        yield from model.check_sources(root, index)
+
     def policy():
         yield from catalog.lint(load_domain_rules_catalog(None), load_contract_schema(None, "contract"))
 
+    @cache
     def roles():
         return load_strict_json(root / "contracts/roles.json")
 
@@ -61,7 +68,13 @@ def inspect(root: Path, base: str, head: str):
     yield from check("ARCH102", "src", io_changes)
     yield from check("ARCH103", "pyproject.toml", boundary.package, root)
     yield from check("ARCH104", "src", naming.check, root)
+    yield from check("ROLE101", model.REGISTRY, lambda: model.check_roles(roles()))
+    yield from check("ROLE201", model.REVIEW, lambda: model.check_tree(root, roles()))
+    yield from check("ROLE201", model.OUTPUT_INDEX, prompt_templates)
     yield from check("PROMPT101", "templates/commands", lambda: structure.check(root, roles()))
+    yield from check("ROLE401", model.REGISTRY, lambda: authority.check_artifacts(roles()))
+    yield from check("ROLE501", model.REGISTRY, lambda: authority.check_permissions(
+        roles(), load_strict_json(root / "contracts/human-decision.schema.json")))
     yield from check("CI102", ".github/workflows", actions.check, root)
 
 

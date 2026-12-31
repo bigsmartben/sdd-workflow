@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "evidence_id": "EVD-001",
+  "evidence_kind": "UAT_EXECUTION",
+  "subject": {
+    "object_kind": "uat_scenario",
+    "object_id": "UAT-001",
+    "target_refs": ["UAT-001"]
+  },
+  "version_binding": {
+    "product_version": {"version_id": "replace-with-tested-build"},
+    "contract_ref": null,
+    "source_digests": {}
+  },
+  "environment": {
+    "os": "Replace with the observed OS",
+    "runtime": "Replace with the runtime and version",
+    "deployment_target": "Replace with the target environment",
+    "data_profile": "Replace with the data profile",
+    "contains_sensitive_data": false
+  },
+  "input": {
+    "summary": "Replace with the preconditions, case IDs and inputs",
+    "sample_refs": [],
+    "parameters": {}
+  },
+  "method": {
+    "kind": "live_product_run",
+    "command_or_steps": "Replace with the exact invocation or observed steps",
+    "reproducible": false
+  },
+  "recorded_at": "1970-01-01T00:00:00Z",
+  "execution_status": "NOT_RUN",
+  "actual_result": {
+    "summary": "No observation recorded. Replace with the actual result and limitations.",
+    "metrics": {},
+    "artifacts": []
+  },
+  "producer": {
+    "producer_kind": "agent",
+    "producer_id": "sdd-qa"
+  }
+}

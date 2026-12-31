@@ -1,25 +1,35 @@
 <!--
-  Filled by __SDD_COMMAND_SPECIFY__. This template is a construction
-  contract: replace every bracketed placeholder, remove unused guidance, and
-  keep the resolved file as standalone HTML. Do not wrap this document in a
-  Markdown code fence.
-  The sample styles and layout are fallbacks. Follow the design basis in
-  contract.json, including the target app's conventions and scoped design inputs.
-  Match final typography, color, spacing, hierarchy and responsive behavior
-  at each declared viewport. Localize visible text and accessible names.
-  Make every scoped journey operable with consistent sample data, including
-  applicable limits, permissions, validation, failure and retry. Keep choices
-  across screens. Explain disabled actions in context. Keep fixture selection
-  separate from product controls. Remove inert controls and placeholders.
-  The approved result is the UI delivery contract. Do not create this file
-  for NOT_APPLICABLE.
+  Filled by __SDD_COMMAND_SPECIFY__. Omit the file for NOT_APPLICABLE.
+  Deliver standalone HTML without a Markdown fence. Replace every bracketed
+  placeholder and sample anchor. Remove all authoring comments, including this one.
+
+  Build a complete, high-fidelity product experience using the design basis
+  in contract.json. Replace all sample styles, layout assumptions, placeholder
+  content and illustrative controls with the intended product design.
+  Preserve existing product conventions unless the specification explicitly
+  requires a change. Set the document language and localize product copy,
+  accessible names and feedback for the specified locale.
+
+  Deliver only the intended product interface. Remove authoring guidance,
+  review annotations, walkthroughs, sample selectors, scenario controls,
+  debugging aids, requirement labels and all other non-product content.
+  Apply this restriction to visible content, accessible descriptions,
+  tooltips, document titles and hidden instructional material. Keep the
+  product's own help, validation, permission messages and recovery options.
+
+  The completed prototype establishes the visual and behavioral reference
+  for engineering delivery. Its appearance, content, interaction details,
+  responsive behavior and meaningful states must be sufficiently precise
+  to guide implementation and support objective comparison. Check the
+  rendered result at every declared viewport, including keyboard and focus
+  behavior. Inspect the actual result of every scoped action.
 -->
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>[FEATURE NAME]</title>
+  <title>[PRODUCT TITLE]</title>
   <style>
     :root {
       color-scheme: light;
@@ -124,51 +134,54 @@
 </head>
 <body>
   <!--
-    Use stable, unique data-spec-ref values for every page, region, component,
-    and meaningful state. References should combine a requirement identity and
-    a semantic UI identity, for example:
-      data-spec-ref="FR-001:project-list"
-      data-spec-ref="US2:task-form:validation-error"
+    Give each page, region, component and meaningful state a stable, unique
+    lowercase data-spec-ref such as fr-001:project-list or us2:task-form:validation-error.
+    Keep these identifiers invisible. Map each anchor to its behavior and
+    original-case requirement_refs in prototype.anchors. For UI comparison,
+    check that UAT prototype_refs cover every declared anchor and that each
+    scenario shares a requirement ID with each anchor it references.
   -->
   <div
     class="prototype-shell"
-    data-spec-ref="[FEATURE-REF:root]"
+    data-spec-ref="us1:root"
     data-prototype-version="1"
   >
     <main class="prototype-frame prototype-stack">
       <section
         class="prototype-surface prototype-stack"
-        data-spec-ref="[US1:primary-flow]"
+        data-spec-ref="us1:primary-flow"
         data-prototype-state="default"
         style="padding: var(--space)"
       >
-        <h1 data-spec-ref="[FEATURE-REF:page-title]">[PAGE TITLE]</h1>
+        <h1 data-spec-ref="us1:page-title">[PAGE TITLE]</h1>
 
         <!--
-          Keep applicable states in the same document. Each state must be
-          reachable through prototype controls that a product user would use.
+          Represent each applicable state through authentic product interactions.
+          Preserve relevant input, navigation and selection across transitions.
+          Ensure that failure and recovery follow the product's intended behavior.
+          Remove controls whose only purpose is to display a predetermined state.
         -->
         <div
           class="prototype-status"
-          data-spec-ref="[FR-001:primary-state:empty]"
+          data-spec-ref="fr-001:primary-state:empty"
           data-state="empty"
           hidden
         >[EMPTY STATE]</div>
         <div
           class="prototype-status"
-          data-spec-ref="[FR-001:primary-state:loading]"
+          data-spec-ref="fr-001:primary-state:loading"
           data-state="loading"
           hidden
         >[LOADING STATE]</div>
         <div
           class="prototype-status"
-          data-spec-ref="[FR-001:primary-state:error]"
+          data-spec-ref="fr-001:primary-state:error"
           data-state="error"
           hidden
         >[ERROR STATE]</div>
         <div
           class="prototype-status"
-          data-spec-ref="[FR-001:primary-state:success]"
+          data-spec-ref="fr-001:primary-state:success"
           data-state="success"
           hidden
         >[SUCCESS STATE]</div>
@@ -176,32 +189,12 @@
     </main>
   </div>
 
-  <script>
-    (() => {
-      "use strict";
-
-      // Keep all prototype interactions local. Do not call network services,
-      // load frameworks, or implement production business/data services here.
-      const app = document.querySelector(".prototype-shell");
-      if (!app) return;
-
-      app.addEventListener("click", (event) => {
-        const trigger = event.target.closest("[data-show-state]");
-        if (!trigger) return;
-
-        const regionRef = trigger.dataset.regionRef;
-        const state = trigger.dataset.showState;
-        const region = regionRef
-          ? app.querySelector(`[data-spec-ref="${regionRef}"]`)
-          : null;
-        if (!region || !state) return;
-
-        region.dataset.prototypeState = state;
-        region.querySelectorAll("[data-state]").forEach((node) => {
-          node.hidden = node.dataset.state !== state;
-        });
-      });
-    })();
-  </script>
+  <!--
+    Implement the intended product actions and their observable consequences
+    with local data and inline scripts. Keep records consistent across screens.
+    Where an action produces a file, generate it locally from the current data.
+    Simulate external dependencies in isolation. Do not call network services,
+    load frameworks, use production data or cause live side effects.
+  -->
 </body>
 </html>

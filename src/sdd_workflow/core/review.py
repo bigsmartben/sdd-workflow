@@ -34,19 +34,20 @@ def _receipt_key(run_id: str, gate_id: str) -> str:
     return hashlib.sha256(_encode([run_id, gate_id])).hexdigest()
 
 
-def pending_qa_result(root: Path, run_id: str, inputs: dict[str, Any], digest: str) -> dict | None:
-    """Replay a validated QA result if freezing changed the draft before checkpointing."""
+def pending_qa_result(root: Path, run_id: str, inputs: dict[str, Any], digest: str, *, lint: bool = False) -> dict | None:
+    """Replay a validated result if freezing changed the draft before checkpointing."""
     draft = inputs["validate_contract_data"]
     if draft.get("prototype_applicability") != "NOT_APPLICABLE":
         return None
-    gid = f"qa-{draft['scope_snapshot_digest']}-{draft['contract_digest']}"
+    channel = "lint" if lint else "qa"
+    gid = f"{channel}-{draft['scope_snapshot_digest']}-{draft['contract_digest']}"
     with FileHelper(root) as files:
         receipt = _existing(files, f"decisions/events/{_receipt_key(run_id, gid)}.json")
-    if not receipt or "qa" not in receipt:
+    if not receipt or channel not in receipt:
         return None
-    qa = receipt["qa"]
+    qa = receipt[channel]
     if qa["input_digest"] != digest or not qa["result"]["valid"] or qa["result"]["outcome"] != "VALID":
-        raise ValueError("Interrupted review belongs to different QA inputs.")
+        raise ValueError("Interrupted review belongs to different validation inputs.")
     # settle_review still checks the policy, draft/frozen digest and all artifacts.
     return qa["result"]
 
@@ -59,6 +60,7 @@ def settle_review(
     gate: dict[str, Any] | None = None,
     build_request: str = "",
     qa: dict[str, Any] | None = None,
+    lint: bool = False,
 ) -> dict[str, str]:
     """Commit the event only after every decision and the frozen revision are durable."""
     from sdd_workflow.workflows.step.gate import compute_gate_binding_digest
@@ -68,18 +70,19 @@ def settle_review(
     path = dc.validate_rel_path(binding["contract_path"])
     expected = binding["contract_digest"]
     snapshot = binding["scope_snapshot_digest"]
-    choice = gate["choice"] if gate else "qa-reviewed"
-    if not run_id or not snapshot or choice not in {"confirm-prototype", "approve-and-build", "qa-reviewed"}:
+    choice = gate["choice"] if gate else ("linted" if lint else "qa-reviewed")
+    if not run_id or not snapshot or choice not in {"confirm-prototype", "approve-and-build", "qa-reviewed", "linted"}:
         raise ValueError("A current review event is required.")
     if gate and (
         gate["step_id"] != "review-prototype"
-        or choice == "qa-reviewed"
-        or binding.get("qa_coverage_status") != "VERIFIED"
+        or choice in {"qa-reviewed", "linted"}
+        or binding.get("lint_status", binding.get("qa_coverage_status")) != "VERIFIED"
         or compute_gate_binding_digest(binding) != gate.get("binding_digest")
     ):
         raise ValueError("Only a prototype decision may settle a UI review.")
     build = choice == "approve-and-build" if gate else bool(build_request)
-    gid = gate["gate_id"] if gate else f"qa-{snapshot}-{expected}"
+    channel = "lint" if lint else "qa"
+    gid = gate["gate_id"] if gate else f"{channel}-{snapshot}-{expected}"
     key = _receipt_key(run_id, gid)
     receipt = f"decisions/events/{key}.json"
     with FileHelper(root) as files:
@@ -102,7 +105,7 @@ def settle_review(
                 or (gate and proto["path"] not in external)
                 or any(_digest(files.read_bytes(p)) != sha for p, sha in external.items())
             ):
-                raise ValueError("Reviewed artifacts changed. Repeat independent QA.")
+                raise ValueError("Reviewed artifacts changed. Repeat validation.")
             frozen = _encode({**doc, "lifecycle_state": "APPROVED"})
             event = {
                 "contract_path": path,
@@ -116,7 +119,7 @@ def settle_review(
             }
             if "review_context" in binding:
                 if binding["review_context"] != _load_contract_check().review_context(root):
-                    raise ValueError("Review context changed. Repeat independent QA.")
+                    raise ValueError("Review context changed. Repeat validation.")
                 event["review_context"] = binding["review_context"]
                 event["proposal_digest"] = binding.get("proposal_digest", "")
                 event["rule_decisions"] = binding.get("rule_decisions", [])
@@ -149,6 +152,8 @@ def settle_review(
                         trust_level="verified_human",
                         **{k: gate[k] for k in ("gate_id", "step_id", "prompt_digest", "binding_digest")},
                     )
+                elif lint:
+                    source.update(channel="linter", trust_level="automated", step_id="lint-stage03-coverage")
                 else:
                     source.update(channel="independent_qa", trust_level="automated", step_id="qa-spec-review")
                 review_path, did = _allocate_decision_target(
@@ -166,11 +171,13 @@ def settle_review(
                     for item in doc.get("scope_items", [])
                     if item.get("status") in {"EXCLUDED", "DEFERRED"} and item.get("scope_id") not in excluded
                 )
+                reviewer = ({"actor_id": "linter", "actor_kind": "script", "role": "validator"} if lint
+                            else {"actor_id": "sdd-qa", "actor_kind": "agent", "role": "reviewer"})
                 review = {
                     "schema_version": "1.0",
                     "decision_id": did,
                     "decision_kind": "REVIEW_APPROVAL",
-                    "actor": human if gate else {"actor_id": "sdd-qa", "actor_kind": "agent", "role": "reviewer"},
+                    "actor": human if gate else reviewer,
                     "target": target,
                     "source": source,
                     "verdict": "APPROVE",
@@ -202,7 +209,7 @@ def settle_review(
                     }
                 journal = {"event": event, "records": records}
                 if qa:
-                    journal["qa"] = qa
+                    journal[channel] = qa
                 files.mkdir("decisions/events", parents=True, exist_ok=True)
                 files.write_bytes(receipt, _encode(journal))
             if _digest(raw) != expected and raw != frozen:
@@ -276,7 +283,7 @@ _PACKAGE_DECISIONS = {
 
 
 def authorize_package(root: Path, run_id: str, inputs: dict, digest: str, snapshot: str) -> str:
-    """Use explicit authority for the original standalone work package after QA."""
+    """Use explicit authority for the original standalone work package after validation."""
     branch = inputs["target_kind"]
     if inputs["effective_context"].get("outcome") != branch.upper():
         return ""
@@ -289,7 +296,7 @@ def authorize_package(root: Path, run_id: str, inputs: dict, digest: str, snapsh
         with files.exclusive_lock(".sdd/locks/review.lock"), files.exclusive_lock(dc.artifact_lock_relpath(path)):
             raw = files.read_bytes(path)
             if _digest(raw) != digest:
-                raise ValueError("Work package changed after QA.")
+                raise ValueError("Work package changed after validation.")
             package = json.loads(raw)
             target = {
                 "object_kind": kind,

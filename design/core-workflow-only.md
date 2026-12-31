@@ -59,7 +59,6 @@ The following capability set is part of Core and must be preserved:
 | `clarify` | Resolve ambiguity without changing accepted phase boundaries. |
 | `checklist` | Generate requirements-quality review checks. |
 | `tasks` | Derive traceable work packages from the frozen contract. |
-| `analyze` | Check contract, task, and project consistency. |
 | `implement` | Execute work packages, own the automated tests, and record verification results. |
 | `converge` | Detect and resolve remaining contract-aligned work. |
 
@@ -86,7 +85,7 @@ legacy vertical Skills (`sdd-specify`, `sdd-tasks`, `sdd-implementer`, etc.),
 fallback aliases or dual-track dispatch.
 
 Professional capabilities are organized by responsibility into **five logical
-Roles** and **nine on-demand Command modules** (authoritatively
+Roles** and **eight on-demand Command modules** (authoritatively
 declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 `.sdd/commands/*.md`, plus five on-demand guides under
 `.sdd/commands/implement/guides/`):
@@ -97,7 +96,7 @@ declared in `contracts/roles.json`, rendered into `.sdd/roles/*.md` and
 | `sdd-architect` | Governance proposals/updates (`.sdd/governance.json`), research/experiment JSON packages, bug triage (`bug-package.json`), refactor work packages, and read-only cleanup plans (`CLEANUP_PLAN`) | `govern`, `research`, `bug`, `refactor` |
 | `sdd-planner` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`), coverage links, and deduplicated remediation | `tasks` |
 | `sdd-implementer` | Sole writer of product code, automated tests, isolated experiments/demos, confirmed retired-asset deletion (`CLEANUP_APPLY`), and task execution status/evidence fields strictly on non-empty Engine task assignments | `implement` |
-| `sdd-qa` | Context-isolated independent QA: pre-freeze `SPEC_REVIEW` (emitting `qa_coverage_report`), post-planning `TASK_REVIEW`, independent `VERIFY` (`evidence/qa/EVD-###.json`), and strictly zero-write `AUDIT` | `analyze`, `converge` |
+| `sdd-qa` | Independent verification of actual deliverables against agreed acceptance criteria and read-only gap audits | `converge` |
 
 Effective per-request permissions are the intersection of the Role permission
 ceiling, Command and controlled mode read/write scope, verified human
@@ -106,7 +105,7 @@ authorization, request scope (plus non-empty Engine assignment for
 registry; `asset-ownership.json` is merged and deleted).
 
 The unified workflow executes eight logical stages (`01` Intent & Context →
-`02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
+`02` Analysis & Candidate Design → `03` Spec Production & Lint →
 `04` Human Confirmation, Freeze & Authorization → `05` Delivery Prep, Pre-Task
 Audit & Planning → `06` Autonomous Execution → `07` Independent QA Verification &
 Exit → `08` Independent Human Acceptance), plus explicit standalone `ALIGN`,
@@ -122,19 +121,18 @@ Non-Feature work uses isolated task directories without reading or writing
 - Bugs: `bugs/<BUG-or-batch-id>/tasks.json` (keeping stable links to `F-###`)
 - Refactors: `refactors/<REF-###>/<vN>/tasks.json`
 
-## Multi-Domain Feature Matching & Independent QA Coverage (Issue #91)
+## Multi-Domain Feature Matching & Specification Lint
 
 Workflow definition 5.0.0 retains the single Skill, five logical Roles and
-nine Commands. The Engine snapshots scope before authoring and again for
+eight Commands. The Engine snapshots scope before authoring and again for
 review. Original intent, assumptions, clarifications, feedback and stable
-scope IDs accompany the versioned baseline. Independent QA MUST cite the
-current snapshot digest and draft digest. The historical `confirmed_scope`
-coverage dimension measures baseline coverage without claiming human approval.
+scope IDs accompany the versioned baseline. The linter binds the current
+scope, draft, external artifacts and rule catalog before settlement.
 
 For UI changes the Harness opens only the localized prototype. Feedback
-revises the draft and requires new QA. `confirm-prototype` freezes design
+revises the draft and requires fresh validation. `confirm-prototype` freezes design
 only. `approve-and-build` additionally authorizes that exact delivery.
-For non-UI changes an automated review record identifies QA as the actor.
+For non-UI changes an automated review record identifies the linter as the actor.
 Only an explicit user request or delivery choice grants build authority.
 Charter changes, cleanup, expansion and release retain separate decisions.
 Readiness leaves any required human judgment pending.
@@ -156,14 +154,11 @@ defines the Stage 05 to 08 checks and the transition from older runs.
   `contract.json`, `prototype.html`, `uat.json`, and external `content_digests`
   in one pass (eliminating the retired `sdd.clarify` command and
   `sync-after-clarify` step).
-- **Independent QA admission (`validate_qa_coverage`)** before freeze or
-  specialist work-package authorization, deterministic Engine checks verify
-  Layer 1/2 structural and bidirectional scope coverage, checklist
-  non-BLOCKED status, non-empty evidence, live digest/revision/rules_version/gate
-  freshness, independent QA domain union (`OMITTED_DOMAIN_DETECTED`), and
-  independent 100% per-dimension coverage without global-average masking. Legacy
-  contracts remain valid under their original version (`UNVERIFIED_LEGACY`, never
-  marked passed on new domain coverage checks).
+- **Specification and plan lint**. The Engine checks domain bindings, scope,
+  references and specialist package requirements before authorization.
+  After planning or prerequisite changes it checks the graph, coverage,
+  authorization and input freshness before assigning work. The responsible
+  author resolves gaps. QA independently verifies delivered results.
 
 ## Structured Internal Data Contracts (Issue #88)
 
@@ -209,7 +204,7 @@ describes the user-facing protocol, stages, trust, and manual fallback.
 
 This Skill-level amendment supersedes the original two-type checklist,
 earlier-ID restriction and blanket ban on reading research in Task. It applies
-to Tasks, Analyze, Implement, Research and their artifact templates. Existing
+to Tasks, Implement, Research and their artifact templates. Existing
 legacy `[UAT]` lists remain valid; retired `[BUILD]` tasks are superseded by the
 [typed engineering tasks contract](#typed-engineering-tasks-contract-issue-82)
 below. Frozen Specify inputs stay unchanged.
@@ -219,7 +214,7 @@ and isolated Explore evidence in tests/explore/ by subject,
 source refs and constraints, cites reusable findings, and schedules only
 material gaps. A research question has a mode (SYS/SUB/CMP/MOD or TECH),
 source refs and an observable answer condition. Evidence can satisfy several
-consumers but cannot fulfill delivery, Demo, or UAT coverage. Analyze validates
+consumers but cannot fulfill delivery, Demo, or UAT coverage. The linter validates
 this distinction and the entire dependency graph.
 
 For example, with T007 as the highest ID, a selected T003 `FEATURE` may require
@@ -311,13 +306,9 @@ UAT scenario that cites it. Every anchor needs a scenario. The Engine
 derives the required checks from these scenarios and all declared viewports.
 Stages 05–07 apply the authorized scope and exclusions to this inventory.
 
-- **Analyze** opens the resolved HTML in a browser and follows the UAT
-  actions. Verify the original intent against the reachable behavior in
-  both directions. Check applicable permissions, validation, empty and
-  loading states, disabled actions, success, failure, recovery, keyboard
-  and focus. Return observations in `qa_coverage_report.ui_checks` bound to
-  the draft digest. Review stays read-only. Report broken assets, inert
-  controls, missing or invented behavior and inaccessible states as gaps.
+- **Specify** exercises the prototype against the applicable UAT scenarios.
+  The linter checks references and digests. The user reviews the prototype.
+  QA compares product behavior with the approved prototype during verification.
 - **Tasks** assigns each authorized UI scenario and its `proto:<anchor>`
   references to a FEATURE or DEMO task with an objective DELIVERABLE
   criterion. Separate subjective judgments stay in human acceptance.
@@ -381,7 +372,7 @@ MAJOR amendment. Neither phase permits deletion of unknown data or weakens
 test isolation.
 
 Specify and Tasks apply the current phase within their existing mechanisms,
-and Analyze reports mismatches as HIGH findings. Tasks never schedules
+and the linter flags mismatches. Tasks never schedules
 standalone retirement or deletion work. Implement follows its selected tasks
 unchanged; in-place edits that replace old logic are part of that work.
 
@@ -401,7 +392,7 @@ references to retired items. Cleanup excludes the Align-only DSL corpus
 
 ## Layered verification and delivery exit contract
 
-This Skill-level and workflow amendment applies to Constitution, Tasks, Analyze,
+This Skill-level and workflow amendment applies to Constitution, Tasks,
 Implement, Converge, the constitution and tasks templates, the Deliver workflow,
 `scenario-state.schema.json` and `check-state`. It supersedes "Tests are OPTIONAL
 except for UAT", the one-`[UAT]`-task-per-`UAT-*` rule, Implement's execution of
@@ -435,7 +426,7 @@ Rules:
   real collaboration boundaries each task names, and verifies UI on the real product.
   Converge audits boundary coverage, business and side-effect assertions,
   discovery by the standard entry, agent-independence and the actual results on
-  the current build. Analyze checks that obligations exist.
+  the current build. The linter checks that obligations exist.
 - Results are bound to the target build and reused. After a change only missing,
   invalidated or failed tests and their downstream checks rerun. A blocked
   environment leaves the verification unverified.
@@ -807,7 +798,6 @@ sdd.bug
 sdd.refactor
 sdd.tasks
 sdd.implement
-sdd.analyze
 sdd.converge
 ```
 
@@ -915,7 +905,7 @@ Protocol rules:
   `result.outcome` drives declared workflow branches and loops.
 - The engine stores evidence paths as given and delegates deterministic checks
   to allowlisted read-only `validate` steps (`verify_authorization`,
-  `stage05_review_snapshot`, `validate_stage05_review`,
+  `stage05_review_snapshot`, `lint_tasks`,
   `compute_task_assignment`, `evaluate_cycle`, `validate_contract`,
   `cleanup_plan_check`, governance and exit guards).
 - Core holds no Harness names, per-CLI Role config formats, invocation prefixes,
@@ -933,7 +923,7 @@ Core renders three deterministic, Harness-neutral artifact sets directly from
   with responsibility, permission ceilings, isolation rules, and owned Command
   index.
 - **On-demand Command modules & Guides** (`.sdd/commands/<name>.md` and
-  `.sdd/commands/implement/guides/<type>.md`): nine Command modules plus five
+  `.sdd/commands/implement/guides/<type>.md`): eight Command modules plus five
   `implement` guides. `{SCRIPT}` resolves to
   `uv run --no-project --python ">=3.11" python -X utf8 <script>`; `scripts/`,
   `memory/`, and `templates/` rewrite to `.sdd/`; `$ARGUMENTS` stays generic;

@@ -4,7 +4,7 @@
 your project's Harness. After onboarding, your project exposes one shared runtime
 Skill (`sdd-workflow` at `.agents/skills/sdd-workflow/SKILL.md`), five logical
 Roles (`sdd-analyst`, `sdd-architect`, `sdd-planner`, `sdd-implementer`,
-`sdd-qa`), and nine on-demand Command modules (`sdd.*`). Start with `sdd-workflow`
+`sdd-qa`), and eight on-demand Command modules (`sdd.*`). Start with `sdd-workflow`
 (`sdd --input goal=...`) to update governance, freeze a requirement contract,
 deliver an approved contract, research/prototype, refactor, triage bugs, run
 human acceptance, audit, or execute explicit cleanup.

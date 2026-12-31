@@ -39,7 +39,7 @@ without re-initializing per CLI:
   manually if desired.
 - **Logical Role semantics with unchanged Engine guards**: Core retains the five
   logical Roles under `.sdd/roles/` (`sdd-analyst`, `sdd-architect`,
-  `sdd-planner`, `sdd-implementer`, `sdd-qa`), nine Commands under
+  `sdd-planner`, `sdd-implementer`, `sdd-qa`), eight Commands under
   `.sdd/commands/`, five Implement Guides, and strict `--role` / `--mode`
   request-completion validation. `sdd-workflow` hands off full Role
   responsibilities, Command/Mode, scope, authorization, inputs, and evidence
@@ -63,7 +63,7 @@ without re-initializing per CLI:
 ## Clean cutover to SSOT JSON, 5 Roles & Engine-native persistence (`data_contract_version: 3`, `checkpoint_schema: 4`, Issue #97)
 
 Issue #97 completes the convergence onto a single versioned JSON source of
-truth, five mutually exclusive logical Roles, nine high-cohesion Commands, and
+truth, five mutually exclusive logical Roles, eight high-cohesion Commands, and
 Engine-native atomic persistence with zero security-theater attestation layers
 or dual Markdown fallbacks:
 
@@ -76,7 +76,7 @@ or dual Markdown fallbacks:
   Retired `.md` templates (`constitution-template.md`, `acceptance-template.md`,
   `checklist-template.md`, `refactor-template.md`, `research-*-template.md`,
   and `explore/README.md`) are deleted.
-- **Sole authority registry & 5 Roles / 9 Commands**: `contracts/roles.json`
+- **Sole authority registry & 5 Roles / 8 Commands**: `contracts/roles.json`
   (`schema_version: "2.0"`) replaces the split `roles.json` +
   `asset-ownership.json` (deleted). Retired Role `sdd-cleanup` and legacy
   Commands (`sdd.align`, `sdd.clarify`, `sdd.checklist`, `sdd.constitution`,
@@ -113,7 +113,7 @@ Then invoke `sdd-init` in the target project's Harness. An approved upgrade
 refreshes unmodified managed files, reports user-modified files or naming
 conflicts without silently overwriting them, and keeps user assets intact.
 
-## Stage 05 domain-aware planning, authorization, research truth, and QA review binding (Issue #93)
+## Stage 05 domain-aware planning, authorization, research truth, and plan validation
 
 Issue #93 strengthens the Stage 05 → Stage 06 admission boundary without adding
 human gates inside Stages 05–07 or changing `tasks.json` `schema_version` (`"1.0"`):
@@ -125,19 +125,18 @@ human gates inside Stages 05–07 or changing `tasks.json` `schema_version` (`"1
   tasks only), and `verification_coverage` fields `verification_kind`,
   `domain_ids`, `rule_ids`, `participating_tasks`, and `not_applicable_reason`.
 - **Deterministic Stage 05 review & assignment guards**:
-  `stage05_review_snapshot` and `validate_stage05_review` bind QA `TASK_REVIEW`
+  `stage05_review_snapshot` and `lint_tasks` bind the plan
   to the live `tasks_planning_digest` (ignoring execution-only `status` /
   `verified_evidence_refs` updates), enforce authorized closure on every
   implementation ref and verification row, reject dangling `source_id`s or
-  objective conditions marked `HUMAN`, enforce severity/outcome consistency
-  (blocking any unresolved `HIGH`/`CRITICAL` finding under `ISSUES_FOUND`),
+  objective conditions marked `HUMAN`,
   verify reverse coverage across FR/SC/anchors/UAT/domains/cross-domain rules/layers,
   and keep `PENDING`/`INFEASIBLE`/partially-verified `CONDITIONALLY_FEASIBLE`
   `RESEARCH` dependencies blocked regardless of Planner output.
 - **Legacy compatibility**: frozen pre-#91 `APPROVED` contracts remain
   read-only (`domain_coverage_status: "UNVERIFIED_LEGACY"`) while still
   enforcing FR/SC/anchor/UAT, version, authorization, verification-row, and
-  QA-review-binding checks.
+  plan snapshot checks.
 
 ## Clean cutover to `sdd-workflow` naming and `sdd-implementer` (Issue #92)
 
@@ -159,13 +158,13 @@ aliases:
   `sdd-implementer`. Re-running `sdd core install` removes unmodified
   `.sdd/roles/sdd-implement.md` and records its hash in `retired_hashes`.
 
-## Multi-domain matching, targeted clarification, and independent QA coverage (Issue #91)
+## Multi-domain matching, targeted clarification, and domain rule checks
 
 Issue #91 adds the declarative, read-only `.sdd/contracts/domain-rules.json`
 catalog (`contracts/domain-rules.schema.json`), additive optional fields on
 `requirement-contract.schema.json` v2.0, full-branch clarification context
 propagation, Engine-scheduled `Clarify -> Specify(AUTHOR)` synchronization, and
-the deterministic `validate_qa_coverage` pre-gate check across Stages 01–04 and
+the deterministic `lint_spec` check across Stages 01–04 and
 specialist packages (`research`, `refactor`, `bug`, `upstream` re-entry):
 
 - **Backward compatibility for existing frozen contracts**: already-frozen
@@ -238,7 +237,7 @@ never need to read or edit internal JSON artifacts during routine reviews.
 
 New runs bind the request and feedback to a versioned scope snapshot.
 `review-prototype` accepts design approval alone or a combined approval and
-build request. Non-UI review uses independent QA. Neither path creates a
+build request. Non-UI revisions pass automated specification lint. Neither path creates a
 human requirement-confirmation record. Delivery still needs explicit authority.
 Existing resumable runs use their saved workflow definition, choices and
 decision rules. Leave their records intact. Workflow definition versions

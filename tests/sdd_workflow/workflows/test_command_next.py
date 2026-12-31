@@ -36,12 +36,9 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         outcome = "DRAFT_READY"
     elif base.startswith("govern-propose"):
         outcome = "NO_ARCHITECTURAL_CHANGE"
-    elif base.startswith("qa-spec-review"):
-        outcome = "PASS"
     else:
         outcome = "PASS"
     from tests.workflows.test_unified_sdd_workflow import (
-        _legacy_build_qa_coverage_report,
         _legacy_materialize_stage_artifact,
     )
 
@@ -50,11 +47,6 @@ def _complete(project_dir: Path, run_id: str, request: dict) -> dict:
         payload = _legacy_materialize_stage_artifact(
             project_dir, run_id, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}
         )
-    elif base.startswith("qa-spec-review"):
-        payload = {
-            "outcome": "PASS",
-            "qa_coverage_report": _legacy_build_qa_coverage_report(project_dir, run_id, "qa-spec-review"),
-        }
     (project_dir / "evd.txt").write_text("fixture evidence", encoding="utf-8")
     role_args: list[str] = []
     if request.get("kind") == "command":
@@ -128,7 +120,7 @@ def test_interrupted_harness_continues_from_next(project_dir):
         else:
             break
     assert gates_seen == ["review-prototype"]
-    assert seen == ["request", "request", "request", "request", "gate", "done"]
+    assert seen == ["request", "request", "request", "gate", "done"]
 
 
 def test_failed_run_reports_resume(project_dir):

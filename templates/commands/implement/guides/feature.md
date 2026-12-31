@@ -1,33 +1,36 @@
-# Implement Guide: `FEATURE` Tasks
+# Implementing `FEATURE` tasks
 
 Load only when `assigned_tasks` includes `FEATURE` tasks.
 
 ## Goal
 
-Deliver the assigned frozen behavior in its owning production modules.
+Deliver the approved behavior through the real product.
 
 ## What
 
-1. Cover the assigned conditions with test-first unit and real-boundary
-   integration checks. Preserve compatibility in ONLINE_MAINTENANCE and
-   retire obsolete local paths in OFFLINE_ITERATION.
-2. Match the approved prototype's styling, layout, navigation, interaction
-   and state transitions. Replace simulations with real integrations.
-   Test persistence, side effects and permissions including direct requests.
-3. Reuse equivalent case results for mapped UAT conditions. Verify actual
-   startup and remaining real-product gaps at the deliverable layer.
+- Trace the behavior from its public entry to the owning module. Define
+  how inputs, state transitions, errors and side effects cross each affected
+  interface. Preserve existing callers within the compatibility baseline.
+- Implement supporting unit and integration tests first. Exercise real
+  module boundaries, including persistence, permissions on direct requests
+  and prohibited side effects where relevant.
+- Preserve released behavior and data in `ONLINE_MAINTENANCE`. Retire
+  superseded local paths within scope in `OFFLINE_ITERATION`.
+- Match the approved prototype's layout, styling, navigation, interactions
+  and state transitions. Connect the product to its real services.
 
 ## What NOT
 
-- Never revise the frozen baseline to match a deviation. Manual observations
-  or exploratory results alone cannot establish delivery.
+- Never edit the approved prototype to match the build or ship its simulated
+  integrations. Manual observations alone cannot establish delivery.
 
 ## How to Verify
 
+- Check startup in the delivery environment. Reuse equivalent case results
+  for mapped UAT conditions and exercise remaining effects on the live build.
 - Compare every assigned UI journey and viewport under equivalent locale,
-  role, fixture and state. Judge only against the predeclared variation.
+  role, fixture and state. Allow only the declared variation.
   Record `actual_result.ui_checks` with UAT and `proto:` refs. Bind frozen
   contract, prototype and UAT digests in `contract_ref.content_digests`,
   paired renders and assertion reports in `artifacts` and `source_digests`.
-- Require each `done_when` to pass on the current build without required skips,
-  failures or unresolved differences. Refer intended changes upstream.
+- Report skipped or failed required cases and unresolved differences as gaps.

@@ -14,10 +14,15 @@ changing this boundary or the frozen Specify, Task, and Implement roles.
   test them at their mirrored paths, and keep domain behavior below Typer.
 - Workflow changes: read [workflow step design](design/workflow-step.md).
   Keep the built-in registry explicit and the Harness handoff durable.
-- Role boundaries and core prompts: follow the
-  [role and prompt review rules](docs/agent-guides/role-prompt-review.md).
-  Keep prompts focused on Goal, What, What NOT, and How to Verify; avoid
-  security-theater gates, additive prompt bloat, and procedural micro-"how".
+- Review the [Role → Command tree](docs/agent-guides/role-prompt-review.md#role-and-command-tree)
+  one Role at a time. Review its core value, professional responsibilities,
+  judgment principles and boundaries once. Each Command inherits them and
+  defines **Input, What, Output, Constraints, How to Verify** for its scenario.
+  [Analyzer](docs/agent-guides/role-prompt-review.md#analyzer-role-and-command-tree)
+  combines relevant Guides in one `analyze` report and may include a review
+  checklist and rule specifications. Implementer owns rule code and tests.
+  The Linter is shared execution infrastructure. Trace actual inputs,
+  checks and output consumers at each workflow call site.
 - Managed files: follow [FileHelper](design/file-helper.md). Separate trusted
   project, source, and destination roots.
 - Deterministic behavior: follow [CONTRIBUTING.md](CONTRIBUTING.md#testing-deterministic-behavior)

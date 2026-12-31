@@ -1,0 +1,105 @@
+{
+  "Analyst": {
+    "specify": {
+      "templates": ["spec-template.json"],
+      "guides": {
+        "feature": [],
+        "prototype": [],
+        "architecture-governance": [],
+        "bugfix": [],
+        "refactor": [],
+        "research": [],
+        "demo": []
+      }
+    },
+    "prototype": {
+      "templates": ["prototype-template.md"],
+      "guides": {
+        "visual": [],
+        "interaction": [],
+        "state": [],
+        "accessibility": []
+      }
+    }
+  },
+  "Architect": {
+    "blueprint": {
+      "templates": ["governance-template.json"],
+      "guides": {
+        "logical": [],
+        "physical": [],
+        "engineering": [],
+        "data": [],
+        "runtime": [],
+        "evolution": []
+      },
+      "attachments": ["decision-template.md"]
+    },
+    "govern": {
+      "templates": ["governance-template.json"],
+      "guides": {
+        "ownership": [],
+        "dependency": [],
+        "contract": [],
+        "quality": [],
+        "lifecycle": []
+      },
+      "attachments": ["decision-template.md"]
+    }
+  },
+  "Planner": {
+    "tasks": {"templates": ["tasks-template.json"]}
+  },
+  "Implementer": {
+    "research": {
+      "templates": ["research-template.json"],
+      "guides": {
+        "evaluation": [],
+        "experiment-design": ["explore-template.json"]
+      },
+      "attachments": ["decision-template.md"]
+    },
+    "diagnose": {
+      "templates": ["bug-template.json", "acceptance-template.json"],
+      "guides": {
+        "reproduction": [],
+        "root-cause": []
+      }
+    },
+    "retirement": {"templates": ["retirement-template.json"]},
+    "implement": {
+      "templates": ["implement-template.md"],
+      "guides": {
+        "design": [],
+        "contract": [],
+        "feature": [],
+        "bugfix": [],
+        "refactor": ["refactor-template.json"],
+        "cleanup": ["cleanup-template.md"],
+        "implement-rules": ["implement-rules-template.md"]
+      },
+      "attachments": ["decision-template.md"]
+    },
+    "automate": {"templates": ["automate-template.md"]},
+    "experiment": {"templates": ["experiment-template.md"]},
+    "demo": {"templates": ["demo-template.md"]}
+  },
+  "QA": {
+    "uat": {"templates": ["uat-template.json"]},
+    "test-design": {"templates": ["test-design-template.md"]},
+    "verify": {"templates": ["verify-template.json"]},
+    "audit": {"templates": ["audit-template.md"]}
+  },
+  "Analyzer": {
+    "analyze": {
+      "templates": ["analyze-template.md"],
+      "guides": {
+        "requirements": ["analyze-requirements-template.md"],
+        "architecture": ["analyze-architecture-template.md"],
+        "tasks": ["analyze-tasks-template.md"],
+        "implementation": ["analyze-implementation-template.md"],
+        "documentation": []
+      }
+    }
+  }
+}

@@ -67,7 +67,58 @@ The registry owns command outcome lists and the renderer supplies those lists
 to each role. Repeating every outcome in command prose created a second
 authority. The workflow checks declared outcomes against the registry and
 rendering tests check the generated handoff. The linter also checks section
-order on rendered role text, the entry, all nine commands and five guides.
+order on rendered role text, the entry, all eight commands and five guides.
+
+The [professional review tree](../docs/agent-guides/role-prompt-review.md#professional-prompt-tree)
+describes six Roles, 17 Commands and 38 Guides. The
+[template index](../templates/command-templates.json) follows this tree.
+The [registry](../contracts/roles.json) defines five installed Roles and
+eight invocable operations. Check the review table's coverage links against
+that registry separately. For example, Implementer owns professional
+`research` while the installed `sdd.research` still dispatches to Architect.
+
+| Rule | What fails the repository check |
+| --- | --- |
+| ROLE101 | Missing Role identity, professional domain, value, responsibilities, judgment or boundaries. Check raw registry fields before rendering and the four Analyzer principles in the review guide. |
+| ROLE201 | Missing, repeated or misplaced Commands or Guides, incorrect runtime coverage links, empty or repeated scenario fields, template bindings that disagree with the review tree, or missing, empty or unreferenced output files. |
+| PROMPT101–102, ROLE202 | Missing installed Command sections, conflicting metadata, retired dispatch patterns or paths to another Command's operating instructions. A shared artifact, schema or operation ID alone creates no dependency. |
+| ROLE301 | Unregistered support files, a second Guide parent, mismatched task type or independent authority, script or dispatch metadata in a Guide. |
+| SDD401, ROLE401 | Role or QA isolation drift, missing writer or logical field, conflicting professional writers, or disagreement between mode and actor grants, artifact writers and field operations. |
+| ROLE501, SDD501 | Unresolved permissions, grants rejected by the project ownership validator, lost approval bindings, write access in a read-only mode or registered modes without a workflow call site. |
+
+The [professional sources](../templates/prompts/) follow the catalog.
+Each `role.md` has four principle headings. Each `command.md` has Input,
+What, Output, Constraints and How to Verify headings. Each Guide has a
+Practice section. ROLE101 and ROLE201 check the files, heading order and
+nonempty bodies. ROLE202 checks for dependencies on other prompt files.
+The review guide retains independent criteria for comparing ownership,
+scenario fields and template links. Installed Commands retain `Goal` and
+use `What NOT` for Constraints.
+
+Name primary templates and optional attachments in Output. Name specialized
+forms in the relevant Guide's Practice section. A Guide name is local to
+its Command. Both governance and engineering
+can have a `contract` Guide. List shared optional attachments with their
+Command names in the review introduction. The index can reuse an asset
+across Commands of one Role and share attachments across Roles.
+
+[Field bindings](rules/sdd/authority.py) connect logical permissions to the
+registry's field names. Planning and execution can share `tasks.json`. Triage
+and repair append different fields in `acceptance.json`. Both `sdd.bug` and
+`sdd.refactor` can produce Architect baseline evidence. Retirement grants allow confirmed
+deletion without transferring authorship. ROLE501 checks declared writes
+against [the project validator](../scripts/python/contract_check.py) in memory,
+assuming approval and assignment for that check. Separate checks cover those
+prerequisites. Actual scope, user decisions and Harness enforcement need
+run-specific evidence.
+
+QA owns UAT definitions. Only editable Specify modes currently synchronize
+the file. Analyzer owns consistency reports, optional review checklists and
+optional rule specifications.
+Implementer owns rule code and tests. A reviewer must assess whether prose
+respects these distinctions, whether scenarios deliver independent results,
+and whether a Guide changes another profession's definition. The user retains
+business intent, major technical decisions and final acceptance.
 
 Literal wording about repository research, architectural intent, UI fidelity,
 realistic fixtures, layered testing, CLI arguments, remediation and evidence

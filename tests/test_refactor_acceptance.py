@@ -210,7 +210,7 @@ def test_revised_performance_package(tmp_path, intent):
     driver = UnifiedDriver(tmp_path, "Reduce batch P95 only", delivery_intent="ask" if intent == "reject" else intent)
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
-    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    action = driver.next()
     if intent in {"reject", "ask"}:
         assert action["type"] == "gate"
         action = driver.answer("reject" if intent == "reject" else "approve")
@@ -228,7 +228,7 @@ def test_revised_performance_package(tmp_path, intent):
     task = f"- [ ] T001 [REFACTOR] Optimize | Refs: {rid} | Depends: none | Done when: P95 <= 200"
     tasks = _write_tasks_file(tmp_path, path.replace("work-package", "tasks"), [task])
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks, "work_kind": "REFACTOR"})
-    action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    action = driver.next()
     assert action["request"]["operation"] == "sdd.implement", action
     assert driver.next()["request"]["request_id"] == action["request"]["request_id"]
     phase = {"primary_outcome": "REFACTOR", "work_kind": "REFACTOR", "tasks_path": tasks,
@@ -296,7 +296,7 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
     driver = UnifiedDriver(tmp_path, "Verify cancellation structure", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
-    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    action = driver.next()
     decision = json.loads(action["request"]["args"])["authorization_path"]
     plan = make_tasks_json([], kind="refactor")
     plan.update(zero_tasks_reason={"category": "ALREADY_SATISFIED_BY_EVIDENCE", "reason": "Reuse this build"},
@@ -345,7 +345,7 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
     result = assignment()
     assert result["outcome"] == "ALREADY_SATISFIED", result
     driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED", "tasks_path": tasks, "work_kind": "REFACTOR"})
-    action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    action = driver.next()
     assert action["request"]["operation"] == "sdd.converge", action
     result = driver.reply("converge", result={
         "outcome": "REFACTOR_VERIFIED", "product_version": "build2",
@@ -414,7 +414,7 @@ def test_shared_cancellation_change_proves_every_approved_criterion(tmp_path):
     driver = UnifiedDriver(tmp_path, "Unify stock release and remove ledger access", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
-    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    action = driver.next()
     auth = json.loads(action["request"]["args"])["authorization_path"]
     decision = json.loads((tmp_path / auth).read_bytes())
     assert decision["target"]["content_digests"]["stock.json"] == cc.sha256_digest(tmp_path / "stock.json")
@@ -430,7 +430,7 @@ def test_shared_cancellation_change_proves_every_approved_criterion(tmp_path):
             "condition_id": f"{ref}/INTEGRATION", "source_id": ref.split("/")[0]})
         (tmp_path / tasks).write_text(json.dumps(plan))
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks, "work_kind": "REFACTOR"})
-    action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    action = driver.next()
     assert action["request"]["operation"] == "sdd.implement", action
     (tmp_path / source).write_text("from inventory import api\ndef cancel(k, n): api.release(k, n)")
     plan["tasks"][0]["status"] = "COMPLETED"
@@ -514,7 +514,7 @@ def test_native_baseline_survives_only_verified_source_transitions(tmp_path):
     driver = UnifiedDriver(tmp_path, "Update cancellation", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
-    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    action = driver.next()
     auth = json.loads(action["request"]["args"])["authorization_path"]
 
     def resolve():

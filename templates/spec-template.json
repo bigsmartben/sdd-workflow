@@ -2,7 +2,7 @@
   "schema_version": "2.0",
   "artifact": "requirement-contract",
   "contract_id": "example-feature",
-  "title": "Replace with feature title",
+  "title": "Name the requested outcome or deliverable",
   "revision": "v1",
   "lifecycle_state": "DRAFT",
   "mode": "CREATE",
@@ -11,26 +11,26 @@
     "FEATURE"
   ],
   "summary": {
-    "background": "Business or system context prompting this requirement",
-    "goal": "Primary desired outcome in user or system terms",
-    "current_problem": "Observed gap, pain point, or baseline limitation",
+    "background": "Identify the request, relevant baseline and source of the obligation",
+    "goal": "State the outcome, decision support or deliverable requested",
+    "current_problem": "Describe the observed gap, constraint, deviation or unanswered question",
     "scope_included": [
-      "Explicitly included capability"
+      "Name the requested outcome or deliverable in scope"
     ],
     "scope_excluded": [
       "Concrete out-of-scope exclusion"
     ],
     "constraints": [
-      "Applicable Constitution principles, delivery phase, or architecture limits"
+      "Identify applicable policy, compatibility, architectural or resource constraints"
     ],
-    "expected_outcome": "Observable, verifiable end state",
+    "expected_outcome": "State the observable result or evidence that satisfies the request",
     "open_items": [],
     "version_basis": "v1"
   },
   "scope_items": [
     {
       "scope_id": "SCOPE-001",
-      "summary": "Explicitly included capability",
+      "summary": "Name the requested outcome or deliverable in scope",
       "status": "INCLUDED",
       "source": "original_goal",
       "version_basis": "v1",
@@ -55,10 +55,10 @@
     {
       "obligation_id": "OBL-001",
       "kind": "FEATURE",
-      "summary": "Expected capability or deliverable outcome",
+      "summary": "Name the independently verifiable deliverable or outcome",
       "preconditions": [],
       "acceptance_criteria": [
-        "Observable pass criterion"
+        "Define the required evidence, observable condition and failure boundary"
       ],
       "verification_layers": [
         "UNIT",
@@ -92,7 +92,7 @@
         "SCOPE-001"
       ],
       "applicability": "APPLICABLE",
-      "rationale": "Replace with explicit matching rationale or NOT_APPLICABLE exclusion basis.",
+      "rationale": "Explain why this domain applies to the actual scope or why it is excluded.",
       "evidence_basis": [
         "explicit_request"
       ],
@@ -101,7 +101,7 @@
           "rule_id": "DOM-CLI-SDK-001",
           "severity": "REQUIRED",
           "applicability": "APPLICABLE",
-          "basis": "Replace with concrete contract basis.",
+          "basis": "Identify the requirement or obligation that makes this rule applicable.",
           "target_refs": [
             "FR-001",
             "SC-001",
@@ -129,16 +129,16 @@
   "stories": [
     {
       "story_id": "US1",
-      "title": "Brief User Story Title",
+      "title": "Name the independently valuable scenario",
       "priority": "P1",
-      "narrative": "Describe this user journey in plain language",
+      "narrative": "Describe the user, operator or caller, the action and the required outcome",
       "why_priority": "Explain the value and priority level",
       "independent_test": "How this slice can be tested independently",
       "user_visible": true,
       "acceptance_scenarios": [
         {
           "given": "initial state",
-          "when": "user action",
+          "when": "action or triggering event",
           "then": "expected observable outcome"
         }
       ]
@@ -147,7 +147,7 @@
   "requirements": [
     {
       "req_id": "FR-001",
-      "statement": "System MUST provide the specified capability",
+      "statement": "When [condition], [actor or system] MUST [observable behavior within scope]",
       "story_refs": [
         "US1"
       ],
@@ -161,13 +161,13 @@
         "UNIT",
         "DELIVERABLE"
       ],
-      "verifiable_condition": "Replace with directly observable pass/fail condition"
+      "verifiable_condition": "Given a known input, state what to observe and which result would fail the requirement"
     }
   ],
   "success_criteria": [
     {
       "sc_id": "SC-001",
-      "statement": "Measurable, technology-agnostic outcome",
+      "statement": "State the intended outcome and an observable threshold or completion condition",
       "requirement_refs": [
         "FR-001"
       ]

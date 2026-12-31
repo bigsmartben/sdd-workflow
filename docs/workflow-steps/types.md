@@ -121,9 +121,8 @@ allows execution fields (`run`, `command`, `script`, `shell`, `eval`, `exec`,
 ```
 
 On success, output records `valid: true`, `check`, `data`, and `violations: []`.
-The Engine may persist records after a successful check. In workflow 4,
-`validate_qa_coverage` with `persist: {review: non_ui}` publishes independent
-review of a non-UI contract. The `package` variant records existing explicit
+The Engine may persist records after a successful check. In the current workflow,
+`lint_spec` with `persist: {review: non_ui}` records successful validation of a non-UI contract. The `package` variant records existing explicit
 authority for a standalone experiment, refactor or fix. The `existing`
 variant of `verify_authorization` can bind a subsequent build request to
 an unchanged reviewed contract. Each returns its persisted references.

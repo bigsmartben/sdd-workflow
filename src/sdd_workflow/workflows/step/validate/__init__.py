@@ -217,6 +217,14 @@ ALLOWED_CHECKS: dict[str, frozenset[str]] = {
     "scope_snapshot": frozenset({"effective_context", "user_goal", "clarification_decisions", "feedback", "revision", "version", "baseline"}),
 }
 
+# Current workflows consume only artifact inputs. Older definitions may still supply QA reports.
+ALLOWED_CHECKS["lint_spec"] = ALLOWED_CHECKS["validate_qa_coverage"] - {
+    "qa_review_result", "qa_review_evidence", "require_coverage_report", "require_confirmed_gate",
+}
+ALLOWED_CHECKS["lint_tasks"] = ALLOWED_CHECKS["validate_stage05_review"] - {
+    "qa_review_result", "qa_review_evidence",
+}
+
 #: Checks that allow declarative Engine state persistence on pass.
 _PERSIST_ALLOWED_CHECKS: frozenset[str] = frozenset(
     {"deliver_exit", "refactor_exit", "accept_repair_exit", "accept_exit"}
@@ -380,7 +388,7 @@ def _dispatch_check(
             if lk in snap_inputs:
                 snap_inputs[lk] = _coerce_list(snap_inputs[lk], lk)
         return module.stage05_review_snapshot(project_root, inputs=snap_inputs)
-    if check_name == "validate_stage05_review":
+    if check_name in {"lint_tasks", "validate_stage05_review"}:
         s5_inputs = dict(resolved_inputs)
         for lk in ("authorized_refs", "excluded_refs", "qa_review_evidence"):
             if lk in s5_inputs:
@@ -390,7 +398,7 @@ def _dispatch_check(
                 s5_inputs[dk] = _coerce_dict(s5_inputs[dk], dk)
         if "strict" in s5_inputs:
             s5_inputs["strict"] = _coerce_bool(s5_inputs["strict"], False)
-        return module.validate_stage05_review(project_root, inputs=s5_inputs)
+        return module.validate_stage05_review(project_root, inputs=s5_inputs, lint=check_name == "lint_tasks")
     if check_name == "compute_task_assignment":
         raw_batch = resolved_inputs.get("max_batch")
         max_batch: int | None = None
@@ -502,7 +510,7 @@ def _dispatch_check(
                 if proposal.get("outcome") == "PROPOSAL_READY":
                     result["proposal_digest"] = module.governance_digest(proposal["candidate"])
         return result
-    if check_name == "validate_qa_coverage":
+    if check_name in {"lint_spec", "validate_qa_coverage"}:
         qa_inputs = dict(resolved_inputs)
         for bool_key, default_val in (
             ("strict", False),
@@ -527,7 +535,7 @@ def _dispatch_check(
         ):
             if list_key in qa_inputs:
                 qa_inputs[list_key] = _coerce_list(qa_inputs[list_key], list_key)
-        result = module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id)
+        result = module.validate_qa_coverage(project_root, inputs=qa_inputs, run_id=run_id, lint=check_name == "lint_spec")
         if result.get("outcome") == "VALID" and qa_inputs.get("target_kind") in {"research", "refactor", "bug"}:
             result["review_context"] = module.review_context(project_root)
         return result
@@ -565,11 +573,9 @@ def _dispatch_check(
 _STAGE05_07_DRIFT_STEPS = frozenset({
     "tasks",
     "tasks-remediate",
-    "qa-task-review",
     "implement",
     "derive-prerequisites",
     "investigate-gap",
-    "qa-prereq-review",
     "resume-implement",
     "converge",
     "evaluate-experiment",
@@ -602,9 +608,6 @@ def recheck_resume_guards(state: Any, *, settling: bool) -> None:
         guard = start
 
     pending = pending_request(state, allow_orphaned_running=True) or {}
-    # Stage 05 must consume QA's report so its snapshot check can route drift upstream.
-    if pending.get("operation") == "sdd.analyze" and pending.get("mode") == "TASK_REVIEW" and settling:
-        return
     if _base_step_id(state.current_step_id) == "upstream-reentry-gate" and not pending:
         return
     previous = guard["data"]
@@ -702,10 +705,10 @@ class ValidateStep(StepBase):
             if check_name == "verify_authorization" and persist == {"review": "existing"}:
                 if config["inputs"].get("required_kind") != "DELIVERY_AUTHORIZATION":
                     errors.append(prefix + "A build request requires delivery authorization.")
-            elif check_name == "validate_qa_coverage" and persist == {"review": "package"}:
+            elif check_name in {"lint_spec", "validate_qa_coverage"} and persist == {"review": "package"}:
                 if config["inputs"].get("target_kind") not in {"bug", "research", "refactor"}:
                     errors.append(prefix + "Package approval requires a standalone work package.")
-            elif check_name == "validate_qa_coverage" and persist == {"review": "non_ui"}:
+            elif check_name in {"lint_spec", "validate_qa_coverage"} and persist == {"review": "non_ui"}:
                 if "scope_snapshot" not in config.get("inputs", {}):
                     errors.append(prefix + "Review settlement requires a scope snapshot.")
             elif check_name not in _PERSIST_ALLOWED_CHECKS:
@@ -763,11 +766,11 @@ class ValidateStep(StepBase):
                 project_root = files.canonical_root
             module = _load_contract_check()
             payload = None
-            if check_name == "validate_qa_coverage" and config.get("persist") == {"review": "non_ui"}:
+            if check_name in {"lint_spec", "validate_qa_coverage"} and config.get("persist") == {"review": "non_ui"}:
                 from sdd_workflow.core.review import pending_qa_result
 
                 qa_digest = module.scope_digest(resolved_inputs)
-                payload = pending_qa_result(project_root, context.run_id, resolved_inputs, qa_digest)
+                payload = pending_qa_result(project_root, context.run_id, resolved_inputs, qa_digest, lint=check_name == "lint_spec")
             if payload is None:
                 payload = _dispatch_check(
                     module,
@@ -810,7 +813,7 @@ class ValidateStep(StepBase):
                 if payload.get("outcome") == "AUTHORIZED":
                     payload.update(authorization_path=payload["authorization_ref"], authorized_refs=payload["included"],
                                    excluded_refs=payload["excluded"])
-            elif check_name == "validate_qa_coverage" and persist_cfg == {"review": "package"}:
+            elif check_name in {"lint_spec", "validate_qa_coverage"} and persist_cfg == {"review": "package"}:
                 from sdd_workflow.core.review import authorize_package
 
                 if payload.get("outcome") == "VALID" and context.inputs.get("delivery_intent") == "build":
@@ -828,7 +831,7 @@ class ValidateStep(StepBase):
                             persisted["decision_path"] = ref
                     except (FileHelperError, ValueError, OSError, KeyError, TypeError) as exc:
                         return StepResult(status=StepStatus.FAILED, error=f"Package authorization failed: {exc}")
-            elif check_name == "validate_qa_coverage" and persist_cfg == {"review": "non_ui"}:
+            elif check_name in {"lint_spec", "validate_qa_coverage"} and persist_cfg == {"review": "non_ui"}:
                 from sdd_workflow.core.review import settle_review
 
                 draft = resolved_inputs["validate_contract_data"]
@@ -836,7 +839,7 @@ class ValidateStep(StepBase):
                     try:
                         persisted = settle_review(
                             project_root, context.run_id, {**draft, "rule_decisions": payload.get("rule_decisions", [])},
-                            qa={"input_digest": qa_digest, "result": payload},
+                            qa={"input_digest": qa_digest, "result": payload}, lint=check_name == "lint_spec",
                             build_request=context.inputs["goal"] if context.inputs.get("delivery_intent") == "build" else "",
                         )
                     except (FileHelperError, ValueError, OSError, KeyError) as exc:

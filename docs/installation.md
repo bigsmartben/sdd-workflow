@@ -21,7 +21,7 @@ remain tied to the intended engine.
 Open the target project in your Harness and invoke `sdd-init` once per client. It:
 
 1. Installs Core assets into `.sdd/`: `.sdd/roles/` (five logical Role
-   definitions), `.sdd/commands/` (nine Command modules + five `implement`
+   definitions), `.sdd/commands/` (eight Command modules + five `implement`
    guides), `.sdd/contracts/` (including the sole `roles.json` v2.0 registry
    plus `governance.schema.json`, `work-package.schema.json`, and
    `acceptance-ledger.schema.json`), `.sdd/scripts/python/`, `.sdd/templates/`

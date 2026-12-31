@@ -1,6 +1,6 @@
-# REFACTOR guide for Tasks and Implement
+# Implementing `REFACTOR` tasks
 
-Load only for planning or executing authorized REFACTOR work.
+Load only for authorized `REFACTOR` work.
 
 ## Goal
 
@@ -8,25 +8,23 @@ Meet each approved improvement while preserving observable behavior.
 
 ## What
 
-- Tasks maps target IDs, the package behavior check and applicable constraints
-  to owners, interface contracts, dependencies and `done_when`. Implement
-  migrates assigned callers within target paths and removes obsolete access
-  subject to delivery phase and compatibility requirements.
-- Use the 3 × 5 matrix only where helpful. At affected system (SYS),
-  subsystem (SUB) or component (CMP) boundaries, select zero to five SOLID
-  dimensions — single responsibility, open/closed, Liskov substitution,
-  interface segregation and dependency inversion. For example, inventory
-  owns release and callers depend on its public contract. A latency change
-  may need only characterization tests and a comparable benchmark.
-- For durable, statically decidable constraints, reuse project lint, extend
-  existing coverage or add a rule for a confirmed gap. Test a legal example
-  and a violation reporting source location and rule ID. Check surviving
-  references before changing or retiring rules under authorization.
+- Verify the package's behavior and target baselines. Design the migration
+  around the interfaces that callers use. Specify the guarantees each step
+  must preserve and the checks that detect a broken transition.
+- Migrate assigned callers through the owning module's public contract.
+  Assess remaining consumers and compatibility obligations before removing
+  superseded access paths within the approved scope and delivery phase.
+- Apply SOLID where it explains a concrete problem at a `SYS/SUB/CMP`
+  boundary. Isolate responsibilities that change independently, preserve
+  caller expectations across implementations and narrow interfaces to what
+  callers use. Introduce an extension point or invert a dependency only for
+  an approved need. A latency target may need only characterization tests
+  and a comparable benchmark.
 
 ## What NOT
 
-- Paths grant no additional targets. Keep business changes outside the package.
-  Skip matrix reports and scores. Avoid size proxies for semantic judgments.
+- Limit edits to the approved targets and paths. Preserve business behavior,
+  measurement criteria and rule definitions. Skip matrix reports and scores.
 
 ## How to Verify
 
@@ -34,7 +32,8 @@ Meet each approved improvement while preserving observable behavior.
   `version_binding.source_digests`. Use `actual_result.metrics` keyed by
   `REF-###` for observed behavior preservation (boolean) and by `T-###/AC-###`
   for each target value. Include the same references in `subject.target_refs`.
-- Compare `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` to pre-change
-  results under comparable conditions. Map tests to exact conditions and
-  layers. Lint cannot establish interface behavior, performance or semantic
-  ownership. Leave independent conclusions to QA and remaining work open.
+- Compare `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` with pre-change
+  results under comparable conditions. Require both checks to pass.
+  Map tests to exact conditions and layers. Check surviving references
+  and run applicable lint. Verify interface behavior and performance
+  through execution where required.

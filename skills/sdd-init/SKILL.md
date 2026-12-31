@@ -1,6 +1,6 @@
 ---
 name: sdd-init
-description: "Onboard the current project to SDD Workflow Core: install pinned Core assets (5 Roles, 9 Commands, 5 Guides, and the shared .agents/skills/sdd-workflow/SKILL.md entry), bind native Role models, maintain the mechanical AGENTS.md index, and optionally configure continuation hooks."
+description: "Onboard the current project to SDD Workflow Core: install pinned Core assets (5 Roles, 8 Commands, 5 Guides, and the shared .agents/skills/sdd-workflow/SKILL.md entry), bind native Role models, maintain the mechanical AGENTS.md index, and optionally configure continuation hooks."
 compatibility: "Requires uv (uvx), git, and shell command execution."
 metadata:
   author: "sdd-workflow"
@@ -46,7 +46,7 @@ Initialize or refresh SDD Workflow Core in the target project so compatible Harn
 
 ## How to Verify
 
-- Confirm `ENGINE core status --json` reports `installed: true` with no missing entry Skill, `.agents/skills/sdd-workflow/SKILL.md` exists without conflict, and all 5 logical Roles (`.sdd/roles/*.md`), 9 Commands (`.sdd/commands/*.md`), and 5 Guides are present.
+- Confirm `ENGINE core status --json` reports `installed: true` with no missing entry Skill, `.agents/skills/sdd-workflow/SKILL.md` exists without conflict, and all 5 logical Roles (`.sdd/roles/*.md`), 8 Commands (`.sdd/commands/*.md`), and 5 Guides are present.
 - Confirm `ENGINE workflow list` and `ENGINE workflow info sdd` succeed, and `AGENTS.md` indexes `.sdd/core.json`, `.sdd/contracts/roles.json`, and `.sdd/governance.json` with no unresolved placeholders.
 - Before enabling continuation, require `automatic=true` from `verify.py` for the actual configuration. In an isolated scratch project, capture HC-010 normal interruption and an exit without cleanup. Leave the stale binding in place for new chat and same-session reopen. Verify ordinary input proceeds without reminders or work, parallel sessions stay intact, and explicit recovery returns the same pending request. Record the normalized `observed.lifecycle` snapshots checked by `check_interruption` in `verify.py`.
 - Verify all five named instances are discoverable by the client and report any unverified model or isolation behavior. Verify agy inherits the saved selection via `agy --agent ROLE --model MODEL_ID --effort LEVEL`. A file check alone verifies configuration only.

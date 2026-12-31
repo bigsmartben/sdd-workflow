@@ -67,6 +67,7 @@ class RoleSpec:
     ceiling_writes: tuple[str, ...]
     boundaries: tuple[str, ...]
     verification: str = ""
+    deliverable: str = ""
 
 
 @dataclass(frozen=True)
@@ -196,6 +197,7 @@ def parse_role_registry(raw_text: str) -> RoleRegistry:
             ceiling_writes=writes,
             boundaries=boundaries,
             verification=str(entry.get("verification") or "").strip(),
+            deliverable=str(entry.get("deliverable") or "").strip(),
         )
 
     commands: dict[str, CommandSpec] = {}
@@ -335,6 +337,7 @@ def render_role_markdown(
             "",
             "## What",
             "",
+            *([role.deliverable, ""] if role.deliverable else []),
             "Use the active request, its authorized scope and ratified SYS/SUB/CMP constraints. "
             "Load only the matching Command and Guides for assigned task types. "
             "Use the project schemas for artifact shape and the versioned catalog for rule applicability.",
@@ -404,7 +407,7 @@ def render_command_role_table(registry: RoleRegistry) -> str:
 
 
 def render_role_summary_bullets(registry: RoleRegistry) -> str:
-    """Render the concise 5-Role / 9-Command / Mode bullet list for ``AGENTS.md``."""
+    """Render the concise 5-Role / 8-Command / Mode bullet list for ``AGENTS.md``."""
     lines: list[str] = []
     for role_id, role in registry.roles.items():
         cmd_parts: list[str] = []

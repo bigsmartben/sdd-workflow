@@ -1,64 +1,75 @@
 ---
-description: Independent QA deliverable, architectural boundary, and convergence verification (VERIFY) plus strictly zero-write gap audit (AUDIT).
+description: Verify current product behavior and report defects (VERIFY) or assess gaps in existing quality evidence (AUDIT).
 script: scripts/python/check_prerequisites.py --json --include-tasks
 ---
 
-## User Input
+## Input
 
 ```text
 $ARGUMENTS
 ```
 
-Treat `$ARGUMENTS` strictly as target scope, build/evidence refs, and package paths.
+Use the requested scope, authorized contract or specialist package, ratified
+policy and available UAT, case and evidence references. `VERIFY` needs the
+current build or experiment. `AUDIT` can proceed without a task plan.
+
+Resolve paths with `{SCRIPT} --no-persist`. For Feature verification add
+`--require-contract`. For specialist work use the applicable
+`--refactor-package`, `--bug-package` or `--explore-dir` and `--authorization`.
 
 ## Goal
 
-As context-isolated `sdd-qa`, assess the current build against the authorized
-contract, applicable policy and actual user-visible behavior.
+Establish which agreed conditions the evidence proves and where quality risks remain.
 
 ## What
 
-1. Resolve `{SCRIPT}` for the frozen contract or specialist package
-   (`--refactor-package`, `--bug-package`, `--explore-dir`). Reconstruct
-   the expected scope independently. Report conflicting authority or
-   contradictions before judging delivery.
-2. Check `.sdd/governance.json` against live source. Assess `SYS/SUB/CMP`
-   ownership, `boundaries`, `allowed_dependencies`, `delivery_phase` and
-   `verification_obligations`. Cite observed edges or source locations
-   in `governance_reviews[]` for each affected boundary, principle and invariant.
-   Trace actual providers and consumers even when omitted from the plan.
-   Provide each `condition_ref`,
-   `conclusion`, semantic `basis` and `source_digests`. Challenge duplicate modules, obsolete
-   shims and unjustified exemptions.
-3. **`VERIFY`**. Compare each condition and layer with `verification_coverage[]`.
-   Recheck affected conditions after changes. Inspect raw assertions, negative cases and forbidden
-   effects. Flag missing layers, boundary-bypassing doubles, agent-dependent
-   tests, stale/conflicting reports and unverified rendered UI. Use
-   `sdd core verify-evidence` and reuse only when bindings and meaning match.
-   Supplement missing or invalidated cases through the standard entry.
-   Judge each refactor criterion against measured results and preserved
-   behavior. Keep experiments isolated.
-4. **`AUDIT`**. Use `--no-persist` and return severity-graded gaps even if
-   no plan exists. For remediation provide deduplicated `remediation_items`
-   and a stable `gap_fingerprint`.
+- **`VERIFY`**. Derive required conditions and layers independently. Compare
+  them with `verification_coverage[]`. Check actual behavior, negative cases
+  and forbidden effects. Inspect raw assertions and real integrations.
+  Use `sdd core verify-evidence` to check bindings. Reuse equivalent results
+  and run missing or affected cases through the standard test entry.
+- Verify the delivered build against applicable `SYS/SUB/CMP` obligations in
+  `.sdd/governance.json`. Trace actual dependencies, providers and consumers
+  in source. Flag simulated integrations, compatibility failures and gaps
+  in proof. Leave the design and its consistency assessment to their owners.
+- **`AUDIT`**. Compare requested risks and obligations with actual coverage.
+  Check whether safeguards detect the failures they claim to catch. Identify
+  missing layers, agent-dependent tests, stale or conflicting proof and
+  unverified UI behavior. Rank gaps by impact.
+
+## Output
+
+- Resolve `verify-template` or `audit-template` with
+  `scripts/python/resolve_template.py <name> --json`. For verification, use
+  collected records when available. Replace every example identity, binding,
+  timestamp and observation in new evidence. An untouched `NOT_RUN` record
+  proves no behavior.
+- For `VERIFY`, return `product_version`, `evidence_records`, `evidence_refs`,
+  `remaining_obligations` and `summary`. Map `required_conditions` to
+  `required_verifications` by `condition_ref`, layer and evidence ID.
+  For each affected boundary, principle or invariant, provide a
+  `governance_reviews[]` entry with `condition_ref`, `conclusion`, a `basis`
+  citing observed edges or source locations, and `source_digests`.
+- For `AUDIT`, return the examined scope, severity, evidence and unknowns.
+  Whenever correction is needed in either mode, supply deduplicated
+  `remediation_items` and a stable `gap_fingerprint`. Identify the unmet
+  condition, expected and observed results, evidence, impact and required
+  correction. Leave the repair and its planning to the responsible owners.
 
 ## What NOT
 
-- Never write any file in `AUDIT` and never write outside `evidence/qa/` in `VERIFY`.
-  Never edit `tasks.json` or `uat.json`. Do not apply unratified seed policy.
-- Never trust `status: "COMPLETED"` without live evidence. Engineering
-  readiness leaves subjective judgments pending until explicit signoff.
+- Write nothing in `AUDIT`. In `VERIFY` write only under `evidence/qa/`.
+  Preserve `tasks.json`, `uat.json`, tests and the deliverable.
+- Do not apply seed policy or infer success from task status. Report
+  conflicts, missing tools and insufficient proof explicitly.
 
 ## How to Verify
 
-- For UI independently compare approved HTML and real build at equivalent
-  viewport, locale, role, fixture and state for every authorized journey.
-  Judge paired renders against declared variation and executable assertions
-  against observable behavior and integrations. Record `actual_result.ui_checks`
-  per evidence schema. Block deviations and refer intended changes upstream.
-- Return the current `product_version`, `evidence_records`, `evidence_refs`,
-  `remaining_obligations` and `summary`. Map `required_conditions` to
-  `required_verifications` by exact `condition_ref`, layer and evidence IDs.
-  Include actual deliverable checks and comparable regression proof for
-  repairs. Keep investigative outcomes distinct from product readiness.
-  Missing proof or tooling cannot support convergence.
+- For every authorized UI journey, compare approved and actual renders
+  under matching viewport, locale, role, fixture and state. Check declared
+  variation and executable assertions. Record `actual_result.ui_checks`.
+- Require comparable regression evidence for repairs and measurements of
+  both preserved behavior and each refactoring target. Keep experiment
+  evidence isolated from product readiness.
+- Check each verdict or audit gap against its source. Distinguish observed
+  defects from missing evidence. Neither can support a passing verdict.

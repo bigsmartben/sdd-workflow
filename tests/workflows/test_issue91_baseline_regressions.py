@@ -54,7 +54,7 @@ def test_p1_clarification_context_propagates_to_specialist_branches(
     exclusions, version basis, and confirmed human answers."""
     core_install(tmp_path, source="issue91-pin")
     ratify(tmp_path)
-    driver = UnifiedDriver(tmp_path, "Initial ambiguous request", auto_qa_coverage=False)
+    driver = UnifiedDriver(tmp_path, "Initial ambiguous request", materialize_artifacts=False)
 
     driver.reply("classify-goal", result={"outcome": "NEEDS_CLARIFICATION", "question": "Clarify scope?"})
     driver.reply(
@@ -100,7 +100,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
     ratify(tmp_path)
     contract_rel, uat_rel = _install_api_health(tmp_path)
 
-    driver = UnifiedDriver(tmp_path, "调研本地检索、交付可运行 Demo，并提供 JSON 健康检查", auto_qa_coverage=False)
+    driver = UnifiedDriver(tmp_path, "调研本地检索、交付可运行 Demo，并提供 JSON 健康检查", materialize_artifacts=False)
     g1 = driver.reply(
         "classify-goal",
         result={
@@ -162,7 +162,7 @@ def test_p1_combined_obligations_omission_blocks_freeze_even_with_qa_pass(tmp_pa
         },
     )
     # Even if QA mistakenly returns PASS, deterministic Stage 03 check must catch the 2 missing items
-    after_qa = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    after_qa = driver.next()
 
     # Must NOT advance to review-spec-summary gate; must route to repair-draft
     assert after_qa["type"] == "request", f"Expected repair-draft request, got {after_qa}"
@@ -207,7 +207,7 @@ def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_pat
     assert uat_res["valid"] is False
 
     # 3. Workflow Engine routes NEEDS_CLARIFICATION -> clarify-gate -> clarify-apply (sdd.specify CLARIFY) -> validate-draft-contract
-    driver = UnifiedDriver(tmp_path, "Clarify atomically in sdd.specify", auto_qa_coverage=False)
+    driver = UnifiedDriver(tmp_path, "Clarify atomically in sdd.specify", materialize_artifacts=False)
     driver.reply(
         "classify-goal",
         result={
@@ -248,9 +248,8 @@ def test_p1_clarify_absorbed_into_specify_and_handles_answers_atomically(tmp_pat
             "summary": "Updated contract.json, uat.json, and content_digests atomically.",
         },
     )
-    assert after_clarify["type"] == "request"
-    assert after_clarify["request"]["step_id"].endswith("qa-spec-review")
-    assert after_clarify["request"]["operation"] == "sdd.analyze"
+    assert after_clarify["type"] == "gate"
+    assert "sdd-qa" not in driver.dispatched_roles()
 
 
 # ---------------------------------------------------------------------------

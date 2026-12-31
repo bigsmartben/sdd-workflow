@@ -426,9 +426,7 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
 
     driver, fx, tasks_rel = _start_deliver_at_tasks(tmp_path)
     state_doc = fx["converge"]
-    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
-    (tmp_path / "qa.txt").write_text("QA pass", encoding="utf-8")
-    impl_req = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
+    impl_req = driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])["request"]
     assert impl_req["step_id"] == "implement"
 
     # Amend governance while implement is pending -> skips converge and routes to upstream-reentry-gate.
@@ -468,8 +466,7 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
 
     pending_tasks = amended_plan("PENDING")
     (tmp_path / tasks_rel).write_text(json.dumps(pending_tasks, indent=2) + "\n", encoding="utf-8")
-    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])
-    impl_req2 = driver.reply("qa-task-review", result={"outcome": "PASS"}, evidence=["qa.txt"])["request"]
+    impl_req2 = driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}, evidence=[tasks_rel])["request"]
     assert impl_req2["step_id"] == "implement"
     done_tasks2 = amended_plan("COMPLETED")
     bindings = state_doc["test_reports"][-1]["case_bindings"]
@@ -499,7 +496,7 @@ def test_stage06_implement_stage07_converge_drift_and_step_results_recency(tmp_p
         driver,
         conv_req,
         {**fx["converge"], "outcome": "CONVERGED", "test_reports": state_doc["test_reports"], "evidence_records": state_doc["evidence_records"]},
-        evidence=["qa.txt"],
+        evidence=[tasks_rel],
     )
     assert gate2["type"] == "gate" and gate2["gate"]["step_id"] == "upstream-reentry-gate", gate2
     assert not (tmp_path / "evidence" / "state" / "deliver-exit.json").exists()

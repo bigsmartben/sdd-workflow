@@ -60,7 +60,7 @@
       "required": ["channel", "trust_level", "reference"],
       "properties": {
         "channel": {
-          "enum": ["independent_qa", "user_request", "workflow_gate", "cli_signed_record", "pr_review", "interactive_session", "agent_claimed", "automation_default"]
+          "enum": ["linter", "independent_qa", "user_request", "workflow_gate", "cli_signed_record", "pr_review", "interactive_session", "agent_claimed", "automation_default"]
         },
         "trust_level": {
           "enum": ["verified_human", "unverified", "automated", "silent_default"]

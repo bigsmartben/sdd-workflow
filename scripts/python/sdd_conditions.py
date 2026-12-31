@@ -132,7 +132,7 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
         if decision["status"] in {"EXEMPT", "OUT_OF_SCOPE"}:
             continue
         rid = decision["rule_id"]
-        if decision["status"] != "PASSED":
+        if decision["status"] not in {"PASSED", "APPLICABLE"}:
             problems.append(f"{rid} has no current applicability verdict")
         for kind in ("positive", "negative"):
             for index, check in enumerate(decision[kind], 1):
@@ -214,7 +214,7 @@ def compare(previous, current, *, build_changed=False):
                     "previous": item.get("dependency_digest")} for key, item in old.items())
     return changes
 
-def applicable_rules(doc, catalog, domains, items, *, approved=None, active=None):
+def applicable_rules(doc, catalog, domains, items, *, approved=None, active=None, lint=False):
     """Resolve the catalog once. Reuse only decisions with unchanged scope and policy."""
     decisions = []
     scoped = {r["req_id"]: r for r in doc.get("requirements", [])}
@@ -245,7 +245,14 @@ def applicable_rules(doc, catalog, domains, items, *, approved=None, active=None
             status = "UNRESOLVED"
             basis = []
             refs = set()
-            if rows:
+            if lint:
+                # Carry applicable checks into planning. This is not evidence of delivery.
+                status = "APPLICABLE"
+                refs.update(declared)
+                if any(b.get("applicability") == "NOT_APPLICABLE" for b in bindings):
+                    status = "EXEMPT" if declared_exclusion else "UNRESOLVED"
+                    basis = [b.get("not_applicable_reason", "") for b in bindings]
+            elif rows:
                 outcomes = set()
                 for row in rows:
                     why = str(row.get("not_applicable_reason") or row.get("basis") or "").strip()
@@ -265,7 +272,7 @@ def applicable_rules(doc, catalog, domains, items, *, approved=None, active=None
                 status = outcomes.pop() if len(outcomes) == 1 else "UNRESOLVED"
             decision = {"rule_id": rid, "version": rule.get("version"), "rules_version": catalog["rules_version"],
                         "severity": rule["severity"], "binding": signature, "status": status, "basis": basis,
-                        "authority": "sdd-qa", "revision": doc.get("revision"), "target_refs": sorted(refs or targets),
+                        "authority": "linter" if lint else "sdd-qa", "revision": doc.get("revision"), "target_refs": sorted(refs or targets),
                         "positive": rule.get("qa_positive_checks", []), "negative": rule.get("qa_negative_checks", [])}
         if active is not None and targets and not targets & active and not (declared & active):
             decision["status"] = "OUT_OF_SCOPE"

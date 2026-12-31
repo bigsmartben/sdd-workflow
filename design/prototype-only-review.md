@@ -46,9 +46,9 @@ Avoid a second approval for the same decision.
 | --- | --- | --- |
 | 01 Intent | Analyst derives an English scope baseline from the request and repository facts. | Keep the original request and stable scope IDs. Mark inferred details as assumptions. Never label inferred scope human-confirmed. |
 | 02 Clarification and governance | Analyst resolves behavior through examples. Architect identifies applicable constraints and proposes necessary changes. | Prefer showing reversible choices in the prototype. Ask a focused question only when an unresolved choice prevents an honest draft or requires authority. Proposals cannot change ratified policy. |
-| 03 Authoring and review | Analyst authors the contract, applicable prototype and UAT expectations. Independent QA checks the latest draft against the original intent, constraints and applicable domain rules. | Replace the preliminary summary gate with validation of the draft baseline. Expose only the working prototype after QA passes. Feedback loops through draft revision and QA. |
+| 03 Authoring and review | Analyst authors and checks the contract, prototype and UAT expectations. The Engine lints them against the current scope. |
 | 04 Decision | Harness captures the selected action. Engine freezes the reviewed artifacts and records only the decisions explicitly made. | Bind the action to the displayed revision, artifact digests and scope. Reject stale decisions. Never authorize broader work from a design approval. |
-| 05 Planning | Architect applies separately authorized policy changes. Planner derives tasks from authorized obligations. Independent QA checks scope and terminology. | Keep exclusions and task coverage enforceable. No document review by the user. |
+| 05 Planning | Planner maps authorized obligations to tasks. The Engine lints coverage and dependencies before assignment. |
 | 06 Implementation | Implementer builds the authorized behavior and tests against current inputs. | Compare the rendered product with the approved prototype across reachable states. Escalate scope changes upstream. |
 | 07 Verification | Independent QA verifies product behavior and nonvisual obligations on the current build. | Require real evidence for each objective check. A prototype or screenshot cannot prove backend correctness. |
 | 08 Acceptance | Engine records engineering readiness. Harness accepts voluntary feedback or explicit signoff on the real product. | No UAT reading list. A required subjective judgment remains pending until actually supplied. Never infer human acceptance from prototype approval or passing tests. |
@@ -64,7 +64,7 @@ fixtures for otherwise hard-to-reach cases. Keep it separate from product UI.
 
 Use the product locale for visible content and accessible names. Keep
 `data-spec-ref` values stable and invisible. Preserve the existing mapping from
-requirements to prototype anchors and UAT scenarios. QA must exercise the
+requirements to prototype anchors and UAT scenarios. The analyst must exercise the
 paths and compare outcomes in both directions. A matching anchor alone cannot
 prove behavior. Reject invented product capabilities, unreachable states,
 contradictory translations and important rules hidden in explanatory text.
@@ -72,10 +72,9 @@ contradictory translations and important rules hidden in explanatory text.
 ## Delivery comparison
 
 Declare locale, target CSS viewports and specific permitted variation in
-`prototype.comparison` before QA. The analyst pairs each changed state with
+`prototype.comparison` before review. The analyst pairs each changed state with
 a reachable scenario, a common requirement and an accessible action or
-visible outcome. QA returns `$defs.qaCoverageReport` from the requirement
-schema in memory. Keep results out of `uat.json`.
+visible outcome. Keep results out of `uat.json`.
 
 For each authorized UI journey, assign the UAT and `proto:` references to
 a responsible task with an objective deliverable check. Replace simulations
@@ -124,14 +123,14 @@ Normalize scope before the first baseline. Link the source request, scope
 items, obligations, requirements, prototype states, UAT and evidence by stable
 IDs. Retain original feedback separately from its English interpretation.
 The Engine checks identifiers, revisions, coverage and digests. Independent
-QA checks meaning, language, terminology and fidelity to the user's intent.
+The analyst checks meaning, language, terminology and fidelity to the user's intent.
 
 ## Cutover and regression criteria
 
 Update the entry protocol, role contracts, command templates, workflow,
 decision schemas, settlement logic and documentation together. Replace
 dependencies on a human requirement-confirmation record with a versioned
-scope snapshot and provenance. Bind pre-review QA to the snapshot digest.
+scope snapshot and provenance. Bind specification lint to the snapshot digest.
 For the combined action, persist distinct review and authorization records
 from the same explicit event atomically. Recovery must never grant delivery
 after a partial write or replay. Preserve existing runs under their original

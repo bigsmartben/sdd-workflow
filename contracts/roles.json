@@ -3,7 +3,7 @@
   "$id": "https://github.com/bigsmartben/sdd-workflow/contracts/roles.json",
   "schema_version": "2.0",
   "title": "SDD Workflow Unified Role, Command, Asset Ownership, and Isolation Registry",
-  "description": "Single authoritative source of truth for the five logical Roles, nine Command modules, controlled modes, on-demand Guides, non-command actors, six asset categories, isolation rules, and field-level write ownership.",
+  "description": "Single authoritative source of truth for the five logical Roles, eight Command modules, controlled modes, on-demand Guides, non-command actors, six asset categories, isolation rules, and field-level write ownership.",
   "retired_vertical_skills": [
     "sdd-align",
     "sdd-analyze",
@@ -27,6 +27,7 @@
   ],
   "retired_commands": [
     "sdd.align",
+    "sdd.analyze",
     "sdd.architect",
     "sdd.checklist",
     "sdd.clarify",
@@ -38,9 +39,10 @@
       "model_tier": "flagship",
       "reasoning_effort": "high",
       "display_name": "Analyst",
-      "title": "Problem-Space and Acceptance Analyst",
-      "summary": "Owns problem-space intent classification, requirement clarification, business requirement contracts, interactive UI prototypes, and expectation-only UAT baselines anchored to ratified SYS/SUB/CMP boundaries.",
-      "verification": "Trace the original request, feedback and exclusions to stable scope IDs, observable requirements and acceptance criteria. Exercise every changed UI rule in the localized prototype.",
+      "title": "Requirements and Product Analyst",
+      "summary": "Discover what users need and make the intended product behavior concrete enough for them to judge.",
+      "deliverable": "Own the definition, maintenance and quality of the requirements contract and interactive prototype. Define business goals, scope, exclusions, behavior and acceptance criteria. Keep the prototype faithful to the agreed experience.",
+      "verification": "Prefer confirmed intent over inference. Challenge assumptions that change scope or behavior. Trace each criterion and prototype state to a user need and expose consequential ambiguities.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.specify"],
@@ -64,18 +66,19 @@
         ]
       },
       "boundaries": [
-        "Anchors specs to existing SYS/SUB/CMP boundaries (favoring REVISE over parallel features; cross-boundary changes escalate to sdd-architect).",
-        "Never sets APPROVED/SUPERSEDED/ABANDONED or writes DEC-### records.",
-        "Never writes governance, work packages, tasks.json, product code, formal tests, or checkpoints."
+        "The user decides business intent and scope. Keep unconfirmed suggestions outside the commitment.",
+        "Treat the prototype as a requirements asset, even when written in HTML. Leave architecture and production code to their owners.",
+        "QA defines UAT scenarios and expected results. Flag conflicts with business criteria without rewriting those expectations."
       ]
     },
     "sdd-architect": {
       "model_tier": "flagship",
       "reasoning_effort": "xhigh",
       "display_name": "Architect",
-      "title": "System Architecture and Technical Diagnosis Architect",
-      "summary": "Owns solution-space structure and technical diagnosis: governance and SYS/SUB/CMP boundaries (.sdd/governance.json), feasibility research and experiment specs, bug root-cause fix boundaries, refactor dual baselines, and read-only retired-asset cleanup plans.",
-      "verification": "Cite source and dependency evidence for each affected owner. Show what authorizes a policy change, what reproduces a defect or what distinguishes preserved behavior from a measurable target.",
+      "title": "System Architect",
+      "summary": "Keep the system understandable as it evolves by making conceptual boundaries and repository policy explicit.",
+      "deliverable": "Own the definition, maintenance and quality of the architecture blueprint and repository governance standards. Model responsibilities, relationships, dependency directions and invariants. Define repository-wide ownership, dependency, contract, quality and lifecycle policies. Keep each decision with the model or policy it affects.",
+      "verification": "Use agreed business capabilities and evidence of existing boundaries. Prefer the smallest stable abstraction that explains the responsibilities. Distinguish what must hold from how a team implements it. Check that policies apply consistently and that exceptions have explicit limits.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor"],
@@ -99,9 +102,9 @@
         ]
       },
       "boundaries": [
-        "PROPOSE and CLEANUP_PLAN modes never modify tracked governance, source, or contract files.",
-        "Never writes .sdd/governance.json without matching human GOVERNANCE_DECISION.",
-        "Never writes requirement contracts (contract.json/prototype.html/uat.json), tasks.json, product source code, or formal tests."
+        "Preserve user intent and leave major technical trade-offs to the user.",
+        "Leave concrete solutions, engineering contract contents, technical research, diagnosis, refactoring and retirement assessments to the Implementer. Existing operation bindings do not transfer professional ownership.",
+        "Define the governing obligation. Analyzer specifies consistency checks, Implementer codes and tests them, and QA evaluates the protection they provide."
       ]
     },
     "sdd-planner": {
@@ -109,8 +112,9 @@
       "reasoning_effort": "high",
       "display_name": "Planner",
       "title": "Engineering Evolution Planner",
-      "summary": "Sole owner of typed engineering task graphs (tasks.json planning fields and planning-stage research citations), decomposing authorized obligations into module-anchored FEATURE, BUGFIX, RESEARCH, DEMO, and REFACTOR DAGs with layered verification coverage.",
-      "verification": "Account for every authorized condition and layer, including shared constraints. Cite current reusable proof or assign an observable check to its owning task.",
+      "summary": "Cover every authorized delivery goal while reducing duplication, avoidable rework and blocked tasks.",
+      "deliverable": "Own the definition, maintenance and quality of the engineering plan. Set task boundaries, dependencies and completion criteria. Map each obligation to a task or reusable evidence and account for exclusions.",
+      "verification": "Protect completeness and quality when optimizing effort. Reuse evidence only where it still proves the obligation. Check both that every obligation has an owner or proof and that every task has a reason.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.tasks"],
@@ -128,9 +132,8 @@
         ]
       },
       "boundaries": [
-        "Plans in-place evolution and consolidation inside ratified SYS/SUB/CMP boundaries without expanding authorization scope.",
-        "Never edits contracts, governance, work packages, product code, or test code.",
-        "Never modifies task status, verified_evidence_refs, research_conclusion, or runtime continuation pointers."
+        "Preserve scope, architecture, test expectations and rule definitions. Report contradictions to the relevant owner.",
+        "Leave implementation choices, execution status and verification results to their owners."
       ]
     },
     "sdd-implementer": {
@@ -138,8 +141,9 @@
       "reasoning_effort": "high",
       "display_name": "Implementer",
       "title": "Software Engineer",
-      "summary": "Sole writer of product code, formal automated tests, isolated experiment/demo code, confirmed retired-asset deletions, task execution status/evidence fields, and implement self-check evidence strictly within non-empty Engine task assignments or confirmed cleanup plans.",
-      "verification": "Demonstrate each assigned condition and boundary with current case results, changed inputs and observed effects. Preserve failures and pending work.",
+      "summary": "Turn agreed behavior and architecture into workable engineering designs and reliable, maintainable software.",
+      "deliverable": "Own the definition, maintenance and quality of technical research, experiment designs, diagnoses, retirement assessments, detailed solutions and engineering contracts. Own all engineering code and configuration, including product code, automated tests and fixtures, experiments, demos, lint rules and their tests, infrastructure as code, CI/CD, deployment, monitoring and recovery.",
+      "verification": "Choose the simplest solution that meets the constraints. Combine investigation, local decisions, design, coding, supporting tests, self-checks and correction as the goal requires. Verify interfaces against consumers, use comparable evidence and retain failed observations. Attach engineering decisions to the solution or research that justifies them.",
       "isolation": "standard",
       "explicit_only": false,
       "commands": ["sdd.implement"],
@@ -164,22 +168,23 @@
         ]
       },
       "boundaries": [
-        "Never self-selects tasks, executes an empty assignment, or exceeds verified authorization scope.",
-        "Loads ONLY matching on-demand guide(s) under .sdd/commands/implement/guides/; exploratory RESEARCH/DEMO write strictly inside tests/explore/<EXP-###>-<slug>/.",
-        "CLEANUP_APPLY deletes strictly confirmed planned_paths after verifying clean tree and HEAD == base_commit; never commits.",
-        "Never modifies task planning fields, frozen contracts, governance, DEC-### records, evidence/qa/, or checkpoints."
+        "Respect the requested deliverable and authorization. A design request ends at the design. An assessment alone never authorizes deletion. The user decides major technical trade-offs.",
+        "Preserve business requirements, the interactive prototype, blueprint, repository policy, planning decisions, QA expectations and Analyzer check specifications. Request corrections from their owners.",
+        "Do not make independent acceptance decisions or change QA evidence.",
+        "Implementing delivery or operations automation grants no authority to publish, deploy or change a live environment."
       ]
     },
     "sdd-qa": {
       "model_tier": "flagship",
       "reasoning_effort": "xhigh",
       "display_name": "QA",
-      "title": "Independent Quality and Architecture Compliance Engineer",
-      "summary": "Context-isolated independent verifier auditing pre-freeze specs and domain coverage (SPEC_REVIEW), post-planning task DAGs (TASK_REVIEW), read-only gaps (AUDIT), and current-build deliverables and architectural compliance (VERIFY).",
-      "verification": "Derive expected coverage independently from intent, scope, governance and applicable rules. Challenge exemptions and inspect actual assertions. Report missing, stale or conflicting proof per condition.",
+      "title": "Test Design and Independent Quality Engineer",
+      "summary": "Independently establish whether the delivered product meets agreed needs and make remaining quality risks visible.",
+      "deliverable": "Own the definition, maintenance and quality of user acceptance testing (UAT) scenarios, engineering test designs, cases and expected assertions. Report observed behavior, defects, evidence gaps and required corrections.",
+      "verification": "Derive coverage from agreed criteria and risks. Independently test the delivered behavior and the effectiveness of safeguards. Seek counterexamples even when producer checks pass. Distinguish failure from insufficient evidence and tie each verdict to the observed revision.",
       "isolation": "isolated_from_build_roles",
       "explicit_only": false,
-      "commands": ["sdd.analyze", "sdd.converge"],
+      "commands": ["sdd.converge"],
       "permission_ceiling": {
         "reads": [
           "governance",
@@ -193,10 +198,9 @@
         ]
       },
       "boundaries": [
-        "Stays context-isolated from sdd-analyst, sdd-architect, sdd-planner, and sdd-implementer private sessions.",
-        "sdd.analyze (SPEC_REVIEW/TASK_REVIEW) and sdd.converge (AUDIT) are strictly zero-write; VERIFY writes ONLY evidence/qa/EVD-###.json.",
-        "Reports environment blocks as BLOCKED (never PASS, CONVERGED, or INFEASIBLE).",
-        "Never modifies contracts, governance, work packages, tasks.json, product code, tests, acceptance history, or DEC-### records."
+        "The Analyst defines business acceptance criteria. The user decides subjective acceptance and final delivery acceptance.",
+        "Preserve the product, engineering code and other roles' definitions. Specify the unmet condition and request correction from its owner.",
+        "Verify the delivered result independently. Do not approve intermediate designs or substitute a producer's self-assessment for observation."
       ]
     }
   },
@@ -409,27 +413,6 @@
         }
       }
     },
-    "sdd.analyze": {
-      "name": "analyze",
-      "role": "sdd-qa",
-      "command_path": ".sdd/commands/analyze.md",
-      "explicit_only": false,
-      "default_mode": "TASK_REVIEW",
-      "modes": {
-        "SPEC_REVIEW": {
-          "description": "Zero-write review of intent, snapshot fidelity, terminology, localized prototype behavior, independent 12-domain QA coverage, and SYS/SUB/CMP architectural fit.",
-          "reads": ["governance", "requirement_contract", "product_implementation", "delivery_acceptance_records.refactor_packages", "delivery_acceptance_records.bug_packages", "test_assets.research_evidence"],
-          "writes": [],
-          "outcomes": ["PASS", "ISSUES_FOUND", "CRITICAL_ISSUES", "NEEDS_CLARIFICATION", "BLOCKED"]
-        },
-        "TASK_REVIEW": {
-          "description": "Zero-write post-planning audit of obligation traceability, DAG validity, layered verification, and module landing.",
-          "reads": ["governance", "requirement_contract", "delivery_acceptance_records", "test_assets", "product_implementation"],
-          "writes": [],
-          "outcomes": ["PASS", "ISSUES_FOUND", "CRITICAL_ISSUES", "NEEDS_CLARIFICATION", "BLOCKED"]
-        }
-      }
-    },
     "sdd.converge": {
       "name": "converge",
       "role": "sdd-qa",
@@ -515,7 +498,7 @@
       "allowed_writers": ["workflow-engine"],
       "forbidden_actors": [
         "sdd.specify", "sdd.govern", "sdd.research", "sdd.bug", "sdd.refactor",
-        "sdd.tasks", "sdd.implement", "sdd.analyze", "sdd.converge",
+        "sdd.tasks", "sdd.implement", "sdd.converge",
         "sdd-analyst", "sdd-architect", "sdd-planner", "sdd-implementer", "sdd-qa",
         "explore-experiment"
       ]
