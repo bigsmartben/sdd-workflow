@@ -303,7 +303,7 @@ def native_reports(record):
     ]
 
 
-def validate(parse_report, root, record, *, live=True, acceptance_resolver=None):
+def validate(parse_report, root, record, *, live=True, acceptance_resolver=None, verified_before_digests=None):
     """Recheck immutable report bindings even for historical and before-fix records."""
     _schema(record)
     block = record["verification"]
@@ -338,7 +338,7 @@ def validate(parse_report, root, record, *, live=True, acceptance_resolver=None)
         record["actual_result"]["metrics"].get("exit_code", 0) or any("FAILED" in s for s in outcomes.values())
     ):
         raise ValueError("Failed test run cannot establish a passing result.")
-    project = ProjectInputs(root) if live else None
+    project = ProjectInputs(root, verified_before_digests=verified_before_digests) if live else None
     current = block.get("acceptance")
     if current and live:
         if (not acceptance_resolver or acceptance_resolver(root, current) != current

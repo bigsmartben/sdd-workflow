@@ -477,3 +477,66 @@ def test_shared_cancellation_change_proves_every_approved_criterion(tmp_path):
         file.write_bytes(original + b"\n")
         assert not cc.check_state(tmp_path, state)["valid"]
         file.write_bytes(original)
+
+
+def test_native_baseline_survives_only_verified_source_transitions(tmp_path):
+    from sdd_workflow.core.install import core_install
+    from tests.sdd_workflow.core.test_command_evidence import invoke
+    from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
+
+    core_install(tmp_path, source="test-pin")
+    ratify(tmp_path)
+    doc = json.loads((tmp_path / ".sdd/templates/refactor-template.json").read_bytes())
+    directory = tmp_path / "refactors/REF-001/v1"
+    directory.mkdir(parents=True)
+    path = "refactors/REF-001/v1/work-package.json"
+    source = tmp_path / "orders.py"
+    source.write_text("old = True")
+    original = cc.sha256_digest(source)
+    doc["targets"]["T-001"]["paths"] = ["orders.py"]
+    (tmp_path / "probe.py").write_text("# original check")
+    for dest, kind, ref, value in zip(doc["baseline_records"], ("behavior", "target"),
+                                      ("REF-001", "T-001/AC-001"), (True, 1), strict=True):
+        report = f"{kind}.json"
+        (tmp_path / report).write_text(json.dumps({"cases": [
+            {"test_id": kind, "status": "PASSED", "observations": {ref: value}},
+        ]}))
+        invoke(tmp_path, "collect-evidence", {
+            "entrypoint": "probe.py", "product_version": doc["baseline_product_version"], "format": "test-json",
+            "report_path": report, "baseline": kind, "refactor_id": "REF-001",
+            "environment": {"os": sys.platform, "runtime": "python", "deployment_target": "local",
+                            "data_profile": "sample", "contains_sensitive_data": False},
+            "cases": [{"test_id": kind, "layer": "INTEGRATION", "condition_refs": [ref],
+                       "asset_path": "probe.py", "inputs": ["orders.py"]}],
+        }, dest)
+        doc["content_digests"][dest] = cc.sha256_digest(tmp_path / dest)
+    (tmp_path / path).write_text(json.dumps(doc))
+    driver = UnifiedDriver(tmp_path, "Update cancellation", delivery_intent="build")
+    driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
+    driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
+    action = driver.reply("qa-refactor-review", result={"outcome": "PASS"})
+    auth = json.loads(action["request"]["args"])["authorization_path"]
+
+    def resolve():
+        return cc._import_common().resolve_work_package_context(tmp_path, refactor_package=path, authorization_path=auth)
+
+    assert resolve()["REFACTOR_ID"] == "REF-001"
+    source.write_text("new = True")
+    with pytest.raises(ValueError, match="STALE_EVIDENCE"):
+        resolve()
+    for after in (cc.sha256_digest(source), None):
+        if after is None:
+            source.unlink()
+        (directory / "migration-writes.json").write_text(json.dumps({
+            "authorization_digest": cc.sha256_digest(tmp_path / auth),
+            "writes": {"orders.py": {"before": original, "after": after}},
+        }))
+        assert resolve()["REFACTOR_ID"] == "REF-001"
+        for name in ("probe.py", "target.json"):
+            file = tmp_path / name
+            prior = file.read_bytes()
+            file.write_bytes(prior + b"\n")
+            with pytest.raises(ValueError, match="STALE_EVIDENCE"):
+                resolve()
+            file.write_bytes(prior)
+        assert not cc.check_evidence(tmp_path, json.loads((tmp_path / doc["baseline_records"][1]).read_bytes()))["valid"]

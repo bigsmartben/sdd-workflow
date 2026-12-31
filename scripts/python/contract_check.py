@@ -1594,6 +1594,7 @@ def check_evidence(
     check_promotion: bool = False,
     verify_files: bool = True,
     verify_source_digests: bool = True,
+    verified_before_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     viols: list[dict[str, str]] = []
     def bad(code, path, msg):
@@ -1639,8 +1640,11 @@ def check_evidence(
                     missing_code="STALE_EVIDENCE", mismatch_code="STALE_EVIDENCE")
             # Case-bound records re-expand and compare all inputs below (including empty package markers).
             if "verification" not in evidence_data and verify_source_digests and isinstance(sd := binding.get("source_digests"), dict) and sd:
-                _verify_digests_map(project_root, sd, viols, field_path="version_binding.source_digests", missing_code="STALE_EVIDENCE",
-                    mismatch_code="STALE_EVIDENCE")
+                before = verified_before_digests or {}
+                remaining = {k: v for k, v in sd.items() if k not in before or before[k] != v}
+                if remaining:
+                    _verify_digests_map(project_root, remaining, viols, field_path="version_binding.source_digests",
+                                        missing_code="STALE_EVIDENCE", mismatch_code="STALE_EVIDENCE")
 
     env = evidence_data.get("environment")
     if not isinstance(env, dict):
@@ -1731,11 +1735,11 @@ def check_evidence(
     if "verification" in evidence_data and verify_files:
         try:
             evidence_tools().validate(parse_test_report, project_root, evidence_data, live=verify_source_digests,
-                                      acceptance_resolver=evidence_acceptance)
+                                      acceptance_resolver=evidence_acceptance, verified_before_digests=verified_before_digests)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             bad("STALE_EVIDENCE", "verification", str(exc))
 
-    return _result(viols, evidence_id=eid, evidence_kind=kind, execution_status=st, reusable=(not viols) and st in {"PASSED", "FALSIFIED"})
+    return _result(viols, evidence_id=eid, evidence_kind=kind, execution_status=st, reusable=not viols and not verified_before_digests and st in {"PASSED", "FALSIFIED"})
 
 
 def find_experiment_evidence(project_root: Path, *, target_refs: tuple[str, ...]) -> dict[str, Any]:
