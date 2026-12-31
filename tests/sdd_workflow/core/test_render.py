@@ -327,3 +327,14 @@ def test_supporting_guide_rejects_handoffs_and_script_placeholder(tmp_path: Path
     bad.write_text("Run {SCRIPT}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"\{SCRIPT\} is not supported"):
         render_command(tmp_path / "demo.md")
+
+
+def test_common_evidence_in_every_registered_role():
+    registry = load_role_registry()
+    for role in registry.roles:
+        text = render_role_markdown(role, registry)
+        assert text.count("### Engineering Principle") == text.count("### Evidence") == 1
+        section = text.split("## What\n", 1)[1].split("### Operation Index")[0]
+        assert "Use code for deterministic computation" in section
+        assert "Evidence is an immutable snapshot" in section
+        assert "Preserve historical evidence" in section

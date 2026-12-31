@@ -169,9 +169,10 @@ class _E2ERunner:
             result = _legacy_materialize_stage_artifact(self.root, self.run_id, base_id, result)
         if evidence is None:
             safe = re.sub(r"[^A-Za-z0-9_.-]", "_", req["step_id"])
-            evd = self.root / f"{safe}-{self.run_id}.txt"
+            (self.root / "evidence").mkdir(exist_ok=True)
+            evd = self.root / "evidence" / f"{safe}-{self.run_id}.txt"
             evd.write_text(f"evidence for {req['step_id']}", encoding="utf-8")
-            evidence = [evd.name]
+            evidence = [evd.relative_to(self.root).as_posix()]
         if req["kind"] == "command":
             outcome = build_outcome(
                 req["request_id"],

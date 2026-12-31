@@ -891,6 +891,8 @@ def test_historical_source_evidence_still_checks_live_contract_digests(tmp_path:
     result = contract_check.check_evidence(project, evidence, verify_source_digests=False)
     assert _violation_codes(result) == {"STALE_EVIDENCE"}
     assert {violation["path"] for violation in result["violations"]} == {contract.name}
+    history = contract_check.check_evidence(project, evidence, historical=True)
+    assert history["valid"] and not history["reusable"]
 
 
 def test_engineering_governance_optional_and_digest_bound(tmp_path: Path):

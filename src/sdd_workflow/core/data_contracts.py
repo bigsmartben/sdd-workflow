@@ -699,6 +699,8 @@ def record_human_decision(
                         or proposal.get("target_version") != version or effective_verdict != "APPROVE" or incl_list != ["ALL"] or excl_list):
                     return _err(norm, "GOVERNANCE_PROPOSAL_MISMATCH", "target", "Approval must cover the complete proposed charter.")
                 target.update(governance_digest=cc.governance_digest(candidate), baseline_fingerprint=live["fingerprint"])
+            if decision_kind == "REFACTOR_AUTHORIZATION":
+                target["workspace"] = cc.authorization_workspace(root, next(iter(content_digests)))
             if effective_cid:
                 target["contract_id"] = effective_cid
             if effective_crev:

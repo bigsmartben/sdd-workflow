@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Keep original test observations separate from current acceptance. Core compares workspace changes with refactor authorization, checks case references on resume and distinguishes passing cases in failed batches. Imported reports need original input digests for reuse. See the [evidence guide](docs/workflows/evidence.md) (#131).
+
 - Collect native test reports, check case-level evidence reuse and identify affected components with `sdd core collect-evidence`, `verify-evidence` and `impact`. Stage 07 receives Stage 06 evidence after normal execution and resume, combines QA supplements and rejects conflicting results. Use the [evidence guide](docs/workflows/evidence.md) for supported formats and planning updates (#110).
 
 ## [0.4.2]

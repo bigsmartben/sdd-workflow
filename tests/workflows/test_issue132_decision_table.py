@@ -268,7 +268,8 @@ def _drive_definition(root: Path, definition: WorkflowDefinition, goal: str, scr
                 result_obj, ev_list = deepcopy(payload), None
             result_obj = _legacy_materialize_stage_artifact(root, run_id, step_base, result_obj)
             if ev_list is None:
-                ev_name = f".ev-{idx}.txt"
+                (root / "evidence").mkdir(exist_ok=True)
+                ev_name = f"evidence/.ev-{idx}.txt"
                 (root / ev_name).write_text("ok\n", encoding="utf-8")
                 ev_list = [ev_name]
             parsed_args = norm(json.loads(req["args"]))

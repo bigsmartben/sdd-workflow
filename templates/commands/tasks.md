@@ -29,6 +29,8 @@ Cover every authorized obligation with current evidence or a verifiable task.
   where boundaries are empty. Apply phase, compatibility, allowed dependencies
   and invariants. Reuse existing tests and fixtures. Use `sdd core impact` and
   `sdd core verify-evidence` to identify valid results for `satisfied_by_evidence`.
+  Cite original evidence paths, `test_ids`, target layers, build, environment
+  and basis. Plan missing checks, including delivery on each new build.
 - **`REMEDIATE`**. Map each QA finding to its affected condition and update
   only the work needed to correct it.
 - **`PREREQUISITES`**. Identify the blocked tasks and missing dependencies.

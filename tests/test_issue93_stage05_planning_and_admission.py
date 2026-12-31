@@ -1327,6 +1327,7 @@ def _write_satisfied(project, path, contract_path, refs):
             "format": "test-json", "report_path": "cases.json", "entrypoint": "project-test",
             "product_version": "build-1", "environment": _ENVIRONMENT, "contract_path": contract_path}
     tools = cc.evidence_tools()
+    spec["execution_inputs"] = tools._union(tools.prepare(tools.ProjectInputs(project), spec)[0])
     _write_json(project / path, tools.collect(cc, tools.ProjectInputs(project), spec, "EVD-401", {}))
 
 

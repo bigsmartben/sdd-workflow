@@ -37,6 +37,19 @@ def check_roles(registry: dict):
             yield Finding("ROLE101", REGISTRY, f"{role}.boundaries requires nonempty entries")
 
 
+def check_evidence_sections():
+    from sdd_workflow.core.roles import load_role_registry, render_role_markdown
+
+    registry = load_role_registry()
+    for role in registry.roles:
+        text = render_role_markdown(role, registry)
+        section = text.partition("## What\n")[2].partition("### Operation Index")[0]
+        for heading in ("### Engineering Principle", "### Evidence"):
+            if text.count(heading) != 1 or heading not in section:
+                yield Finding("ROLE101", "src/sdd_workflow/core/roles.py",
+                              f"{role}: render {heading} once before the Operation Index")
+
+
 def _sections(text, level):
     """Pair each ATX heading with its entire body up to the next sibling."""
     parts = re.split(rf"^#{{{level}}} ([^\n]+)$", text, flags=re.M)

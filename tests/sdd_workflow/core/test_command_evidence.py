@@ -13,8 +13,19 @@ QA = "evidence/qa/EVD-002.json"
 
 
 def invoke(root, operation, spec, output=None, argv=None, code=0):
-    (root / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
-    args = ["core", operation, "--project-root", str(root), "--spec", "spec.json", "--json"]
+    if operation == "collect-evidence" and argv is None and "execution_inputs" not in spec:
+        # Synthetic report fixtures declare their original test inputs explicitly.
+        from sdd_workflow.workflows.step.validate import _load_contract_check
+
+        tools = _load_contract_check().evidence_tools()
+        try:
+            rows, _ = tools.prepare(tools.ProjectInputs(root), spec)
+            spec = {**spec, "execution_inputs": tools._union(rows)}
+        except (KeyError, TypeError, ValueError, OSError):
+            pass  # Invalid specifications are tested through the CLI.
+    (root / "evidence").mkdir(exist_ok=True)
+    (root / "evidence/spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    args = ["core", operation, "--project-root", str(root), "--spec", "evidence/spec.json", "--json"]
     if output:
         args.extend(["--output", output])
     if argv:
@@ -402,3 +413,99 @@ def test_inheritance_edge_cases_finding_projection_and_refactor_baseline_tamper(
         {**ref_spec, "baseline": "target", "evidence_records": [ref_der], "changed_paths": []},
     )
     assert check_tamper["stale"] == ["CORE"] and not check_tamper["reusable"]
+
+
+def test_mixed_batch_keeps_individual_verdicts(tmp_path, spec):
+    spec["cases"] = spec["cases"][:3]
+    (tmp_path / "cases.json").write_text(json.dumps({"cases": [
+        {"test_id": key, "status": "FAILED" if key == "CORE" else "PASSED"}
+        for key in ("UI", "API", "CORE")
+    ]}))
+    invoke(tmp_path, "collect-evidence", spec, IMPL, code=1)
+    result = invoke(tmp_path, "verify-evidence", {**spec, "evidence_records": [IMPL]})
+    assert result["failed"] == ["CORE"]
+    assert not result["reusable"]
+    assert result["details"]["API"]["case_status"] == "PASSED"
+    assert result["details"]["API"]["batch_status"] == "FAILED"
+    assert result["details"]["API"]["record_valid"]
+
+
+def test_import_without_execution_inputs_is_only_history(tmp_path, spec):
+    invoke(tmp_path, "collect-evidence", {**spec, "execution_inputs": None}, IMPL)
+    record = json.loads((tmp_path / IMPL).read_bytes())
+    execution = record["verification"]["execution"]
+    assert execution["mode"] == "import" and execution["inputs"] == "unknown"
+    assert execution["started_at"] is None and execution["argv_digest"] is None
+    assert "exit_code" not in record["actual_result"]["metrics"]
+    assert record["version_binding"]["source_digests"] == {}
+    result = invoke(tmp_path, "verify-evidence", {**spec, "evidence_records": [IMPL]})
+    assert not result["reusable"] and result["details"]["UI"]["record_valid"]
+
+
+def test_git_comparison_and_private_arguments(tmp_path, spec):
+    import subprocess
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
+
+    (tmp_path / "API/__init__.py").write_text("enabled = True")
+    git("init", "-q")
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "A")
+    (tmp_path / "LOG/main.py").write_text("dirty A")
+    spec.update(report_path="evidence/run.json", capture="stdout")
+    # Import a module in an owned directory. Python writes bytecode even
+    # when the scratch repository has no .gitignore.
+    argv = [sys.executable, "-c", "import API; print(open('cases.json').read())", "-k", "private-filter"]
+    invoke(tmp_path, "collect-evidence", spec, IMPL, argv)
+    raw = (tmp_path / IMPL).read_bytes()
+    execution = json.loads(raw)["verification"]["execution"]
+    assert execution["mode"] == "direct" and execution["started_at"]
+    assert execution["workspace"]["commit"] == git("rev-parse", "HEAD")
+    assert execution["argv_digest"] and b"private-filter" not in raw
+    git("mv", "API/main.py", "API/new.py")
+    (tmp_path / "API/added.py").write_text("new")
+    spec.update(evidence_records=[IMPL], product_version="B")
+    result = invoke(tmp_path, "impact", spec)
+    assert result["changed_paths"] == ["API/added.py", "API/main.py", "API/new.py"]
+    assert result["reusable"] == ["CORE", "LOG"]
+    assert result["details"]["CORE"]["product_version"] == "build1"
+    from types import SimpleNamespace
+    from sdd_workflow.workflows.step.validate import _load_contract_check
+
+    cc = _load_contract_check()
+    claim = {"source_id": "FR-001", "product_version": "B", "environment": spec["environment"],
+             "verification_layers": ["UNIT"], "test_ids": ["LOG"], "basis": "No changed dependencies",
+             "evidence_refs": [IMPL]}
+    plan = SimpleNamespace(rel_path="tasks.json", doc={"satisfied_by_evidence": [claim]})
+    errors, references = [], {}
+    cc._verify_satisfied_by_evidence(tmp_path, plan, "v1", errors, references=references)
+    assert not errors and references["EVD-001", "FR-001", "UNIT"]["evidence_id"] == "EVD-001"
+    assert not (tmp_path / QA).exists()
+    (tmp_path / "LOG/main.py").write_text("changed")
+    git("add", "LOG/main.py")
+    (tmp_path / "LOG/main.py").write_text("dirty A")
+    assert invoke(tmp_path, "verify-evidence", spec)["reusable"] == ["CORE"]
+    cc._verify_satisfied_by_evidence(tmp_path, plan, "v1", errors)
+    assert errors[0]["code"] == "STALE_SATISFIED_EVIDENCE"
+    (tmp_path / "extra.conf").write_text("unknown")
+    assert not invoke(tmp_path, "verify-evidence", spec)["reusable"]
+    assert (tmp_path / IMPL).read_bytes() == raw
+
+
+def test_failed_process_preserves_passing_observations(tmp_path, spec):
+    spec.update(report_path="evidence/run.json", capture="stdout")
+    argv = [sys.executable, "-c", "print(open('cases.json').read()); raise SystemExit(2)"]
+    result = invoke(tmp_path, "collect-evidence", spec, IMPL, argv, code=1)
+    assert result["metrics"]["exit_code"] == 2 and result["execution_status"] == "FAILED"
+    decision = invoke(tmp_path, "verify-evidence", {**spec, "evidence_records": [IMPL]})
+    assert len(decision["blocked"]) == 4 and not decision["failed"] and not decision["reusable"]
+
+
+def test_indirect_changes_are_potential_impact(tmp_path, spec):
+    invoke(tmp_path, "collect-evidence", spec, IMPL)
+    (tmp_path / "API/main.py").write_text("API\n# ordinary comment")
+    result = invoke(tmp_path, "verify-evidence", {**spec, "evidence_records": [IMPL]})
+    assert "Direct input" in result["details"]["API"]["reason"]
+    assert "Potential dependency" in result["details"]["UI"]["reason"]
+    assert result["reusable"] == ["CORE", "LOG"]

@@ -51,7 +51,7 @@ def verify_evidence(
     """Explain which cases are reusable and which need to run.
 
     Use the desired build, environment, contract_path and cases from the
-    collection spec, plus evidence_records (paths) and changed_paths.
+    collection spec, plus evidence_records (paths) and optional supplemental changed_paths.
     """
     _reply("verify", root, spec, output)
 
@@ -62,5 +62,5 @@ def impact(
     root: Annotated[Path | None, typer.Option("--project-root")] = None,
     json_output: bool = typer.Option(True, "--json/--no-json"),
 ):
-    """Resolve a JSON changed_paths array of project-relative paths to affected components."""
+    """Compute impact from an evidence request or a project-relative changed_paths array."""
     _reply("impact", root, spec)

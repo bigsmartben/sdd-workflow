@@ -147,6 +147,19 @@ def check_schemas(root: Path, contract: dict, roles: dict) -> list[str]:
     evidence = fields(load_strict_json(root / "contracts/evidence-record.schema.json"), "evidence",
                       "evidence_id evidence_kind subject version_binding environment input method recorded_at "
                       "execution_status actual_result producer")
+    verification = fields(evidence["verification"], "verification", "format report_path report_digest case_results")
+    cases = fields(verification["case_results"]["items"], "verification.case_results",
+                   "test_id asset_path condition_refs layer status source_digests inputs components")
+    if set(cases["status"]["enum"]) != {"PASSED", "FAILED"}:
+        errors.append("verification.case_results.status must retain both passing and failing observations")
+    execution = fields(verification.get("execution", {}), "verification.execution", "mode inputs started_at argv_digest")
+    if set(execution["mode"]["enum"]) != {"direct", "import"} or "unknown" not in execution["inputs"]["enum"]:
+        errors.append("verification.execution must distinguish direct and imported runs and unknown inputs")
+    workspace = execution["workspace"]
+    fields(workspace, "verification.execution.workspace", "commit index files")
+    decision = load_strict_json(root / "contracts/human-decision.schema.json")
+    if decision["properties"]["target"]["properties"].get("workspace") != workspace:
+        errors.append("human-decision.target.workspace must match verification.execution.workspace")
     acceptance = fields(evidence["verification"]["properties"]["acceptance"], "verification.acceptance",
                         "contract_path authorization_path review_approval_path authorization_digest "
                         "execution_policy_digest scope conditions", "conditions")

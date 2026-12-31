@@ -68,6 +68,7 @@ def inspect(root: Path, base: str, head: str):
     yield from check("ARCH102", "src", io_changes)
     yield from check("ARCH103", "pyproject.toml", boundary.package, root)
     yield from check("ARCH104", "src", naming.check, root)
+    yield from check("ROLE101", model.REGISTRY, model.check_evidence_sections)
     yield from check("ROLE101", model.REGISTRY, lambda: model.check_roles(roles()))
     yield from check("ROLE201", model.REVIEW, lambda: model.check_tree(root, roles()))
     yield from check("ROLE201", model.OUTPUT_INDEX, prompt_templates)

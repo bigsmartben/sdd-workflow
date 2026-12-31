@@ -460,7 +460,7 @@ def resolve_work_package_context(
     """Unified non-Feature context resolver for refactor, explore, and bug packages."""
     from pathlib import PurePosixPath
     from contract_check import (
-        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json, require_governance,
+        check_evidence, checked_regular_file, load_strict_json, require_governance,
         sha256_digest, validate_contract as cc_validate_contract, verify_authorization,
         _is_symlink_or_reparse, validate_rel_path,
     )
@@ -553,43 +553,20 @@ def resolve_work_package_context(
                 raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
         recs = [_doc(b) for b in baselines]
         smaps = [r["version_binding"]["source_digests"] if isinstance(r.get("version_binding"), dict) and isinstance(r["version_binding"].get("source_digests"), dict) else {} for r in recs]
-        confirmed: dict[str, str] = {}
-        mw_ref = (d / "migration-writes.json").as_posix()
         if require_authorization:
-            try:
-                mw = _doc(mw_ref)
-                if mw.get("authorization_digest") != sha256_digest(checked_regular_file(root, auth_ref)):
-                    raise ValueError(f"STALE_EVIDENCE: {mw_ref} does not bind the current authorization")
-                writes = mw.get("writes")
-                if not isinstance(writes, dict) or not writes:
-                    raise ValueError(f"INVALID_MIGRATION_WRITES: {mw_ref} requires a non-empty writes map")
-                for wp, tr in writes.items():
-                    if not isinstance(tr, dict) or tr.keys() != {"before", "after"}:
-                        raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} requires before and after digests")
-                    bef, aft = tr["before"], tr["after"]
-                    if not isinstance(bef, str) or not DIGEST_RE.fullmatch(bef) or (aft is not None and (not isinstance(aft, str) or not DIGEST_RE.fullmatch(aft))) or bef == aft:
-                        raise ValueError(f"INVALID_MIGRATION_WRITES: invalid digest transition for {wp!r}")
-                    if not any(sm.get(wp) == bef for sm in smaps):
-                        raise ValueError(f"INVALID_MIGRATION_WRITES: {wp!r} does not match an approved source baseline")
-                    norm_w = wp.casefold() if sys.platform == "win32" else wp
-                    def _match(sc: list[str]) -> bool:
-                        return any(e == "ALL" or norm_w == (e.casefold() if sys.platform == "win32" else e).rstrip("/") or norm_w.startswith((e.casefold() if sys.platform == "win32" else e).rstrip("/") + "/") for e in sc)
-                    writable = [p for key in auth_inc for p in pkg["targets"][key]["paths"]]
-                    if not _match(writable) or _match(auth["scope"]["excluded"]):
-                        raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {wp!r}")
-                    try:
-                        live = sha256_digest(checked_regular_file(root, wp))
-                    except FileNotFoundError:
-                        live = None
-                    if aft != live:
-                        raise ValueError(f"STALE_EVIDENCE: {wp!r} does not match its recorded migration write")
-                    confirmed[wp] = bef
-            except FileNotFoundError:
-                pass
+            from sdd_impact import ProjectInputs, authorized_changes, check_legacy_writes
+
+            writable = [p for key in auth_inc for p in pkg["targets"][key]["paths"]]
+            project = ProjectInputs(root)
+            if "workspace" in auth["target"]:
+                authorized_changes(auth["target"]["workspace"], project.workspace(), writable, auth["scope"]["excluded"])
+            else:
+                check_legacy_writes(project, (d / "migration-writes.json").as_posix(), auth_ref,
+                                    smaps, writable, auth["scope"]["excluded"])
         kinds, eids = set(), set()
         for b, r, sm in zip(baselines, recs, smaps, strict=True):
             _ok(check_evidence(root, r, product_version=bver, expected_target_refs=(rid,),
-                               verified_before_digests=confirmed))
+                               historical=require_authorization))
             if r["execution_status"] != "PASSED" or r["subject"].get("object_kind") != "refactor_scope" or r["subject"]["object_id"] != rid:
                 raise ValueError(f"{b} must be passing baseline evidence for {rid}")
             if not sm:

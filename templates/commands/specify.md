@@ -23,6 +23,8 @@ Make the agreed behavior observable and its business acceptance criteria testabl
   Use `sdd core read --kind domain-rules` to identify requirement types,
   domains and obligations. Summarize in English while preserving the original
   wording, quotes, stable scope IDs and explicitly labeled assumptions.
+  Trace the configured request path before claiming an existing capability.
+  A cache module alone cannot establish that a request uses it.
 - **`CLARIFY`**. Resolve questions from repository facts first. Ask only about
   material ambiguity, prioritizing risk within the catalog budget. Leave
   files unchanged when asking questions. Apply confirmed answers to the

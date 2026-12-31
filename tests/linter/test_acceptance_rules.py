@@ -455,3 +455,20 @@ def test_registered_mode_requires_a_call_site(checkout):
     result = run_lint(checkout)
     assert result.returncode == 1
     assert "SDD501 workflows/sdd/workflow.yml: sdd.tasks.UNUSED" in result.stderr
+
+
+def test_lint_rejects_evidence_drift(checkout):
+    path = checkout / "contracts/evidence-record.schema.json"
+    schema = json.loads(path.read_bytes())
+    fields = schema["properties"]["verification"]["properties"]
+    fields["execution"]["required"].remove("argv_digest")
+    fields["case_results"]["items"]["properties"]["status"]["enum"].remove("FAILED")
+    path.write_text(json.dumps(schema))
+    path = checkout / "src/sdd_workflow/core/roles.py"
+    path.write_text(path.read_text(encoding="utf-8").replace("### Evidence", "### Other"), encoding="utf-8")
+    result = run_lint(checkout)
+    assert result.returncode
+    output = result.stdout + result.stderr
+    assert "verification.execution.argv_digest" in output
+    assert "verification.case_results.status" in output
+    assert "render ### Evidence once" in output

@@ -10,7 +10,7 @@ Rank gaps by affected users, exposure and consequences. Merge duplicate observat
 
 ## Output
 
-Return an inline assessment using `audit-template.md`, with examined and unexamined scope, conclusions, residual risk and one stably referenced entry per gap. When correction is needed, include `remediation_items` with a stable `gap_fingerprint`.
+Return an inline assessment using `audit-template.md`, with examined and unexamined scope, conclusions, residual risk and one stably referenced entry per gap. When correction is needed, include `remediation_items` with affected source references for Core to fingerprint.
 
 ## Constraints
 

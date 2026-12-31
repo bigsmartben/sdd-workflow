@@ -259,6 +259,10 @@ def test_revised_performance_package(tmp_path, intent):
         return cc.check_tasks(tmp_path, tasks, mode="completion", assigned_tasks=["T001"], acceptance_version=1,
                               plan_review=review, **payload)["violations"]
     assert not verify(result)
+    for extra in ("requirements.txt", "unowned.ini"):
+        (tmp_path / extra).write_text("unexpected")
+        assert "OUT_OF_AUTHORIZED_SCOPE" in {v["code"] for v in verify(result)}
+        (tmp_path / extra).unlink()
     assert "OUT_OF_AUTHORIZED_SCOPE" in {v["code"] for v in verify({**result, "written_paths": ["src/private.py"]})}
     for index, key, observation, code in (
         (0, rid, False, "REGRESSION_DETECTED"), (1, "T-001/AC-001", 201, "TARGET_NOT_MET"),
@@ -273,6 +277,9 @@ def test_revised_performance_package(tmp_path, intent):
     assert not (tmp_path / "specs").exists()
     exit_state = json.loads((tmp_path / "evidence/state/refactor-exit.json").read_bytes())
     assert cc.check_state(tmp_path, exit_state)["valid"]
+    (tmp_path / "extra.conf").write_text("late edit")
+    assert not cc.check_state(tmp_path, exit_state)["valid"]
+    (tmp_path / "extra.conf").unlink()
     baseline.write_text("{}")
     assert not cc.check_state(tmp_path, exit_state)["valid"]
     assert not cc.compute_task_assignment(tmp_path, tasks_path=tasks, work_kind="REFACTOR", package_path=path,
@@ -293,6 +300,7 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
     (tmp_path / root).mkdir(parents=True)
     doc = refactor_package(tmp_path)
     (tmp_path / path).write_text(json.dumps(doc))
+    (tmp_path / "tests.py").write_text("# characterization suite")
     driver = UnifiedDriver(tmp_path, "Verify cancellation structure", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
@@ -303,10 +311,9 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
                 satisfied_by_evidence=[])
     environment = {"os": "Windows", "runtime": "python", "deployment_target": "local", "data_profile": "sample",
                    "contains_sensitive_data": False}
-    (tmp_path / "tests.py").write_text("# characterization suite")
     refs = []
     for n, (kind, ref, observed) in enumerate([("behavior", "REF-001", True), ("target", "T-001/AC-001", 0)], 1):
-        report = f"{kind}.json"
+        report = f"evidence/{kind}.json"
         rows = [{"test_id": kind, "status": "PASSED", "observations": {ref: observed}}]
         cases = [{"test_id": kind, "layer": "INTEGRATION", "condition_refs": [ref]}]
         if n == 1:
@@ -333,14 +340,14 @@ def test_zero_tasks_reuses_only_measured_criteria(tmp_path):
     assert assignment()["outcome"] == "BLOCKED"
     plan["satisfied_by_evidence"].append(claim)
     original = (tmp_path / refs[1]).read_bytes()
-    (tmp_path / "target.json").write_text(json.dumps({"cases": [
+    (tmp_path / "evidence/target.json").write_text(json.dumps({"cases": [
         {"test_id": "target", "status": "PASSED", "observations": {"T-001/AC-001": 5}},
     ]}))
     invoke(tmp_path, "collect-evidence", spec, "evidence/implement/EVD-103.json")
     claim["evidence_refs"] = ["evidence/implement/EVD-103.json"]
     assert assignment()["outcome"] == "BLOCKED"
     claim["evidence_refs"] = [refs[1]]
-    (tmp_path / "target.json").write_text(json.dumps({"cases": rows}))
+    (tmp_path / "evidence/target.json").write_text(json.dumps({"cases": rows}))
     assert (tmp_path / refs[1]).read_bytes() == original
     result = assignment()
     assert result["outcome"] == "ALREADY_SATISFIED", result
@@ -439,7 +446,7 @@ def test_shared_cancellation_change_proves_every_approved_criterion(tmp_path):
     assert list(measured.values()) == [0, 1, 0]
     refs = []
     for index, (kind, values) in enumerate([("behavior", {"REF-001": True}), ("target", measured)], 1):
-        report = f"{kind}.json"
+        report = f"evidence/{kind}.json"
         rows = [{"test_id": kind, "status": "PASSED", "observations": values}]
         cases = [{"test_id": kind, "layer": "INTEGRATION", "condition_refs": list(values)}]
         if index == 1:
@@ -492,25 +499,30 @@ def test_native_baseline_survives_only_verified_source_transitions(tmp_path):
     path = "refactors/REF-001/v1/work-package.json"
     source = tmp_path / "orders.py"
     source.write_text("old = True")
-    original = cc.sha256_digest(source)
     doc["targets"]["T-001"]["paths"] = ["orders.py"]
-    (tmp_path / "probe.py").write_text("# original check")
+    (tmp_path / "probe.py").write_text(
+        "import json, sys\nfrom orders import old\n"
+        "print(json.dumps({'cases':[{'test_id':sys.argv[1], 'status':'PASSED' if old else 'FAILED',"
+        " 'observations':{sys.argv[2]:json.loads(sys.argv[3])}}]}))"
+    )
     for dest, kind, ref, value in zip(doc["baseline_records"], ("behavior", "target"),
                                       ("REF-001", "T-001/AC-001"), (True, 1), strict=True):
-        report = f"{kind}.json"
-        (tmp_path / report).write_text(json.dumps({"cases": [
-            {"test_id": kind, "status": "PASSED", "observations": {ref: value}},
-        ]}))
+        report = f"evidence/{kind}.json"
         invoke(tmp_path, "collect-evidence", {
             "entrypoint": "probe.py", "product_version": doc["baseline_product_version"], "format": "test-json",
-            "report_path": report, "baseline": kind, "refactor_id": "REF-001",
+            "report_path": report, "capture": "stdout", "baseline": kind, "refactor_id": "REF-001",
             "environment": {"os": sys.platform, "runtime": "python", "deployment_target": "local",
                             "data_profile": "sample", "contains_sensitive_data": False},
             "cases": [{"test_id": kind, "layer": "INTEGRATION", "condition_refs": [ref],
                        "asset_path": "probe.py", "inputs": ["orders.py"]}],
-        }, dest)
+        }, dest, [sys.executable, "probe.py", kind, ref, json.dumps(value)])
         doc["content_digests"][dest] = cc.sha256_digest(tmp_path / dest)
     (tmp_path / path).write_text(json.dumps(doc))
+    for name in ("requirements.txt", "unknown.cfg"):
+        (tmp_path / name).write_text("before authorization")
+        with pytest.raises(ValueError, match="STALE_EVIDENCE"):
+            cc.authorization_workspace(tmp_path, path)
+        (tmp_path / name).unlink()
     driver = UnifiedDriver(tmp_path, "Update cancellation", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": "REFACTOR", "context_kind": "refactor"})
     driver.reply("refactor", result={"outcome": "WORK_PACKAGE_READY", "package_path": path})
@@ -522,21 +534,35 @@ def test_native_baseline_survives_only_verified_source_transitions(tmp_path):
 
     assert resolve()["REFACTOR_ID"] == "REF-001"
     source.write_text("new = True")
-    with pytest.raises(ValueError, match="STALE_EVIDENCE"):
-        resolve()
-    for after in (cc.sha256_digest(source), None):
-        if after is None:
+    assert resolve()["REFACTOR_ID"] == "REF-001"
+    for unexpected in ("extra.ini", "requirements.txt"):
+        (tmp_path / unexpected).write_text("changed")
+        with pytest.raises(ValueError, match="OUT_OF_AUTHORIZED_SCOPE"):
+            resolve()
+        (tmp_path / unexpected).unlink()
+    for delete in (False, True):
+        if delete:
             source.unlink()
-        (directory / "migration-writes.json").write_text(json.dumps({
-            "authorization_digest": cc.sha256_digest(tmp_path / auth),
-            "writes": {"orders.py": {"before": original, "after": after}},
-        }))
+        assert not (directory / "migration-writes.json").exists()
         assert resolve()["REFACTOR_ID"] == "REF-001"
-        for name in ("probe.py", "target.json"):
+        for name in ("probe.py", "evidence/target.json"):
             file = tmp_path / name
             prior = file.read_bytes()
             file.write_bytes(prior + b"\n")
-            with pytest.raises(ValueError, match="STALE_EVIDENCE"):
+            with pytest.raises(ValueError, match="STALE_EVIDENCE|OUT_OF_AUTHORIZED_SCOPE"):
                 resolve()
             file.write_bytes(prior)
         assert not cc.check_evidence(tmp_path, json.loads((tmp_path / doc["baseline_records"][1]).read_bytes()))["valid"]
+
+
+def test_normalized_findings_and_computed_governance_digests(tmp_path):
+    a = {"source_refs": ["b", "a", "a"], "gap_type": " Risk "}
+    b = {"source_refs": ["a", "b"], "gap_type": "risk"}
+    assert cc._canonical_findings_fingerprint([a, b]) == cc._canonical_findings_fingerprint([b])
+    (tmp_path / "check.py").write_text("pass")
+    review = {"condition_ref": "INV-001", "basis": "check.py:1", "conclusion": "PASS",
+              "source_refs": ["check.py", "check.py"]}
+    errors = []
+    rows = cc._record_governance(tmp_path, [{"source_id": "INV-001"}], {"governance_reviews": [review]}, errors)
+    assert not errors
+    assert rows[0]["source_digests"] == {"check.py": cc.sha256_digest(tmp_path / "check.py")}
