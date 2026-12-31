@@ -247,8 +247,10 @@ class ProjectInputs:
                     if _product_file(path):
                         index[path] = meta
             paths = set(index) | set(self.shared)
-            paths.update(_git(self.root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
-            paths.discard("")
+            untracked = _git(self.root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+            # Match input discovery for generated caches. Tracked files and
+            # explicitly bound inputs are still checked independently.
+            paths.update(p for p in untracked if p and not _IGNORED_DIRS.intersection(p.split("/")[:-1]))
         else:
             paths = self._files("**", workspace=True)
         files = {}

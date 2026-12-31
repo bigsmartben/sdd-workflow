@@ -448,12 +448,15 @@ def test_git_comparison_and_private_arguments(tmp_path, spec):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
 
+    (tmp_path / "API/__init__.py").write_text("enabled = True")
     git("init", "-q")
     git("add", ".")
     git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "A")
     (tmp_path / "LOG/main.py").write_text("dirty A")
     spec.update(report_path="evidence/run.json", capture="stdout")
-    argv = [sys.executable, "-c", "print(open('cases.json').read())", "-k", "private-filter"]
+    # Import a module in an owned directory. Python writes bytecode even
+    # when the scratch repository has no .gitignore.
+    argv = [sys.executable, "-c", "import API; print(open('cases.json').read())", "-k", "private-filter"]
     invoke(tmp_path, "collect-evidence", spec, IMPL, argv)
     raw = (tmp_path / IMPL).read_bytes()
     execution = json.loads(raw)["verification"]["execution"]
