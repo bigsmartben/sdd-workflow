@@ -52,6 +52,12 @@
         "type": "object",
         "required": ["id", "title", "statement"],
         "properties": {
+          "applies_to": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "scope": {"enum": ["SELF", "SUBTREE"]},
+          "boundary_ref": {"type": "string", "pattern": "^(SYS|SUB|CMP)-[A-Z0-9-]+$"},
+          "interface_refs": {"type": "array", "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
+          "verification_layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+          "checker_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "id": {"type": "string", "pattern": "^PRN-[0-9]{3,}$"},
           "title": {"type": "string", "minLength": 1},
           "statement": {"type": "string", "minLength": 1}
@@ -71,6 +77,21 @@
           "responsibility": {"type": "string", "minLength": 1},
           "owned_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "allowed_dependencies": {"type": "array", "items": {"type": "string", "pattern": "^(?:SYS|SUB|CMP)-[A-Z0-9-]+$"}},
+          "exclusions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "provided_interfaces": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["id", "path", "contract_ref"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"},
+                "capability": {"type": "string", "minLength": 1},
+                "path": {"type": "string", "minLength": 1},
+                "contract_ref": {"type": "string", "minLength": 1}
+              },
+              "additionalProperties": false
+            }
+          },
+          "required_interfaces": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
           "retired": {"type": "boolean"}
         },
         "additionalProperties": false
@@ -82,6 +103,12 @@
         "type": "object",
         "required": ["id", "statement"],
         "properties": {
+          "applies_to": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "scope": {"enum": ["SELF", "SUBTREE"]},
+          "boundary_ref": {"type": "string", "pattern": "^(SYS|SUB|CMP)-[A-Z0-9-]+$"},
+          "interface_refs": {"type": "array", "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
+          "verification_layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]},
+          "checker_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "id": {"type": "string", "pattern": "^INV-[0-9]{3,}$"},
           "statement": {"type": "string", "minLength": 1},
           "enforced_by": {"type": "array", "items": {"type": "string"}}

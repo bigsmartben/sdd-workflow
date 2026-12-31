@@ -12,6 +12,27 @@ def digest(value):
     return "sha256:" + hashlib.sha256(raw.encode()).hexdigest()
 
 
+def target_criteria(doc):
+    """Keep criterion IDs independent of ordering, paths and evidence."""
+    targets = doc.get("targets")
+    if isinstance(targets, dict):
+        for key, target in targets.items():
+            criteria = target.get("criteria") if isinstance(target, dict) else None
+            if isinstance(criteria, dict):
+                for cid, criterion in criteria.items():
+                    yield key, f"{key}/{cid}", criterion
+
+
+def meets(criterion, observed):
+    """Execution status describes the check. The criterion judges its observation."""
+    expected = criterion["expected"]
+    if criterion["operator"] == "eq":
+        return observed == expected and isinstance(observed, bool) == isinstance(expected, bool)
+    if type(observed) not in (int, float):
+        return False
+    return observed <= expected if criterion["operator"] == "lte" else observed >= expected
+
+
 def derive(source, inventory, selected, excluded, *, governance=None, decisions=()):
     """Return stable identities with semantic dependencies, including pending human work."""
     doc = source["source_doc"]
@@ -27,6 +48,7 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
     rules = {r["rule_id"]: {k: v for k, v in r.items() if k not in {"revision", "rules_version"}} for r in decisions}
     constraints = {r["id"]: r for name in ("principles", "invariants", "boundaries")
                    for r in (governance or {}).get(name, ()) if not r.get("retired")}
+    policy_inputs = (governance or {}).get("policy_inputs", {})
     deps = {**requirements, **anchors, **rules}
 
     def add(ref, layer, criterion, *bindings, rule=None):
@@ -38,12 +60,17 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
             problems.append(f"Duplicate condition {key}")
             return
         governing = [entry for name, entry in constraints.items()
-                     if name == sid or not entry.get("enforced_by") or sid in entry["enforced_by"]]
+                     if sid == "GOV-PHASE" or name == sid or not entry.get("applies_to") or sid in entry["applies_to"]
+                     or set(entry["applies_to"]) & constraints.keys()]
+        governing.extend(policy_inputs.get(r["id"], {}) for r in list(governing))
         rows[key] = {
             "condition_id": key, "condition_ref": ref, "source_id": sid, "layer": layer,
             "criterion": criterion, "rule_id": rule, "revision": source["source_revision"],
             "dependency_digest": digest([ref, layer, criterion, phase, governing, *bindings]),
         }
+
+        if doc.get("artifact") == "refactor-package" and sid in doc["targets"]:
+            rows[key]["measured_paths"] = doc["targets"][sid]["paths"]
 
     for sid in sorted(active & requirements.keys()):
         req = requirements[sid]
@@ -91,9 +118,11 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
         for sid in sorted(active & inventory[name]):
             layer = {"findings": "UNIT", "experiments": "DELIVERABLE"}.get(name, "INTEGRATION")
             if name == "refactors":
-                add(sid, layer, "Preserve behavior", doc.get("behavior_baseline"))
-                for target in doc.get("targets", []):
-                    add(f"{sid}/{target['target_id']}", layer, target.get("description") or target["target_id"], target)
+                baseline = [sid, source["source_revision"], doc.get("content_digests")]
+                add(sid, layer, "Preserve: " + ", ".join(doc["behaviors"]), baseline)
+                for key, ref, criterion in target_criteria(doc):
+                    if key in active:
+                        add(ref, criterion["layer"], criterion, baseline, doc["targets"][key]["paths"])
             elif name == "findings":
                 finding = next((f for f in doc.get("findings", []) if isinstance(f, dict) and f.get("finding_id") == sid), None)
                 add(sid, layer, sid, finding)
@@ -110,10 +139,10 @@ def derive(source, inventory, selected, excluded, *, governance=None, decisions=
                 add(f"{rid}/{kind.upper()}{index}", "INTEGRATION", check, rules[rid], rule=rid)
     if governance and rows:
         add("GOV-PHASE", "DELIVERABLE", phase["compatibility_baseline"], governance["verification_obligations"])
-        for name in ("principles", "invariants", "boundaries"):
-            for entry in governance[name]:
-                if not entry.get("retired"):
-                    add(entry["id"], "INTEGRATION", entry.get("statement") or entry.get("responsibility"), entry)
+        rows["GOV-PHASE/DELIVERABLE"]["governance_refs"] = sorted(constraints)
+        for entry in constraints.values():
+            if layer := entry.get("verification_layer"):
+                add(entry["id"], layer, entry["statement"], entry)
     return list(rows.values()), problems
 
 
@@ -130,12 +159,10 @@ def assign(conditions, plan, reused):
         options = candidates.get((source, layer), [])
         for item in options:
             aliases = {item["condition_id"], item["condition_ref"], item["condition_ref"] + "/" + row["layer"]}
-            if len(options) == 1:
+            if len(options) == 1 and not source.startswith("T-"):
                 aliases.add(f"{source}/{row['layer']}")
             if source.startswith("F-"):
                 aliases.add(f"{source}/REGRESSION")
-            if source.startswith("REF-") and (len(options) == 1 or len(options) == 2 and item["condition_ref"] != source):
-                aliases.add(f"{source}/TARGET")
             if row["condition_id"] not in aliases:
                 continue
             task = tasks.get(row["responsible_task"])
@@ -261,7 +288,7 @@ def report_matches(report, ref, layer, test, *, strict=False):
     return not strict or bool(links and report.get("layer") == layer)
 
 
-def governance_errors(doc):
+def governance_errors(doc, root=None):
     """Validate the active hierarchy, dependency graph and unambiguous ownership."""
     for field in ("principles", "invariants", "boundaries"):
         ids = [row["id"] for row in doc[field]]
@@ -287,6 +314,35 @@ def governance_errors(doc):
             if norm in owners:
                 yield "INVALID_OWNERSHIP", key, f"Duplicate owner of {norm}: {owners[norm]}."
             owners[norm] = key
+    providers = {}
+    for key, node in nodes.items():
+        for api in node.get("provided_interfaces", []):
+            from sdd_impact import _matches
+            import data_contracts as dc
+
+            ref = api["id"]
+            if ref in providers:
+                yield "AMBIGUOUS_INTERFACE", ref, f"Multiple providers: {providers[ref]}, {key}."
+            providers[ref] = key
+            if not any(_matches(api["path"], pattern) for pattern in node["owned_paths"]):
+                yield "INVALID_OWNERSHIP", ref, f"{key} does not own {api['path']}."
+            if root:
+                try:
+                    dc.validate_rel_path(api["path"])
+                    if not dc.checked_regular_file(root, api["contract_ref"].split("#")[0]).read_bytes().strip():
+                        raise ValueError("Empty contract")
+                except (ValueError, OSError) as exc:
+                    yield "MISSING_INTERFACE_CONTRACT", ref, str(exc)
+    for key, node in nodes.items():
+        for ref in node.get("required_interfaces", []):
+            if ref not in providers:
+                yield "MISSING_INTERFACE_PROVIDER", key, f"Unknown interface {ref}."
+            elif not permitted_provider(nodes, key, providers[ref]):
+                yield "INVALID_DEPENDENCY", key, f"No permission for provider of {ref}."
+    for entry in doc["principles"] + doc["invariants"]:
+        for ref in entry.get("applies_to", []) + entry.get("interface_refs", []) + [entry.get("boundary_ref", "")]:
+            if ref.startswith(("SYS-", "SUB-", "CMP-", "IF-")) and ref not in nodes and ref not in providers:
+                yield "INVALID_GOVERNANCE_SCOPE", entry["id"], f"Unknown scope {ref}."
     visited = set()
 
     def visit(key, stack):
@@ -300,10 +356,103 @@ def governance_errors(doc):
     for key in nodes:
         yield from visit(key, set())
 
-def implementation_edges(project):
-    """Inspect imports among owned Python sources. Other languages need their own executable checks."""
+def lineage(nodes, key):
+    seen = set()
+    while key in nodes and key not in seen:
+        seen.add(key)
+        key = nodes[key].get("parent_id")
+    return seen
+
+
+def permitted_provider(nodes, source, target):
+    if nodes[target].get("parent_id") == source:
+        return True
+    for owner in lineage(nodes, source):
+        if nodes[owner].get("parent_id") == nodes[target].get("parent_id"):
+            return target in nodes[owner]["allowed_dependencies"]
+    return False
+
+
+def planning_policy(project, source, active):
+    """Resolve declared use and existing callers without granting write access to providers."""
+    doc = source["source_doc"]
+    paths, interfaces = set(), set()
+    if doc.get("artifact") == "refactor-package":
+        items = (doc["targets"][key] for key in active & doc["targets"].keys())
+        path_key = "paths"
+    else:
+        items = (row for row in doc.get("requirements", []) + doc.get("findings", [])
+                 if isinstance(row, dict) and (row.get("req_id") or row.get("finding_id")) in active)
+        path_key = "affected_paths"
+    for item in items:
+        paths.update(item.get(path_key, []))
+        interfaces.update(item.get("interface_refs", []))
+    source["affected_paths"] = sorted(paths)
+    source["interface_refs"] = sorted(interfaces)
+    # A prohibited dependency may itself be the subject of this work. Require its
+    # removal at verification, without making that path part of the desired design.
+    edges = implementation_edges(project, paths, interfaces) if paths or interfaces else []
+    edges = [edge for edge in edges if edge["allowed"]]
+    return scoped_policy(project, paths, active, edges, interfaces)
+
+
+def owned_snapshot(project):
+    return {path: project.digest(path) for node in project.nodes.values()
+            for pattern in node["owned_paths"] for path in project._files(pattern)}
+
+
+def scoped_policy(project, paths, active, edges, interfaces=()):
+    """Select owners and consumers independently of the checkers used as proof."""
+    from sdd_impact import _matches
+
+    doc = project.governance
+    direct, used = set(), set(interfaces)
+    for path in paths:
+        owners = {key for key, node in project.nodes.items()
+                  if any(_matches(path, pattern) for pattern in node["owned_paths"])}
+        direct.update(owners - project._ancestors(owners))
+        # Retain charter declarations for aggregate paths and unscanned languages.
+        if not path.endswith(".py"):
+            for key in owners | project._ancestors(owners):
+                used.update(project.nodes[key].get("required_interfaces", []))
+    direct.update(key for edge in edges for key in (edge["source"], edge["target"]))
+    providers = {api["id"]: (key, api["path"]) for key, node in project.nodes.items()
+                 for api in node.get("provided_interfaces", [])}
+    affected = {ref for ref, (_, path) in providers.items() if any(_matches(path, p) for p in paths)}
+    used.update(affected)
+    for edge in edges:
+        used.update(api["id"] for api in project.nodes[edge["target"]].get("provided_interfaces", [])
+                    if api["path"] == edge["target_path"])
+    if missing := used - providers.keys():
+        raise ValueError(f"Missing interface providers: {sorted(missing)}")
+    direct.update(providers[ref][0] for ref in used)
+    direct.update(key for key, node in project.nodes.items() if affected.intersection(node.get("required_interfaces", [])))
+    owners = direct | project._ancestors(direct)
+    policy = {**doc, "boundaries": [node for key, node in project.nodes.items() if key in owners]}
+    for name in ("principles", "invariants"):
+        policy[name] = []
+        for row in doc[name]:
+            applicable = direct if row.get("scope") == "SELF" else owners
+            if row.get("boundary_ref") and row["boundary_ref"] not in applicable:
+                continue
+            if row.get("interface_refs") and not used.intersection(row["interface_refs"]):
+                continue
+            if not row.get("applies_to") or set(row["applies_to"]) & (active | used | applicable):
+                policy[name].append(row)
+    bindings = {}
+    for entry in policy["principles"] + policy["invariants"] + policy["boundaries"]:
+        refs = set(entry.get("checker_paths", []))
+        refs.update(api["contract_ref"].split("#")[0] for api in entry.get("provided_interfaces", []) if api["id"] in used)
+        if refs:
+            bindings[entry["id"]] = {path: project.digest(path) for path in sorted(refs)}
+    policy["policy_inputs"] = bindings
+    return policy
+
+
+def implementation_edges(project, paths=None, interfaces=()):
+    """Trace local Python imports from affected files, including same-owner forwarding."""
     import data_contracts as dc
-    from sdd_impact import _closure
+    from sdd_impact import _closure, _matches
 
     owners = {}
     for key, node in project.nodes.items():
@@ -320,25 +469,49 @@ def implementation_edges(project):
         for name in {module, module.removeprefix("src.")}:
             modules[name] = (path, next(iter(most_specific)))
     results = []
+    graph = {}
+    reverse = {}
+    syntax_errors = {}
     for path in sorted(owners):
         source = modules[path[:-3].replace("/", ".").removesuffix(".__init__")][1]
-        allowed = set()
-        for key in {source} | project._ancestors({source}):
-            allowed.update(_closure(project.nodes[key]["allowed_dependencies"], project.children))
-        tree = ast.parse(dc.checked_regular_file(project.root, path).read_bytes(), filename=path)
+        chain = lineage(project.nodes, source)
+        uses = {ref for key in chain for ref in project.nodes[key].get("required_interfaces", [])}
+        try:
+            tree = ast.parse(dc.checked_regular_file(project.root, path).read_bytes(), filename=path)
+        except SyntaxError as exc:
+            syntax_errors[path] = exc
+            continue
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 prefix = path.split("/")[:-node.level] if node.level else []
                 base = ".".join([*prefix, node.module or ""]).rstrip(".")
-                names = [base, *(f"{base}.{a.name}" for a in node.names)]
+                names = [f"{base}.{a.name}" if f"{base}.{a.name}" in modules else base for a in node.names]
             elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             else:
                 continue
             for name in names:
                 if name in modules:
-                    target = modules[name][1]
-                    if source != target and target not in project._ancestors({source}):
-                        results.append({"source": source, "target": target, "path": path, "line": node.lineno,
-                                        "allowed": target in allowed, "digest": project.digest(path)})
-    return results
+                    destination, target = modules[name]
+                    graph.setdefault(path, set()).add(destination)
+                    reverse.setdefault(destination, set()).add(path)
+                    if target in chain:
+                        continue
+                    exports = project.nodes[target].get("provided_interfaces", [])
+                    public = [api["id"] for api in exports if api["path"] == destination]
+                    declared = "provided_interfaces" in project.nodes[target]
+                    permitted = permitted_provider(project.nodes, source, target) and (not declared or bool(uses.intersection(public)))
+                    results.append({"source": source, "target": target, "path": path, "line": node.lineno,
+                                    "target_path": destination, "allowed": permitted, "digest": project.digest(path),
+                                    "target_digest": project.digest(destination)})
+    reachable = set(owners)
+    if paths is not None:
+        roots = {path for path in owners if any(_matches(path, p) for p in paths)}
+        # An interface used by a new caller brings its implementation into review.
+        # Only a change to the provider itself affects the other callers.
+        providers = {api["path"] for node in project.nodes.values()
+                     for api in node.get("provided_interfaces", []) if api["id"] in interfaces}
+        reachable = _closure(_closure(roots, reverse) | providers, graph)
+    for path in sorted(syntax_errors.keys() & reachable):
+        raise syntax_errors[path]
+    return [row for row in results if row["path"] in reachable]

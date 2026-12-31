@@ -31,7 +31,9 @@ typed `tasks.json` DAG. Every authorized obligation needs an owner and proof.
    layer in `verification_coverage[]` by its exact `condition_id`, for example
    `UAT-001/PC2/DELIVERABLE` for the second pass criterion of `UAT-001`.
    Keep integration prerequisites in `depends[]`. One case may prove several
-   explicitly mapped conditions.
+   explicitly mapped conditions. For authorized REFACTOR work only, share
+   `.sdd/commands/implement/guides/refactor.md` with Implement. Anchor tasks
+   to included targets and keep contextual findings in `context_refs`.
 3. **`REMEDIATE` and `PREREQUISITES`**. Reuse pending tasks and verified
    research in `tests/research/` and `tests/explore/`. Add only the necessary delta and cite reusable sources.
 4. Publish the complete plan with `sdd core update --kind tasks --actor sdd.tasks --role sdd-planner`

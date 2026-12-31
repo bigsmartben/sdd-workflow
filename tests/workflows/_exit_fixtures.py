@@ -945,8 +945,8 @@ def specialist_report(root, target, layer, *, version="1.0.0", source=None, env=
         {"test_id": "scope", "layer": layer, "condition_refs": [target]},
         {"test_id": "phase", "layer": "DELIVERABLE", "condition_refs": ["GOV-PHASE"]},
     ]
-    if target == "REF-001":
-        bindings.append({"test_id": "metric", "layer": "INTEGRATION", "condition_refs": ["REF-001/TGT-001"]})
+    if target.startswith("REF-"):
+        bindings.append({"test_id": "metric", "layer": "INTEGRATION", "condition_refs": ["T-001/AC-001"]})
     path = (root / source).with_suffix(".results.json")
     path.write_text(json.dumps({"cases": [{"test_id": b["test_id"], "status": "PASSED"} for b in bindings]}))
     return {
@@ -956,3 +956,37 @@ def specialist_report(root, target, layer, *, version="1.0.0", source=None, env=
         "environment": env or {"os": "Ubuntu 24.04", "runtime": "Python 3.12", "deployment_target": "local",
                                "data_profile": "synthetic", "contains_sensitive_data": False},
     }
+
+
+def refactor_package(root, rid="REF-001", revision="v1", source="src/app.py"):
+    """Start with the same template and pre-change records installed for the Architect."""
+    repo = Path(__file__).resolve().parents[2]
+    doc = json.loads((repo / "templates/refactor-template.json").read_bytes())
+    sample = json.loads((repo / "tests/fixtures/contracts/refactor_valid.json").read_bytes())
+    doc.update(package_id=rid, revision=revision, baseline_product_version="before")
+    doc["targets"]["T-001"]["paths"] = [source]
+    (root / source).parent.mkdir(parents=True, exist_ok=True)
+    if not (root / source).exists():
+        (root / source).write_text("VALUE = 1")
+    for path, record in zip(doc["baseline_records"], sample["state_dual_verified"]["evidence_records"], strict=True):
+        record["subject"].update(object_id=rid, target_refs=[rid, "T-001/AC-001"])
+        record["version_binding"].update(product_version={"version_id": "before"}, source_digests={source: _sha256_path(root / source)})
+        record["actual_result"]["metrics"] = {"T-001/AC-001": 23}
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(json.dumps(record))
+        doc["content_digests"][path] = _sha256_path(root / path)
+    return doc
+
+
+def bind_refactor_result(root, state_path, evidence_paths):
+    state = json.loads((root / state_path).read_bytes())
+    package = Path(state_path).with_name("work-package.json").as_posix()
+    state["domain_result"]["scope"]["included"] = ["T-001"]
+    for record, path in zip(state["evidence_records"], evidence_paths, strict=True):
+        rid = record["subject"]["object_id"]
+        behavior = record["evidence_kind"] == "BEHAVIOR_BASELINE"
+        record["version_binding"]["source_digests"][package] = _sha256_path(root / package)
+        record["subject"]["target_refs"].append("T-001/AC-001")
+        record["actual_result"]["metrics"] = {rid: True} if behavior else {"T-001/AC-001": 0}
+        (root / path).write_text(json.dumps(record))
+    (root / state_path).write_text(json.dumps(state))

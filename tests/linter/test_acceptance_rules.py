@@ -103,6 +103,9 @@ def test_cross_file_evidence_and_scope(checkout):
     change("templates/spec-template.json", lambda d: d["requirements"][0]["rule_refs"].append("DOM-WEB-UI-001"))
     change("templates/uat-template.json", lambda d: d.update(contract_revision="v99"))
     change("templates/tasks-template.json", lambda d: d["tasks"][0].update(status="COMPLETED"))
+    change("templates/refactor-template.json", lambda d: d["scope"]["included"].append("T-999"))
+    change("contracts/work-package.schema.json", lambda d: d["then"]["properties"]["targets"]["additionalProperties"]
+           ["properties"]["criteria"]["additionalProperties"]["required"].remove("observe"))
     change("templates/bug-template.json", lambda d: d.update(domain_rules_version="0.0.1"))
     change("contracts/requirement-contract.schema.json",
            lambda d: d["$defs"]["qaCoverageReport"]["properties"]["coverage_items"]["items"]["then"]["required"].clear())
@@ -117,7 +120,7 @@ def test_cross_file_evidence_and_scope(checkout):
     change("contracts/domain-rules.json", lambda d: d["domains"][0]["rules"][0]["deliverable_targets"].append("missing"))
     result = run_lint(checkout)
     assert result.returncode == 1
-    for error in ("verification.acceptance.conditions.dependency_digest", "qaCoverageReport.coverage_items", "testReport.case_bindings.layer",
+    for error in ("refactor-template.scope.included", "criteria.observe", "verification.acceptance.conditions.dependency_digest", "qaCoverageReport.coverage_items", "testReport.case_bindings.layer",
                   "SDD101", "SDD301", "SDD401", "OBL-999", "FR-001: unresolved reference DOM-WEB-UI-001",
                   "uat-template: stale contract", "completed without verified evidence",
                   "bug-template: stale domain_rules_version", "evidence.actual_result", "execution field verdict",
@@ -400,3 +403,12 @@ def test_pin_is_a_complete_case_insensitive_commit():
 
     assert PINNED_SHA_RE.search("actions/example@0123456789ABCDEF0123456789ABCDEF01234567")
     assert not PINNED_SHA_RE.search("actions/example@main")
+
+
+def test_refactor_gate_must_use_reviewed_version(checkout):
+    path = checkout / "workflows/sdd/workflow.yml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("{{ steps.validate-refactor-qa-coverage.output.data.revision }}", "v1"), encoding="utf-8")
+    result = run_lint(checkout)
+    assert result.returncode == 1
+    assert "review-refactor-plan.version" in result.stderr

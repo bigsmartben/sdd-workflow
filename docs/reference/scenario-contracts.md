@@ -126,8 +126,8 @@ The decision schema retains the following kinds across workflow versions.
   reproduced findings for remediation without changing requirements.
 - `ACCEPTANCE_SIGNOFF` — human acceptance at `ITEM`, `BATCH`, or `RELEASE`
   granularity (`ITEM`/`BATCH` never implies `RELEASE`).
-- `REFACTOR_AUTHORIZATION` — confirms allowed refactor scope, primary/composite
-  types, and verifiable targets.
+- `REFACTOR_AUTHORIZATION` — binds the reviewed package revision, included
+  targets, exclusions, baselines and applicable contracts.
 - `CLEANUP_CONFIRMATION` authorizes deletion of explicitly reviewed retired paths.
 - `GOVERNANCE_DECISION` — ratifies repository delivery phase and major
   constitution/architecture governance amendments (`sdd-architect(APPLY)` only;
@@ -387,42 +387,70 @@ restarts.
 
 ## Refactor Work Package
 
-For a cross-module refactor, prepare `refactors/<REF-###>/<vN>/work-package.json`
-before human approval. Use these fields to bind migration planning to a fixed scope
-without changing the active Feature.
+Use `sdd-workflow` for a single component or a staged cross-subsystem
+change. The Architect reviews real callers, records findings and the basis
+for exclusions, and writes `refactors/<REF-###>/<vN>/work-package.json`
+from the [installed template](../../templates/refactor-template.json).
+The package remains independent of the active Feature.
 
-| Field | Value |
+| Field | Meaning |
 | --- | --- |
-| `refactor_id`, `revision` | The `REF-###` and `vN` used in the directory path |
-| `included`, `excluded` | Scope lists matching the human authorization. Identify migration source scope with project-relative file or directory paths. |
-| `baseline_product_version` | Product version observed before the changes |
-| `baseline_records` | Project-relative JSON paths to one passing `BEHAVIOR_BASELINE` and one passing `REFACTOR_TARGET_CHECK` for that refactor and product version |
-| `contracts` | Project-relative paths to approved contract JSON files, or an empty list |
+| `package_id`, `revision` | Match the directory's REF ID and revision. |
+| `scope.included`, `scope.excluded` | Select target IDs and exclude targets or paths. Shared files confer no additional authority. |
+| `targets.T-001` | A description, writable project-relative `paths` and one or more stable entries in `criteria`. |
+| `behaviors`, `findings` | Preserve observable outcomes. Record facts, justified differences and deferred work separately from tasks. |
+| `baseline_product_version`, `baseline_records` | Original build and paths to behavior and improvement observations. |
+| `contracts`, `content_digests` | Approved contract paths and digests for those contracts and both baseline records. |
 
-Store the approved `REFACTOR_AUTHORIZATION` in `authorization.json` beside
-the package. Its digest map binds the exact package, baseline records and
-listed contract JSON. Product source can change during migration, so its
-before-and-after versions belong in the evidence. Tasks, Implement and
-Converge select the package by passing `--refactor-package <path>` to the
-installed prerequisite scripts. They use the `tasks.json` in that package's
-revision directory. Every invocation verifies the live source digests in
-both baselines, including after a pause before the first migration write.
+Each criterion names `when`, `observe`, an `operator` (`eq`, `lte` or `gte`),
+the `expected` value, required `evidence` and verification `layer`. Use the full
+reference in QA coverage and case bindings. For example, `T-001/AC-001`
+might require zero ledger imports across three cancellation paths.
+A scan observing 23 violations establishes a baseline. Five remaining
+violations fail acceptance even when the scan ran successfully.
+An explicitly requested second target can require P95 at most 200 ms
+on a fixed dataset with 100 orders per batch and ten workers. Compare
+benchmarks under the same conditions. Preserve final state, released
+quantity and repeated cancellation behavior in both cases.
 
-Implement owns `migration-writes.json` beside the package. It records verified
-writes to baseline-tracked paths. The record binds the exact approved
-`authorization.json` with `authorization_digest` and maps each affected path
-under `writes` to its original baseline digest (`before`) and verified live
-digest (`after`, or JSON `null` for a verified deletion). Each digest uses
-lowercase `sha256:<hex>`. A previously recorded digest becomes historical
-only for a path within the approved scope whose before and current after
-states match the record. All other baseline source paths, frozen
-authorization and baseline records, and live contract digests still verify.
+Independent review precedes `REFACTOR_AUTHORIZATION`. Design stops before
+implementation. Ask uses the existing approval gate and build uses explicit
+request authority. Supply `--refactor-package` and `--authorization` to
+`setup_tasks.py --json`. In sibling `tasks.json` use included target IDs in
+`refs`, the package ID for behavior, and exact coverage IDs such as
+`T-001/AC-001/INTEGRATION`. Tasks and Implement can consult the same
+[optional architecture and lint guide](../../templates/commands/implement/guides/refactor.md).
 
-During recovery, Implement can reconcile a missing receipt entry only from a
-confirmed authorized write in the prior Harness invocation. Unexplained drift
-blocks progress. The legacy `--refactor-in-progress` option requires the
-existing task plan and has no effect on source digest validation. Prepare a
-new revision for review if the scope or targets change.
+Both evidence kinds bind the package ID and measured build. Reference each
+observation in `subject.target_refs` and key `actual_result.metrics` by its
+full criterion reference, or by the REF ID for the preservation boolean.
+Bind the current package and sources in post-change `source_digests`.
+The common cycle rechecks conditions, assignments, proof and remaining
+work on recovery. Only verified coverage can justify a zero-task plan.
+
+### Architecture applicability
+
+Use `affected_paths` on requirements or bug findings and `paths` on selected
+targets. On any of these items, `interface_refs` can identify planned calls
+before implementation. For a refactor, include each named interface's
+charter contract file in `contracts` and bind its digest. This brings the
+provider into review without expanding the caller's writable paths.
+An existing Python caller brings in its actual dependencies. A change to a
+provider also affects its consumers. For directory scopes and other
+languages, review the boundary's declared dependencies.
+
+Boundaries declare `allowed_dependencies`, `provided_interfaces` entries
+(interface `id`, public `path` and authoritative `contract_ref`), and `required_interfaces`
+interface IDs. Permission to depend on a subsystem does not expose its
+private components. Owned Python imports provide static checks. Use project
+lint and independent QA for dynamic calls and other languages.
+
+Principles and invariants can restrict `applies_to` to source IDs, owners
+or interfaces. Use `boundary_ref` with `scope` set to `SELF` or `SUBTREE` (default) and optional `interface_refs`. Omitted scope is
+global. `enforced_by` names checkers and `checker_paths` binds their files.
+An explicit `verification_layer` adds a test obligation. For semantic
+review QA cites the rule, actual sources and contract in `governance_reviews`.
+The phase and compatibility check always applies to engineering delivery.
 
 ## 7. Versioned Domain Rules Catalog and Independent QA Coverage (Issue #91)
 
@@ -458,7 +486,7 @@ executable keys such as `run`, `command`, `script`, `shell`, `exec`, `eval`):
   `rules_version`/`scope_snapshot_digest` freshness, independent QA domain union
   (flagging `OMITTED_DOMAIN_DETECTED` if Analyst omitted an entire domain),
   verified exemptions only (`qa_approved_exemption: true` + concrete rationale),
-  specialist package essentials (`research`, `refactor` including `COMPOSITE`,
+  specialist package essentials (`research`, `refactor` with per-criterion checks,
   `bug` separating `SPEC_CONFORMING`), and independent 100% required coverage
   across every dimension (`confirmed_scope`, `delivery_obligations`, each
   applicable `DOM-*`, `cross_domain`, `acceptance_mapping`) with zero

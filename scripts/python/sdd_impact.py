@@ -96,8 +96,11 @@ def condition_gap(case, changes):
 class ProjectInputs:
     """Resolve both source dependencies and reverse consumers from the same graph."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, verified_before_digests=None):
         self.root = root
+        # Only the baseline resolver supplies these after verifying authorization,
+        # original digests and current bytes (including confirmed deletions).
+        self.verified_before_digests = verified_before_digests or {}
         self.governance = {}
         self.shared = {}
         try:
@@ -151,6 +154,8 @@ class ProjectInputs:
                 continue
 
     def digest(self, path):
+        if path in self.verified_before_digests:
+            return self.verified_before_digests[path]
         return dc.sha256_bytes(dc.checked_regular_file(self.root, path).read_bytes())
 
     def impact(self, changed):
@@ -199,6 +204,9 @@ class ProjectInputs:
     def _files(self, pattern):
         """Expand a file, directory, or glob without walking links or escaping the root."""
         pattern = dc.validate_rel_path(pattern.rstrip("/"))
+        for path in self.verified_before_digests:
+            if _matches(path, pattern):
+                yield path
         prefix = []
         for part in pattern.split("/"):
             if any(c in part for c in "*?["):
@@ -227,7 +235,7 @@ class ProjectInputs:
                 if rel in _IGNORED_REL_DIRS:
                     continue
                 pending.extend(p for p in path.iterdir() if p.name not in _IGNORED_DIRS)
-            elif rel != "." and _matches(rel, pattern):
+            elif rel != "." and rel not in self.verified_before_digests and _matches(rel, pattern):
                 yield rel
 
     def snapshot(self, case, *, condition_bound=False):

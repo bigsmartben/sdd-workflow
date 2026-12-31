@@ -23,7 +23,9 @@ phase, compatibility, verification obligations and `SYS/SUB/CMP` constraints.
   missing decisions. Report unchanged policy only against a ratified baseline.
 - For `PROPOSAL_READY` return the full `candidate` per `governance.schema.json`,
   `target_version`, downstream constraints and a human summary. Explain
-  affected owners, dependencies, invariants and how to check them. Use MAJOR
+  inherited constraints, owners, allowed dependencies and public interfaces.
+  Link each provider to its authoritative contract and consumers. Distinguish
+  applicability from checker selection. Use MAJOR
   for phase changes or incompatible removals, MINOR for additions and PATCH
   for clarifications.
 - **`APPLY`** submits the exact approved candidate via `sdd core update --kind governance`

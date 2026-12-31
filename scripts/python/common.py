@@ -458,7 +458,7 @@ def resolve_work_package_context(
     """Unified non-Feature context resolver for refactor, explore, and bug packages."""
     from pathlib import PurePosixPath
     from contract_check import (
-        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json,
+        DIGEST_RE, check_evidence, checked_regular_file, load_strict_json, require_governance,
         sha256_digest, validate_contract as cc_validate_contract, verify_authorization,
         _is_symlink_or_reparse, validate_rel_path,
     )
@@ -514,22 +514,25 @@ def resolve_work_package_context(
         return {"CONTEXT_KIND": "explore", "EXPERIMENT_ID": m.group(1), "EXPLORE_DIR": str(cur), "TASKS": str(tp), "AVAILABLE_DOCS": avail}
 
     if refactor_package is not None:
-        m = re.fullmatch(r"refactors/(REF-[0-9]{3,})/(v[1-9][0-9]*)/work-package\.json", refactor_package)
-        if not m:
-            raise ValueError("Expected refactors/<REF-###>/<vN>/work-package.json")
-        rid, rev = m.groups()
+        from data_contracts import refactor_errors
+        from sdd_conditions import target_criteria
+
         pkg = _doc(refactor_package)
-        pkg_id = pkg.get("package_id") or pkg.get("refactor_id")
-        if pkg_id != rid or pkg.get("revision") != rev:
-            raise ValueError("Work package identity must match its refactor and revision directory")
+        errors = refactor_errors(root, refactor_package, pkg)
+        if errors:
+            raise ValueError(errors[0]["message"])
+        rid, rev = pkg["package_id"], pkg["revision"]
         bver = pkg.get("baseline_product_version")
         if not isinstance(bver, str) or not bver.strip():
             raise ValueError("baseline_product_version must be a non-empty version ID")
-        scope_obj = pkg.get("scope") if isinstance(pkg.get("scope"), dict) else pkg
+        scope_obj = pkg["scope"]
         incl = _refs(scope_obj.get("included"), "included")
         excl = _refs(scope_obj.get("excluded"), "excluded")
         baselines = _refs(pkg.get("baseline_records"), "baseline_records")
         contracts = _refs(pkg.get("contracts"), "contracts")
+        for ref in baselines + contracts:
+            if pkg["content_digests"].get(ref) != sha256_digest(checked_regular_file(root, ref)):
+                raise ValueError(f"CONTENT_DIGEST_MISMATCH: bind the reviewed digest of {ref}")
         if len(baselines) != 2:
             raise ValueError("Work package requires one record for each of its two baselines")
         d = PurePosixPath(refactor_package).parent
@@ -539,11 +542,11 @@ def resolve_work_package_context(
             auth = _doc(auth_ref)
             _ok(verify_authorization(root, auth, required_kind="REFACTOR_AUTHORIZATION", object_id=rid, version=rev))
             auth_inc = auth["scope"]["included"]
-            if (auth_inc != ["ALL"] and set(auth_inc) != set(incl)) or set(auth["scope"]["excluded"]) != set(excl):
+            if not set(auth_inc) <= set(incl) or not set(excl) <= set(auth["scope"]["excluded"]):
                 raise ValueError("REFACTOR_AUTHORIZATION scope must match the reviewed work package scope")
             if auth["target"].get("object_kind") not in ("refactor_proposal", "work_package"):
                 raise ValueError("REFACTOR_AUTHORIZATION must target the refactor proposal")
-            req_digs = {refactor_package} if auth_ref.startswith("decisions/") else {refactor_package, *baselines, *contracts}
+            req_digs = {refactor_package, *baselines, *contracts}
             if not req_digs <= auth["target"]["content_digests"].keys():
                 raise ValueError("REFACTOR_AUTHORIZATION must bind the package, both baselines, and contract records")
         recs = [_doc(b) for b in baselines]
@@ -569,7 +572,8 @@ def resolve_work_package_context(
                     norm_w = wp.casefold() if sys.platform == "win32" else wp
                     def _match(sc: list[str]) -> bool:
                         return any(e == "ALL" or norm_w == (e.casefold() if sys.platform == "win32" else e).rstrip("/") or norm_w.startswith((e.casefold() if sys.platform == "win32" else e).rstrip("/") + "/") for e in sc)
-                    if not _match(incl) or _match(excl):
+                    writable = [p for key in auth_inc for p in pkg["targets"][key]["paths"]]
+                    if not _match(writable) or _match(auth["scope"]["excluded"]):
                         raise ValueError(f"OUT_OF_AUTHORIZED_SCOPE: migration write to {wp!r}")
                     try:
                         live = sha256_digest(checked_regular_file(root, wp))
@@ -582,16 +586,35 @@ def resolve_work_package_context(
                 pass
         kinds, eids = set(), set()
         for b, r, sm in zip(baselines, recs, smaps, strict=True):
-            if confirmed and sm:
-                r = {**r, "version_binding": {**r["version_binding"], "source_digests": {k: v for k, v in sm.items() if k not in confirmed or confirmed[k] != v}}}
-            _ok(check_evidence(root, r, product_version=bver, expected_target_refs=(rid,)))
+            _ok(check_evidence(root, r, product_version=bver, expected_target_refs=(rid,),
+                               verified_before_digests=confirmed))
             if r["execution_status"] != "PASSED" or r["subject"].get("object_kind") != "refactor_scope" or r["subject"]["object_id"] != rid:
                 raise ValueError(f"{b} must be passing baseline evidence for {rid}")
+            if not sm:
+                raise ValueError(f"{b} must bind the measured sources.")
+            if r["evidence_kind"] == "REFACTOR_TARGET_CHECK":
+                metrics = r["actual_result"]["metrics"]
+                for _, ref, _ in target_criteria(pkg):
+                    if ref not in r["subject"]["target_refs"] or metrics.get(ref) is None:
+                        raise ValueError(f"{b} needs a baseline observation for {ref}.")
             kinds.add(r["evidence_kind"])
             eids.add(r["evidence_id"])
         if kinds != {"BEHAVIOR_BASELINE", "REFACTOR_TARGET_CHECK"} or len(eids) != 2:
             raise ValueError("Expected distinct BEHAVIOR_BASELINE and REFACTOR_TARGET_CHECK evidence")
+        interfaces = {ref for target in pkg["targets"].values() for ref in target.get("interface_refs", [])}
+        approved = {}
+        if contracts or interfaces:
+            charter = require_governance(root)["data"]
+            approved = {api["id"]: api["contract_ref"].split("#")[0]
+                        for node in charter["boundaries"] if not node.get("retired")
+                        for api in node.get("provided_interfaces", [])}
+            if missing := interfaces - approved.keys():
+                raise ValueError(f"MISSING_INTERFACE_PROVIDER: {sorted(missing)}")
+            if unbound := {approved[ref] for ref in interfaces} - set(contracts):
+                raise ValueError(f"Bind approved interface contracts: {sorted(unbound)}")
         for c in contracts:
+            if c in approved.values() and not (c.startswith("specs/") and c.endswith("/contract.json")):
+                continue
             cd = _doc(c)
             _ok(cc_validate_contract(root, cd, contract_path=c))
             if cd.get("lifecycle_state") != "APPROVED":

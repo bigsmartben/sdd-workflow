@@ -226,6 +226,11 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert {p.stem for p in (project / ".sdd" / "commands").glob("*.md")} == COMMANDS
     for guide in ("bugfix", "demo", "feature", "refactor", "research"):
         assert (project / ".sdd" / "commands" / "implement" / "guides" / f"{guide}.md").is_file()
+    commands = project / ".sdd/commands"
+    assert "implement/guides/refactor.md" in (commands / "tasks.md").read_text(encoding="utf-8")
+    assert "SOLID" in (commands / "implement/guides/refactor.md").read_text(encoding="utf-8")
+    package = json.loads((project / ".sdd/templates/refactor-template.json").read_bytes())
+    assert package["targets"]["T-001"]["criteria"]["AC-001"]["expected"] == 0
     assert engine("core", "status")["missing"] == []
     assert engine("version")["source"] == PIN
 

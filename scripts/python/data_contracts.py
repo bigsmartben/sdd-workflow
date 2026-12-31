@@ -423,6 +423,8 @@ def validate_schema(
             _v(violations, "SCHEMA_CONSTRAINT_ERROR", path, f"Number {instance} at {path} must be <= {maximum}.")
 
     if isinstance(instance, list):
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            _v(violations, "SCHEMA_CONSTRAINT_ERROR", path, f"Too many items at {path}.")
         min_items = schema.get("minItems")
         if isinstance(min_items, int) and len(instance) < min_items:
             _v(violations, "SCHEMA_CONSTRAINT_ERROR", path,
@@ -453,6 +455,8 @@ def validate_schema(
         addl = schema.get("additionalProperties", True)
         for key, val in instance.items():
             child_path = f"{path}.{key}"
+            if "propertyNames" in schema:
+                violations.extend(validate_schema(key, schema["propertyNames"], child_path))
             if key in props_map:
                 violations.extend(validate_schema(val, props_map[key], child_path))
             elif addl is False:
@@ -561,8 +565,34 @@ def _ids(items: Sequence[Any] | None, key: str) -> set[str]:
     }
 
 
+def refactor_errors(root, path, doc):
+    """One identity and scope for reads, writes, review and planning."""
+    errors = validate_schema(doc, load_contract_schema(root, "refactor"))
+    if errors:
+        return errors
+    if doc["artifact"] != "refactor-package":
+        _v(errors, "CONTRACT_BINDING_MISMATCH", path, "Expected refactor-package.")
+        return errors
+    expected = f"refactors/{doc['package_id']}/{doc['revision']}/work-package.json"
+    if path != expected:
+        _v(errors, "CONTRACT_BINDING_MISMATCH", path, f"Expected refactor package at {expected}.")
+        return errors
+    scope = doc["scope"]
+    included, excluded = set(scope["included"]), set(scope["excluded"])
+    if included - doc["targets"].keys() or included & excluded or doc["package_id"] in excluded:
+        _v(errors, "OUT_OF_AUTHORIZED_SCOPE", "scope", "Include only declared, non-excluded targets.")
+    for target, item in doc["targets"].items():
+        for entry in item["paths"]:
+            try:
+                validate_rel_path(entry)
+            except ValueError as exc:
+                _v(errors, "INVALID_PATH", target, str(exc))
+    return errors
+
+
 def _schema_guard(project_root: Path | None, kind: str, artifact: str, loaded: LoadedArtifactBytes) -> dict[str, Any] | None:
-    viols = validate_schema(loaded.doc, load_contract_schema(project_root, kind))
+    viols = (refactor_errors(project_root, loaded.rel_path, loaded.doc) if kind == "refactor"
+             else validate_schema(loaded.doc, load_contract_schema(project_root, kind)))
     return {"valid": False, "artifact": artifact, "path": loaded.rel_path, "violations": viols} if viols else None
 
 
@@ -2201,7 +2231,8 @@ def prepare_controlled_update(
             cand.update({k: copy.deepcopy(v) for k, v in patch.items()})
             applied = sorted(patch.keys())
 
-    if sv := validate_schema(cand, load_contract_schema(project_root, artifact_kind)):
+    if sv := (refactor_errors(project_root, norm, cand) if artifact_kind == "refactor"
+              else validate_schema(cand, load_contract_schema(project_root, artifact_kind))):
         return {"valid": False, "path": norm, "violations": sv}
     dv: list[dict[str, str]] = []
     if artifact_kind == "tasks":

@@ -327,23 +327,22 @@ def test_refactor_work_package_is_used_by_installed_scripts(project, with_unrela
         return "sha256:" + hashlib.sha256(content).hexdigest()
 
     scope = source["refactor_authorization"]["scope"]
-    scope["included"] = ["app.py"]
+    scope["included"] = ["T-001"]
     scope["excluded"] = ["support.py"]
     for path, record in zip(baselines, source["state_dual_verified"]["evidence_records"], strict=True):
+        record["subject"]["target_refs"].append("T-001/AC-001")
+        record["actual_result"]["metrics"] = {"T-001/AC-001": 23}
         record["version_binding"]["source_digests"] = {
             "app.py": digest(baseline_bytes),
             "support.py": digest(original_support),
         }
         path.write_text(json.dumps(record), encoding="utf-8")
-    package.write_text(json.dumps({
-        "refactor_id": "REF-001",
-        "revision": "v1",
-        "baseline_product_version": "refactor-after-1",
-        "baseline_records": [path.relative_to(project).as_posix() for path in baselines],
-        "contracts": [],
-        "included": source["refactor_authorization"]["scope"]["included"],
-        "excluded": source["refactor_authorization"]["scope"]["excluded"],
-    }), encoding="utf-8")
+    doc = json.loads((fixtures.parents[2] / "templates/refactor-template.json").read_bytes())
+    doc["targets"]["T-001"]["paths"] = ["app.py"]
+    doc.update(scope=scope, baseline_product_version="refactor-after-1",
+               baseline_records=[p.relative_to(project).as_posix() for p in baselines],
+               content_digests={p.relative_to(project).as_posix(): digest(p.read_bytes()) for p in baselines})
+    package.write_text(json.dumps(doc), encoding="utf-8")
     package_ref = package.relative_to(project).as_posix()
     approval = source["refactor_authorization"]
     approval["target"]["version"] = "v1"

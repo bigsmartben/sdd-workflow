@@ -67,6 +67,15 @@ def check_schemas(root: Path, contract: dict, roles: dict) -> list[str]:
                 errors.append(f"{path}.{name} must be nonempty")
         return properties
 
+    package = load_strict_json(root / "contracts/work-package.schema.json")
+    refactor = package["then"]
+    targets = refactor["properties"]["targets"]
+    target = fields(targets["additionalProperties"], "targets", "description paths criteria")
+    criteria = target["criteria"]
+    fields(criteria["additionalProperties"], "criteria", "when observe operator expected evidence layer")
+    if ("targets" not in refactor["required"] or package["properties"]["targets"].get("type") != "object"
+            or any(group.get("minProperties", 0) < 1 for group in (targets, criteria))):
+        errors.append("work-package requires nonempty refactor targets and criteria")
     review = fields(contract["$defs"]["qaCoverageReport"], "qaCoverageReport",
                     "rules_version target_digest independent_domains coverage_items")
     coverage = review["coverage_items"]["items"]
@@ -234,6 +243,9 @@ def check_templates(root: Path, catalog: dict) -> list[str | Finding]:
         for assessment in doc.get("domain_assessments", []):
             if assessment.get("rules_version") != catalog["rules_version"]:
                 errors.append(f"{name}: stale domain assessment rules_version")
+    refactor = docs["refactor"]
+    if set(refactor["scope"]["included"]) - refactor["targets"].keys():
+        errors.append("refactor-template.scope.included references unknown targets")
     spec, uat, plan = docs["spec"], docs["uat"], docs["tasks"]
     if spec["prototype"] != {"applicability": "PENDING"}:
         errors.append("spec-template.prototype must defer applicability with no path or anchors")

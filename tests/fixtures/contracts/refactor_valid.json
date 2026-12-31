@@ -25,12 +25,7 @@
     },
     "scope": {
       "included": ["src/hanzi_practice/retry.py"],
-      "excluded": ["specs/001-wrong-char-retry/v1/"],
-      "refactor_type": "RESPONSIBILITY_ALIGNMENT",
-      "refactor_targets": [
-        "Centralize scoring & routing orchestration in workflow engine",
-        "Zero caller-identity branching in vertical skills"
-      ]
+      "excluded": ["specs/001-wrong-char-retry/v1/"]
     },
     "decided_at": "2026-12-17T11:00:00Z"
   },

@@ -418,7 +418,6 @@ def test_five_scenario_positive_and_negative_examples(tmp_path: Path) -> None:
             {
                 "refactor_id": "REF-001",
                 "decision_id": "DEC-030",
-                "refactor_type": "RESPONSIBILITY_ALIGNMENT",
                 "outcome": "REFACTOR_VERIFIED",
                 "product_version": "refactor-after-1",
                 "affected_contracts": [],

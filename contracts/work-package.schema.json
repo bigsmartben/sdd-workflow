@@ -42,8 +42,7 @@
     "experiment_spec": {"type": ["object", "null"]},
     "demo_spec": {"type": ["object", "null"]},
     "evaluation": {"type": ["object", "null"]},
-    "refactor_type": {"enum": ["RESPONSIBILITY_ALIGNMENT", "DATA_FLOW_ALIGNMENT", "ALGORITHM_OPTIMIZATION", "INFRASTRUCTURE_MIGRATION", "COMPOSITE"]},
-    "composite_types": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "behaviors": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
     "baseline_product_version": {"type": "string", "minLength": 1},
     "baseline_records": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "contracts": {"type": "array", "items": {"type": "string", "minLength": 1}},
@@ -59,6 +58,50 @@
     "specify_revisions": {"type": "array", "items": {"type": "string"}},
     "undecided": {"type": "array", "items": {"type": "string"}},
     "authorization": {"type": ["object", "string", "null"]}
+  },
+  "if": {"properties": {"artifact": {"const": "refactor-package"}}},
+  "then": {
+    "required": ["targets", "behaviors", "baseline_product_version", "baseline_records", "contracts", "findings", "domain_rules_version"],
+    "properties": {
+      "package_id": {"pattern": "^REF-[0-9]{3,}$"},
+      "revision": {"pattern": "^v[1-9][0-9]*$"},
+      "baseline_records": {"minItems": 2, "maxItems": 2, "uniqueItems": true},
+      "scope": {"properties": {"included": {"minItems": 1, "uniqueItems": true, "items": {"pattern": "^T-[0-9]{3,}$"}}}},
+      "targets": {
+        "minProperties": 1,
+        "propertyNames": {"pattern": "^T-[0-9]{3,}$"},
+        "additionalProperties": {
+          "type": "object",
+          "required": ["description", "paths", "criteria"],
+          "properties": {
+            "description": {"type": "string", "pattern": "\\S"},
+            "interface_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^IF-[A-Z0-9-]+$"}},
+            "paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "\\S"}},
+            "criteria": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {"pattern": "^AC-[0-9]{3,}$"},
+              "additionalProperties": {
+                "type": "object",
+                "required": ["when", "observe", "operator", "expected", "evidence", "layer"],
+                "properties": {
+                  "when": {"type": "string", "pattern": "\\S"},
+                  "observe": {"type": "string", "pattern": "\\S"},
+                  "operator": {"enum": ["eq", "lte", "gte"]},
+                  "expected": {"type": ["string", "number", "boolean"], "pattern": "\\S"},
+                  "evidence": {"type": "string", "pattern": "\\S"},
+                  "layer": {"enum": ["UNIT", "INTEGRATION", "DELIVERABLE"]}
+                },
+                "if": {"properties": {"operator": {"enum": ["lte", "gte"]}}},
+                "then": {"properties": {"expected": {"type": "number"}}},
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
   },
   "additionalProperties": false
 }

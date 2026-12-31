@@ -1,5 +1,11 @@
 # Upgrade Core
 
+## Refactor packages
+
+Start a new revision using the [current package contract](reference/scenario-contracts.md#refactor-work-package).
+Older subtype packages cannot be read or migrated. Keep historical evidence
+intact and review the new criteria and scope before implementation.
+
 ## Bind local models after the shared-entry cutover
 
 Refresh the global `sdd-init` Skill and approve the matching project pin.

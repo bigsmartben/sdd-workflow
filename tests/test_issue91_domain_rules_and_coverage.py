@@ -925,7 +925,7 @@ def test_specialist_packages_validation_and_legacy_contract_compatibility(tmp_pa
     assert r_res["outcome"] == "GAPS_FOUND"
     assert {"INCOMPLETE_RESEARCH_SPEC", "INCOMPLETE_DEMO_SPEC"} <= {d["code"] for d in r_res["details"]}
 
-    # 3. Specialist Refactor COMPOSITE package missing component_types & dual baselines
+    # 3. Reject obsolete subtype fields and missing package essentials
     ref_pkg = tmp_path / "refactors" / "REF-001" / "v1" / "work-package.json"
     ref_pkg.parent.mkdir(parents=True, exist_ok=True)
     ref_pkg.write_text(json.dumps({"refactor_type": "COMPOSITE", "included": [], "targets": []}), encoding="utf-8")
@@ -943,7 +943,7 @@ def test_specialist_packages_validation_and_legacy_contract_compatibility(tmp_pa
         },
     )
     assert r_ref["outcome"] == "GAPS_FOUND"
-    assert {"MISSING_DUAL_BASELINES", "MISSING_REFACTOR_TARGETS", "INCOMPLETE_COMPOSITE_REFACTOR"} <= {
+    assert {"UNKNOWN_FIELD", "MISSING_REQUIRED_FIELD", "SCHEMA_TYPE_ERROR"} <= {
         d["code"] for d in r_ref["details"]
     }
 
@@ -1431,24 +1431,9 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
     # 4. Specialist freshness bound to latest effective_context without adding a human gate
     ref_pkg = tmp_path / "refactors" / "REF-099" / "v1" / "work-package.json"
     ref_pkg.parent.mkdir(parents=True, exist_ok=True)
-    ref_pkg.write_text(
-        json.dumps(
-            {
-                "refactor_id": "REF-099",
-                "revision": "v1",
-                "refactor_type": "RESPONSIBILITY",
-                "included": ["REF-099"],
-                "behavior_baseline": "Existing CLI behavior",
-                "target_baseline": "Decoupled module",
-                "baseline_records": [
-                    {"kind": "BEHAVIOR_BASELINE", "status": "PASSED", "evidence": ev_rel},
-                    {"kind": "REFACTOR_TARGET_CHECK", "status": "PASSED", "evidence": ev_rel},
-                ],
-                "targets": [{"target_id": "TGT-001", "metric": "coupling"}],
-            }
-        ),
-        encoding="utf-8",
-    )
+    from tests.workflows._exit_fixtures import refactor_package
+
+    ref_pkg.write_text(json.dumps(refactor_package(tmp_path, "REF-099")), encoding="utf-8")
     ref_digest = _sha256_file(ref_pkg)
     # Same SCOPE-REF-1 ID, identical package bytes, but meaning/constraints revised!
     ctx_v1 = {
@@ -1480,7 +1465,7 @@ def test_p1_3_mandatory_freshness_bindings_reject_omitted_gate_id_revision_and_s
     ref_items = [
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-REF-1", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-099", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-099"], "basis": "Covered", "conclusion": "PASS"},
-        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "T-001/AC-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["T-001/AC-001"], "basis": "Covered", "conclusion": "PASS"},
     ]
     # 4a. Omitting scope_snapshot_digest on same-ID revised context -> MISSING_QA_CONTEXT_BINDING!
     res_omitted_ctx = cc.validate_qa_coverage(
@@ -1570,22 +1555,16 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
     ev_path.write_text(json.dumps({"evidence_id": "EVD-001", "status": "PASSED"}), encoding="utf-8")
 
     pkg_rel = "refactors/REF-100/v1/work-package.json"
+    from tests.workflows._exit_fixtures import refactor_package
+
     pkg_doc = {
-        "schema_version": "1.0",
-        "artifact": "refactor-package",
-        "package_id": "REF-100",
-        "revision": "v1",
-        "lifecycle_state": "IN_REVIEW",
-        "refactor_type": "RESPONSIBILITY_ALIGNMENT",
-        "baseline_records": ["EVD-001", "EVD-002"],
+        **refactor_package(tmp_path, "REF-100"),
         "scope": {
-            "included": ["src/mod.py"],
+            "included": ["T-001"],
             "excluded": [],
             "scope_items": [{"scope_id": "SCOPE-001", "status": "INCLUDED", "summary": "Decouple adapter"}],
             "delivery_obligations": [{"obligation_id": "OBL-001", "kind": "REFACTOR", "status": "UNCONDITIONAL"}],
         },
-        "targets": {"TGT-001": {"metric": "coupling"}},
-        "content_digests": {},
     }
     assert dc.validate_schema(pkg_doc, dc.load_contract_schema(tmp_path, "refactor")) == []
     pkg_path = tmp_path / pkg_rel
@@ -1624,7 +1603,7 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
     neg = _run_cov([
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "REF-100", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["REF-100"], "basis": "Incomplete", "conclusion": "PASS"},
-        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "T-001/AC-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["T-001/AC-001"], "basis": "Covered", "conclusion": "PASS"},
     ])
     assert neg["outcome"] == "GAPS_FOUND", neg
     assert "MISSING_OBLIGATION_COVERAGE_CHECK" in {d["code"] for d in neg["details"]}, neg
@@ -1632,7 +1611,7 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
 
     # Distinct gaps (omitting both SCOPE-001 and OBL-001) must emit a distinct gap_fingerprint
     neg2 = _run_cov([
-        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "T-001/AC-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["T-001/AC-001"], "basis": "Covered", "conclusion": "PASS"},
     ])
     assert neg2["outcome"] == "GAPS_FOUND", neg2
     assert isinstance(neg2["gap_fingerprint"], str) and neg2["gap_fingerprint"].startswith("sha256:"), neg2
@@ -1642,7 +1621,7 @@ def test_validate_qa_coverage_extracts_nested_specialist_work_package_scope(tmp_
     pos = _run_cov([
         {"item_id": "CHK-SC-1", "dimension": "confirmed_scope", "scope_ref": "SCOPE-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["SCOPE-001"], "basis": "Covered", "conclusion": "PASS"},
         {"item_id": "CHK-OB-1", "dimension": "delivery_obligations", "scope_ref": "OBL-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["OBL-001"], "basis": "Covered", "conclusion": "PASS"},
-        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "TGT-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["TGT-001"], "basis": "Covered", "conclusion": "PASS"},
+        {"item_id": "CHK-AC-1", "dimension": "acceptance_mapping", "scope_ref": "T-001/AC-001", "severity": "REQUIRED", "applicability": "APPLICABLE", "target_refs": ["T-001/AC-001"], "basis": "Covered", "conclusion": "PASS"},
     ])
     assert pos["outcome"] == "VALID", pos
     assert pos["gap_fingerprint"] == "", pos
