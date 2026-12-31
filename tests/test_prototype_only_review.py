@@ -22,13 +22,15 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _draft(project, intent="ask", *, ui=True):
+def _draft(project, intent="ask", *, ui=True, before_author=False):
     goal = "设计订单导出" if ui else "Implement JSON output" if intent == "build" else "Design JSON output"
     driver = UnifiedDriver(project, goal, delivery_intent=intent)
     proposal = driver.reply("classify-goal", result={"outcome": "SPECIFY", "scope_included": ["Deliver feature"]})
     assert proposal["request"]["step_id"] == "govern-propose"
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
-    qa = driver.reply(
+    if before_author:
+        return driver
+    driver.reply(
         "specify",
         result={
             "outcome": "DRAFT_READY",
@@ -38,10 +40,11 @@ def _draft(project, intent="ask", *, ui=True):
             "scope_included": ["Deliver feature"],
         },
     )
-    args = json.loads(qa["request"]["args"])
-    assert args["scope_snapshot"]["goal"] == goal
-    assert args["scope_snapshot_digest"].startswith("sha256:")
-    assert qa["request"]["role"] == "sdd-qa"
+    state = json.loads(driver.state_path.read_bytes())
+    scope = state["step_results"]["review-scope"]["output"]["data"]
+    assert scope["snapshot"]["goal"] == goal
+    assert scope["scope_snapshot_digest"].startswith("sha256:")
+    assert "sdd-qa" not in driver.dispatched_roles()
     return driver
 
 
@@ -56,8 +59,8 @@ def _decisions(project):
 @pytest.mark.parametrize("stop_before", ["decisions/DEC-003.json", CONTRACT, "commit"])
 def test_combined_review_interruption_requires_complete_event(project, monkeypatch, stop_before):
     driver = _draft(project)
-    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})["gate"]
-    assert gate["binding"]["qa_coverage_status"] == "VERIFIED"
+    gate = driver.next()["gate"]
+    assert gate["binding"]["lint_status"] == "VERIFIED"
     assert "contract.json" not in gate["message"] and "uat.json" not in gate["message"]
     assert _decisions(project) == {}
     original = FileHelper.write_bytes
@@ -109,7 +112,7 @@ def test_combined_review_interruption_requires_complete_event(project, monkeypat
 
 def test_later_explicit_request_can_build_reviewed_revision_once(project):
     design = _draft(project, "design")
-    gate = design.reply("qa-spec-review", result={"outcome": "PASS"})["gate"]
+    gate = design.next()["gate"]
     assert "approve-and-build" not in gate["options"]
     assert design.answer("confirm-prototype")["type"] == "done"
     assert set(_decisions(project)) == {"REVIEW_APPROVAL"}
@@ -135,15 +138,16 @@ def test_later_explicit_request_can_build_reviewed_revision_once(project):
 
 
 @pytest.mark.parametrize("intent", ["build", "ask", "design"])
-def test_non_ui_is_qa_reviewed_and_respects_original_authority(project, intent):
+def test_non_ui_is_linted_and_respects_original_authority(project, intent):
     driver = _draft(project, intent, ui=False)
     if intent != "build":
-        with pytest.raises(ValueError, match="original delivery_intent"):
+        with pytest.raises(ValueError, match="completed" if intent == "design" else "original delivery_intent"):
             driver.engine().resume(driver.run, inputs={"delivery_intent": "build"})
-    action = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    action = driver.next()
     assert not list((project / "specs").rglob("prototype.html"))
     decisions = _decisions(project)
-    assert decisions["REVIEW_APPROVAL"]["actor"]["actor_kind"] == "agent"
+    assert decisions["REVIEW_APPROVAL"]["actor"]["actor_kind"] == "script"
+    assert decisions["REVIEW_APPROVAL"]["source"]["channel"] == "linter"
     if intent == "build":
         assert action.get("request", {}).get("step_id") == "tasks", action
         assert decisions["DELIVERY_AUTHORIZATION"]["source"]["channel"] == "user_request"
@@ -176,8 +180,7 @@ def test_non_ui_is_qa_reviewed_and_respects_original_authority(project, intent):
 def test_explicit_authority_for_standalone_package(project, entry, author, result, kind):
     driver = UnifiedDriver(project, f"Execute the requested {entry} work", delivery_intent="build")
     driver.reply("classify-goal", result={"outcome": entry, "context_kind": entry.lower()})
-    driver.reply(author, result=result)
-    action = driver.reply(f"qa-{entry.lower()}-review", result={"outcome": "PASS"})
+    action = driver.reply(author, result=result)
     assert action.get("request", {}).get("step_id") == "tasks", action
     decision = _decisions(project)[kind]
     assert decision["source"]["channel"] == "user_request"
@@ -208,15 +211,15 @@ def test_feedback_cannot_renumber_unchanged_scope(project):
         "scope_included": [scope["summary"]],
     }
     driver.reply("specify", result=draft)
-    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})["gate"]
+    gate = driver.next()["gate"]
     driver.answer("revise-prototype")
     driver.answer("把按钮改为“导出所选订单”")
-    revised = driver.reply("revise-draft", result={**draft, "scope_items": [{**scope, "scope_id": "SCOPE-002"}]})
-    args = json.loads(revised["request"]["args"])
-    assert args["scope_snapshot"]["context"]["assumptions"] == ["CSV is acceptable."]
-    assert args["scope_snapshot"]["feedback"][0]["choice"] == "把按钮改为“导出所选订单”"
+    driver.reply("revise-draft", result={**draft, "scope_items": [{**scope, "scope_id": "SCOPE-002"}]})
+    args = json.loads(driver.state_path.read_bytes())["step_results"]["review-scope"]["output"]["data"]
+    assert args["snapshot"]["context"]["assumptions"] == ["CSV is acceptable."]
+    assert args["snapshot"]["feedback"][0]["choice"] == "把按钮改为“导出所选订单”"
     assert args["scope_snapshot_digest"] != gate["binding"]["scope_snapshot_digest"]
-    repair = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    repair = driver.next()
     assert "repair-draft" in repair["request"]["step_id"]
     assert "UNSTABLE_SCOPE_ID" in repair["request"]["args"]
     assert _decisions(project) == {}
@@ -237,7 +240,7 @@ def test_partial_scope_delivery_requires_feature_charter_approval(project, appro
             "scope_included": ["Deliver feature"],
         },
     )
-    gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    gate = driver.next()
     assert gate["gate"]["step_id"] == "authorize-delivery"
     assert driver.answer("select-partial-scope")["gate"]["step_id"] == "collect-partial-scope"
     assert driver.answer("FR-001")["gate"]["step_id"] == "confirm-partial-auth"
@@ -270,7 +273,7 @@ def test_bug_package_authority_propagates_to_cycle_evaluation(project, monkeypat
     driver = UnifiedDriver(project, "Handle BUG-001", delivery_intent=intent)
     driver.reply("classify-goal", result={"outcome": "BUG", "context_kind": "bug"})
     driver.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-001", "findings": ["F-001"]})
-    action = driver.reply("qa-bug-review", result={"outcome": "PASS"})
+    action = driver.next()
     if intent == "build":
         assert action.get("request", {}).get("step_id") == "tasks", action
         action = driver.reply("tasks", result={"outcome": "BLOCKED", "summary": "Stop after cycle evaluation"})

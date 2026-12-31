@@ -8,13 +8,13 @@ from sdd_workflow.core.install import core_install
 from sdd_workflow.workflows.step.validate import _load_contract_check
 from tests.governance import ratify
 from tests.workflows._exit_fixtures import add_ui_evidence, make_deliver_exit_tasks_json, stage_deliver_exit
-from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _legacy_build_qa_coverage_report
+from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 cc = _load_contract_check()
 VIEWS = ["390x844", "1280x800"]
 
 
-@pytest.mark.parametrize("gap", ["omitted", "dead_control", "clipped", "stale", "missing_basis"])
+@pytest.mark.parametrize("gap", ["missing_basis", "stale"])
 def test_anchors_alone_do_not_admit_a_prototype(tmp_path, gap):
     core_install(tmp_path, source="prototype-review")
     ratify(tmp_path)
@@ -22,23 +22,19 @@ def test_anchors_alone_do_not_admit_a_prototype(tmp_path, gap):
     driver.reply("classify-goal", result={"outcome": "SPECIFY", "context_kind": "feature",
                                          "scope_included": ["Deliver feature"], "scope_excluded": []})
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
-    driver.reply("specify", result={"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED",
-                                    "contract_revision": "v1", "contract_id": "fixture"})
+    from tests.workflows.test_unified_sdd_workflow import _legacy_materialize_stage_artifact
+    result = _legacy_materialize_stage_artifact(tmp_path, driver.run, "specify", {
+        "outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED",
+        "contract_revision": "v1", "contract_id": "fixture",
+    })
     draft = tmp_path / "specs/001-fixture/v1/contract.json"
     if gap == "missing_basis":
         doc = json.loads(draft.read_bytes())
         del doc["prototype"]["comparison"]
         draft.write_text(json.dumps(doc), encoding="utf-8")
-    report = _legacy_build_qa_coverage_report(tmp_path, driver.run, "qa-spec-review")
-    if gap == "omitted":
-        del report["ui_checks"]
-    elif gap == "dead_control":
-        report["ui_checks"][0]["behavior"] = "FAILED"
-    elif gap == "clipped":
-        report["ui_checks"][0]["visual"] = "FAILED"
-    elif gap == "stale":
+    else:
         draft.with_name("prototype.html").write_text('<main data-spec-ref="main-view">changed</main>', encoding="utf-8")
-    action = driver.reply("qa-spec-review", result={"outcome": "PASS", "qa_coverage_report": report})
+    action = driver.reply("specify", result=result)
     assert action["request"]["step_id"].endswith("repair-draft")
     assert json.loads(draft.read_bytes())["lifecycle_state"] == "DRAFT"
 

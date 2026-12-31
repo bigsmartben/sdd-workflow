@@ -75,7 +75,7 @@ def walk(sequence, parents=()):
             yield from walk(branch, (*parents, (step["id"], key)))
 
 
-PACKAGE_REVIEWS = {f"validate-{kind}-qa-coverage": kind for kind in ("bug", "research", "refactor")}
+PACKAGE_REVIEWS = {f"lint-{kind}-coverage": kind for kind in ("bug", "research", "refactor")}
 
 
 EXITS = {
@@ -116,7 +116,7 @@ def check_decisions(steps):
             if kind != "GOVERNANCE_DECISION" and not record.get("digest_files"):
                 errors.append(f"{name}: {kind} must bind digest_files")
             if name == "review-refactor-plan":
-                source = "steps.validate-refactor-qa-coverage.output.data."
+                source = "steps.lint-refactor-coverage.output.data."
                 for field, key in (("object_id", "package_id"), ("version", "revision"),
                                    ("included", "scope.included"), ("excluded", "scope.excluded")):
                     if expression(record.get(field)) != ("path", source + key):
@@ -189,9 +189,13 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
          and workflow.inputs["goal"] == {"type": "string", "required": True}
          and workflow.inputs["delivery_intent"] == {"type": "string", "default": "ask"},
          "require goal and optional delivery_intent only, delivery must not be authorized by default", "SDD101")
-    used = {s["command"] for s in steps.values() if s["type"] == "command"}
+    calls = {(s["command"], s["mode"]) for s in steps.values() if s["type"] == "command"}
+    used = {op for op, _ in calls}
     need("commands", used == set(roles["commands"]) and {roles["commands"][x]["role"] for x in used}
          == set(roles["roles"]), "all registered commands and roles must be reachable")
+    for op, command in roles["commands"].items():
+        for mode in command["modes"]:
+            need(f"{op}.{mode}", (op, mode) in calls, "registered mode has no workflow call")
     for name, step in steps.items():
         need(name, step["type"] not in {"shell", "prompt"} and "integration" not in step,
              "unified steps must be shell-, prompt- and integration-free")
@@ -199,7 +203,7 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
             need(name, ("engineering-loop", "then") not in parents[name], "no human gates inside Stages 05-07")
         if step["type"] == "validate":
             need(name, step["check"] in ALLOWED_CHECKS, "unregistered validator")
-            if step["check"] in {"stage05_review_snapshot", "validate_qa_coverage", "task_completion",
+            if step["check"] in {"stage05_review_snapshot", "lint_spec", "task_completion",
                                 "deliver_exit", "accept_repair_exit", "refactor_exit", "evaluate_cycle"}:
                 need(name, type(step["inputs"].get("acceptance_version")) is int
                      and step["inputs"]["acceptance_version"] == 1, "acceptance_version must be 1", "SDD601")
@@ -253,15 +257,15 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
                     need(name, name == "review-prototype", "review settlement outside the prototype gate")
                 if action["kind"] == "freeze_contract":
                     need(name, action.get("target_state") == "ABANDONED", "direct freeze bypasses review")
-        if name == "validate-stage03-qa-coverage":
-            need(name, step.get("persist") == {"review": "non_ui"}, "non-UI settlement must follow QA")
+        if name == "lint-stage03-coverage":
+            need(name, step.get("persist") == {"review": "non_ui"}, "non-UI settlement must follow lint")
         elif name == "verify-deliver-auth":
             need(name, step.get("persist") == {"review": "existing"}, "existing reviews require authorization validation")
         elif name in PACKAGE_REVIEWS:
             need(name, step.get("persist") == {"review": "package"}
-                 and step.get("check") == "validate_qa_coverage"
+                 and step.get("check") == "lint_spec"
                  and step.get("inputs", {}).get("target_kind") == PACKAGE_REVIEWS[name],
-                 "package settlement requires the matching QA check")
+                 "package settlement requires the matching lint check")
         elif step["type"] == "validate" and (step.get("persist") or step["check"].endswith("_exit")):
             need(name, name in EXITS or (name == "validate-experiment-exit" and not step.get("persist")),
                  "unmapped exit or state persistence")
@@ -330,10 +334,10 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         bound("review-prototype", key, binding.get(key), f"steps.validate-draft-contract.output.data.{key}")
     bound("review-prototype", "scope_snapshot_digest", binding.get("scope_snapshot_digest"),
           "steps.review-scope.output.data.scope_snapshot_digest")
-    bound("review-prototype", "qa_coverage_status", binding.get("qa_coverage_status"),
-          "steps.validate-stage03-qa-coverage.output.data.domain_coverage_status")
+    bound("review-prototype", "lint_status", binding.get("lint_status"),
+          "steps.lint-stage03-coverage.output.data.domain_coverage_status")
     bound("review-prototype", "rule_decisions", binding.get("rule_decisions"),
-          "steps.validate-stage03-qa-coverage.output.data.rule_decisions | default([])")
+          "steps.lint-stage03-coverage.output.data.rule_decisions | default([])")
     bound("review-prototype", "proposal_digest", binding.get("proposal_digest"),
           "steps.validate-draft-contract.output.data.proposal_digest | default('')")
     for name in ("collect-uat-feedback", "confirm-signoff"):
@@ -342,8 +346,8 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
     reviewed = validate("verify-reviewed-delivery", "verify_authorization")
     consumes("verify-reviewed-delivery", reviewed, {
         "contract_path": "validate-draft-contract",
-        "review_approval_path": "review-prototype validate-stage03-qa-coverage",
-        "authorization_path": "review-prototype validate-stage03-qa-coverage",
+        "review_approval_path": "review-prototype lint-stage03-coverage",
+        "authorization_path": "review-prototype lint-stage03-coverage",
     })
     charter = steps.get("feature-charter-needed", {}).get("condition", "")
     guarded("review-feature-governance", "govern-propose",
@@ -359,18 +363,19 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         })
         need("feature-charter-needed", evaluate_condition(charter, ctx) is expected_charter,
              "charter review must cover every delivery authorization path")
-    for kind, review, validator, gates in (
-        ("contract", "qa-spec-review", "validate-stage03-qa-coverage", ("review-prototype",)),
-        ("bug", "qa-bug-review", "validate-bug-qa-coverage", ("review-bug-triage",)),
-        ("research", "qa-research-review", "validate-research-qa-coverage", ("authorize-research-delivery",)),
-        ("refactor", "qa-refactor-review", "validate-refactor-qa-coverage", ("review-refactor-plan",)),
+    for step_id, config in steps.items():
+        if config.get("type") == "command":
+            need(step_id, config.get("command") != "sdd.analyze" and config.get("mode") not in {"SPEC_REVIEW", "TASK_REVIEW"},
+                 "intermediate work must be checked by the linter")
+    for kind, validator, gates in (
+        ("contract", "lint-stage03-coverage", ("review-prototype",)),
+        ("bug", "lint-bug-coverage", ("review-bug-triage",)),
+        ("research", "lint-research-coverage", ("authorize-research-delivery",)),
+        ("refactor", "lint-refactor-coverage", ("review-refactor-plan",)),
     ):
-        command(review, "sdd.analyze", "SPEC_REVIEW")
-        data = validate(validator, "validate_qa_coverage")
-        guarded(validator, review, f"(steps.{review}.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']")
-        need(validator, data.get("target_kind") == kind and data.get("require_coverage_report") is True,
-             "independent coverage report required")
-        bound(validator, "qa_review_result", data.get("qa_review_result"), f"steps.{review}.output.result")
+        data = validate(validator, "lint_spec")
+        need(validator, data.get("target_kind") == kind and not ({"qa_review_result", "qa_review_evidence"} & data.keys()),
+             "lint the current artifact without an agent verdict")
         bound(validator, "user_goal", data.get("user_goal"), "inputs.goal")
         context = set(paths(expression(data.get("effective_context"))))
         need(validator, "steps.classify-goal.output.result" in context and all(
@@ -398,15 +403,14 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         ("task", "assign-tasks", "implement"),
         ("prereq", "reassign-after-prerequisites", "resume-implement"),
     ):
-        snapshot, review, result = f"snapshot-{phase}-review", f"qa-{phase}-review", f"validate-{phase}-review"
+        snapshot, result = f"snapshot-{phase}-review", f"validate-{phase}-review"
         snap = validate(snapshot, "stage05_review_snapshot")
-        command(review, "sdd.analyze", "TASK_REVIEW")
-        verdict = validate(result, "validate_stage05_review")
+        verdict = validate(result, "lint_tasks")
         assigned = validate(assignment, "compute_task_assignment")
         run = command(execute, "sdd.implement", "EXECUTE")
-        chain = [snapshot, review, result, assignment, execute, "validate-task-completion"]
+        chain = [snapshot, result, assignment, execute, "validate-task-completion"]
         need(assignment, all(n in steps for n in chain) and chain == sorted(chain, key=order.get),
-             "snapshot, QA, validation, assignment and completion out of order")
+             "snapshot, validation, assignment and completion out of order")
         for name, data in ((snapshot, snap), (result, verdict), (assignment, assigned)):
             for key in ("authorization_ref", "authorized_refs", "excluded_refs", "contract_path", "uat_path",
                         "tasks_path", "work_kind"):
@@ -419,11 +423,10 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
                          f"{key} must use verified authorization", "SDD101")
         for name, data in ((assignment, assigned), (result, verdict)):
             bound(name, "expected_review_snapshot", data.get("expected_review_snapshot"), f"steps.{snapshot}.output.data")
-            bound(name, "qa_review_result", data.get("qa_review_result"), f"steps.{review}.output.result")
         bound(snapshot, "governance_fingerprint", snap.get("governance_fingerprint"),
               "steps.verify-governance-stage05.output.data.fingerprint | default('')")
-        need(assignment, assigned.get("require_coverage_check") is True and assigned.get("require_qa_review") is True,
-             "require_coverage_check and require_qa_review must be true")
+        need(assignment, assigned.get("require_coverage_check") is True and not assigned.get("require_qa_review"),
+             "require_coverage_check must be true without a QA handoff")
         guarded(assignment, result, f"(steps.{result}.output.data.outcome | default('')) == 'VALID'")
         binding = run.get("binding", {})
         for key, field in (("assignment", "assigned_tasks"), ("scope", "authorized_refs")):
@@ -458,11 +461,11 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
     bound("validate-task-completion", "plan_review", completion.get("plan_review"),
           f"steps.validate-prereq-review.output.data | when({current_run}) | default(steps.validate-task-review.output.data)")
     command("converge", "sdd.converge", "VERIFY")
-    for name in ("verify-governance-stage05", "recheck-governance", "recheck-governance-pre-qa",
+    for name in ("verify-governance-stage05", "recheck-governance", "recheck-governance-pre-lint",
                  "recheck-governance-completion", "recheck-governance-stage07", "recheck-governance-post-converge"):
         need(name, validate(name, "engineering_governance").get("require_ratified") is True, "ratification required")
     for name, source in (("implement", "recheck-governance"), ("converge", "recheck-governance-stage07"),
-                         ("qa-task-review", "recheck-governance-pre-qa"),
+                         ("validate-task-review", "recheck-governance-pre-lint"),
                          ("validate-task-completion", "recheck-governance-completion")):
         guarded(name, source, f"(steps.{source}.output.data.fingerprint | default('')) == "
                 "(steps.verify-governance-stage05.output.data.fingerprint | default(''))")
@@ -480,7 +483,7 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         ({"bug-gate-if-verified": {"output": {"condition_result": False}}}, ""),
         ({
             "bug-gate-if-verified": {"output": {"condition_result": False}},
-            "validate-bug-qa-coverage": {"output": {"persisted": {"decision_path": "decisions/DEC-002.json"}}},
+            "lint-bug-coverage": {"output": {"persisted": {"decision_path": "decisions/DEC-002.json"}}},
         }, "FIX_AUTHORIZED"),
         ({
             "bug-gate-if-verified": {"output": {"condition_result": True}},
@@ -505,8 +508,8 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
     # somewhere earlier in a depth-first traversal.
     branch("evaluate-cycle", ("delivery-lifecycle", "steps"), ("sdd-cycle", "steps"))
     branch("assign-tasks", ("engineering-loop", "then"), ("assign-tasks-if-reviewed", "then"))
-    branch("validate-task-review", ("plan-audit-loop", "steps"), ("qa-task-review-if-ready", "then"),
-           ("stage05-after-gov-check", "then"), ("validate-task-review-if-passed", "then"))
+    branch("validate-task-review", ("plan-audit-loop", "steps"), ("lint-plan-if-ready", "then"),
+           ("stage05-after-gov-check", "then"))
     completion_path = (("stage06-execute", "then"), ("stage06-after-gov-check", "then"),
                        ("task-completion-if-done", "then"))
     branch("recheck-governance-completion", *completion_path)
@@ -515,8 +518,8 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
     branch("converge", ("engineering-loop", "then"), ("stage07-verify-and-exit", "then"),
            ("stage07-after-gov-check", "then"))
     branch("validate-accept-exit", ("accept-closeout-branch", "then"))
-    for first, second in (("snapshot-task-review", "qa-task-review"),
-                          ("snapshot-prereq-review", "qa-prereq-review"),
+    for first, second in (("snapshot-task-review", "validate-task-review"),
+                          ("snapshot-prereq-review", "validate-prereq-review"),
                           ("reassign-after-prerequisites", "resume-implement"),
                           ("validate-experiment-exit", "evaluate-experiment")):
         need(second, parents.get(first) == parents.get(second) and order.get(first, 0) < order.get(second, 0),
@@ -525,10 +528,8 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
         need(loop, steps.get(loop, {}).get("on_exhausted") == "fail", "retry exhaustion must fail")
     bound("sdd-cycle", "condition", steps.get("sdd-cycle", {}).get("condition"),
           "(steps.evaluate-cycle.output.data.outcome | default('')) in ['MORE_TASKS_REMAINING', 'REMEDIATION_REQUIRED']")
-    for guard in ("qa-task-review-if-ready", "stage05-after-gov-check", "validate-task-review-if-passed"):
+    for guard in ("lint-plan-if-ready", "stage05-after-gov-check"):
         guarded("assign-tasks", guard, ran(guard))
-    guarded("validate-task-review", "qa-task-review",
-            "(steps.qa-task-review.output.result.outcome | default('')) in ['PASS', 'ISSUES_FOUND']")
     guarded("implement", "assign-tasks-if-reviewed", ran("assign-tasks-if-reviewed"))
     need("engineering-loop", requires(expression(steps["engineering-loop"]["condition"]),
                                       _parse("inputs.delivery_intent != 'design'")),
@@ -544,7 +545,7 @@ def check_workflow(workflow: WorkflowDefinition, roles: dict) -> list[str | Find
           f"{ran('stage06-execute')})) | default(true)) and "
           f"((steps.completion-after-gov-check.output.condition_result | when({ran('engineering-loop')} and "
           f"{stage06} and {ran('task-completion-if-done')}) | default(true)) == true)")
-    guarded("qa-task-review", "tasks", "((steps.plan-needed-if-not-stale.output.condition_result | default(false)) == false "
+    guarded("validate-task-review", "tasks", "((steps.plan-needed-if-not-stale.output.condition_result | default(false)) == false "
             "and (steps.validate-task-review.output.data.outcome | default('')) == 'STALE_REVIEW') or "
             f"((steps.tasks-remediate.output.result.outcome | when({ran('tasks-step')})) | "
             "default(steps.tasks.output.result.outcome | default(''))) in "

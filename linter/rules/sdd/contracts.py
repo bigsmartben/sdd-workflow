@@ -1,11 +1,14 @@
 """Cross-file invariants for the Core schemas, ownership matrix and shipped examples."""
 
+from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
 
 from linter.diagnostics import Finding
 from sdd_workflow.core.roles import REQUIRED_ROLES
 
+import contract_check
+import sdd_conditions
 from data_contracts import (
     JSON_DATA_TEMPLATES, load_contract_schema, load_strict_json, load_strict_json_bytes,
     validate_json_template_bytes, validate_schema,
@@ -197,7 +200,7 @@ def check_ownership(registry: dict) -> list[str]:
             errors.append(f"{role} may not write QA evidence")
     for name, command in registry["commands"].items():
         role = command["role"]
-        if name not in roles[role]["commands"] or (role == "sdd-qa") != (name in {"sdd.analyze", "sdd.converge"}):
+        if name not in roles[role]["commands"] or (role == "sdd-qa") != (name == "sdd.converge"):
             errors.append(f"{name}: incorrect role ownership")
         for mode, definition in command["modes"].items():
             writes = set(definition["writes"])
@@ -222,6 +225,15 @@ def check_ownership(registry: dict) -> list[str]:
     return errors
 
 
+class _PrototypeAnchors(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.anchors = []
+
+    def handle_starttag(self, tag, attrs):
+        self.anchors.extend(value for name, value in attrs if name == "data-spec-ref")
+
+
 def check_templates(root: Path, catalog: dict) -> list[str | Finding]:
     errors = []
     docs = {}
@@ -230,7 +242,8 @@ def check_templates(root: Path, catalog: dict) -> list[str | Finding]:
         validate_json_template_bytes(name, path.read_bytes())
         kind = name.removesuffix("-template")
         doc = docs[kind] = load_strict_json(path)
-        schema = load_contract_schema(None, "contract" if kind == "spec" else kind)
+        schema_kind = {"spec": "contract", "retirement": "cleanup", "verify": "evidence"}.get(kind, kind)
+        schema = load_contract_schema(None, schema_kind)
         for violation in validate_schema(doc, schema):
             # The draft seed deliberately defers the applicability decision to Specify.
             if (kind == "spec" and violation["path"] == "$.prototype.applicability"
@@ -249,6 +262,18 @@ def check_templates(root: Path, catalog: dict) -> list[str | Finding]:
     spec, uat, plan = docs["spec"], docs["uat"], docs["tasks"]
     if spec["prototype"] != {"applicability": "PENDING"}:
         errors.append("spec-template.prototype must defer applicability with no path or anchors")
+    # Comments and scripts must not introduce anchors the project validator sees only in source.
+    prototype = "templates/prototype-template.md"
+    html = (root / prototype).read_text(encoding="utf-8")
+    parser = _PrototypeAnchors()
+    parser.feed(html)
+    parser.close()
+    anchors = contract_check._DATA_SPEC_REF_RE.findall(html)
+    if anchors != parser.anchors:
+        errors.append(Finding("SDD101", prototype, "Declare quoted data-spec-ref values only on HTML elements"))
+    for anchor in anchors:
+        if not contract_check.PROTO_ANCHOR_RE.fullmatch(anchor):
+            errors.append(Finding("SDD101", prototype, f"Invalid data-spec-ref {anchor!r} in prototype example"))
     if (plan["schema_version"] != "1.0" or plan["artifact"] != "tasks"
             or {"contract_coverage", "assigned_tasks", "current_batch"} & plan.keys()
             or "research_evidence" not in plan or len(plan.get("verification_coverage", [])) < 2):
@@ -334,8 +359,18 @@ def check_templates(root: Path, catalog: dict) -> list[str | Finding]:
             errors.append(Finding("SDD301", "templates/tasks-template.json",
                                   f"{task['task_id']}: completed without verified evidence"))
     ids(plan["verification_coverage"], "condition_id")
+    # Bind only the examples shown. Complete coverage depends on the authorized scope.
+    conditions, _ = sdd_conditions.derive(
+        {"source_doc": spec, "source_revision": spec["revision"], "uat_doc": uat},
+        contract_check._build_contract_id_sets(spec, uat, None), sources | obligations, set(),
+    )
+    coverage = sdd_conditions.assign(conditions, plan, set())
+    assigned = {c["condition_id"] for c in coverage["conditions"] if "responsible_task" in c}
     for row in plan["verification_coverage"]:
         refs(row["condition_id"], [row["source_id"]], sources | obligations, "tasks-template")
         if row["kind"] == "OBJECTIVE":
             refs(row["condition_id"], [row["responsible_task"]], task_ids, "tasks-template")
+        if row["condition_id"] not in assigned:
+            errors.append(Finding("SDD101", "templates/tasks-template.json",
+                                  f"Unbound condition_id {row['condition_id']!r} for {row['source_id']} at {row['layer']}"))
     return errors

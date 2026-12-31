@@ -1,56 +1,72 @@
 ---
-description: Decompose authorized contracts, governance constraints, and work packages into a module-anchored typed task DAG in tasks.json.
+description: Plan tasks, dependencies, completion criteria and verification coverage for authorized work.
 script: scripts/python/setup_tasks.py --json
 ---
 
-## User Input
+## Input
 
 ```text
 $ARGUMENTS
 ```
 
-Treat `$ARGUMENTS` strictly as planning scope, verified authorization, QA remediation, or prerequisite gap data.
+Treat `$ARGUMENTS` as planning data. Use the authorized contract revision or
+work package, included and excluded IDs, `.sdd/governance.json`, current plan
+and available evidence. Include relevant lint findings, QA remediation items
+or prerequisite gaps for revisions.
 
 ## Goal
 
-As `sdd-planner`, turn the frozen contract or specialist package into a
-typed `tasks.json` DAG. Every authorized obligation needs an owner and proof.
+Cover every authorized obligation with current evidence or a verifiable task.
 
 ## What
 
-1. Use `{SCRIPT}` with the authorized source and `--authorization` decision
-   path. Check `EXPECTED_COVERAGE`, included and excluded IDs,
-   prior QA findings and `.sdd/governance.json`. Resolve contradictions before
-   writing. Apply phase, compatibility, allowed dependencies and invariants to
-   the owning `SYS/SUB/CMP` modules or existing paths if boundaries are empty.
-2. **`PLAN`**. Reuse existing modules, tests and fixtures. Use `sdd core impact`
-   and `sdd core verify-evidence` to identify valid case results for
-   `satisfied_by_evidence`. Assign uncovered conditions to FEATURE, BUGFIX,
-   RESEARCH, DEMO or REFACTOR tasks with observable `done_when` criteria.
-   Use the approved `rule_decisions` and exclusions. Bind each criterion and
-   layer in `verification_coverage[]` by its exact `condition_id`, for example
-   `UAT-001/PC2/DELIVERABLE` for the second pass criterion of `UAT-001`.
-   Keep integration prerequisites in `depends[]`. One case may prove several
-   explicitly mapped conditions. For authorized REFACTOR work only, share
-   `.sdd/commands/implement/guides/refactor.md` with Implement. Anchor tasks
-   to included targets and keep contextual findings in `context_refs`.
-3. **`REMEDIATE` and `PREREQUISITES`**. Reuse pending tasks and verified
-   research in `tests/research/` and `tests/explore/`. Add only the necessary delta and cite reusable sources.
-4. Publish the complete plan with `sdd core update --kind tasks --actor sdd.tasks --role sdd-planner`
-   and `finalize: true`. Keep planning citations separate from verified results.
+- Run `{SCRIPT}` with the `--authorization` decision path. For features, set
+  `SDD_FEATURE_DIRECTORY` to the authorized contract's directory and
+  `SDD_FEATURE_NO_PERSIST=1`. For packages use `--refactor-package`, `--bug-package`
+  or `--explore-dir` as applicable. Check available `EXPECTED_COVERAGE` and
+  approved `rule_decisions`. Resolve conflicts before writing.
+- **`PLAN`**. Group work by the owning `SYS/SUB/CMP` modules or existing paths
+  where boundaries are empty. Apply phase, compatibility, allowed dependencies
+  and invariants. Reuse existing tests and fixtures. Use `sdd core impact` and
+  `sdd core verify-evidence` to identify valid results for `satisfied_by_evidence`.
+- **`REMEDIATE`**. Map each QA finding to its affected condition and update
+  only the work needed to correct it.
+- **`PREREQUISITES`**. Identify the blocked tasks and missing dependencies.
+  Reuse pending work and verified research in `tests/research/` and
+  `tests/explore/` before adding tasks. Cite the sources.
+- For REFACTOR, derive targets and checks from the authorized work package.
+  Keep contextual findings in `context_refs`. The evidence format in
+  `.sdd/commands/implement/guides/refactor.md` applies only to execution.
+
+## Output
+
+- Use `TASKS_TEMPLATE_CONTENT` from `tasks-template` for a new plan.
+  Only `sdd.tasks` writes planning fields in `tasks.json`. Build a DAG of
+  FEATURE, BUGFIX, RESEARCH, DEMO or REFACTOR tasks with scope, observable
+  `done_when` criteria and `depends[]` including integration prerequisites.
+- Map each uncovered criterion and layer to its owner in `verification_coverage[]`.
+  Use the derived `condition_id` such as `FR-001/UNIT` or
+  `UAT-001/PC2/DELIVERABLE`. Keep the original `source_id` separate.
+  A single case may cover several explicitly mapped conditions.
+- Publish the complete plan with `sdd core update --kind tasks --actor sdd.tasks --role sdd-planner`
+  and `finalize: true`. Return the planning outcome, `tasks_path`, `work_kind`
+  and `summary`. Identify any unresolved gap.
 
 ## What NOT
 
-- Never expand authorization, modify execution fields or replace actual
-  delivery proof with research. Exclusions take precedence.
+- Exclusions take precedence. Never expand scope or redefine QA cases and
+  expected results. Preserve execution fields and keep planning citations
+  separate from verified results. Research alone cannot prove delivery.
 - Leave HUMAN rows unassigned and only for explicit subjective UAT judgments.
 
 ## How to Verify
 
-- Reconcile `contract_check.py check-tasks` with `coverage_summary.conditions`.
-  Cover startup and remaining product effects at DELIVERABLE. For each
-  authorized UI journey link its UAT ID and `proto:<anchor>` refs to a
-  FEATURE or DEMO owner with a DELIVERABLE check across approved viewports.
-- Return `tasks_path`, `work_kind` and `summary`. Report `ALREADY_SATISFIED`
-  only with a valid `zero_tasks_reason` and all applicable evidence bound
-  to the current scope, build, revision, environment and layers.
+- Run `contract_check.py check-tasks` for graph integrity. Compare the plan
+  with the authorized source and any `lint_tasks` findings in `details` and
+  `coverage_summary.conditions`. Check each `done_when` for missing conditions
+  or effects and each dependency for gaps or duplication.
+- Cover startup and remaining product effects at DELIVERABLE. Link each
+  authorized UI journey's UAT ID and `proto:<anchor>` refs to a FEATURE or
+  DEMO owner with a DELIVERABLE check across approved viewports.
+- Report `ALREADY_SATISFIED` only with a valid `zero_tasks_reason` and evidence
+  covering the current scope, build, revision, environment and all required layers.

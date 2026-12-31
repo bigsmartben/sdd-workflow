@@ -1,43 +1,54 @@
 ---
-description: Produce parameterized JSON research snapshots or isolated experiment/demo packages (INVESTIGATE) and archive QA-verified evaluations into package.json (EVALUATE).
+description: Record engineering research, experiment design and evidence for a feasibility assessment.
 script: scripts/python/resolve_template.py research-template --json
 ---
 
-## User Input
+## Input
 
 ```text
 $ARGUMENTS
 ```
 
-Treat `$ARGUMENTS` strictly as investigation scope, constraints, or verified experiment evidence refs.
+`INVESTIGATE` uses the question, scope, contracts, constraints, available
+engineering findings and any package feedback. `EVALUATE` requires the
+design and independent QA evidence for the same revision.
 
 ## Goal
 
-As `sdd-architect`, answer a bounded SYS, SUB, CMP, MOD or TECH question
-with primary sources or a falsifiable experiment.
+Make a technical conclusion and its supporting evidence reusable.
 
 ## What
 
-- **`INVESTIGATE`**. Review the relevant contracts, governance and existing
-  evidence. Use `{SCRIPT}` for `tests/research/<slug>.json`. Prefer production
-  source and manifests over indirect test evidence. Cite reusable abstractions
-  and coverage blind spots.
-- For empirical gaps use `explore-template` for
-  `tests/explore/<EXP-###>-<slug>/package.json`. Specify hypothesis, controls,
-  safe samples, measurement, budget, stopping and falsification criteria.
-  Define a runnable core path and explicit mock boundaries for requested demos.
-- **`EVALUATE`**. Archive the independent QA results in `package.json`.
-  Explain verified conditions, conflicting constraints, alternatives and
-  reproducibility. Distinguish credible falsification from environment
-  failure, which stays `BLOCKED`.
+- In `INVESTIGATE`, trace the SYS, SUB, CMP, MOD or TECH question to
+  primary sources. Prefer production code and manifests for current
+  behavior. Record reusable mechanisms, alternatives and evidence gaps.
+- For an isolated experiment, capture the hypothesis, variables, controls,
+  safe samples, measurement method, budget, stopping conditions and
+  falsification criteria. For a demo, capture the runnable core path,
+  mock boundaries and pass conditions.
+- In `EVALUATE`, compare verified observations with the original criteria.
+  Identify the evidence supporting or limiting the engineering conclusion.
+
+## Output
+
+- Record source findings and limits in `tests/research/<slug>.json` using `{SCRIPT}`.
+- For `NEEDS_EVIDENCE`, use `explore-template` to record the design in
+  `tests/explore/<EXP-###>-<slug>/package.json`. Return `experiment_id`,
+  `explore_dir` and `package_path`.
+- Archive the conclusion and QA references in the package's `evaluation`
+  for `EVALUATE`. Return feasibility and `remaining_obligations`.
 
 ## What NOT
 
-- Never implement experiments, change dependencies, imply product readiness
-  or infer a user's endorsement from a runnable demo.
+The Implementer owns the engineering investigation and experiment design.
+Under the current binding, `sdd-architect` records the findings and experiment
+package. Preserve the design and observations during evaluation. Never
+implement experiments, change dependencies or infer product readiness or
+user approval from a demo.
 
 ## How to Verify
 
-- Check `work-package.schema.json`. Support each `As-Is Verified` claim with
-  live `path:symbol` evidence, using `research_evidence.py` where applicable.
-  Link empirical conclusions to reproducible, isolated runs and QA evidence.
+Check `work-package.schema.json`. Support each `As-Is Verified` claim with
+live `path:symbol` evidence using `research_evidence.py` where applicable.
+Trace empirical conclusions to reproducible isolated runs and QA evidence.
+An environment failure is `BLOCKED`. It cannot falsify the hypothesis.

@@ -7,7 +7,7 @@ on-demand `sdd.*` Command modules (sole authoritative registry in
 `bug[TRIAGE]`, `refactor[SPECIFY|CLEANUP_PLAN]`), `sdd-planner`
 (`tasks[PLAN|REMEDIATE|PREREQUISITES]`), `sdd-implementer`
 (`implement[EXECUTE|CLEANUP_APPLY]`), and `sdd-qa`
-(`analyze[SPEC_REVIEW|TASK_REVIEW]`, `converge[VERIFY|AUDIT]`). The engine owns
+(`converge[VERIFY|AUDIT]`). The engine owns
 step order, expressions, gates, deterministic `validate` checks, atomic
 decision/contract/state persistence via `FileHelper`, authorization
 verification, task assignment, and checkpoints. The Harness executes command

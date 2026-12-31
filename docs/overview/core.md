@@ -14,7 +14,7 @@ Core installs the following Harness-neutral assets in a project:
   model tiers, reasoning effort and QA isolation. The global `sdd-init`
   Skill binds these requirements to [local instances](../installation.md#shared-entry-across-harnesses)
   independently for each Harness.
-- **Nine on-demand Command modules & five Guides** (`.sdd/commands/` and
+- **Eight on-demand Command modules & five Guides** (`.sdd/commands/` and
   `.sdd/commands/implement/guides/{feature,bugfix,research,demo,refactor}.md`):
   loaded on demand by their owning Role rather than registered as separate
   Skills.

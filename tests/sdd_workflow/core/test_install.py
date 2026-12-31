@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,30 @@ WORKFLOW_SKILL = ".agents/skills/sdd-workflow/SKILL.md"
 
 def _install(root: Path, **kwargs):
     return core_install(root, source=SOURCE, **kwargs)
+
+
+@pytest.mark.parametrize("name", ["retirement-template", "verify-template"])
+def test_installed_output_override_matches_resolver_identity(tmp_path: Path, name: str) -> None:
+    _install(tmp_path)
+    folder = tmp_path / ".sdd/templates"
+    override = folder / "overrides" / f"{name}.json"
+    override.parent.mkdir(exist_ok=True)
+    cmd = [sys.executable, "-B", ".sdd/scripts/python/resolve_template.py", name, "--json"]
+    data = json.loads((folder / override.name).read_bytes())
+    if name == "verify-template":
+        data["evidence_id"] = "EVD-123"
+    else:
+        data["package_id"] = "PLAN-123"
+    override.write_text(json.dumps(data), encoding="utf-8")
+    assert not core_status(tmp_path).compatibility_issues
+    result = subprocess.run(cmd, cwd=tmp_path, capture_output=True, check=True)
+    assert json.loads(json.loads(result.stdout)["TEMPLATE_CONTENT"]) == data
+
+    data["artifact"] = "bug-package"
+    override.write_text(json.dumps(data), encoding="utf-8")
+    result = subprocess.run(cmd, cwd=tmp_path, capture_output=True, check=False)
+    assert result.returncode and b"Invalid JSON template" in result.stderr
+    assert any(issue["code"] == "INVALID_TEMPLATE_OVERRIDE" for issue in core_status(tmp_path).compatibility_issues)
 
 
 def _track_legacy_files(root: Path, *paths: str) -> None:
@@ -75,7 +100,6 @@ def test_install_materializes_core(tmp_path: Path) -> None:
     ]
     # Strictly NINE on-demand Command modules + FIVE implement guides
     assert sorted(p.stem for p in (specify / "commands").glob("*.md")) == [
-        "analyze",
         "bug",
         "converge",
         "govern",
@@ -406,10 +430,10 @@ def test_installed_python_command_reports_unicode_feature_errors(tmp_path: Path)
     ratify(tmp_path)
     (tmp_path / "specs" / "001-功能").mkdir(parents=True)
     write_feature_json(tmp_path, "specs/001-功能")
-    cmd_text = (tmp_path / ".sdd" / "commands" / "analyze.md").read_text(encoding="utf-8")
+    cmd_text = (tmp_path / ".sdd" / "commands" / "converge.md").read_text(encoding="utf-8")
     command = re.findall(r"`(uv run [^`\n]+check_prerequisites\.py[^`\n]*)`", cmd_text)[0]
     result = subprocess.run(
-        shlex.split(command), cwd=tmp_path, capture_output=True, encoding="utf-8",
+        shlex.split(command) + ["--require-spec"], cwd=tmp_path, capture_output=True, encoding="utf-8",
         env={**clean_env(), "PYTHONUTF8": "0"}, timeout=30, check=False,
     )
     assert result.returncode == 1

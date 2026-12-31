@@ -1,0 +1,83 @@
+<header>
+    <div class="brand">
+        <button
+            id="menu"
+            aria-label="节点目录"
+            onclick="document.body.classList.toggle('open')"
+        ></button>
+        <div class="logo"></div>
+        SDD Workflow
+    </div>
+    <div class="switch" aria-label="评审视角">
+        <button id="roles" onclick="go(lastTree)">Role → Command</button
+        ><button id="work" onclick="go('overview')">Workflow</button>
+        <button id="init" onclick="go(skill.id)">sdd-init</button>
+        <button id="project" onclick="location.href=pages.project">
+            sdd-workflow
+        </button>
+    </div>
+    <div class="controls">
+        <span id="saved" class="dim"></span
+        ><button id="allnotes" onclick="allNotes()"></button
+        ><button
+            class="outlined"
+            onclick="document.getElementById('file').click()"
+        >
+            导入</button
+        ><button class="primary" id="exp" onclick="exportBox()">
+            导出意见
+        </button>
+    </div>
+</header>
+<div class="shade" onclick="document.body.classList.remove('open')"></div>
+<aside>
+    <div id="filters">
+        <div class="edge">
+            <b>评审进度</b><span id="progress" class="mono"></span>
+        </div>
+        <div class="progress"><div id="bar"></div></div>
+        <label class="search"
+            ><input
+                id="q"
+                type="search"
+                placeholder="搜索角色、命令或正文"
+                aria-label="搜索"
+        /></label>
+        <div class="flex">
+            <select id="reviewType" aria-label="评审对象">
+                <option value="all">全部层级</option>
+                <option value="role">角色</option>
+                <option value="command">命令</option>
+                <option value="guide">指南</option></select
+            ><select id="kind" aria-label="节点类型">
+                <option value="prompt">提示词节点</option>
+                <option value="command">命令</option>
+                <option value="gate">人工决策</option>
+                <option value="validate">引擎校验</option>
+                <option value="route">流程控制</option>
+                <option value="all">全部节点</option>
+            </select>
+            <select id="status" aria-label="评审状态">
+                <option value="all">全部状态</option>
+                <option value="todo">待评审</option>
+                <option value="done">已评审</option>
+                <option value="note">有意见</option>
+            </select>
+        </div>
+        <button id="overview" class="outlined" onclick="go('overview')">
+            流程总览
+        </button>
+    </div>
+    <nav></nav>
+    <div class="meta"></div>
+</aside>
+<main></main>
+<dialog>
+    <div class="edge">
+        <h2></h2>
+        <button onclick="dlg.close()" aria-label="关闭">✕</button>
+    </div>
+    <div id="inner"></div>
+</dialog>
+<div id="toast" hidden></div>
+<input id="file" type="file" accept=".json" hidden />

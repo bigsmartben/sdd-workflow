@@ -58,7 +58,7 @@ OPTIONS:
   --bug-package PATH  Use a project-relative bug package (bugs/<id>/bug-package.json)
   --authorization PATH
                       Use an Engine-persisted decision JSON path (decisions/DEC-###.json)
-  --pre-authorization Allow pre-gate SPEC_REVIEW of draft work packages without authorization
+  --pre-authorization Inspect draft work packages before authorization
   --no-persist        Never write .sdd/feature.json (required for read-only sdd-qa)
   --help, -h          Show this help message
 

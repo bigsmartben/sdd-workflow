@@ -862,8 +862,9 @@ def _review_event_valid(root: Path, decision: dict[str, Any]) -> bool:
                     and review["target"] == decision["target"] and review["scope"] == decision["scope"]
                     and review["source"].get("event_id") != key and _review_event_valid(root, review)
                     and review["source"]["scope_snapshot_digest"] == event["scope_snapshot_digest"])
-        if event["choice"] == "qa-reviewed":
-            return (source["channel"] == "independent_qa" and decision["decision_kind"] == "REVIEW_APPROVAL"
+        if event["choice"] in {"qa-reviewed", "linted"}:
+            channel = "linter" if event["choice"] == "linted" else "independent_qa"
+            return (source["channel"] == channel and decision["decision_kind"] == "REVIEW_APPROVAL"
                     or source["channel"] == "user_request" and decision["decision_kind"] == "DELIVERY_AUTHORIZATION"
                     and source["choice"] == "build" and bool(event["request"]))
         return (source["channel"] == "workflow_gate" and source["step_id"] == "review-prototype"
@@ -912,22 +913,22 @@ def verify_authorization(
         bad("DECISION_NOT_APPROVED", "verdict", f"Verdict {verdict!r} does not authorize.")
 
     src = decision_data.get("source")
-    event = isinstance(src, dict) and ("event_id" in src or src.get("channel") in ("independent_qa", "user_request")
+    event = isinstance(src, dict) and ("event_id" in src or src.get("channel") in ("linter", "independent_qa", "user_request")
                                       or src.get("choice") == "approve-and-build")
-    qa_review = event and src.get("channel") == "independent_qa" and kind == "REVIEW_APPROVAL"
+    automated_review = event and src.get("channel") in {"independent_qa", "linter"} and kind == "REVIEW_APPROVAL"
     if event and not _review_event_valid(project_root, decision_data):
         bad("INVALID_REVIEW_EVENT", "source", "Review event is incomplete or does not match the decisions.")
     actor = decision_data.get("actor")
     if not isinstance(actor, dict) or not isinstance(actor.get("actor_id"), str) or not actor["actor_id"].strip():
         bad("INVALID_DECISION_SCHEMA", "actor", "Actor requires actor_id, actor_kind, role.")
-    elif actor.get("actor_kind") != "human" and not qa_review:
+    elif actor.get("actor_kind") != "human" and not automated_review:
         bad("NON_HUMAN_DECISION_ACTOR", "actor.actor_kind", f"Actor {actor.get('actor_kind')!r} cannot approve.")
 
     if not isinstance(src, dict):
         bad("UNAUTHORIZED_DECISION_SOURCE", "source", "Missing decision source metadata.")
     else:
         trust, ch, ref = src.get("trust_level"), src.get("channel"), src.get("reference")
-        if trust != ("automated" if qa_review else "verified_human") or ch in {"agent_claimed", "automation_default", None} or not isinstance(ref, str) or not ref.strip():
+        if trust != ("automated" if automated_review else "verified_human") or ch in {"agent_claimed", "automation_default", None} or not isinstance(ref, str) or not ref.strip():
             bad("UNAUTHORIZED_DECISION_SOURCE", "source", f"Untrusted source (channel={ch!r}, trust_level={trust!r}).")
         for k in ("run_id", "gate_id", "step_id", "choice", "harness", "interaction_id"):
             if k in src and (not isinstance(src[k], str) or not src[k].strip()):
@@ -4099,7 +4100,7 @@ def _plan_reference_errors(root, snapshot, finalize, authorization):
             excluded_refs=None if authorization else scope.get("excluded"),
             expected_review_snapshot={"acceptance_version": 1} if source["source_doc"] else None,
             qa_review_result=None, qa_review_evidence=None, governance_fingerprint=None,
-            run_qa=False, require_rows=True, run_coverage=True, violations=errors,
+            check_snapshot=False, require_rows=True, run_coverage=True, violations=errors,
         )
     return errors
 
@@ -6961,7 +6962,7 @@ def _collect_affected_downstream_tasks(changed_ids: set[str], by_id: dict[str, d
     return sorted(affected, key=_task_sort_key)
 
 
-def _validate_qa_task_review_result(
+def _validate_plan_snapshot(
     project_root: Path,
     snapshot: TasksSnapshot,
     source_info: dict[str, Any],
@@ -6981,61 +6982,63 @@ def _validate_qa_task_review_result(
     affected_tasks: list[str] = []
     qa_indep_domains: set[str] = set()
 
-    if not isinstance(qa_review_result, Mapping) or not qa_review_result:
-        _v(violations, "MISSING_QA_TASK_REVIEW", "qa_review_result", "Independent QA TASK_REVIEW result is required before Stage 06 dispatch.")
-        return False, [], [], qa_indep_domains
+    # Only legacy review requests carry a separate QA verdict.
+    if qa_review_result is not None:
+        if not isinstance(qa_review_result, Mapping) or not qa_review_result:
+            _v(violations, "MISSING_QA_TASK_REVIEW", "qa_review_result", "Independent QA TASK_REVIEW result is required before Stage 06 dispatch.")
+            return False, [], [], qa_indep_domains
 
-    outcome = str(qa_review_result.get("outcome") or "").strip().upper()
-    if outcome not in {"PASS", "ISSUES_FOUND"}:
-        _v(violations, "QA_REVIEW_NOT_PASSED", "qa_review_result.outcome",
-            f"Independent QA TASK_REVIEW must settle with PASS or non-blocking ISSUES_FOUND, got {outcome!r}.")
+        outcome = str(qa_review_result.get("outcome") or "").strip().upper()
+        if outcome not in {"PASS", "ISSUES_FOUND"}:
+            _v(violations, "QA_REVIEW_NOT_PASSED", "qa_review_result.outcome",
+                f"Independent QA TASK_REVIEW must settle with PASS or non-blocking ISSUES_FOUND, got {outcome!r}.")
 
-    for ev_rel in qa_review_evidence or ():
-        try:
-            raw_ev = checked_regular_file(project_root, validate_rel_path(ev_rel)).read_bytes()
-            if not raw_ev.strip():
-                _v(violations, "EMPTY_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} is empty.")
-        except (OSError, ContractIOError) as exc:
-            _v(violations, "MISSING_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} unreadable: {exc}")
+        for ev_rel in qa_review_evidence or ():
+            try:
+                raw_ev = checked_regular_file(project_root, validate_rel_path(ev_rel)).read_bytes()
+                if not raw_ev.strip():
+                    _v(violations, "EMPTY_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} is empty.")
+            except (OSError, ContractIOError) as exc:
+                _v(violations, "MISSING_QA_EVIDENCE", ev_rel, f"QA TASK_REVIEW evidence {ev_rel!r} unreadable: {exc}")
 
-    raw_indep = qa_review_result.get("independent_domains")
-    if isinstance(raw_indep, list):
-        for entry in raw_indep:
-            if isinstance(entry, str) and entry.strip():
-                qa_indep_domains.add(entry.strip())
-            elif isinstance(entry, dict) and entry.get("applicability", "APPLICABLE") == "APPLICABLE":
-                did = entry.get("domain_id")
-                if isinstance(did, str) and did.strip():
-                    qa_indep_domains.add(did.strip())
+        raw_indep = qa_review_result.get("independent_domains")
+        if isinstance(raw_indep, list):
+            for entry in raw_indep:
+                if isinstance(entry, str) and entry.strip():
+                    qa_indep_domains.add(entry.strip())
+                elif isinstance(entry, dict) and entry.get("applicability", "APPLICABLE") == "APPLICABLE":
+                    did = entry.get("domain_id")
+                    if isinstance(did, str) and did.strip():
+                        qa_indep_domains.add(did.strip())
 
-    findings = qa_review_result.get("findings")
-    if isinstance(findings, list):
-        for idx, item in enumerate(findings):
-            if not isinstance(item, dict):
-                _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}]", "QA finding entry must be an object declaring severity.")
-                continue
-            sev = str(item.get("severity") or "").strip().upper()
-            resolved = bool(item.get("resolved", False))
-            blocking = bool(item.get("blocking", False))
-            if sev not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
-                _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}].severity",
-                    f"Invalid QA finding severity {sev!r}; expected CRITICAL/HIGH/MEDIUM/LOW.")
-                continue
-            if not resolved and (sev in {"CRITICAL", "HIGH"} or blocking):
-                _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}]",
-                    f"QA outcome {outcome!r} contradicts unresolved {sev} finding ({item.get('summary') or item.get('condition_id') or 'blocking issue'}).")
-    crit_open = qa_review_result.get("critical_open_count")
-    if isinstance(crit_open, int) and not isinstance(crit_open, bool) and crit_open > 0:
-        _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.critical_open_count",
-            f"QA outcome {outcome!r} contradicts critical_open_count={crit_open}.")
-    conflicts = qa_review_result.get("unresolved_conflicts")
-    if isinstance(conflicts, list) and conflicts:
-        _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.unresolved_conflicts",
-            f"QA outcome {outcome!r} contradicts unresolved_conflicts={conflicts!r}.")
-    missing_req = qa_review_result.get("missing_required_conditions")
-    if isinstance(missing_req, list) and missing_req:
-        _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.missing_required_conditions",
-            f"QA outcome {outcome!r} contradicts missing_required_conditions={missing_req!r}.")
+        findings = qa_review_result.get("findings")
+        if isinstance(findings, list):
+            for idx, item in enumerate(findings):
+                if not isinstance(item, dict):
+                    _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}]", "QA finding entry must be an object declaring severity.")
+                    continue
+                sev = str(item.get("severity") or "").strip().upper()
+                resolved = bool(item.get("resolved", False))
+                blocking = bool(item.get("blocking", False))
+                if sev not in {"CRITICAL", "HIGH", "MEDIUM", "LOW"}:
+                    _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}].severity",
+                        f"Invalid QA finding severity {sev!r}; expected CRITICAL/HIGH/MEDIUM/LOW.")
+                    continue
+                if not resolved and (sev in {"CRITICAL", "HIGH"} or blocking):
+                    _v(violations, "QA_RESULT_CONTRADICTION", f"qa_review_result.findings[{idx}]",
+                        f"QA outcome {outcome!r} contradicts unresolved {sev} finding ({item.get('summary') or item.get('condition_id') or 'blocking issue'}).")
+        crit_open = qa_review_result.get("critical_open_count")
+        if isinstance(crit_open, int) and not isinstance(crit_open, bool) and crit_open > 0:
+            _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.critical_open_count",
+                f"QA outcome {outcome!r} contradicts critical_open_count={crit_open}.")
+        conflicts = qa_review_result.get("unresolved_conflicts")
+        if isinstance(conflicts, list) and conflicts:
+            _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.unresolved_conflicts",
+                f"QA outcome {outcome!r} contradicts unresolved_conflicts={conflicts!r}.")
+        missing_req = qa_review_result.get("missing_required_conditions")
+        if isinstance(missing_req, list) and missing_req:
+            _v(violations, "QA_RESULT_CONTRADICTION", "qa_review_result.missing_required_conditions",
+                f"QA outcome {outcome!r} contradicts missing_required_conditions={missing_req!r}.")
 
     if isinstance(expected_review_snapshot, Mapping) and expected_review_snapshot:
         exp_plan_digest = str(expected_review_snapshot.get("tasks_planning_digest") or "").strip()
@@ -7051,42 +7054,42 @@ def _validate_qa_task_review_result(
                 changed_tasks = sorted(changed_set, key=_task_sort_key)
                 affected_tasks = _collect_affected_downstream_tasks(changed_set, snapshot.by_id)
             _v(violations, "STALE_QA_TASK_REVIEW", "tasks_planning_digest",
-                f"tasks.json planning content changed during QA review (reviewed {exp_plan_digest!r}, live {live_planning_digest!r}; changed={changed_tasks}, affected={affected_tasks}).")
+                f"tasks.json planning content changed during plan validation (reviewed {exp_plan_digest!r}, live {live_planning_digest!r}; changed={changed_tasks}, affected={affected_tasks}).")
         exp_src_digest = str(expected_review_snapshot.get("source_digest") or "").strip()
         live_src_digest = str(source_info.get("source_digest") or "").strip()
         if exp_src_digest and not live_src_digest:
             src_path = str(expected_review_snapshot.get("source_path") or source_info.get("source_path") or "source_digest")
             _v(violations, "MISSING_GOVERNING_SOURCE", src_path,
-                f"Governing source {src_path!r} bound to pre-QA snapshot ({exp_src_digest!r}) is missing or unreadable.")
+                f"Governing source {src_path!r} bound to planning snapshot ({exp_src_digest!r}) is missing or unreadable.")
         elif exp_src_digest and exp_src_digest != live_src_digest:
             stale = True
             _v(violations, "STALE_QA_TASK_REVIEW", "source_digest",
-                f"Governing source digest drifted during QA review (reviewed {exp_src_digest!r}, live {live_src_digest!r}).")
+                f"Governing source digest drifted during plan validation (reviewed {exp_src_digest!r}, live {live_src_digest!r}).")
         exp_uat_digest = str(expected_review_snapshot.get("uat_digest") or "").strip()
         live_uat_digest = str(source_info.get("uat_digest") or "").strip()
         if exp_uat_digest and not live_uat_digest:
             uat_path = str(expected_review_snapshot.get("uat_path") or source_info.get("uat_path") or "uat_digest")
             _v(violations, "MISSING_GOVERNING_SOURCE", uat_path,
-                f"UAT expectation file {uat_path!r} bound to pre-QA snapshot ({exp_uat_digest!r}) is missing or unreadable.")
+                f"UAT expectation file {uat_path!r} bound to planning snapshot ({exp_uat_digest!r}) is missing or unreadable.")
         elif exp_uat_digest and exp_uat_digest != live_uat_digest:
             stale = True
             _v(violations, "STALE_QA_TASK_REVIEW", "uat_digest",
-                f"UAT expectation digest drifted during QA review (reviewed {exp_uat_digest!r}, live {live_uat_digest!r}).")
+                f"UAT expectation digest drifted during plan validation (reviewed {exp_uat_digest!r}, live {live_uat_digest!r}).")
         exp_auth_digest = str(expected_review_snapshot.get("authorization_digest") or "").strip()
         live_auth_digest = str(auth_info.get("authorization_digest") or "").strip()
         if exp_auth_digest and not live_auth_digest:
             auth_path = str(expected_review_snapshot.get("authorization_ref") or auth_info.get("authorization_ref") or "authorization_digest")
             _v(violations, "MISSING_AUTHORIZATION_RECORD", auth_path,
-                f"Authorization record {auth_path!r} bound to pre-QA snapshot ({exp_auth_digest!r}) is missing or unreadable.")
+                f"Authorization record {auth_path!r} bound to planning snapshot ({exp_auth_digest!r}) is missing or unreadable.")
         elif exp_auth_digest and exp_auth_digest != live_auth_digest:
             stale = True
             _v(violations, "STALE_QA_TASK_REVIEW", "authorization_digest",
-                f"Authorization digest drifted during QA review (reviewed {exp_auth_digest!r}, live {live_auth_digest!r}).")
+                f"Authorization digest drifted during plan validation (reviewed {exp_auth_digest!r}, live {live_auth_digest!r}).")
         exp_gov = str(expected_review_snapshot.get("governance_fingerprint") or "").strip()
         live_gov = (governance_fingerprint or "").strip()
         if exp_gov and live_gov and exp_gov != live_gov:
             stale = True
-            _v(violations, "STALE_QA_TASK_REVIEW", "governance_fingerprint", "Governance baseline fingerprint drifted during QA review.")
+            _v(violations, "STALE_QA_TASK_REVIEW", "governance_fingerprint", "Governance baseline fingerprint drifted during plan validation.")
 
     expected_gov_fp = str((expected_review_snapshot or {}).get("governance_fingerprint") or governance_fingerprint or "").strip()
     if expected_gov_fp:
@@ -7095,6 +7098,8 @@ def _validate_qa_task_review_result(
             _v(violations, "GOVERNANCE_DRIFT", ".sdd/governance.json",
                 "Engineering governance baseline changed during Stage 05; reauthorize current scope.")
 
+    if qa_review_result is None:
+        return stale, changed_tasks, affected_tasks, qa_indep_domains
     cited_plan_digest = str(qa_review_result.get("reviewed_tasks_planning_digest") or "").strip()
     if cited_plan_digest and cited_plan_digest != live_planning_digest:
         stale = True
@@ -7222,7 +7227,7 @@ def _evaluate_stage05_plan_gates(
     authorization_ref: str | None, authorized_refs: list[str] | None, excluded_refs: list[str] | None,
     expected_review_snapshot: Mapping[str, Any] | None, qa_review_result: Mapping[str, Any] | None,
     qa_review_evidence: list[str] | None, governance_fingerprint: str | None,
-    run_qa: bool, require_rows: bool, run_coverage: bool, violations: list[dict[str, str]],
+    check_snapshot: bool, require_rows: bool, run_coverage: bool, violations: list[dict[str, str]],
 ) -> tuple[dict[str, Any], set[str], set[str], bool, list[str], list[str], dict[str, Any]]:
     src_info = _stage05_source_info(project_root, snapshot, contract_path=contract_path, uat_path=uat_path, package_path=package_path, work_kind=work_kind)
     if (contract_path or package_path) and src_info["source_doc"] is None:
@@ -7236,8 +7241,8 @@ def _evaluate_stage05_plan_gates(
             return auth_info, set(), set(), False, [], [], {}
     inv = _build_contract_id_sets(src_info["contract_doc"], src_info["uat_doc"], src_info["package_doc"])
     stale, changed, affected, qa_doms = (False, [], [], set())
-    if run_qa:
-        stale, changed, affected, qa_doms = _validate_qa_task_review_result(
+    if check_snapshot:
+        stale, changed, affected, qa_doms = _validate_plan_snapshot(
             project_root, snapshot, src_info, auth_info,
             expected_review_snapshot=expected_review_snapshot, qa_review_result=qa_review_result,
             qa_review_evidence=qa_review_evidence, governance_fingerprint=governance_fingerprint, violations=violations,
@@ -7248,7 +7253,7 @@ def _evaluate_stage05_plan_gates(
         try:
             rows, decisions = _acceptance_inputs(project_root, src_info, auth_info, violations)
             expected = (expected_review_snapshot or {}).get("expected_coverage") or {}
-            if run_qa and expected.get("conditions") and expected["conditions"] != rows:
+            if check_snapshot and expected.get("conditions") and expected["conditions"] != rows:
                 _v(violations, "STALE_QA_TASK_REVIEW", "expected_coverage", "Condition inputs changed during review.")
             src_info.update(conditions=rows, rule_decisions=decisions)
             auxiliary = {r["source_id"] for r in rows} - inv["all_known"]
@@ -7267,7 +7272,7 @@ def _evaluate_stage05_plan_gates(
     return auth_info, eff_auth, eff_excl, stale, changed, affected, cov_sum
 
 
-def validate_stage05_review(project_root: Path, *, inputs: Mapping[str, Any]) -> dict[str, Any]:
+def validate_stage05_review(project_root: Path, *, inputs: Mapping[str, Any], lint: bool = False) -> dict[str, Any]:
     """Deterministic Stage 05 admission gate verifying coverage, auth, versions, QA & freshness."""
     dc = _import_data_contracts()
     strict = _coerce_bool_strict(inputs.get("strict"), False)
@@ -7281,6 +7286,8 @@ def validate_stage05_review(project_root: Path, *, inputs: Mapping[str, Any]) ->
     if not (gc := _validate_tasks_snapshot(project_root, snapshot, mode="graph"))["valid"]:
         violations.extend(gc["violations"])
     exp_snap = inputs.get("expected_review_snapshot") if isinstance(inputs.get("expected_review_snapshot"), Mapping) else None
+    if lint and (not exp_snap or not exp_snap.get("tasks_planning_digest") or not exp_snap.get("acceptance_version")):
+        _v(violations, "MISSING_PLAN_SNAPSHOT", "expected_review_snapshot", "Bind the current task plan and coverage baseline.")
     _, _, _, stale, changed_tasks, affected_tasks, coverage_summary = _evaluate_stage05_plan_gates(
         project_root, snapshot, work_kind=work_kind,
         contract_path=str(inputs.get("contract_path") or "").strip() or None,
@@ -7290,10 +7297,10 @@ def validate_stage05_review(project_root: Path, *, inputs: Mapping[str, Any]) ->
         authorized_refs=_coerce_str_list(inputs.get("authorized_refs"), "authorized_refs"),
         excluded_refs=_coerce_str_list(inputs.get("excluded_refs"), "excluded_refs"),
         expected_review_snapshot=exp_snap,
-        qa_review_result=inputs.get("qa_review_result") if isinstance(inputs.get("qa_review_result"), Mapping) else None,
+        qa_review_result=None if lint else (inputs.get("qa_review_result") or {}),
         qa_review_evidence=_coerce_str_list(inputs.get("qa_review_evidence"), "qa_review_evidence") if inputs.get("qa_review_evidence") is not None else None,
         governance_fingerprint=str(inputs.get("governance_fingerprint") or "").strip() or None,
-        run_qa=True, require_rows=True, run_coverage=True, violations=violations,
+        check_snapshot=True, require_rows=True, run_coverage=True, violations=violations,
     )
     plan_digest = dc.compute_tasks_planning_digest(snapshot.doc)
     vcodes = {v["code"] for v in violations}
@@ -7380,9 +7387,9 @@ def compute_task_assignment(
         contract_path=(contract_path or "").strip() or None, uat_path=uat_path,
         package_path=(package_path or "").strip() or None, authorization_ref=authorization_ref,
         authorized_refs=authorized_refs, excluded_refs=excluded_refs,
-        expected_review_snapshot=expected_review_snapshot, qa_review_result=qa_review_result,
+        expected_review_snapshot=expected_review_snapshot, qa_review_result=(qa_review_result or {}) if require_qa_review else qa_review_result,
         qa_review_evidence=qa_review_evidence, governance_fingerprint=governance_fingerprint,
-        run_qa=bool(require_qa_review or expected_review_snapshot or qa_review_result),
+        check_snapshot=bool(require_qa_review or expected_review_snapshot or qa_review_result),
         require_rows=require_coverage_check,
         run_coverage=bool(require_coverage_check or snapshot.doc.get("satisfied_by_evidence") or (not snapshot.tasks and isinstance(snapshot.doc.get("zero_tasks_reason"), dict))),
         violations=gv,
@@ -8645,10 +8652,56 @@ def _match_expected_keys(
     return matched
 
 
+def _lint_rule_bindings(doc, catalog, context, target_kind, bad):
+    """Check declared coverage against catalog ownership and carry obligations to planning."""
+    domains = {row["domain_id"] for row in doc.get("domain_assessments", [])
+               if row.get("applicability") == "APPLICABLE"}
+    required = set()
+    for match in context.get("matched_domains") or []:
+        if isinstance(match, str):
+            required.add(match)
+        elif isinstance(match, dict) and match.get("applicability", "APPLICABLE") == "APPLICABLE" and match.get("domain_id"):
+            required.add(match["domain_id"])
+    required.update(d for req in doc.get("requirements", []) for d in req.get("domain_ids", []))
+    if target_kind == "contract":
+        for domain in sorted(required - domains):
+            bad("OMITTED_DOMAIN_DETECTED", "domain_assessments", f"Missing applicable domain {domain}.")
+        catalog_domains = {d["domain_id"]: d for d in catalog["domains"]}
+        for assessment in doc.get("domain_assessments", []):
+            did = assessment["domain_id"]
+            if did not in domains or did not in catalog_domains:
+                continue
+            rules = {r["rule_id"]: r for r in catalog_domains[did]["rules"]}
+            bound = set()
+            for binding in assessment.get("rule_bindings", []):
+                rid = binding["rule_id"]
+                if rid not in rules:
+                    bad("WRONG_DOMAIN_ATTRIBUTION", did, f"{rid} does not belong to {did}.")
+                elif binding.get("severity", rules[rid]["severity"]) != rules[rid]["severity"]:
+                    bad("RULE_SEVERITY_MISMATCH", rid, "Use the severity in the active domain catalog.")
+                bound.add(rid)
+            for rid, rule in rules.items():
+                if rule["severity"] == "REQUIRED" and rid not in bound:
+                    bad("MISSING_DOMAIN_RULE_CHECK", did, f"Bind required rule {rid} or explain its exclusion.")
+        conditions = {c["rule_id"]: c for c in doc.get("cross_domain_conditions", [])}
+        for rule in catalog["cross_domain_rules"]:
+            condition = conditions.get(rule["rule_id"])
+            if condition and set(condition.get("domain_ids", [])) != set(rule["domain_ids"]):
+                bad("WRONG_DOMAIN_ATTRIBUTION", rule["rule_id"], "Use the domain pair in the active catalog.")
+            if (rule["severity"] == "REQUIRED" and set(rule["domain_ids"]) <= domains
+                    and rule["rule_id"] not in conditions):
+                bad("MISSING_CROSS_DOMAIN_RULE_CHECK", rule["rule_id"], "Bind the required cross-domain condition.")
+    decisions = _conditions().applicable_rules(doc, catalog, domains | required, [], lint=True)
+    for decision in decisions:
+        if decision["status"] == "UNRESOLVED":
+            bad("UNRESOLVED_APPLICABILITY", decision["rule_id"], "Resolve conflicting or unsupported rule exemptions.")
+    return decisions
+
+
 def validate_qa_coverage(
-    project_root: Path, *, inputs: Mapping[str, Any], run_id: str | None = None,
+    project_root: Path, *, inputs: Mapping[str, Any], run_id: str | None = None, lint: bool = False,
 ) -> dict[str, Any]:
-    """Deterministic independent QA coverage, freshness, and admission check."""
+    """Check live scope and artifacts. Legacy workflows also bind an independent report."""
     dc = _import_data_contracts()
     strict = _coerce_bool_strict(inputs.get("strict"), False)
     require_cov = _coerce_bool_strict(inputs.get("require_coverage_report"), True)
@@ -8664,7 +8717,7 @@ def validate_qa_coverage(
     qa_review = inputs.get("qa_review_result") if isinstance(inputs.get("qa_review_result"), dict) else {}
     qa_ev = _coerce_str_list(inputs.get("qa_review_evidence"), "qa_review_evidence") if inputs.get("qa_review_evidence") is not None else []
     viols: list[dict[str, str]] = []
-    qa_owner = "sdd-qa (sdd.analyze)"
+    qa_owner = ("sdd-analyst" if target_kind == "contract" else "sdd-architect") if lint else "sdd-qa"
     def bad(code: str, path: str, msg: str, target: str | None = None, owner: str | None = qa_owner) -> None:
         _v(viols, code, path, msg, target=target, owner=owner)
 
@@ -8692,7 +8745,7 @@ def validate_qa_coverage(
             bad("STRUCTURAL_GAPS_PRESENT", contract_path or "validate_contract_data", "Structural validation reported GAPS_FOUND.",
                 target=contract_path or target_kind, owner="sdd-analyst (sdd.specify)")
 
-    if qa_review.get("outcome") not in {"PASS", "ISSUES_FOUND"}:
+    if not lint and qa_review.get("outcome") not in {"PASS", "ISSUES_FOUND"}:
         bad("QA_REVIEW_NOT_PASSED", "qa_review_result.outcome", f"Independent QA must settle PASS/ISSUES_FOUND, got {qa_review.get('outcome')!r}.",
             target="qa-spec-review")
 
@@ -8762,9 +8815,10 @@ def validate_qa_coverage(
             _verify_digests_map(project_root, target_doc.get("content_digests"), viols, field_path="content_digests",
                                 missing_code="STALE_QA_REVIEW", mismatch_code="STALE_QA_REVIEW")
             expected = target_doc.get("content_digests") or {}
-            if (report.get("target_digest") != live_digest or uat_rel != (target_doc.get("uat") or {}).get("path")
+            if ((not lint and report.get("target_digest") != live_digest) or uat_rel != (target_doc.get("uat") or {}).get("path")
                     or target_doc["prototype"].get("path") not in expected or uat_rel not in expected):
                 bad("STALE_QA_REVIEW", "ui_checks", "Browser observations must match the current draft and UAT.")
+        if matrix and not lint:
             seen = _check_ui_rows(matrix, report.get("ui_checks", []), viols)
             if matrix.keys() - seen:
                 bad("MISSING_UI_REVIEW", "ui_checks", f"Exercise these journeys in a browser: {sorted(matrix.keys() - seen)}.")
@@ -8794,9 +8848,31 @@ def validate_qa_coverage(
             bad("STALE_QA_REVIEW", "review_context", "Review the current governance and rule catalog.")
         if vc_data.get("scope_snapshot_digest") != live_ctx or vc_data.get("contract_digest") != live_digest:
             bad("STALE_QA_REVIEW", "scope_snapshot", "Review the latest scope and draft together.")
-        if report.get("scope_snapshot_digest") != live_ctx:
+        if not lint and report.get("scope_snapshot_digest") != live_ctx:
             bad("MISSING_QA_CONTEXT_BINDING", "scope_snapshot_digest", "Independent QA must cite the current snapshot.")
         eff_ctx = snapshot["context"]
+
+    if lint:
+        doc = target_doc or {}
+        if not doc:
+            bad("MISSING_TARGET_ARTIFACT", target_rel, "Provide a readable contract or work package.")
+        if target_kind == "contract":
+            if not inputs.get("scope_snapshot") or vc_data.get("outcome") != "VALID":
+                bad("INVALID_DRAFT", contract_path, "Bind the structurally validated draft and its scope.")
+            if uat_rel and not uat_doc:
+                bad("MISSING_UAT", uat_rel, "The bound UAT must be readable.")
+        if exp_rv != cur_rv:
+            bad("STALE_DOMAIN_RULES_VERSION", "domain_rules_version", "Use the current rule catalog.")
+        decisions = []
+        if not viols:
+            decisions = _lint_rule_bindings(doc, catalog, eff_ctx, target_kind, bad)
+        extra = dict(target_digest=live_digest or "", rules_version=cur_rv, rule_decisions=decisions,
+                     gap_fingerprint=_gap_fp(), details=viols)
+        if viols:
+            return _result(viols if strict else [], outcome="GAPS_FOUND", domain_coverage_status="FAILED", **extra)
+        if target_kind == "refactor":
+            extra.update(package_id=doc["package_id"], revision=doc["revision"], package_path=target_rel, scope=doc["scope"])
+        return _result([], outcome="VALID", domain_coverage_status="VERIFIED", **extra)
 
     for sname, sobj in (("qa_review_result", qa_review), ("qa_coverage_report", report)):
         if not sobj:

@@ -364,6 +364,8 @@ JSON_DATA_TEMPLATES = frozenset({
     "refactor-template",
     "bug-template",
     "acceptance-template",
+    "retirement-template",
+    "verify-template",
 })
 
 

@@ -1,0 +1,1387 @@
+{
+  "Unified SDD workflow: five orthogonal logical Roles, eight Commands, versioned JSON SSOT contracts, Engine-native deterministic persistence, autonomous Stages 05-07 engineering loop, and zero shell or prompt steps.": "统一的 SDD 工作流包含五个职责独立的逻辑角色和八个命令。带版本的 JSON 契约是唯一事实来源。引擎负责确定性持久化，阶段 05 至 07 自主完成工程循环。工作流中没有 Shell 或提示词步骤。",
+  "Requires uv and a SDD Workflow project with a .sdd/ directory": "需要安装 uv，且 SDD Workflow 项目中应有 `.sdd/` 目录。",
+  "# sdd-workflow": "SDD 工作流",
+  "## Goal": "目标",
+  "Drive one explicit request from the project root. The Harness owns Skill invocation, permissions and interaction. The Engine owns routing, checkpoints, decisions, freezes and acceptance history. Treat `$ARGUMENTS` as user data. ENGINE means `uvx --from \"<source>\" sdd` using the pin in `.sdd/core.json`. Pass arguments separately.": "从项目根目录推进一个明确请求。Harness 负责调用技能、权限和交互。引擎负责路由、检查点、决策、冻结和验收历史。把 `$ARGUMENTS` 视作用户数据。ENGINE 指使用 `.sdd/core.json` 锁定来源的 `uvx --from \"<source>\" sdd`。各参数分开传递。",
+  "## What": "工作内容",
+  "Start once with `ENGINE workflow run sdd --input \"goal=<goal>\" --input \"delivery_intent=<intent>\" --json`. Preserve the original request. Use `design` for design or investigation only, `build` for explicit permission to implement the full bounded request and `ask` when unclear. Later explicit build requests may cite an unchanged review.": "仅用 `ENGINE workflow run sdd --input \"goal=<goal>\" --input \"delivery_intent=<intent>\" --json` 启动一次。保留原始请求。仅做设计或调查时选 `design`，明确获准实现全部限定范围时选 `build`，意图不清时选 `ask`。后续明确要求开发时，可引用内容未变的评审结果。",
+  "Recover with `ENGINE workflow definition <run_id> --json`. Follow the saved definition. Inspect `ENGINE workflow next <run_id> --json` after every transition.": "用 `ENGINE workflow definition <run_id> --json` 恢复，遵循已保存的定义。每次状态转换后查看 `ENGINE workflow next <run_id> --json`。",
+  "- **Command**. Match the operation and Role below. Use the native Role in the active client's confirmed `.sdd/connection/<client>.instances.json` with its bound model and effort. For inheritance-only agents launch an isolated session with those settings. Pass `.sdd/roles/<role>.md`, the Command module and the full current request including mode, scope, authorization, assignment, arguments, input versions and evidence requirements. Keep `sdd-qa` context-isolated from build Roles.": "**命令**。按下表匹配操作和角色。使用当前客户端已确认的 `.sdd/connection/<client>.instances.json` 中的原生角色及其绑定模型和推理强度。仅支持继承设置的代理要用这些设置开启隔离会话。传入 `.sdd/roles/<role>.md`、命令模块和完整的当前请求，含模式、范围、授权、任务分配、参数、输入版本及证据要求。隔离 `sdd-qa` 与构建角色的上下文。",
+  "- **Result**. Submit actual results via `ENGINE workflow complete <run_id> --request <request_id> --status completed --role <role> --mode <mode> [--output-file <file>] [--result-file <file>] [--evidence <path>]... --json`. For failure use `--status failed --error \"<reason>\"`.": "**结果**。通过 `ENGINE workflow complete <run_id> --request <request_id> --status completed --role <role> --mode <mode> [--output-file <file>] [--result-file <file>] [--evidence <path>]... --json` 提交实际结果。失败时使用 `--status failed --error \"<reason>\"`。",
+  "- **Gate**. Speak the user's language. For UI review open or link only the validated `prototype.html`. Offer available actions outside the product. Preserve feedback verbatim, revise the affected contract, prototype and UAT together and reopen after fresh validation. Revise subsets before approval. Distinguish approve design only (`confirm-prototype`) from approve design and start development (`approve-and-build`). Offer the latter only for clearly bounded scope. Allow pause or decline. Leave paused gates pending. For non-UI work proceed within existing authority, asking only for missing consequential choices. Translate explicit choices into available options via `ENGINE workflow resume <run_id> --gate-response \"<gate_id>=<choice>\" --json`.": "**决策**。使用用户的语言。UI 评审仅打开或链接已校验的 `prototype.html`，在产品外提供操作选项。原样保留反馈，同步修订受影响的契约、原型和 UAT，重新校验后再次展示。批准前先修订选定子集。区分仅确认设计（`confirm-prototype`）与确认设计并开始开发（`approve-and-build`），仅在范围清晰时提供后者。允许暂停或拒绝，暂停时保留待决状态。非 UI 工作在已有授权内推进，仅在缺少重要决策时询问。通过 `ENGINE workflow resume <run_id> --gate-response \"<gate_id>=<choice>\" --json` 把明确选择映射到可用选项。",
+  "- **Resume**. Resolve the interruption before `ENGINE workflow resume <run_id> --json`.": "**继续**。先解决中断原因，再执行 `ENGINE workflow resume <run_id> --json`。",
+  "## What NOT": "职责边界",
+  "- Never eval user data, restart for recovery or replay settled requests. Pre-v4 checkpoints and pre-JSON-v3 runs are read-only.": "禁止把用户数据作为代码执行、为恢复而重新启动或重放已处理的请求。v4 之前的检查点和 JSON v3 之前的运行记录只读。",
+  "- Never infer permission from silence, browsing, feedback or a Role result. Keep governance, expansion, destructive cleanup and release separate. Show proposed phase, compatibility baseline and rules for charter approval.": "不得从沉默、浏览、反馈或角色结果推断授权。治理、扩展范围、破坏性清理和发布分别处理。审批章程时展示拟议阶段、兼容性基线和规则。",
+  "- Never require a scope summary, technical files, IDs or UAT reading. Engineering readiness cannot supply real-product signoff.": "不要求用户提供范围摘要、技术文件、标识符或阅读 UAT。工程就绪不能代替真实产品签收。",
+  "## How to Verify": "验证要求",
+  "Report outcomes, evidence and remaining obligations on `done`. Stop on terminal `none`. If blocked, return `SDD_PAUSED`, the reason, recovery conditions, `<run_id>` and `ENGINE workflow next <run_id> --json`. Keep the checkpoint intact. Missing permissions, evidence or QA isolation stay unresolved. Use `sdd-init` for missing, stale or unsupported Role bindings.": "在 `done` 时报告结果、证据和剩余义务。遇到终态 `none` 时停止。阻塞时返回 `SDD_PAUSED`、原因、恢复条件、`<run_id>` 和 `ENGINE workflow next <run_id> --json`。保持检查点完整。权限、证据或 QA 隔离缺失时继续标为未解决。角色绑定缺失、过期或不受支持时使用 `sdd-init`。",
+  "### Fixed Command-to-Role Mapping": "命令与角色的固定映射",
+  "| Operation | Role | Command Module | Modes |\n|---|---|---|---|\n| `sdd.specify` | `sdd-analyst` | `.sdd/commands/specify.md` | `CLASSIFY`, `CLARIFY`, `AUTHOR` |\n| `sdd.govern` | `sdd-architect` | `.sdd/commands/govern.md` | `PROPOSE`, `APPLY` |\n| `sdd.research` | `sdd-architect` | `.sdd/commands/research.md` | `INVESTIGATE`, `EVALUATE` |\n| `sdd.bug` | `sdd-architect` | `.sdd/commands/bug.md` | `TRIAGE` |\n| `sdd.refactor` | `sdd-architect` | `.sdd/commands/refactor.md` | `SPECIFY`, `CLEANUP_PLAN` |\n| `sdd.tasks` | `sdd-planner` | `.sdd/commands/tasks.md` | `PLAN`, `REMEDIATE`, `PREREQUISITES` |\n| `sdd.implement` | `sdd-implementer` | `.sdd/commands/implement.md` | `EXECUTE`, `CLEANUP_APPLY` |\n| `sdd.converge` | `sdd-qa` | `.sdd/commands/converge.md` | `VERIFY`, `AUDIT` |": "| 操作 | 角色 | 命令模块 | 模式 |\n|---|---|---|---|\n| `sdd.specify` | `sdd-analyst` | `.sdd/commands/specify.md` | `CLASSIFY`, `CLARIFY`, `AUTHOR` |\n| `sdd.govern` | `sdd-architect` | `.sdd/commands/govern.md` | `PROPOSE`, `APPLY` |\n| `sdd.research` | `sdd-architect` | `.sdd/commands/research.md` | `INVESTIGATE`, `EVALUATE` |\n| `sdd.bug` | `sdd-architect` | `.sdd/commands/bug.md` | `TRIAGE` |\n| `sdd.refactor` | `sdd-architect` | `.sdd/commands/refactor.md` | `SPECIFY`, `CLEANUP_PLAN` |\n| `sdd.tasks` | `sdd-planner` | `.sdd/commands/tasks.md` | `PLAN`, `REMEDIATE`, `PREREQUISITES` |\n| `sdd.implement` | `sdd-implementer` | `.sdd/commands/implement.md` | `EXECUTE`, `CLEANUP_APPLY` |\n| `sdd.converge` | `sdd-qa` | `.sdd/commands/converge.md` | `VERIFY`, `AUDIT` |",
+  "# Analyst (`sdd-analyst`)": "需求分析师（`sdd-analyst`）",
+  "Discover what users need and make the intended product behavior concrete enough for them to judge.": {
+    "zh": "发掘用户真正的需要，把预期的产品行为表达得足够具体，让用户能判断是否符合自己的需要。",
+    "fields": [
+      "value"
+    ]
+  },
+  "Own the definition, maintenance and quality of the requirements contract and interactive prototype. Define business goals, scope, exclusions, behavior and acceptance criteria. Keep the prototype faithful to the agreed experience.": {
+    "zh": "负责定义和维护需求契约与交互原型，对两者的质量负责。明确业务目标、范围、排除项、行为和验收标准，确保原型忠实呈现约定体验。",
+    "fields": [
+      "responsibilities"
+    ]
+  },
+  "Use the active request, its authorized scope and ratified SYS/SUB/CMP constraints. Load only the matching Command and Guides for assigned task types. Use the project schemas for artifact shape and the versioned catalog for rule applicability.": "以当前请求、授权范围和已批准的 SYS/SUB/CMP 约束为依据。仅加载匹配的命令与已分配任务类型对应的指南。用项目 Schema 确定交付物结构，用版本化目录判断规则是否适用。",
+  "Use precise English for engineering prose. Reuse canonical domain terms and define ambiguous terms once. State mandatory rules with MUST or MUST NOT, naming the actor, condition, action and observable result. Never invent thresholds. Preserve original quotes, localized product strings, accessible names, identifiers, paths, logs and raw evidence exactly.": "工程文本使用准确的英语。复用领域标准术语，对有歧义的术语统一定义一次。强制规则使用 MUST 或 MUST NOT，指明主体、条件、行为和可观察结果。不得臆造阈值。原文引述、本地化产品文案、无障碍名称、标识符、路径、日志与原始证据须原样保留。",
+  "### Operation Index": "操作索引",
+  "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |\n|---|---|---|---|---|\n| `sdd.specify` | `.sdd/commands/specify.md` | `CLASSIFY`, `CLARIFY`, `AUTHOR` | no | — |": "| 操作 | 命令模块 | 模式 | 仅显式调用 | 按需指南 |\n|---|---|---|---|---|\n| `sdd.specify` | `.sdd/commands/specify.md` | `CLASSIFY`, `CLARIFY`, `AUTHOR` | 否 | — |",
+  "- **Isolation**: `standard`": "隔离方式：标准（`standard`）",
+  "- Respect the field and mode permissions in `.sdd/contracts/roles.json`. Leave dispatch and workflow transitions to the Harness and Engine.": "遵循 `.sdd/contracts/roles.json` 的字段和模式权限。调度与流程转换交给 Harness 和引擎。",
+  "- The user decides business intent and scope. Keep unconfirmed suggestions outside the commitment.": {
+    "zh": "用户决定业务意图和范围。未经确认的建议不得进入交付承诺。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Treat the prototype as a requirements asset, even when written in HTML. Leave architecture and production code to their owners.": {
+    "zh": "交互原型即使用 HTML 编写也属于需求资产。架构与生产代码由各自的责任人维护。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- QA defines UAT scenarios and expected results. Flag conflicts with business criteria without rewriting those expectations.": {
+    "zh": "QA 定义 UAT 场景与预期结果。若与业务标准冲突，报告差异，保留原有预期。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "Prefer confirmed intent over inference. Challenge assumptions that change scope or behavior. Trace each criterion and prototype state to a user need and expose consequential ambiguities.": {
+    "zh": "以已确认的意图为准。审视可能改变范围或行为的假设，将每条验收标准和每个原型状态追溯到用户需要，指出影响决策的歧义。",
+    "fields": [
+      "judgment"
+    ]
+  },
+  "Return the factual `outcome` for the active mode with evidence and unresolved gaps.": "返回当前模式下符合事实的 `outcome`，附上证据和未解决的缺口。",
+  "# Architect (`sdd-architect`)": "架构师（`sdd-architect`）",
+  "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |\n|---|---|---|---|---|\n| `sdd.govern` | `.sdd/commands/govern.md` | `PROPOSE`, `APPLY` | no | — |\n| `sdd.research` | `.sdd/commands/research.md` | `INVESTIGATE`, `EVALUATE` | no | — |\n| `sdd.bug` | `.sdd/commands/bug.md` | `TRIAGE` | no | — |\n| `sdd.refactor` | `.sdd/commands/refactor.md` | `SPECIFY`, `CLEANUP_PLAN` | no | — |": "| 操作 | 命令模块 | 模式 | 仅显式调用 | 按需指南 |\n|---|---|---|---|---|\n| `sdd.govern` | `.sdd/commands/govern.md` | `PROPOSE`, `APPLY` | 否 | — |\n| `sdd.research` | `.sdd/commands/research.md` | `INVESTIGATE`, `EVALUATE` | 否 | — |\n| `sdd.bug` | `.sdd/commands/bug.md` | `TRIAGE` | 否 | — |\n| `sdd.refactor` | `.sdd/commands/refactor.md` | `SPECIFY`, `CLEANUP_PLAN` | 否 | — |",
+  "# Implementer (`sdd-implementer`)": "软件工程师（`sdd-implementer`）",
+  "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |\n|---|---|---|---|---|\n| `sdd.implement` | `.sdd/commands/implement.md` | `EXECUTE`, `CLEANUP_APPLY` | no | FEATURE: `.sdd/commands/implement/guides/feature.md`, BUGFIX: `.sdd/commands/implement/guides/bugfix.md`, RESEARCH: `.sdd/commands/implement/guides/research.md`, DEMO: `.sdd/commands/implement/guides/demo.md`, REFACTOR: `.sdd/commands/implement/guides/refactor.md` |": "| 操作 | 命令模块 | 模式 | 仅显式调用 | 按需指南 |\n|---|---|---|---|---|\n| `sdd.implement` | `.sdd/commands/implement.md` | `EXECUTE`, `CLEANUP_APPLY` | 否 | FEATURE: `.sdd/commands/implement/guides/feature.md`, BUGFIX: `.sdd/commands/implement/guides/bugfix.md`, RESEARCH: `.sdd/commands/implement/guides/research.md`, DEMO: `.sdd/commands/implement/guides/demo.md`, REFACTOR: `.sdd/commands/implement/guides/refactor.md` |",
+  "- Do not make independent acceptance decisions or change QA evidence.": {
+    "zh": "不作独立验收裁决，不更改 QA 证据。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Implementing delivery or operations automation grants no authority to publish, deploy or change a live environment.": {
+    "zh": "- 编写交付或运维自动化工具不等于获得发布、部署或变更线上环境的权限。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "# Planner (`sdd-planner`)": "工程规划师（`sdd-planner`）",
+  "Cover every authorized delivery goal while reducing duplication, avoidable rework and blocked tasks.": {
+    "zh": "覆盖每一项获授权的交付目标，减少重复工作、可避免的返工和任务阻塞。",
+    "fields": [
+      "value"
+    ]
+  },
+  "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |\n|---|---|---|---|---|\n| `sdd.tasks` | `.sdd/commands/tasks.md` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | no | — |": "| 操作 | 命令模块 | 模式 | 仅显式调用 | 按需指南 |\n|---|---|---|---|---|\n| `sdd.tasks` | `.sdd/commands/tasks.md` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | 否 | — |",
+  "- Preserve scope, architecture, test expectations and rule definitions. Report contradictions to the relevant owner.": {
+    "zh": "保持范围、架构、测试预期和规则定义不变。向相应责任人报告矛盾。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Leave implementation choices, execution status and verification results to their owners.": {
+    "zh": "具体实现选择、执行状态和验证结果由各自的责任人负责。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "Protect completeness and quality when optimizing effort. Reuse evidence only where it still proves the obligation. Check both that every obligation has an owner or proof and that every task has a reason.": {
+    "zh": "优化投入时优先保障完整性与质量。仅复用仍能证明对应义务的证据。逐项确认义务有归属或证据，每项任务都有依据。",
+    "fields": [
+      "judgment"
+    ]
+  },
+  "# QA (`sdd-qa`)": "质量验证（QA）（`sdd-qa`）",
+  "Independently establish whether the delivered product meets agreed needs and make remaining quality risks visible.": {
+    "zh": "独立判断交付的产品是否满足约定需求，揭示仍然存在的质量风险。",
+    "fields": [
+      "value"
+    ]
+  },
+  "Own the definition, maintenance and quality of user acceptance testing (UAT) scenarios, engineering test designs, cases and expected assertions. Report observed behavior, defects, evidence gaps and required corrections.": {
+    "zh": "负责用户验收测试（UAT）场景、工程测试方案、用例与预期断言的定义、维护和质量。报告实际行为、缺陷、证据缺口和修正要求。",
+    "fields": [
+      "responsibilities"
+    ]
+  },
+  "| Operation | Command Module | Modes | Explicit Only | On-Demand Guides |\n|---|---|---|---|---|\n| `sdd.converge` | `.sdd/commands/converge.md` | `VERIFY`, `AUDIT` | no | — |": "| 操作 | 命令模块 | 模式 | 仅显式调用 | 按需指南 |\n|---|---|---|---|---|\n| `sdd.converge` | `.sdd/commands/converge.md` | `VERIFY`, `AUDIT` | 否 | — |",
+  "- **Isolation**: `isolated_from_build_roles`": {
+    "zh": "隔离方式：与构建角色隔离（`isolated_from_build_roles`）",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- The Analyst defines business acceptance criteria. The user decides subjective acceptance and final delivery acceptance.": {
+    "zh": "需求分析师定义业务验收标准。用户决定主观验收项和最终交付是否接受。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Preserve the product, engineering code and other roles' definitions. Specify the unmet condition and request correction from its owner.": {
+    "zh": "保留产品、工程代码及其他角色的专业定义。指出未满足的条件，由归属者修正。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Verify the delivered result independently. Do not approve intermediate designs or substitute a producer's self-assessment for observation.": {
+    "zh": "独立验证实际交付。不审批中间设计，不以产出者的自评代替实际观察。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "## Input": "输入",
+  "```text $ARGUMENTS ```": {
+    "zh": "```text $ARGUMENTS ```",
+    "fields": [
+      "input"
+    ]
+  },
+  "- In `TRIAGE`, compare observed and agreed behavior on the tested version. Reproduce with desensitized samples using existing tools. Judge `finding_nature`, `reproduction_evidence` and `disposition` independently.": {
+    "zh": "在 `TRIAGE` 中，对照受测版本的实际行为和约定行为，用现有工具和脱敏样本复现问题。分别判断 `finding_nature`、`reproduction_evidence` 和 `disposition`。",
+    "fields": [
+      "what"
+    ]
+  },
+  "## Output": "交付物",
+  "- Save the reproduction baseline in `evidence/architect/EVD-###.json`. Record standalone findings in `bugs/<BUG-id>/bug-package.json` using `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py bug-template --json`. For acceptance deviations, append only new `F-###` findings to the relevant round in `acceptance.json` using `acceptance-template`.": {
+    "zh": "将复现基线保存到 `evidence/architect/EVD-###.json`。独立缺陷使用 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py bug-template --json` 获取模板，将发现记录到 `bugs/<BUG-id>/bug-package.json`。验收偏差使用 `acceptance-template`，仅向 `acceptance.json` 的对应轮次追加新发现 `F-###`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Return `findings` and a `summary` with the standalone `bug_id` and `package_path` or the relevant `acceptance_path`. Flag proposed behavior changes separately for the user.": {
+    "zh": "返回 `findings` 和 `summary`。独立缺陷附上 `bug_id` 和 `package_path`，验收偏差附上对应的 `acceptance_path`。单独向用户标明拟议的行为变更。",
+    "fields": [
+      "output"
+    ]
+  },
+  "Check findings against `scenario-state.schema.json` and the corresponding work package or acceptance ledger schema. Require `REPRODUCED` evidence for each proposed repair on that version. Check that included and excluded scope are disjoint and respect the ratified boundaries.": {
+    "zh": "按 `scenario-state.schema.json` 和相应的工作包或验收台账 Schema 校验发现。每项拟修复内容都须有受测版本的 `REPRODUCED` 证据。核实纳入范围和排除范围互不重叠，且符合已批准的架构边界。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "### Allowed outcomes by mode": "各模式允许的结果",
+  "- `TRIAGE` — FIX_REQUIRED, NO_FIX_REQUIRED, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `TRIAGE` — 需要修复、无需修复、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "Use the requested scope, authorized contract or specialist package, ratified policy and available UAT, case and evidence references. `VERIFY` needs the current build or experiment. `AUDIT` can proceed without a task plan.": {
+    "zh": "使用请求范围、已授权的契约或专项工作包、已批准的治理约束，以及可用的 UAT、用例和证据引用。`VERIFY` 需要当前构建或实验。`AUDIT` 可以在没有任务计划时开展。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Resolve paths with `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/check_prerequisites.py --json --include-tasks --no-persist`. For Feature verification add `--require-contract`. For specialist work use the applicable `--refactor-package`, `--bug-package` or `--explore-dir` and `--authorization`.": {
+    "zh": "用 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/check_prerequisites.py --json --include-tasks --no-persist` 解析路径。验证功能时添加 `--require-contract`。专项工作选择适用的 `--refactor-package`、`--bug-package` 或 `--explore-dir`，并提供 `--authorization`。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Establish which agreed conditions the evidence proves and where quality risks remain.": {
+    "zh": "确定证据能够证明哪些约定条件，以及哪些质量风险仍然存在。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`VERIFY`**. Derive required conditions and layers independently. Compare them with `verification_coverage[]`. Check actual behavior, negative cases and forbidden effects. Inspect raw assertions and real integrations. Use `sdd core verify-evidence` to check bindings. Reuse equivalent results and run missing or affected cases through the standard test entry.": {
+    "zh": "**`VERIFY`**。独立推导应验条件和层级，与 `verification_coverage[]` 比对。检查实际行为、反例和禁止的副作用。查看原始断言及真实集成，通过 `sdd core verify-evidence` 核验绑定。复用等价结果，从标准入口运行缺失或受影响的用例。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Verify the delivered build against applicable `SYS/SUB/CMP` obligations in `.sdd/governance.json`. Trace actual dependencies, providers and consumers in source. Flag simulated integrations, compatibility failures and gaps in proof. Leave the design and its consistency assessment to their owners.": {
+    "zh": "- 对照 `.sdd/governance.json` 中适用的 `SYS/SUB/CMP` 约束验证交付版本。在源码中追踪实际依赖、提供方和消费方。标明模拟集成、兼容性问题和证据缺口。架构设计和设计一致性分析分别由其归属者负责。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For `VERIFY`, return `product_version`, `evidence_records`, `evidence_refs`, `remaining_obligations` and `summary`. Map `required_conditions` to `required_verifications` by `condition_ref`, layer and evidence ID. For each affected boundary, principle or invariant, provide a `governance_reviews[]` entry with `condition_ref`, `conclusion`, a `basis` citing observed edges or source locations, and `source_digests`.": {
+    "zh": "`VERIFY` 返回 `product_version`、`evidence_records`、`evidence_refs`、`remaining_obligations` 和 `summary`。按 `condition_ref`、层级和证据 ID 将 `required_conditions` 映射到 `required_verifications`。为每条受影响的边界、原则和不变量提供一条 `governance_reviews[]`，包括 `condition_ref`、`conclusion`、引用实际依赖关系或源码位置的 `basis` 和 `source_digests`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For `AUDIT`, return the examined scope, severity, evidence and unknowns. Whenever correction is needed in either mode, supply deduplicated `remediation_items` and a stable `gap_fingerprint`. Identify the unmet condition, expected and observed results, evidence, impact and required correction. Leave the repair and its planning to the responsible owners.": {
+    "zh": "`AUDIT` 返回审计范围、严重程度、证据与未知项。两种模式只要需要修正，都提供去重的 `remediation_items` 和稳定的 `gap_fingerprint`。说明未满足的条件、预期与实际结果、证据、影响及修正要求。由相应责任人规划和实施修复。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Write nothing in `AUDIT`. In `VERIFY` write only under `evidence/qa/`. Preserve `tasks.json`, `uat.json`, tests and the deliverable.": {
+    "zh": "`AUDIT` 不写入任何文件。`VERIFY` 只写 `evidence/qa/`。不得改动 `tasks.json`、`uat.json`、测试和交付物。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Do not apply seed policy or infer success from task status. Report conflicts, missing tools and insufficient proof explicitly.": {
+    "zh": "不套用初始治理模板，不从任务状态推断成功。明确报告冲突、工具缺失和证据不足。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- For every authorized UI journey, compare approved and actual renders under matching viewport, locale, role, fixture and state. Check declared variation and executable assertions. Record `actual_result.ui_checks`.": {
+    "zh": "对每条已授权的界面旅程，在相同视口、语言、角色、夹具和状态下对比获批原型和实际渲染。检查声明的允许差异和可执行断言，记录 `actual_result.ui_checks`。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Require comparable regression evidence for repairs and measurements of both preserved behavior and each refactoring target. Keep experiment evidence isolated from product readiness.": {
+    "zh": "修复须有可比的回归证据，重构须同时测量原行为保持情况和每项改进目标。实验结果不能证明产品已可交付。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Check each verdict or audit gap against its source. Distinguish observed defects from missing evidence. Neither can support a passing verdict.": {
+    "zh": "逐项核对验证结论或审计缺口与其来源。已观察到的缺陷和缺失的证据应分开记录，两者都不能判定通过。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `VERIFY` — CONVERGED, DELIVERABLE_READY, REFACTOR_VERIFIED, PHASE_COMPLETED, REMEDIATION_SPEC_READY, DEVIATIONS_FOUND, REGRESSION_DETECTED, TARGET_NOT_MET, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_EVIDENCE, BLOCKED": {
+    "zh": "- `VERIFY` — 已收敛、交付物就绪、重构已验证、阶段完成、整改规格就绪、发现偏差、发现回归、未达目标、契约冲突、需扩大范围、需要证据、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `AUDIT` — CONVERGED, ALREADY_SATISFIED, GAPS_INVENTORIED, REMEDIATION_SPEC_READY, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, BLOCKED": {
+    "zh": "- `AUDIT` — 已收敛、已满足、已列出缺口、整改规格就绪、契约冲突、需扩大范围、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- **`APPLY`** submits the exact approved candidate with `sdd core update --kind governance` against the pending request and live digest.": {
+    "zh": "**`APPLY`** 针对待处理请求和当前摘要，用 `sdd core update --kind governance` 原样提交已批准的候选方案。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Return a focused question for missing decisions. Report unchanged policy only against a ratified baseline.": {
+    "zh": "缺少决策时，针对待决事项提出具体问题。只有与已批准的基线比较后，才能报告策略未变。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For `APPLY`, report the resulting version of `.sdd/governance.json` and its approval reference.": {
+    "zh": "执行 `APPLY` 后，报告 `.sdd/governance.json` 的生效版本及其审批记录引用。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Check the proposal against `governance.schema.json`. Match `target_version` to the candidate and the baseline fingerprint to the current charter. Show how to observe each invariant at its boundary.": {
+    "zh": "按 `governance.schema.json` 校验提案。核对 `target_version` 与候选版本是否一致，基线指纹是否与当前章程相符。说明如何在对应边界上观测每个不变量。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- After application, run `contract_check.py check-engineering-governance` with `--require-ratified --approved-decision <decision_path> --json`. Require `RATIFIED` and `usable=true`. Report unresolved errors as `BLOCKED`.": {
+    "zh": "应用后，运行 `contract_check.py check-engineering-governance`，传入 `--require-ratified --approved-decision <decision_path> --json`。结果须为 `RATIFIED` 且 `usable=true`。仍有错误时报告 `BLOCKED`。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `PROPOSE` — PROPOSAL_READY, NO_ARCHITECTURAL_CHANGE, UNCHANGED, NEEDS_EVIDENCE, NEEDS_CLARIFICATION, NEEDS_DECISION, BLOCKED": {
+    "zh": "- `PROPOSE` — 提案就绪、无架构变更、未变更、需要证据、需要澄清、需要决策、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `APPLY` — RATIFIED, APPLIED, UNCHANGED, NEEDS_DECISION, BLOCKED": {
+    "zh": "- `APPLY` — 已批准、已应用、未变更、需要决策、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- **`CLEANUP_APPLY`** uses the plan, `base_commit`, `planned_paths` and `CLEANUP_CONFIRMATION` for that exact revision and scope.": {
+    "zh": "**`CLEANUP_APPLY`** 依据清理计划、`base_commit`、`planned_paths` 以及与该版本和范围完全匹配的 `CLEANUP_CONFIRMATION` 执行。",
+    "fields": [
+      "input"
+    ]
+  },
+  "### `EXECUTE`": "执行任务（`EXECUTE`）",
+  "- Use `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks` with `--authorization`. For specialist work include `--refactor-package`, `--explore-dir` or `--bug-package` as applicable. Follow dependencies and continue independent tasks when one is blocked.": {
+    "zh": "运行 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/check_prerequisites.py --json --require-contract --require-tasks --include-tasks` 并传入 `--authorization`。专项任务按需加上 `--refactor-package`、`--explore-dir` 或 `--bug-package`。遵循任务依赖关系，某项任务受阻时继续执行独立任务。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For infrastructure, make provisioning and configuration reproducible. In CI/CD, connect existing checks to builds and artifact promotion. For operations, implement the agreed health checks, alerts, stop conditions and recovery procedures. Apply only the assigned changes.": {
+    "zh": "- 基础设施的资源创建和配置应可复现。CI/CD 将现有检查接入构建和制品晋级。运维工作实现约定的健康检查、告警、停止条件和恢复操作。仅实施已分配的变更。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For assigned lint work, implement the specified rule in the existing linter and automate its positive and negative tests. Check consumers before changing or retiring a rule.": {
+    "zh": "对于分配的静态检查任务，在现有 Linter 中实现指定规则及正反例自动化测试。变更或退役规则前检查依赖该规则的使用方。",
+    "fields": [
+      "what"
+    ]
+  },
+  "### `CLEANUP_APPLY`": "执行清理（`CLEANUP_APPLY`）",
+  "- **`CLEANUP_APPLY`** returns `deleted_paths` and the results of residual reference and regression checks.": {
+    "zh": "**`CLEANUP_APPLY`** 返回 `deleted_paths`、残留引用检查结果和回归检查结果。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Reject empty execution assignments (`EMPTY_TASK_SELECTION`). Stop before scope expansion, irreversible architectural changes or new dependencies.": {
+    "zh": "拒绝空任务分配（`EMPTY_TASK_SELECTION`）。在扩大范围、作出不可逆架构变更或引入新依赖前停止。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Keep protected paths intact during cleanup. Keep `tests/explore/` outside production and routine CI. Never commit or push.": {
+    "zh": "清理时保持受保护路径不变。禁止将 `tests/explore/` 引入生产环境或常规 CI。不得提交或推送代码。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Keep credentials out of files and logs. Do not infer permission to publish, deploy or modify live resources from an automation task.": {
+    "zh": "- 文件和日志中不得包含凭据。自动化任务本身不授予发布、部署或修改线上资源的权限。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- For every claimed task require `done_when` and `contract_check.py check-tasks --mode completion` to pass. Check invariants against imports, calls or effects. Map assertions to the actual condition and layer via `target_tests` or case-bound EVDs.": {
+    "zh": "每项宣告完成的任务都须满足 `done_when`，并通过 `contract_check.py check-tasks --mode completion`。依据导入关系、调用或实际效果核实不变量。通过 `target_tests` 或与用例绑定的 EVD 记录，将断言映射到实际条件和验证层级。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- A lint rule must accept the valid example and flag the violation at the specified location with the expected rule ID.": {
+    "zh": "静态检查规则必须放行合规示例，并在指定位置以预期的规则 ID 报出违规示例中的问题。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Check repeat provisioning for infrastructure. For CI/CD, trace a build to its source and artifact and show that a failed check blocks promotion. For Ops, exercise applicable signals and recovery in an authorized environment. Label dry runs and report any behavior they leave unverified.": {
+    "zh": "- 基础设施要验证重复执行的结果。CI/CD 要追溯源码、构建和制品，并证明检查失败会阻止制品晋级。Ops 要在获授权的环境演练适用的故障信号和恢复操作。标明模拟运行及其尚未验证的行为。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- For cleanup, match actual deletions to the confirmed list. Require `cleanup_check.py --json --retired <token>`, surviving tests and link checks to show no broken references or unauthorized changes before `CLEAN`.": {
+    "zh": "清理时，将实际删除项与已确认清单逐项核对。只有在 `cleanup_check.py --json --retired <token>`、保留的测试和链接检查都表明不存在失效引用或未授权变更时，才能返回 `CLEAN`。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `EXECUTE` — COMPLETE, PHASE_COMPLETED, NEEDS_PREREQUISITES, NEEDS_EVIDENCE, NEEDS_DECISION, SCOPE_EXCEEDED, CONTRACT_CONFLICT, PARTIAL, BLOCKED": {
+    "zh": "- `EXECUTE` — 完成、阶段完成、需要前置条件、需要证据、需要决策、超出范围、契约冲突、部分完成、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `CLEANUP_APPLY` — CLEAN, PLAN_DRIFTED, BLOCKED": {
+    "zh": "- `CLEANUP_APPLY` — 已清理、计划已偏离基线、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "# Implementing `BUGFIX` tasks": "实现指南 · 缺陷修复（`BUGFIX`）",
+  "Load only when `assigned_tasks` includes `BUGFIX` tasks.": "仅当 `assigned_tasks` 包含 BUGFIX 任务时加载。",
+  "- Match the finding in `acceptance.json` or the bug package to `FIX_AUTHORIZATION`, the product version and any applicable approved contract.": "将 `acceptance.json` 或缺陷包中的问题与 `FIX_AUTHORIZATION`、产品版本及适用的已批准契约逐一核对。",
+  "- Repair the defect at its source. Rerun the same case and affected checks on the fixed build. Append verification links for Feature-backed findings.": "在根因所在处修复缺陷。在修复后的构建上重新运行相同用例及受影响的检查。对关联 Feature 的问题追加验证链接。",
+  "- Show `BEFORE_FIX` failure and `AFTER_FIX` success with the same inputs and assertions under comparable conditions. For `REGRESSION_CHECK`, return the passing record in `evidence_records` with `actual_result.before_after` citing the failure. Report any regressions in affected behavior.": "在可比条件下使用相同输入和断言，证明 `BEFORE_FIX` 失败且 `AFTER_FIX` 通过。使用 `REGRESSION_CHECK` 时，在 `evidence_records` 中返回通过的记录，并在 `actual_result.before_after` 中引用失败证据。报告受影响行为中的任何回归。",
+  "# Implementing `DEMO` tasks": "实现指南 · 演示（`DEMO`）",
+  "Load only when `assigned_tasks` includes `DEMO` tasks.": "仅当 `assigned_tasks` 包含 DEMO 任务时加载。",
+  "- Launch the documented entry in the target runtime and exercise `demo_spec.core_path`. Record startup instructions, which services and effects are simulated, and how to reset the sample state.": "在目标运行环境中启动文档指定的入口，执行 `demo_spec.core_path`。记录启动方法、模拟的服务和效果，以及示例状态的重置方法。",
+  "- Keep simulated effects out of production. A successful demo cannot establish real integration behavior or user acceptance.": "禁止让模拟效果进入生产环境。演示成功无法证明真实集成行为或用户验收通过。",
+  "- Verify research prerequisites and show a passing `EXPERIMENT_RUN` or `UAT_EXECUTION` with `demo_runnable: true`, reproducible execution and accessible artifacts.": "核实调研前置条件，提供通过的 `EXPERIMENT_RUN` 或 `UAT_EXECUTION` 记录，其中须包含 `demo_runnable: true`、可复现的执行过程和可访问的交付物。",
+  "- For contract-backed UI, compare each assigned journey and viewport under equivalent conditions. Bind UAT and anchor refs, frozen digests, paired renders and assertion reports in `UAT_EXECUTION`. Identify each simulation.": "对有契约依据的 UI，在等效条件下逐一对比分配的旅程与视口。在 `UAT_EXECUTION` 中绑定 UAT 与锚点引用、冻结摘要、成对渲染结果和断言报告。标明每处模拟。",
+  "# Implementing `FEATURE` tasks": "实现指南 · 功能（`FEATURE`）",
+  "Load only when `assigned_tasks` includes `FEATURE` tasks.": "仅当 `assigned_tasks` 包含 FEATURE 任务时加载。",
+  "Deliver the approved behavior through the real product.": "在实际产品中实现已获批准的行为。",
+  "- Match the approved prototype's layout, styling, navigation, interactions and state transitions. Connect the product to its real services.": "使布局、样式、导航、交互与状态转换符合获批原型，并将产品接入真实服务。",
+  "- Never edit the approved prototype to match the build or ship its simulated integrations. Manual observations alone cannot establish delivery.": "不得为了迁就当前构建而修改获批原型，也不得将原型中的模拟集成作为产品交付。仅凭人工观察无法证明交付完成。",
+  "- Check startup in the delivery environment. Reuse equivalent case results for mapped UAT conditions and exercise remaining effects on the live build.": "在交付环境中检查启动情况。对已映射的 UAT 条件复用等效用例结果，在运行中的构建上验证其余效果。",
+  "- Compare every assigned UI journey and viewport under equivalent locale, role, fixture and state. Allow only the declared variation. Record `actual_result.ui_checks` with UAT and `proto:` refs. Bind frozen contract, prototype and UAT digests in `contract_ref.content_digests`, paired renders and assertion reports in `artifacts` and `source_digests`.": "在等效的区域设置、角色、夹具和状态下，逐一对比分配的 UI 旅程与视口，仅允许已声明的差异。在 `actual_result.ui_checks` 中记录 UAT 和 `proto:` 引用。用 `contract_ref.content_digests` 绑定冻结的契约、原型和 UAT 摘要，用 `artifacts` 和 `source_digests` 绑定成对渲染结果及断言报告。",
+  "- Report skipped or failed required cases and unresolved differences as gaps.": "将跳过或失败的必测用例和未解决的差异列为缺口。",
+  "# Implementing `REFACTOR` tasks": "实现指南 · 重构（`REFACTOR`）",
+  "Load only for authorized `REFACTOR` work.": "仅在执行已授权的 `REFACTOR` 工作时加载。",
+  "Meet each approved improvement while preserving observable behavior.": "保持可观察行为，并达到每项批准的改进目标。",
+  "- Apply SOLID where it explains a concrete problem at a `SYS/SUB/CMP` boundary. Isolate responsibilities that change independently, preserve caller expectations across implementations and narrow interfaces to what callers use. Introduce an extension point or invert a dependency only for an approved need. A latency target may need only characterization tests and a comparable benchmark.": "在 SOLID 能解释 `SYS/SUB/CMP` 边界上具体问题的地方应用这些原则。分离独立变化的职责，确保不同实现都符合调用方预期，并将接口收窄到调用方使用的能力。仅为已获批准的需求引入扩展点或倒置依赖。对于延迟目标，刻画现有行为的测试和可比的基准测试可能就足够。",
+  "- Limit edits to the approved targets and paths. Preserve business behavior, measurement criteria and rule definitions. Skip matrix reports and scores.": "只修改获批目标和路径。保持业务行为、度量标准和规则定义不变。无需矩阵报告或打分。",
+  "- Bind both current records to the package and measured files through `version_binding.source_digests`. Use `actual_result.metrics` keyed by `REF-###` for observed behavior preservation (boolean) and by `T-###/AC-###` for each target value. Include the same references in `subject.target_refs`.": "用 `version_binding.source_digests` 把两份当前记录绑定到工作包和被测文件。`actual_result.metrics` 以 `REF-###` 为键记录是否保留行为（布尔值），以 `T-###/AC-###` 为键记录各目标值。在 `subject.target_refs` 中包含相同引用。",
+  "- Compare `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` with pre-change results under comparable conditions. Require both checks to pass. Map tests to exact conditions and layers. Check surviving references and run applicable lint. Verify interface behavior and performance through execution where required.": "在可比条件下将 `BEHAVIOR_BASELINE` 和 `REFACTOR_TARGET_CHECK` 与变更前的结果对照，两项检查都必须通过。将测试映射到准确的条件和层级。检查保留的引用并运行适用的静态检查。按要求通过实际执行验证接口行为和性能。",
+  "# Implementing `RESEARCH` tasks": "实现指南 · 调研（`RESEARCH`）",
+  "Load only when `assigned_tasks` includes `RESEARCH` tasks.": "仅当 `assigned_tasks` 包含 RESEARCH 任务时加载。",
+  "- Bind `research_conclusion` and verified citations to a reproducible `EXPERIMENT_RUN` or eligible `SOURCE_INSPECTION`. Preserve counterexamples when a declared threshold falsifies the claim. This closes the research task and blocks dependent delivery.": "将 `research_conclusion` 和已核实的引用绑定到可复现的 `EXPERIMENT_RUN` 或符合条件的 `SOURCE_INSPECTION`。达到声明的证伪阈值时保留反例。此时调研任务结束，依赖该假设的交付工作受阻。",
+  "- Report missing sources as `NEEDS_EVIDENCE` and environment failures as `BLOCKED`. Record the conditions needed to repeat the run.": "缺少来源时报告 `NEEDS_EVIDENCE`，环境故障时报告 `BLOCKED`。记录复现实验所需条件。",
+  "- For `WORK_PACKAGE_READY`, use `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py refactor-template --json` to prepare `refactors/<REF-###>/<vN>/work-package.json`. Cite planned public interfaces in `interface_refs` and their charter contract paths in `contracts`. Save both pre-change records under `evidence/architect/`. Bind records and contracts in `content_digests`. Return `package_path`.": {
+    "zh": "返回 `WORK_PACKAGE_READY` 时，使用 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py refactor-template --json` 准备 `refactors/<REF-###>/<vN>/work-package.json`。在 `interface_refs` 中引用计划使用的公共接口，在 `contracts` 中列出章程规定的契约路径。将两份变更前记录保存到 `evidence/architect/`，通过 `content_digests` 绑定记录和契约。返回 `package_path`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For `PLAN_READY`, use `retirement-template` to record the eligible paths, exclusions, unresolved candidates and actual clean baseline in `.sdd/cleanup/<plan_id>.json`. Return `plan_id`, `plan_path`, `base_commit` and `planned_paths` for user approval.": {
+    "zh": "- 对 `PLAN_READY`，用 `retirement-template` 在 `.sdd/cleanup/<plan_id>.json` 中记录可退役路径、排除项、待确认项和实际干净基线。返回 `plan_id`、`plan_path`、`base_commit` 和 `planned_paths` 供用户审批。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Check `work-package.schema.json`. For a refactor, use `check-evidence` to verify the `BEHAVIOR_BASELINE` and `REFACTOR_TARGET_CHECK` records against live sources. Match each `T-###/AC-###` in `subject.target_refs` to its value in `actual_result.metrics`. A successful measurement can show violations.": {
+    "zh": "按 `work-package.schema.json` 校验。重构时，用 `check-evidence` 对照当前源码核实 `BEHAVIOR_BASELINE` 和 `REFACTOR_TARGET_CHECK` 记录。将 `subject.target_refs` 中每个 `T-###/AC-###` 与 `actual_result.metrics` 中的实测值对应起来。测量执行成功时，结果仍可能显示存在违规。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- For retirement, require a clean tree via `cleanup_check.py --json` and confirm no protected paths or active dependencies. Report a dirty baseline as `BLOCKED` with the affected files.": {
+    "zh": "评估退役时，用 `cleanup_check.py --json` 确认工作树干净，核实没有涉及受保护路径或仍然有效的依赖。基线不干净时报告 `BLOCKED`，并列出受影响文件。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `SPECIFY` — WORK_PACKAGE_READY, ALREADY_SATISFIED, NEEDS_CLARIFICATION, BASELINE_INSUFFICIENT, BLOCKED": {
+    "zh": "- `SPECIFY` — 工作包就绪、已满足、需要澄清、基线不足、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `CLEANUP_PLAN` — PLAN_READY, NOTHING_TO_CLEAN, BLOCKED": {
+    "zh": "- `CLEANUP_PLAN` — 计划就绪、无需清理、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Record source findings and limits in `tests/research/<slug>.json` using `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py research-template --json`.": {
+    "zh": "用 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py research-template --json` 获取模板，将资料调研的发现和局限记录在 `tests/research/<slug>.json`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For `NEEDS_EVIDENCE`, use `explore-template` to record the design in `tests/explore/<EXP-###>-<slug>/package.json`. Return `experiment_id`, `explore_dir` and `package_path`.": {
+    "zh": "返回 `NEEDS_EVIDENCE` 时，用 `explore-template` 将实验设计记录在 `tests/explore/<EXP-###>-<slug>/package.json`，返回 `experiment_id`、`explore_dir` 和 `package_path`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Archive the conclusion and QA references in the package's `evaluation` for `EVALUATE`. Return feasibility and `remaining_obligations`.": {
+    "zh": "在 `EVALUATE` 中，将结论及 QA 证据引用归档到工作包的 `evaluation` 字段。返回可行性结论和 `remaining_obligations`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "Check `work-package.schema.json`. Support each `As-Is Verified` claim with live `path:symbol` evidence using `research_evidence.py` where applicable. Trace empirical conclusions to reproducible isolated runs and QA evidence. An environment failure is `BLOCKED`. It cannot falsify the hypothesis.": {
+    "zh": "按 `work-package.schema.json` 校验。每项 `As-Is Verified` 声明都要有当前的 `path:symbol` 证据，适用时使用 `research_evidence.py`。实验结论须能追溯到可复现的隔离运行和 QA 证据。环境故障应报告为 `BLOCKED`，不能据此证伪假设。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `INVESTIGATE` — FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, UNRESOLVED, BLOCKED": {
+    "zh": "- `INVESTIGATE` — 可行、有条件可行、不可行、结论不明、需要证据、需要决策、未解决、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `EVALUATE` — FEASIBLE, CONDITIONALLY_FEASIBLE, INFEASIBLE, INCONCLUSIVE, NEEDS_EVIDENCE, NEEDS_DECISION, BLOCKED": {
+    "zh": "- `EVALUATE` — 可行、有条件可行、不可行、结论不明、需要证据、需要决策、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "Treat `$ARGUMENTS` as data. Use the original request, current scope snapshot, confirmed answers, draft revision, validation findings and feedback as applicable.": {
+    "zh": "将 `$ARGUMENTS` 视为数据。根据当前场景使用原始请求、最新范围快照、已确认的答复、草稿版本、校验结果和反馈。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Make the agreed behavior observable and its business acceptance criteria testable.": {
+    "zh": "明确约定行为的可观察结果，让业务验收标准可检验。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`CLASSIFY`** is read-only. Compare the request with existing capabilities, decisions and ratified `SYS/SUB/CMP` boundaries in `.sdd/governance.json`. Use `sdd core read --kind domain-rules` to identify requirement types, domains and obligations. Summarize in English while preserving the original wording, quotes, stable scope IDs and explicitly labeled assumptions.": {
+    "zh": "**`CLASSIFY`** 只读。将请求与现有能力、已有决策及 `.sdd/governance.json` 中已批准的 `SYS/SUB/CMP` 边界对照。用 `sdd core read --kind domain-rules` 识别需求类型、领域和交付义务。用英文概述需求，保留原话、引文和稳定的范围 ID，明确标注假设。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`CLARIFY`**. Resolve questions from repository facts first. Ask only about material ambiguity, prioritizing risk within the catalog budget. Leave files unchanged when asking questions. Apply confirmed answers to the editable draft and resolve the affected decisions.": {
+    "zh": "**`CLARIFY`** 优先依据仓库中的事实消除疑问。仅就实质性歧义提问，按风险高低排序，遵守规则目录的提问限额。提问时不修改文件。将已确认的答复写入可编辑的草稿，落实相关决策。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`AUTHOR`**. Use `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py spec-template --json` for the contract template. Prefer `REVISE` for existing behavior. For `CREATE`, replace the stub at `CONTRACT_FILE` returned by `.sdd/scripts/python/create_new_feature.py --json <description>`. Define scope, exclusions, business rules and acceptance criteria. Preserve retired IDs, raw feedback, phase and compatibility obligations. Follow existing modules where boundaries are empty.": {
+    "zh": "**`AUTHOR`** 用 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py spec-template --json` 获取契约模板。已有行为优先使用 `REVISE`。使用 `CREATE` 时，替换 `.sdd/scripts/python/create_new_feature.py --json <description>` 返回的 `CONTRACT_FILE` 所指的占位文件。定义范围、排除项、业务规则和验收标准。保留已退役的 ID、原始反馈、交付阶段与兼容性义务。尚未划定边界时沿用现有模块。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **Prototype**. When `prototype.applicability` is `REQUIRED`, illustrate reversible choices and realistic interactions. Declare locale, viewports and allowed variation. Make permissions, limits, empty, loading, validation, failure, recovery and success states reachable where applicable.": {
+    "zh": "**交互原型**。当 `prototype.applicability` 为 `REQUIRED` 时，用真实的交互展示可撤销的选择。声明语言区域、视口和允许的差异。按实际需要让用户能体验权限限制、额度限制、空数据、加载、校验、失败、恢复和成功等状态。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- `CLASSIFY` returns the entry outcome, `requirement_summary`, `scope_included`, `scope_excluded`, `scope_items`, `delivery_obligations`, `matched_domains`, `domain_rules_version`, `prototype_applicability`, `requires_engineering` and `requires_govern_proposal`. For existing work include actual contract, review, authorization or engineering exit paths.": {
+    "zh": "`CLASSIFY` 返回入口分类结果、`requirement_summary`、`scope_included`、`scope_excluded`、`scope_items`、`delivery_obligations`、`matched_domains`、`domain_rules_version`、`prototype_applicability`、`requires_engineering` 和 `requires_govern_proposal`。对已有工作，附上契约、评审、授权或工程退出记录的实际路径。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Deliver `contract.json` and, for required UI, a localized, standalone `prototype.html` as a requirements asset. Use `prototype-template` with no external dependencies. Keep controls operable, effects local and `data-spec-ref` attributes invisible. Use lowercase anchors such as `fr-001:project-list` and preserve requirement IDs such as `FR-001` in requirement references. For `NOT_APPLICABLE`, explain why and omit HTML.": {
+    "zh": "- 交付 `contract.json`。需要界面时，同时交付本地化、独立运行的需求资产 `prototype.html`。使用 `prototype-template`，不依赖外部资源。保持控件可操作，效果仅在本地生效，`data-spec-ref` 属性不在界面展示。锚点使用 `fr-001:project-list` 等小写形式，需求引用保留 `FR-001` 等原始 ID。若为 `NOT_APPLICABLE`，说明原因并省略 HTML。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For `AUTHOR` and answered `CLARIFY`, keep the contract, applicable prototype, expectation-only `uat.json` and external digests in one atomic draft update using `sdd core update`. Use `uat-template` to synchronize only confirmed expectations and their references.": {
+    "zh": "- 对 `AUTHOR` 和已获得答复的 `CLARIFY`，用 `sdd core update` 在一次原子草稿更新中维护契约、适用的原型、仅含预期的 `uat.json` 和外部摘要。使用 `uat-template`，只同步已确认的预期及其引用。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Return `DRAFT_READY` or `CLARIFIED` with current paths, revision, scope and a concise `summary` as applicable. For unresolved decisions return `NEEDS_CLARIFICATION` with the `question`. Explain any `BLOCKED` outcome.": {
+    "zh": "按实际情况返回 `DRAFT_READY` 或 `CLARIFIED`，附上当前路径、版本、范围和简明的 `summary`。仍有未决事项时，返回 `NEEDS_CLARIFICATION` 并在 `question` 中说明问题。返回 `BLOCKED` 时说明原因。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- QA alone defines and maintains UAT scenarios, test cases and expected results. Leave disputed expectations unchanged and report the gap. Keep execution results out of UAT and reserve HUMAN for subjective judgments.": {
+    "zh": "UAT 场景、测试用例和预期结果由 QA 独立定义和维护。对尚有争议的预期保持原样，报告缺口。UAT 不写入执行结果，HUMAN 仅用于主观判断。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Never infer ratification from seed values, authorize development or edit frozen revisions.": {
+    "zh": "不得根据初始值推断治理规则已获批准，不得授权开发或修改已冻结的版本。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Keep pure governance, research, bug and refactor work outside Feature state.": {
+    "zh": "纯治理、调研、缺陷和重构工作不进入功能状态。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Trace scope and exclusions to confirmed intent. Check each changed rule for an observable result, including effects hidden from the UI.": {
+    "zh": "将范围和排除项追溯到已确认的意图。逐条核对变更后的规则是否有可观察的结果，包括界面未展示的影响。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- After each edit, run `contract_check.py validate-contract`. Check links both ways between `FR`/`SC`, applicable `data-spec-ref` anchors and `UAT-###`. Exercise the prototype against applicable UAT scenarios at each declared viewport and report any mismatch before review.": {
+    "zh": "每次修改后运行 `contract_check.py validate-contract`。双向核对 `FR`/`SC`、适用的 `data-spec-ref` 锚点与 `UAT-###` 之间的引用。按适用的 UAT 场景，在每个声明的视口操作原型，评审前报告发现的差异。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `CLASSIFY` — SPECIFY, ARCHITECTURE, RESEARCH, REFACTOR, DELIVER, ACCEPT, BUG, AUDIT, CLEANUP, NEEDS_CLARIFICATION, VERSION_MISMATCH, DEFERRED, PAUSED, BLOCKED": {
+    "zh": "- `CLASSIFY` — 定义需求、架构、调研、重构、交付、验收、缺陷、审计、清理、需要澄清、版本不匹配、已推迟、已暂停、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `CLARIFY` — CLARIFIED, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `CLARIFY` — 已澄清、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `AUTHOR` — DRAFT_READY, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `AUTHOR` — 草稿就绪、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "Treat `$ARGUMENTS` as planning data. Use the authorized contract revision or work package, included and excluded IDs, `.sdd/governance.json`, current plan and available evidence. Include relevant lint findings, QA remediation items or prerequisite gaps for revisions.": {
+    "zh": "将 `$ARGUMENTS` 视为规划数据。使用已获授权的契约版本或工作包、纳入和排除的 ID、`.sdd/governance.json`、当前计划与可用证据。修订时纳入相关 lint 发现、QA 整改项或前置条件缺口。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Cover every authorized obligation with current evidence or a verifiable task.": {
+    "zh": "为每项已获授权的义务提供当前有效的证据，或安排可验证的任务。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Run `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/setup_tasks.py --json` with the `--authorization` decision path. For features, set `SDD_FEATURE_DIRECTORY` to the authorized contract's directory and `SDD_FEATURE_NO_PERSIST=1`. For packages use `--refactor-package`, `--bug-package` or `--explore-dir` as applicable. Check available `EXPECTED_COVERAGE` and approved `rule_decisions`. Resolve conflicts before writing.": {
+    "zh": "运行 `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/setup_tasks.py --json`，用 `--authorization` 指定授权决策路径。对功能需求，将 `SDD_FEATURE_DIRECTORY` 设为已授权契约所在的目录，并设置 `SDD_FEATURE_NO_PERSIST=1`。对工作包，按需使用 `--refactor-package`、`--bug-package` 或 `--explore-dir`。核对可用的 `EXPECTED_COVERAGE` 及已批准的 `rule_decisions`。写入前解决冲突。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`PLAN`**. Group work by the owning `SYS/SUB/CMP` modules or existing paths where boundaries are empty. Apply phase, compatibility, allowed dependencies and invariants. Reuse existing tests and fixtures. Use `sdd core impact` and `sdd core verify-evidence` to identify valid results for `satisfied_by_evidence`.": {
+    "zh": "**`PLAN`** 按负责的 `SYS/SUB/CMP` 模块拆分工作，尚未划定边界时按现有路径拆分。落实交付阶段、兼容性、允许的依赖和不变量。复用现有测试与夹具。用 `sdd core impact` 和 `sdd core verify-evidence` 找出可计入 `satisfied_by_evidence` 的有效结果。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`REMEDIATE`**. Map each QA finding to its affected condition and update only the work needed to correct it.": {
+    "zh": "**`REMEDIATE`** 将 QA 发现的每个问题关联到受影响的条件，仅调整修正该问题所需的工作。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`PREREQUISITES`**. Identify the blocked tasks and missing dependencies. Reuse pending work and verified research in `tests/research/` and `tests/explore/` before adding tasks. Cite the sources.": {
+    "zh": "**`PREREQUISITES`** 找出受阻的任务和缺失的依赖。新增任务前，先复用待办工作以及 `tests/research/` 和 `tests/explore/` 中已验证的调研成果。注明来源。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For REFACTOR, derive targets and checks from the authorized work package. Keep contextual findings in `context_refs`. The evidence format in `.sdd/commands/implement/guides/refactor.md` applies only to execution.": {
+    "zh": "REFACTOR 的目标和检查项取自已授权的工作包。将仅供参考的发现记录在 `context_refs` 中。`.sdd/commands/implement/guides/refactor.md` 中的证据格式仅适用于执行阶段。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Use `TASKS_TEMPLATE_CONTENT` from `tasks-template` for a new plan. Only `sdd.tasks` writes planning fields in `tasks.json`. Build a DAG of FEATURE, BUGFIX, RESEARCH, DEMO or REFACTOR tasks with scope, observable `done_when` criteria and `depends[]` including integration prerequisites.": {
+    "zh": "- 创建新计划时使用 `tasks-template` 返回的 `TASKS_TEMPLATE_CONTENT`。仅 `sdd.tasks` 可以写入 `tasks.json` 的规划字段。将 FEATURE、BUGFIX、RESEARCH、DEMO 或 REFACTOR 任务组织成有向无环图，声明范围、可观察的 `done_when` 和含集成前置条件的 `depends[]`。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Map each uncovered criterion and layer to its owner in `verification_coverage[]`. Use the derived `condition_id` such as `FR-001/UNIT` or `UAT-001/PC2/DELIVERABLE`. Keep the original `source_id` separate. A single case may cover several explicitly mapped conditions.": {
+    "zh": "- 在 `verification_coverage[]` 中为每个尚未覆盖的条件和层级指定责任任务。使用推导出的 `condition_id`，如 `FR-001/UNIT` 或 `UAT-001/PC2/DELIVERABLE`。原始 `source_id` 单独保留。一个用例可以覆盖多个显式映射的条件。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Publish the complete plan with `sdd core update --kind tasks --actor sdd.tasks --role sdd-planner` and `finalize: true`. Return the planning outcome, `tasks_path`, `work_kind` and `summary`. Identify any unresolved gap.": {
+    "zh": "用 `sdd core update --kind tasks --actor sdd.tasks --role sdd-planner` 发布完整计划，并设置 `finalize: true`。返回规划结果、`tasks_path`、`work_kind` 和 `summary`。指出尚未解决的缺口。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Exclusions take precedence. Never expand scope or redefine QA cases and expected results. Preserve execution fields and keep planning citations separate from verified results. Research alone cannot prove delivery.": {
+    "zh": "排除项优先。不得扩展范围或重新定义 QA 用例与预期结果。保留执行字段，区分规划阶段引用的资料与已验证的结果。仅凭调研不足以证明已完成交付。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Leave HUMAN rows unassigned and only for explicit subjective UAT judgments.": {
+    "zh": "HUMAN 行不分配任务，仅用于明确的主观 UAT 判断。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Run `contract_check.py check-tasks` for graph integrity. Compare the plan with the authorized source and any `lint_tasks` findings in `details` and `coverage_summary.conditions`. Check each `done_when` for missing conditions or effects and each dependency for gaps or duplication.": {
+    "zh": "运行 `contract_check.py check-tasks` 检查任务图的完整性。对照授权依据和 `lint_tasks` 返回的 `details`、`coverage_summary.conditions` 核查计划。逐项检查 `done_when` 是否遗漏条件或效果，以及依赖关系有无缺失或重复。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Cover startup and remaining product effects at DELIVERABLE. Link each authorized UI journey's UAT ID and `proto:<anchor>` refs to a FEATURE or DEMO owner with a DELIVERABLE check across approved viewports.": {
+    "zh": "在 DELIVERABLE 层覆盖启动及其余产品效果。将每条已授权界面流程的 UAT ID 和 `proto:<anchor>` 引用关联到负责的 FEATURE 或 DEMO 任务，安排覆盖所有已批准视口的 DELIVERABLE 检查。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Report `ALREADY_SATISFIED` only with a valid `zero_tasks_reason` and evidence covering the current scope, build, revision, environment and all required layers.": {
+    "zh": "只有在 `zero_tasks_reason` 有效，且证据覆盖当前范围、构建、版本、环境及所有必要的验证层级时，才能报告 `ALREADY_SATISFIED`。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- `PLAN` — TASKS_READY, ALREADY_SATISFIED, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, CONTRACT_CONFLICT, SCOPE_EXPANSION_REQUIRED, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `PLAN` — 任务就绪、已满足、已复用证据、仍有待办任务、契约冲突、需扩大范围、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `REMEDIATE` — TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `REMEDIATE` — 任务就绪、已复用证据、仍有待办任务、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "- `PREREQUISITES` — TASKS_READY, EVIDENCE_REUSED, EXISTING_TASKS_PENDING, NEEDS_CLARIFICATION, BLOCKED": {
+    "zh": "- `PREREQUISITES` — 任务就绪、已复用证据、仍有待办任务、需要澄清、受阻",
+    "fields": [
+      "output"
+    ]
+  },
+  "## Core value": "核心价值",
+  "## Professional responsibilities": "专业职责",
+  "## Judgment principles": "判断原则",
+  "## Boundaries": "职责边界",
+  "## Constraints": "场景约束",
+  "# sdd-init": "# sdd-init",
+  "Initialize or refresh SDD Workflow Core in the target project so compatible Harnesses share the single project Skill `.agents/skills/sdd-workflow/SKILL.md` alongside `.sdd/` Core assets (`.sdd/contracts/roles.json`, `.sdd/governance.json` seed, `.sdd/roles/*.md`, `.sdd/commands/*.md`, and 5 Implement Guides) and a valid mechanical `AGENTS.md` index.": "在目标项目初始化或更新 SDD Workflow Core。让兼容的 Harness 共用项目中唯一的技能 `.agents/skills/sdd-workflow/SKILL.md`，同时提供 `.sdd/` 下的 Core 资产（`.sdd/contracts/roles.json`、`.sdd/governance.json` 初始文件、`.sdd/roles/*.md`、`.sdd/commands/*.md` 和 5 份实现指南），并确保 `AGENTS.md` 自动生成的索引有效。",
+  "1. **Inspect & pin**: Read `.sdd/core.json` (if present) and ask before changing an existing pin. Check status via `ENGINE core status --json` using:": "1. **检查并锁定版本**　读取已有的 `.sdd/core.json`。更改已锁定版本前先询问用户。使用下面的 ENGINE 定义运行 `ENGINE core status --json` 检查状态。",
+  "```text ENGINE = uvx --from {{PINNED_SOURCE}} sdd ```": "```text ENGINE = uvx --from {{PINNED_SOURCE}} sdd ```",
+  "2. **Install Core when needed**: Run `ENGINE check` and `ENGINE core install --json` for a first install, missing managed files at the same pin, or an approved upgrade. Stop and report conflicts or preflight compatibility errors (for example, an unmanaged or locally modified `.agents/skills/sdd-workflow/SKILL.md`, unfinished legacy runs, incompatible `.md` overrides, or mixed legacy/JSON directories) without passing `--force`.": "2. **按需安装 Core**　首次安装、同一版本缺少受管文件或已获准升级时，运行 `ENGINE check` 和 `ENGINE core install --json`。遇到冲突或兼容性预检失败时停止并报告，例如入口 `.agents/skills/sdd-workflow/SKILL.md` 未受管理或已被本地修改、旧版运行未结束、`.md` 覆盖文件不兼容，或旧格式目录与 JSON 目录混用。禁止传入 `--force`。",
+  "3. **Maintain `AGENTS.md` index**: Run `ENGINE core sync-index --json` to create or refresh only marked static pointers (honoring `.sdd/templates/overrides/agents-template.md`). Report `review_lines` for maintainers to compare with `.sdd/governance.json`. Preserve project prose and legacy summaries. A seed is unratified. If approval history exists and the charter is missing, restore the approved file and verify its decisions before retrying. Never hard-code commit SHAs or copy specs or governance JSON.": "3. **维护 `AGENTS.md` 索引**　执行 `ENGINE core sync-index --json`，仅创建或刷新标记范围内的静态指针，并遵循 `.sdd/templates/overrides/agents-template.md`。报告 `review_lines`，供维护者与 `.sdd/governance.json` 对照。保留项目说明和旧摘要。初始文件尚未获批。如果存在审批历史但章程缺失，先恢复获批文件并核验其决策，再重试。不要硬编码提交 SHA，也不要复制规格或治理 JSON。",
+  "4. **Bind this Harness**: Use the bundled helper from the project root with the approved pin. CLIENT is the active `codex`, `agy`, or `copilot`. Resolve SCRIPT to this Skill's sibling `instances.py`.": "4. **绑定当前 Harness**　在项目根目录使用随附的辅助脚本和已获批的固定版本。CLIENT 指当前使用的 `codex`、`agy` 或 `copilot`。SCRIPT 指本技能同目录的 `instances.py`。",
+  "```text uv run --no-project --python \">=3.11\" --with \"{{PINNED_SOURCE}}\" python -I -X utf8 SCRIPT ACTION --client CLIENT ```": "```text uv run --no-project --python \">=3.11\" --with \"{{PINNED_SOURCE}}\" python -I -X utf8 SCRIPT ACTION --client CLIENT ```",
+  "- `discover` returns the installed requirements, current choices and local capabilities. Codex uses its visible model cache, agy groups `agy models` by effort suffix. For Copilot, or incomplete discovery, inspect the active model picker and supply `--inventory -` with JSON on stdin for each action, e.g. `{\"model-id\":[\"high\",\"xhigh\"]}`. Use observed IDs and supported levels only. A legacy contract lacking model tiers keeps logical handoff until an approved upgrade. For agy use the ID stem before the effort suffix.": "- `discover` 返回已安装版本的要求、当前选择和本地能力。Codex 使用可见模型缓存，agy 按推理强度后缀对 `agy models` 的结果分组。对于 Copilot 或发现结果不完整的情况，请检查当前模型选择器，每次操作传入 `--inventory -` 并通过标准输入提供 JSON，例如 `{\"model-id\":[\"high\",\"xhigh\"]}`。仅使用实际观察到的 ID 和受支持的强度。旧契约缺少模型分级时，保留逻辑交接直至升级获批。agy 使用强度后缀之前的 ID 主体。",
+  "- Recommend the newest available flagship, standard and fast choices from the local descriptions and picker. Identify uncertain classifications. Present one editable proposal including any capability gaps. Fast is optional while unused. Reuse unchanged verified choices. Obtain one confirmation for new or changed mappings and any explicit exceptions.": "- 根据本地说明和选择器，推荐最新可用的旗舰、标准和快速模型，标明分类存疑之处。提供一份可编辑的提案，列出能力缺口。暂时不用快速模型时可省略。复用已核验且未变化的选择。对新增或变更的映射及明确例外，一并请求用户确认。",
+  "- Preview with `plan --tier flagship=ID --tier standard=ID [--tier fast=ID]`. Resolve unsupported levels with the user via a different mapping or explicit `--effort ROLE=LEVEL`. Run `apply` with exactly the confirmed arguments, then `check` without selections. Refresh only this client's instances on model or contract changes.": "- 通过 `plan --tier flagship=ID --tier standard=ID [--tier fast=ID]` 预览。若推理强度不受支持，与用户协商调整映射或显式指定 `--effort ROLE=LEVEL`。严格按已确认参数执行 `apply`，然后不带选择参数执行 `check`。模型或契约变更时，仅刷新当前客户端的实例。",
+  "5. **Optional continuation hook**: Project initialization and hook activation are independent; workflows run normally through `.agents/skills/sdd-workflow/SKILL.md` when hooks are disabled or unsupported. Only when the user requests local stop-check continuation, use bundled `guard.py` and `verify.py` (`--client`, `--version`, `--config`, `--lab`).": "5. **可选的续跑钩子**　项目初始化与启用钩子相互独立。钩子停用或不受支持时，工作流仍可通过 `.agents/skills/sdd-workflow/SKILL.md` 正常运行。仅当用户要求在本地停止检查后继续执行时，使用随附的 `guard.py` 和 `verify.py`（`--client`、`--version`、`--config`、`--lab`）。",
+  "- The Harness owns native events and session identity. On reopen or fresh user input, keep historical bindings out of `check` until intent is known. Release stale bindings before checking Stop for ordinary input. Bind only an explicit start or recovery to its confirmed Run. Preserve the binding and reminder count during internal continuation.": "- 原生事件与会话身份由 Harness 管理。重新打开会话或收到新输入时，在明确意图之前，将历史绑定排除在 `check` 之外。对于普通输入，检查 Stop 前先释放过期绑定。只有明确要求启动或恢复时，才绑定已确认的运行实例。内部续跑期间保留绑定和提醒次数。",
+  "- Release only the affected session on interruption, cancellation, or session end. If intent or event ordering is unreliable, disable automatic continuation and explain manual recovery via `ENGINE workflow next <run_id> --json`.": "- 发生中断、取消或会话结束时，只释放受影响的会话。如果无法可靠判断意图或事件顺序，停用自动续跑，并说明如何通过 `ENGINE workflow next <run_id> --json` 手动恢复。",
+  "- Keep one shared Skill. Never guess an unavailable model, silently reduce effort, or edit another client’s instances.": "- 保留一个共享技能。禁止猜测不可用的模型、静默降低推理强度或修改其他客户端的实例。",
+  "- Never expose retired vertical Skills (`retired_vertical_skills` in `.sdd/contracts/roles.json`) or overwrite user-modified files and custom workflows without explicit confirmation.": "- 不得暴露已退役的垂直技能（见 `.sdd/contracts/roles.json` 的 `retired_vertical_skills`）。未经明确确认，不得覆盖用户修改的文件和自定义工作流。",
+  "- Never auto-approve human gates, dispatch Roles from hooks, replay pre-v4 checkpoints, or pass retired `--gate-source` / `--role-evidence` flags.": "- 禁止自动批准人工关卡、从钩子分派角色、重放 v4 之前的检查点，或传入已退役的 `--gate-source` 和 `--role-evidence` 参数。",
+  "- Never infer permission to continue from a saved binding, reused session ID, or pending request alone.": "- 不能仅凭已保存的绑定、复用的会话 ID 或待处理请求推断用户已授权继续。",
+  "- Confirm `ENGINE core status --json` reports `installed: true` with no missing entry Skill, `.agents/skills/sdd-workflow/SKILL.md` exists without conflict, and all 5 logical Roles (`.sdd/roles/*.md`), 8 Commands (`.sdd/commands/*.md`), and 5 Guides are present.": "- 确认 `ENGINE core status --json` 报告 `installed: true` 且入口技能完整，`.agents/skills/sdd-workflow/SKILL.md` 存在且无冲突，并且 5 个逻辑角色（`.sdd/roles/*.md`）、8 个命令（`.sdd/commands/*.md`）和 5 份指南均已就位。",
+  "- Confirm `ENGINE workflow list` and `ENGINE workflow info sdd` succeed, and `AGENTS.md` indexes `.sdd/core.json`, `.sdd/contracts/roles.json`, and `.sdd/governance.json` with no unresolved placeholders.": "- 确认 `ENGINE workflow list` 与 `ENGINE workflow info sdd` 均成功，`AGENTS.md` 索引包含 `.sdd/core.json`、`.sdd/contracts/roles.json` 和 `.sdd/governance.json`，没有未解析的占位符。",
+  "- Before enabling continuation, require `automatic=true` from `verify.py` for the actual configuration. In an isolated scratch project, capture HC-010 normal interruption and an exit without cleanup. Leave the stale binding in place for new chat and same-session reopen. Verify ordinary input proceeds without reminders or work, parallel sessions stay intact, and explicit recovery returns the same pending request. Record the normalized `observed.lifecycle` snapshots checked by `check_interruption` in `verify.py`.": "- 启用续跑前，实际配置必须通过 `verify.py` 并返回 `automatic=true`。在隔离的临时项目中记录 HC-010 正常中断和未清理直接退出两种情况。保留过期绑定，分别测试新聊天与原会话重开。确认普通输入不会触发提醒或执行工作，并行会话不受影响，显式恢复会返回原先的待处理请求。记录 `verify.py` 中 `check_interruption` 核验的标准化 `observed.lifecycle` 快照。",
+  "- Verify all five named instances are discoverable by the client and report any unverified model or isolation behavior. Verify agy inherits the saved selection via `agy --agent ROLE --model MODEL_ID --effort LEVEL`. A file check alone verifies configuration only.": "- 验证客户端能发现全部五个命名实例，报告尚未验证的模型或隔离行为。使用 `agy --agent ROLE --model MODEL_ID --effort LEVEL` 确认 agy 继承已保存的选择。文件检查只能确认配置。",
+  "- Report base onboarding independently. To undo, run `remove` for each connected client before `ENGINE core uninstall` plus reverting only unchanged `sdd-init` index additions.": "- 单独报告基础接入结果。如需撤销，先为每个已连接客户端执行 `remove`，再运行 `ENGINE core uninstall`，只回退 `sdd-init` 添加且未被修改的索引内容。",
+  "Onboard the current project to SDD Workflow Core: install pinned Core assets (5 Roles, 8 Commands, 5 Guides, and the shared .agents/skills/sdd-workflow/SKILL.md entry), bind native Role models, maintain the mechanical AGENTS.md index, and optionally configure continuation hooks.": "将当前项目接入 SDD Workflow Core。安装固定版本的 Core 资产（5 个角色、8 个命令、5 份指南和共享入口 `.agents/skills/sdd-workflow/SKILL.md`），绑定客户端原生角色模型，维护 `AGENTS.md` 自动生成的索引，并按需配置续跑钩子。",
+  "Requires uv (uvx), git, and shell command execution.": "需要 uv（uvx）、git 和执行 Shell 命令的能力。",
+  "## User Input": "用户输入",
+  "{{ steps.clarify-goal-questions.output.result.question | default(steps.clarify-goal-questions.output.result.summary) }}": "展示澄清步骤返回的问题；未提供问题时，显示该步骤的摘要。",
+  "{{ steps.classify-goal.output.result.summary }}": "显示意图分类返回的版本差异摘要。",
+  "Review initial charter: {{ steps.validate-initial-proposal.output.data.proposal_summary }}": "请评审初始章程：{{ steps.validate-initial-proposal.output.data.proposal_summary }}",
+  "{{ steps.initial-governance-proposal.output.result.question | default('Describe the missing evidence or changes to the initial charter.') }}": "展示初始治理提案的问题。默认提示为「请说明缺少的证据或初始章程需要调整的内容。」",
+  "Confirm retired asset cleanup plan (base_commit={{ steps.cleanup-plan.output.result.base_commit }}): {{ steps.cleanup-plan.output.result.planned_paths }}": "请确认退役资产清理计划（基线提交为 {{ steps.cleanup-plan.output.result.base_commit }}）：{{ steps.cleanup-plan.output.result.planned_paths }}",
+  "Provide revised requirement details.": "请提供修订后的需求细节。",
+  "{{ steps.revise-draft.output.result.question | when(((steps.collect-revise-feedback.output.condition_result | default(false)) == true) and ((steps.revise-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) | default(steps.repair-draft.output.result.question | when(((steps.repair-on-lint-issues.output.condition_result | default(false)) == true) and ((steps.repair-draft.output.result.outcome | default('')) == 'NEEDS_CLARIFICATION')) | default(steps.specify.output.result.question | default('Clarify open requirement decision'))) }}": "优先展示反馈修订或检查修复后仍需澄清的问题，再取原始规格问题。默认提示为「请澄清尚未决定的需求」。",
+  "Try {{ steps.validate-draft-contract.output.data.prototype_path }} and choose an available action outside the prototype.": "请试用 {{ steps.validate-draft-contract.output.data.prototype_path }}，并在原型外选择一项可用操作。",
+  "What should change in the prototype?": "原型需要怎样修改？",
+  "Review proposed governance change in .sdd/governance.json: {{ (steps.validate-revised-governance-proposal.output.data.proposal_summary | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.validate-governance-proposal.output.data.proposal_summary | default('')) }}": "请评审 .sdd/governance.json 中拟议的治理变更：{{ (steps.validate-revised-governance-proposal.output.data.proposal_summary | when(((steps.revise-governance-proposal.output.request.scope | get('govern_propose_request_id')) | default('')) == (steps.govern-propose.output.request.request_id | default('__none__')))) | default(steps.validate-governance-proposal.output.data.proposal_summary | default('')) }}",
+  "Describe the governance proposal changes needed.": "请描述治理提案需要怎样调整。",
+  "Start development for this request?": "是否开始开发本次请求？",
+  "Which part should we build?": "要开发哪一部分？",
+  "Confirm partial delivery scope: {{ steps.collect-partial-scope.output.persisted.summary }}": "请确认部分交付范围：{{ steps.collect-partial-scope.output.persisted.summary }}",
+  "Approve the proposed charter change? {{ steps.validate-governance-proposal.output.data.proposal_summary }}": "是否批准拟议的章程变更？{{ steps.validate-governance-proposal.output.data.proposal_summary }}",
+  "Run the isolated experiment or demo?": "是否运行隔离实验或演示？",
+  "Proceed with the requested refactor?": "是否继续执行所请求的重构？",
+  "How did version {{ steps.validate-accept-entry.output.data.product_version | default('v0.1.0') }} work for you? Share feedback, sign off, or pause.": "版本 {{ steps.validate-accept-entry.output.data.product_version | default('v0.1.0') }} 的实际使用体验如何？请提供反馈、签收或暂停。",
+  "Fix all reported defects, select a subset, or defer?": "修复全部已报告的缺陷、选择一部分，还是推迟？",
+  "Upstream decision required ({{ steps.evaluate-cycle.output.data.outcome | default('') }}): {{ steps.evaluate-cycle.output.data.summary | default('Scope or contract conflict') }}": "需要上游决策（{{ steps.evaluate-cycle.output.data.outcome | default('') }}）：{{ steps.evaluate-cycle.output.data.summary | default('Scope or contract conflict') }}。摘要缺失时默认为「范围或契约冲突」。",
+  "Clarify upstream decision: {{ steps.evaluate-cycle.output.data.escalation_question | default('') }}": "请澄清上游决策：{{ steps.evaluate-cycle.output.data.escalation_question | default('') }}",
+  "Confirm final acceptance signoff for {{ steps.validate-accept-entry.output.data.contract_id | default('') }} ({{ steps.validate-accept-entry.output.data.product_version | default('') }}).": "请确认最终验收签收 {{ steps.validate-accept-entry.output.data.contract_id | default('') }}（{{ steps.validate-accept-entry.output.data.product_version | default('') }}）。",
+  "- Resolve `verify-template` or `audit-template` with `.sdd/scripts/python/resolve_template.py <name> --json`. For verification, use collected records when available. Replace every example identity, binding, timestamp and observation in new evidence. An untouched `NOT_RUN` record proves no behavior.": {
+    "zh": "- 使用 `.sdd/scripts/python/resolve_template.py <name> --json` 解析 `verify-template` 或 `audit-template`。验证时优先复用已有的适用记录。新证据中的示例标识、绑定、时间戳和观察内容都要替换为真实值。初始 `NOT_RUN` 记录不能证明行为。",
+    "fields": [
+      "output"
+    ]
+  },
+  "Keep the system understandable as it evolves by making conceptual boundaries and repository policy explicit.": {
+    "zh": "明确概念边界和仓库规范，让系统在演进中保持易于理解。",
+    "fields": [
+      "value"
+    ]
+  },
+  "Own the definition, maintenance and quality of the architecture blueprint and repository governance standards. Model responsibilities, relationships, dependency directions and invariants. Define repository-wide ownership, dependency, contract, quality and lifecycle policies. Keep each decision with the model or policy it affects.": {
+    "zh": "负责架构蓝图和仓库治理规范的定义、维护与质量。建模职责、关系、依赖方向和不变量，制定仓库级归属、依赖、契约、质量和生命周期规范。决策随受影响的模型或规范记录。",
+    "fields": [
+      "responsibilities"
+    ]
+  },
+  "- Preserve user intent and leave major technical trade-offs to the user.": {
+    "zh": "保留用户意图，重大技术取舍由用户决定。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Leave concrete solutions, engineering contract contents, technical research, diagnosis, refactoring and retirement assessments to the Implementer. Existing operation bindings do not transfer professional ownership.": {
+    "zh": "具体方案、工程契约内容、技术调研、缺陷诊断、重构和退役评估归软件工程师。现有操作绑定不改变专业归属。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Define the governing obligation. Analyzer specifies consistency checks, Implementer codes and tests them, and QA evaluates the protection they provide.": {
+    "zh": "定义治理要求。一致性分析师制定检查规格，软件工程师实现规则并编写测试，QA 评估保障效果。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "Use agreed business capabilities and evidence of existing boundaries. Prefer the smallest stable abstraction that explains the responsibilities. Distinguish what must hold from how a team implements it. Check that policies apply consistently and that exceptions have explicit limits.": {
+    "zh": "以已确认的业务能力和现有边界证据为依据。用最小且稳定的抽象说明职责，区分必须成立的约束和实现方式，检查政策是否一致、例外是否有明确边界。",
+    "fields": [
+      "judgment"
+    ]
+  },
+  "`PROPOSE` uses the goal, scope, charter fingerprint, production sources, manifests and any existing blueprint, prior proposal or feedback. `APPLY` requires the approved proposal and verified `GOVERNANCE_DECISION` for that baseline.": {
+    "zh": "`PROPOSE` 依据目标、范围、章程指纹、生产源码、清单文件以及已有的蓝图、先前提案或反馈。`APPLY` 需要已批准的提案和针对该基线且已核实的 `GOVERNANCE_DECISION`。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Define repository rules that preserve the agreed architectural boundaries.": {
+    "zh": "制定仓库规范，维护已达成一致的架构边界。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **`PROPOSE`** is read-only. Trace the affected `SYS/SUB/CMP` boundaries to production sources and manifests. Keep the blueprint abstract across logical responsibilities, physical isolation, engineering boundaries, data ownership, runtime interactions and evolution constraints.": {
+    "zh": "**`PROPOSE`** 只读。将受影响的 `SYS/SUB/CMP` 边界追溯到生产源码与清单文件。蓝图仅从抽象层面描述逻辑职责、物理隔离、工程边界、数据归属、运行时交互和演进约束。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Define repository policy for ownership, dependency direction, contract publication, quality checks and lifecycle. Map owned paths, allowed dependencies and inherited invariants. Link each public interface to its provider, authoritative contract and consumers. Specify verification obligations, delivery phase and compatibility baseline. Separate rule applicability from checker selection.": {
+    "zh": "制定仓库的归属、依赖方向、契约发布、质量检查和生命周期规范。明确路径归属、允许的依赖以及继承的不变量。标明每个公共接口的提供方、权威契约与使用方。明确验证义务、交付阶段和兼容性基线。分别说明规则的适用条件和检查工具的选择。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Use `uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py governance-template --json` only as a scaffold. For `PROPOSAL_READY`, return the full charter `candidate`, `target_version`, downstream `constraints` and a `summary` of the impact on the blueprint and repository policy. Use MAJOR for phase changes or incompatible removals, MINOR for additions and PATCH for clarifications.": {
+    "zh": "`uv run --no-project --python \">=3.11\" python -X utf8 .sdd/scripts/python/resolve_template.py governance-template --json` 仅用于获取模板。返回 `PROPOSAL_READY` 时，提供完整的章程候选方案 `candidate`、`target_version`、供下游使用的 `constraints`，以及对蓝图和仓库规范的影响摘要 `summary`。变更交付阶段或删除内容导致不兼容时升级 MAJOR，新增内容升级 MINOR，澄清说明升级 PATCH。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Leave concrete engineering designs and interface contract content to the Implementer. Reference those contracts without redefining them.": {
+    "zh": "具体工程方案和接口契约内容归软件工程师负责。直接引用这些契约，避免重新定义。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Never infer policy from a seed, product approval or build request. Leave missing or invalid baselines intact for recovery. Keep `AGENTS.md` static.": {
+    "zh": "不得从初始模板、产品批准或开发请求推断治理策略。基线缺失或无效时保留原状以便恢复。保持 `AGENTS.md` 不变。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "`INVESTIGATE` uses the question, scope, contracts, constraints, available engineering findings and any package feedback. `EVALUATE` requires the design and independent QA evidence for the same revision.": {
+    "zh": "`INVESTIGATE` 依据调研问题、范围、契约、约束、现有工程发现和已有的工作包反馈。`EVALUATE` 需要同一修订版的设计和 QA 独立验证证据。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Make a technical conclusion and its supporting evidence reusable.": {
+    "zh": "使技术结论及其依据可以复用。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- In `INVESTIGATE`, trace the SYS, SUB, CMP, MOD or TECH question to primary sources. Prefer production code and manifests for current behavior. Record reusable mechanisms, alternatives and evidence gaps.": {
+    "zh": "在 `INVESTIGATE` 中，将 SYS、SUB、CMP、MOD 或 TECH 层面的问题追溯到一手资料。判断当前行为时，优先依据生产代码和清单文件。记录可复用的机制、备选方案和证据缺口。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For an isolated experiment, capture the hypothesis, variables, controls, safe samples, measurement method, budget, stopping conditions and falsification criteria. For a demo, capture the runnable core path, mock boundaries and pass conditions.": {
+    "zh": "对于隔离实验，记录假设、变量、对照、安全样本、测量方法、预算、停止条件及证伪标准。对于演示，记录可运行的核心路径、模拟边界和通过条件。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- In `EVALUATE`, compare verified observations with the original criteria. Identify the evidence supporting or limiting the engineering conclusion.": {
+    "zh": "在 `EVALUATE` 中，将已核实的观测结果与原定标准对照。指出哪些证据支持工程结论，哪些证据限制其适用范围。",
+    "fields": [
+      "what"
+    ]
+  },
+  "The Implementer owns the engineering investigation and experiment design. Under the current binding, `sdd-architect` records the findings and experiment package. Preserve the design and observations during evaluation. Never implement experiments, change dependencies or infer product readiness or user approval from a demo.": {
+    "zh": "工程调研和实验设计由软件工程师负责。按当前绑定，`sdd-architect` 记录调研发现和实验工作包。评估时保留原始设计和观测结果。不得实现实验、修改依赖，也不得从演示推断产品已就绪或用户已批准。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "Use the report or acceptance round, tested `product_version`, applicable approved contract revision, logs and any diagnosis, prior findings or feedback.": {
+    "zh": "依据缺陷报告或验收轮次、受测的 `product_version`、适用的已批准契约修订版、日志，以及已有的诊断、先前发现或反馈。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Connect each reported deviation to its evidence and repair boundary.": {
+    "zh": "为每项报告的偏差关联对应证据和修复边界。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For each `FIX`, cite the diagnosed root cause at `path:line` in the responsible `SYS/SUB/CMP` module. Label unproven causes as hypotheses. Explain why the defect escaped detection if known. Record included and excluded scope, affected domain rules and comparable `BEFORE_FIX` and `AFTER_FIX` observations at the lowest sufficient layer.": {
+    "zh": "对每个 `FIX`，引用负责的 `SYS/SUB/CMP` 模块中已诊断根因的 `path:line` 位置。将未经证实的原因标为假设。已知漏检原因时一并说明。记录纳入和排除范围、受影响的领域规则，以及足以验证问题的最低层级上可比较的 `BEFORE_FIX` 和 `AFTER_FIX` 观测项。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- The Implementer owns the engineering diagnosis and repair. Under the current binding, `sdd-architect` records findings and reproduction baselines. Keep standalone bugs outside Feature state.": {
+    "zh": "工程诊断和修复归软件工程师负责。按当前绑定，`sdd-architect` 记录发现和复现基线。独立缺陷不进入 Feature 状态。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Never overwrite prior findings, assign IDs to passing scenarios, include `SPEC_CONFORMING` changes in repair scope or propose caller workarounds.": {
+    "zh": "不得覆盖既有发现、给通过的场景分配 ID、将 `SPEC_CONFORMING` 变更纳入修复范围，或建议由调用方绕过缺陷。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "`SPECIFY` uses the goal, scope, ratified charter, contracts, current behavior and any engineering design or package feedback. `CLEANUP_PLAN` requires an explicit cleanup request, a clean Git baseline, delivery phase and compatibility policy. Include available evidence of retirement.": {
+    "zh": "`SPECIFY` 依据目标、范围、已批准的章程、契约、当前行为以及已有的工程方案或工作包反馈。`CLEANUP_PLAN` 需要明确的清理请求、干净的 Git 基线、交付阶段和兼容性策略。附上现有的退役证据。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Make the scope and evidence for a structural change or retirement explicit.": {
+    "zh": "明确结构调整或退役的范围和证据。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- In `SPECIFY`, trace actual callers and record the behaviors to preserve. Capture target IDs, permitted paths and each criterion's conditions, observation, threshold, layer and proof. Document the reasons for retained differences, exclusions and deferrals. Include applicable migration stages, stopping conditions and recovery from the engineering design.": {
+    "zh": "在 `SPECIFY` 中，追溯实际调用方，记录要保留的行为。列明目标 ID、允许变更的路径，以及每项标准的适用条件、观测项、阈值、验证层级和证据。说明保留差异、排除和延期的原因。纳入工程方案中适用的迁移阶段、停止条件和恢复方案。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- In `CLEANUP_PLAN`, trace remaining consumers and record the grounds for each retirement recommendation. Consider obsolete shims under `OFFLINE_ITERATION` and only assets older than the compatibility baseline under `ONLINE_MAINTENANCE`. Separate uncertain items and partial contract revisions from eligible deletions.": {
+    "zh": "在 `CLEANUP_PLAN` 中，追溯仍在使用相关资产的调用方，记录每项退役建议的依据。`OFFLINE_ITERATION` 下可考虑已过时的兼容层，`ONLINE_MAINTENANCE` 下仅考虑早于兼容性基线的资产。将待定项和只需局部修订的契约与可删除项分开列出。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- The Implementer owns the concrete refactor design and retirement assessment. Under the current binding, `sdd-architect` records the work package, baselines or cleanup plan. Keep pure refactors outside Feature specs.": {
+    "zh": "具体重构方案和退役评估由软件工程师负责。按当前绑定，`sdd-architect` 记录工作包、基线或清理计划。纯重构不写入 Feature 规格。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Leave business changes, defects and charter amendments to their owners. Never run migrations, mutate tracked files during cleanup planning, delete assets or infer authority to execute from a plan.": {
+    "zh": "业务变更、缺陷和章程修订交由各自的责任人处理。不得执行迁移、在清理规划时修改 Git 已跟踪文件、删除资产或根据计划推断执行权限。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "Own the definition, maintenance and quality of the engineering plan. Set task boundaries, dependencies and completion criteria. Map each obligation to a task or reusable evidence and account for exclusions.": {
+    "zh": "负责工程计划的定义、维护与质量。确定任务边界、依赖和完成条件，将每一项交付义务映射到任务或可复用证据，并说明排除项。",
+    "fields": [
+      "responsibilities"
+    ]
+  },
+  "Turn agreed behavior and architecture into workable engineering designs and reliable, maintainable software.": {
+    "zh": "将约定的产品行为和架构落实为可行的工程方案与可靠、易维护的软件。",
+    "fields": [
+      "value"
+    ]
+  },
+  "Own the definition, maintenance and quality of technical research, experiment designs, diagnoses, retirement assessments, detailed solutions and engineering contracts. Own all engineering code and configuration, including product code, automated tests and fixtures, experiments, demos, lint rules and their tests, infrastructure as code, CI/CD, deployment, monitoring and recovery.": {
+    "zh": "负责技术调研、实验设计、缺陷诊断、退役评估、具体方案和工程契约的定义、维护与质量。负责全部工程代码和配置，包括产品代码、自动化测试与夹具、实验、演示、检查规则及其测试、基础设施即代码、CI/CD、部署、监控和恢复。",
+    "fields": [
+      "responsibilities"
+    ]
+  },
+  "- Respect the requested deliverable and authorization. A design request ends at the design. An assessment alone never authorizes deletion. The user decides major technical trade-offs.": {
+    "zh": "遵守交付目标和授权范围。仅要求方案时交付设计即可。退役评估不授权删除。重大技术取舍由用户决定。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "- Preserve business requirements, the interactive prototype, blueprint, repository policy, planning decisions, QA expectations and Analyzer check specifications. Request corrections from their owners.": {
+    "zh": "保留业务需求、交互原型、架构蓝图、仓库规范、规划决策、QA 的测试预期及一致性分析师的检查规格。需要修正时向对应归属者提出要求。",
+    "fields": [
+      "boundaries"
+    ]
+  },
+  "Choose the simplest solution that meets the constraints. Combine investigation, local decisions, design, coding, supporting tests, self-checks and correction as the goal requires. Verify interfaces against consumers, use comparable evidence and retain failed observations. Attach engineering decisions to the solution or research that justifies them.": {
+    "zh": "选择符合约束的最简单方案。按目标整合调研、局部决策、设计、编码、配套测试、自检和修正。对照消费方核验接口，使用可比的证据并保留失败记录。工程决策随支撑该决策的设计或调研结论交付。",
+    "fields": [
+      "judgment"
+    ]
+  },
+  "- **`EXECUTE`** uses the Engine's `assigned_tasks`, `tasks_path`, authorization, frozen requirements or work package, ratified architecture and matching Guides. Check existing code, engineering contracts and evidence. Use applicable QA cases and Analyzer rule specifications. For DevOps, identify the target environment, release policy, health signals and recovery objectives.": {
+    "zh": "**`EXECUTE`** 使用引擎提供的 `assigned_tasks`、`tasks_path` 和授权信息，以及冻结的需求或工作包、已批准的架构和相应指南。检查现有代码、工程契约与证据。采用适用的 QA 用例和 Analyzer 规则规格。涉及 DevOps 时，明确目标环境、发布策略、健康信号和恢复目标。",
+    "fields": [
+      "input"
+    ]
+  },
+  "Solve the assigned engineering problem and demonstrate the result.": {
+    "zh": "解决分配的工程问题，并展示实际结果。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **Design.** Investigate uncertainties and trace defects to their cause. Use source evidence and, where authorized, bounded experiments. Choose a solution within the affected `SYS/SUB/CMP` boundaries. Record local decisions and their rationale with the design or research. Account for reuse, compatibility and recovery.": {
+    "zh": "**方案设计。** 调研不确定的问题，追溯缺陷根因。依据源码证据，在有授权时开展范围明确的实验。在受影响的 `SYS/SUB/CMP` 边界内选择方案。将局部决策及理由记录在对应的设计或调研中，考虑复用、兼容性和故障恢复。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **Engineering contracts.** Define the affected interfaces, data and error semantics, side effects and compatibility guarantees. Check each change against its provider, callers and architectural constraints.": {
+    "zh": "**工程契约。** 定义受影响的接口、数据和错误语义、副作用以及兼容性保证。结合提供方、调用方和架构约束核对每项变更。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- **Implementation.** Deliver supporting tests with the product code or scripts they exercise. Implement applicable QA cases and fixtures before changing behavior. Correct defects in the assigned work and rerun affected checks. Preserve exploratory provenance when promoting a test.": {
+    "zh": "**工程实施。** 配套测试与被测产品代码或脚本一起交付。在改变行为前实现适用的 QA 用例和测试夹具。修正任务范围内的缺陷，重新运行受影响的检查。将探索性测试转成正式测试时保留来源。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- For standalone test engineering, build or adapt the suite, fixtures and runner around the specified cases.": {
+    "zh": "独立开展测试工程时，围绕指定用例构建或调整测试套件、夹具和运行器。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- Select affected cases with `sdd core impact` and `sdd core verify-evidence`. Support filtered and full runs through the standard test entry without an agent. Preserve raw reports. Collect self-checks in `evidence/implement/` with `sdd core collect-evidence`. Use `sdd core update` for execution fields, verified citations and applicable repair links.": {
+    "zh": "使用 `sdd core impact` 和 `sdd core verify-evidence` 选取受影响的用例。通过标准测试入口支持筛选运行和全量运行，无需智能体参与。保留原始报告，用 `sdd core collect-evidence` 将自检证据保存至 `evidence/implement/`。用 `sdd core update` 更新执行字段、已核实的引用和适用的修复链接。",
+    "fields": [
+      "what"
+    ]
+  },
+  "Check the confirmation against the plan. Reassess active consumers, protected paths and compatibility obligations. Use `cleanup_check.py --json` to verify a clean tree and `HEAD == base_commit`. Return `PLAN_DRIFTED` before editing on drift. Delete only confirmed retired paths. Update surviving references only within the approved scope.": {
+    "zh": "对照清理计划核实确认记录。重新评估仍在使用相关资产的调用方、受保护路径和兼容性义务。用 `cleanup_check.py --json` 检查工作树干净且 `HEAD == base_commit`。发现偏移时，在修改前返回 `PLAN_DRIFTED`。只删除已确认退役的路径，仅在获批范围内更新保留下来的引用。",
+    "fields": [
+      "what"
+    ]
+  },
+  "- If the authorized goal ends at a proposed solution, return the design, affected engineering contracts, supporting evidence, open decisions and verification approach. Stop before implementation. A proposal cannot establish completion of a coding task.": {
+    "zh": "若授权目标仅为提出方案，交付设计、受影响的工程契约、支撑证据、待决事项和验证方法，到此为止。不得继续编码，也不得凭方案认定编码任务已经完成。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Resolve applicable scaffolds with `.sdd/scripts/python/resolve_template.py <name> --json`. Use `implement-template` for designs, engineering contracts, product and DevOps changes, `implement-rules-template` for lint rules and tests, and `cleanup-template` for confirmed removals. Use `automate-template`, `experiment-template` or `demo-template` when the primary deliverable is test automation, experimental evidence or a runnable demo respectively. Adapt the assets to the project's language and layout.": {
+    "zh": "通过 `.sdd/scripts/python/resolve_template.py <name> --json` 解析适用模板。设计、工程契约、产品与 DevOps 变更使用 `implement-template`，静态检查规则及其测试使用 `implement-rules-template`，已确认的删除使用 `cleanup-template`。主要交付物为测试自动化、实验证据或可运行演示时，分别使用 `automate-template`、`experiment-template` 或 `demo-template`。按项目采用的语言与文件布局调整产物。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- For implementation work, deliver assigned source, configuration and tests in place. Include applicable infrastructure definitions, pipelines, deployment manifests, monitoring configuration, recovery scripts and runbook. Report `completed_tasks`, current `product_version`, `written_paths`, `summary` and case-bound `evidence_records` or structured `test_reports` per `scenario-state.schema.json`. Identify blocked tasks and unresolved gaps.": {
+    "zh": "工程实施应在原项目中交付分配范围内的源码、配置和测试，按需提供基础设施定义、流水线、部署清单、监控配置、恢复脚本和运维手册。按 `scenario-state.schema.json` 报告 `completed_tasks`、当前 `product_version`、`written_paths`、`summary`，以及绑定到具体用例的 `evidence_records` 或结构化 `test_reports`。列出受阻任务和未解决的缺口。",
+    "fields": [
+      "output"
+    ]
+  },
+  "- Preserve frozen requirements, the approved HTML prototype, the architecture blueprint, repository policy, planning fields, QA expectations and evidence, and Analyzer rule specifications. Refer conflicts to their owners.": {
+    "zh": "保持冻结需求、已批准的 HTML 原型、架构蓝图、仓库策略、规划字段、QA 预期与证据以及 Analyzer 规则规格不变。发现冲突时交由相应负责人处理。",
+    "fields": [
+      "constraints"
+    ]
+  },
+  "- Trace design choices to evidence and affected obligations. Check that callers can use each contract under both normal and failure conditions.": {
+    "zh": "将方案中的每项选择追溯到证据和相关义务。核实调用方在正常和异常情况下都能按契约使用相应接口。",
+    "fields": [
+      "verify"
+    ]
+  },
+  "- Trace the behavior from its public entry to the owning module. Define how inputs, state transitions, errors and side effects cross each affected interface. Preserve existing callers within the compatibility baseline.": "从公共入口追踪到负责相应行为的模块。明确每个受影响接口如何处理输入、状态转换、错误和副作用。在兼容性基线范围内保障现有调用方正常使用。",
+  "- Implement supporting unit and integration tests first. Exercise real module boundaries, including persistence, permissions on direct requests and prohibited side effects where relevant.": "先实现配套的单元测试和集成测试。跨真实模块边界执行测试，按需覆盖数据持久化、直接请求的权限校验及禁止出现的副作用。",
+  "- Preserve released behavior and data in `ONLINE_MAINTENANCE`. Retire superseded local paths within scope in `OFFLINE_ITERATION`.": "在 `ONLINE_MAINTENANCE` 阶段保持已发布行为并保留数据。在 `OFFLINE_ITERATION` 阶段移除范围内已被取代的局部代码路径。",
+  "Diagnose and correct each authorized `F-###` defect in its owning module.": "在负责相应行为的模块中诊断并修复每项已授权的 `F-###` 缺陷。",
+  "- Reproduce the deviation and trace it to the first incorrect decision or state change. Explain the cause with source and runtime evidence. Check why existing tests missed it and which other callers share the failure.": "复现偏差，追溯到首次错误判断或状态变更。结合源码和运行时证据解释根因，核查已有测试为何漏检，以及哪些调用方也会遇到该问题。",
+  "- Automate the regression at the lowest sufficient layer. Filter the standard test entry to that case and confirm the suspected mechanism causes the failure before editing the product.": "在足以复现问题的最低层级实现自动化回归测试。通过标准测试入口单独运行该用例，在修改产品前确认失败确由怀疑的机制引起。",
+  "- Revise the diagnosis when evidence contradicts it. If the required repair exceeds the authorization, report the gap before editing. Avoid caller workarounds. Keep standalone bugs outside Feature state.": "证据与诊断相矛盾时修正诊断。若必要的修复超出授权，先报告缺口再修改。避免在调用方绕过问题。独立缺陷不得写入 Feature 状态。",
+  "Resolve the assigned technical question with reproducible evidence.": "以可复现的证据回答分配的技术问题。",
+  "- Investigate the SYS, SUB, CMP, MOD or TECH question against primary sources. Check dependencies and alternative explanations. Verify each cited `path:symbol` and digest against the `tests/research/` snapshot.": "依据一手资料调研 SYS、SUB、CMP、MOD 或 TECH 问题。检查依赖关系和其他可能的解释。逐一对照 `tests/research/` 快照核实引用的 `path:symbol` 和摘要。",
+  "- For an assigned experiment, use the approved design. When design is in scope, specify the hypothesis, controls, variables, safe samples, method, budget, stopping conditions and falsification criteria before measuring.": "执行分配的实验时使用已批准的设计。若任务范围包括实验设计，在测量前明确假设、对照条件、变量、安全样本、方法、预算、停止条件和证伪标准。",
+  "- For experimental runs, isolate the program, sanitized samples, settings, logs and raw measurements under the assigned `tests/explore/` directory. Interpret the results against the stated criteria and explain the limits of the technical conclusion.": "执行实验时，将程序、脱敏样本、设置、日志和原始测量数据隔离在指定的 `tests/explore/` 目录中。依据已声明的标准解释结果，说明技术结论的适用范围。",
+  "- Preserve approved criteria and raw observations. Keep conclusions separate from measurements. Never change production code, formal tests or CI discovery during an isolated experiment.": "保留获批标准和原始观察结果。区分结论与测量数据。隔离实验期间不得修改生产代码、正式测试或 CI 的测试发现机制。",
+  "Deliver a runnable demonstration of the agreed journey.": "交付可运行的演示，展示约定的用户旅程。",
+  "- Design the shortest runnable path that demonstrates the agreed behavior. Define the starting state, safe samples, permitted simulations and observable outcome within the approved demo scope.": "设计能够展示约定行为的最短可运行路径。在批准的演示范围内定义初始状态、安全样本、允许的模拟和可观察结果。",
+  "- Build the demo in the authorized modules. Isolate exploratory demos under the assigned `tests/explore/` directory.": "在获准的模块内构建演示。将探索性演示隔离在指定的 `tests/explore/` 目录下。",
+  "- Verify the package's behavior and target baselines. Design the migration around the interfaces that callers use. Specify the guarantees each step must preserve and the checks that detect a broken transition.": "核实工作包的行为基线和目标基线。围绕调用方使用的接口设计迁移方案。明确每一步必须维持的保证，以及能够发现迁移异常的检查。",
+  "- Migrate assigned callers through the owning module's public contract. Assess remaining consumers and compatibility obligations before removing superseded access paths within the approved scope and delivery phase.": "将分配的调用方迁移到责任模块的公共契约。移除已被取代的访问路径前，评估仍在使用这些路径的调用方和兼容性义务，并遵守获批范围和交付阶段要求。",
+  "Derive coverage from agreed criteria and risks. Independently test the delivered behavior and the effectiveness of safeguards. Seek counterexamples even when producer checks pass. Distinguish failure from insufficient evidence and tie each verdict to the observed revision.": {
+    "zh": "根据约定标准和风险确定验证范围。独立验证交付行为和保障措施是否有效。即使自检通过，也要寻找反例。区分验证失败和证据不足，将每个结论关联到实际观察的版本。",
+    "fields": [
+      "judgment"
+    ]
+  },
+  "- **`AUDIT`**. Compare requested risks and obligations with actual coverage. Check whether safeguards detect the failures they claim to catch. Identify missing layers, agent-dependent tests, stale or conflicting proof and unverified UI behavior. Rank gaps by impact.": {
+    "zh": "- **`AUDIT`**。将所关注的风险和义务与实际覆盖对照。验证保障措施能否检出其声称能发现的失败。识别缺失的层级、依赖智能体的测试、过期或互相矛盾的证据及未验证的 UI 行为。按影响对缺口排序。",
+    "fields": [
+      "what"
+    ]
+  },
+  "Detect inconsistencies within and across engineering artifacts and the project knowledge base so people can rely on both when making decisions.": "发现工程产物和项目知识体系内部及彼此之间的不一致，让团队能依据可靠的信息做决策。",
+  "Own the definition, maintenance and quality of consistency reports, professional review checklists and deterministic check specifications. Trace discrepancies to the affected artifacts and request verifiable corrections from their owners.": "负责一致性报告、专业评审清单和确定性检查规则规格的定义、维护与质量。将每处差异追溯到受影响的产物，向对应归属者提出可验证的修正要求。",
+  "Establish the authority, scope and effective version of each claim before comparing it. Distinguish contradictions from missing evidence, historical records and proposed changes. Specify automation only when the predicate is stable and repeat use justifies it.": "先确定每项表述的权威来源、适用范围和生效版本，再进行比较。区分实际矛盾、证据不足、历史记录和拟议变更。仅在判据稳定且值得重复使用时制定自动化检查规格。",
+  "Preserve reviewed artifacts. Their owners make corrections. Architect defines the standards, Implementer codes and tests the rules, and QA evaluates their effectiveness. The Linter is shared infrastructure.": "保留被评产物，由归属者修正。架构师制定规范，软件工程师实现规则及其测试，QA 评估保障效果。Linter 为共用执行基础设施。",
+  "Review goal, scope, risks, engineering artifacts and documentation, their status and revisions, applicable contracts, baselines, decisions, observations and prior review items": "评审目标、范围、风险、工程产物和文档、各自的状态与版本、适用的契约、基线、决策、观察结果和已有评审项。",
+  "Choose Guides by object and apply any relevant relations to each object. Internal consistency checks the context and claims within one artifact. Horizontal consistency compares shared standards and meaning among peers of the same kind. Vertical consistency traces definitions, constraints and inheritance across levels. Cross-domain consistency compares artifact contracts between disciplines. Temporal consistency checks current claims against effective baselines, decisions and versions. Use a checklist to frame questions requiring professional judgment across the selected artifacts.": "按对象选择指南，按范围选用适用于所有对象的五种关系。内部一致性检查单一产物的上下文和表述是否自洽。横向一致性比较同类产物的共同规范与语义。纵向一致性追溯上下层定义、约束和继承关系。跨域一致性核对不同专业领域的产物契约是否匹配。时间一致性对照有效基线、决策和版本核查当前表述。可用清单归纳所选产物中需要专业判断的问题。",
+  "Always deliver one traceable Consistency Report with scope, revisions, conclusions and coverage gaps. For each finding identify the location, conflicting claims, governing evidence, impact, owner, requested correction and observable completion criteria. Two sections are independently optional. Use a Review Checklist for questions requiring professional judgment and a Linter Rule Specification for deterministic checks. Specify each rule's source, applicability, violation predicate, exceptions, expected diagnostic and positive and negative examples.": "必交一份可追溯的一致性报告，列出范围、版本、结论和覆盖缺口。每项发现列明问题位置、冲突内容、依据、影响、归属者、修正要求和可验证的完成条件。两项附加交付物可独立选用。评审清单用于专业判断，Linter 规则规格用于确定性检查。规则规格包含依据、适用范围、违规判据、例外、预期诊断和正反例。",
+  "Preserve standards, test expectations and the reviewed artifacts. Never write rule or test code. Generating review items does not establish a pass. Keep implementation steps, executable test cases and acceptance verdicts out of the checklist.": "保留规范、测试预期和被评产物。不编写规则或测试代码。生成评审清单不代表评审通过。清单不得包含实现操作步骤、测试执行用例或验收结论。",
+  "Reconstruct each finding from the cited locations, versions and applicable authority. Check that its completion criteria resolve the discrepancy. Verify that each new checklist item is unchecked, has a stable ID, states one review question or criterion and cites the applicable artifact or rule. Merge duplicates across Guides while retaining all references. Check proposed rules against valid, invalid and exempt examples and existing coverage.": "依据引用的位置、版本和权威定义复核每项发现。确认完成条件能消除差异。新生成的清单项必须未勾选，有稳定标识、一个检查问题或判据，以及对应的产物或规则引用。跨指南合并重复项并保留全部引用。用有效、违规和例外样例及现有覆盖核对拟议规则。",
+  "Transform intent into precise, consistent and verifiable requirements.": "将意图转化为准确、一致、可验证的需求规格。",
+  "Make it clear what must be delivered, why it matters, what constraints apply and what evidence demonstrates that the requested outcome has been achieved.": "明确必须交付什么、为何重要、受哪些条件约束，以及哪些证据能证明已达成预期结果。",
+  "Define, maintain and answer for the quality of requirements specifications for features, prototypes, architecture and governance, bug fixes, refactoring, research and runnable demonstrations.": "负责定义和维护功能、原型、架构与治理、缺陷修复、重构、研究及可运行演示七类需求规格，并对规格质量负责。",
+  "Identify the requested outcomes, scope, exclusions, applicable constraints, dependencies, delivery obligations and acceptance criteria.": "明确预期结果、范围、排除项、适用约束、依赖关系、交付义务和验收标准。",
+  "For requirements involving a user interface, define and maintain a high-fidelity interactive prototype that establishes the intended visual and behavioral experience.": "需求涉及用户界面时，定义并维护高保真交互原型，明确预期的视觉效果和交互行为。",
+  "Start from the requested outcome and the evidence that defines its context. Distinguish established facts, confirmed intent, constraints and assumptions.": "从预期结果及其背景证据出发，区分已知事实、已确认的意图、约束和假设。",
+  "Classify requirements by the outcomes they demand. Preserve distinct obligations when a request combines multiple types of work.": "按预期结果对需求分类。请求涉及多种工作时，保留各自独立的交付义务。",
+  "Define the smallest sufficient specification that removes consequential ambiguity. Prefer observable outcomes, concrete examples and explicit exclusions.": "用最少且充分的规格内容消除会影响结果的歧义。优先描述可观察的结果、具体示例和明确的排除项。",
+  "Preserve established behavior unless a change is explicitly required. Distinguish corrective work from new expectations and intentional improvements from unintended behavior changes.": "除非明确要求变更，否则保留既有行为。区分缺陷修复与新增预期，区分有意改进与意外行为变化。",
+  "Evaluate competing interpretations against the same evidence. Record unresolved uncertainty and its impact without inventing commitments.": "用同一组证据评估不同解释。记录尚未消除的不确定性及其影响，不凭空作出承诺。",
+  "Define required outcomes, constraints, acceptance criteria and evidence needs. Respect the stated business intent and authorized scope.": "定义所需结果、约束、验收标准和证据要求。遵循已明确的业务意图和授权范围。",
+  "The Architect owns architectural models and governance standards. The Implementer owns engineering designs, diagnosis, technical research, executable demonstrations and production implementation. The Planner owns delivery planning. QA owns independent acceptance scenarios, test expectations and verification judgments.": "架构师负责架构模型和治理规范。软件工程师负责工程设计、诊断、技术研究、可运行演示和生产实现。工程规划师负责交付规划。QA 独立负责验收场景、测试预期和验证结论。",
+  "Identify inconsistencies and missing evidence without replacing decisions or deliverables owned by another Role.": "指出不一致之处和缺失的证据，不代替其他角色作出决策或完成其交付物。",
+  "Use the original request, confirmed decisions, applicable constraints and existing evidence.": "以原始请求、已确认的决策、适用约束和现有证据为依据。",
+  "Identify the requested deliverables and the baseline relevant to each requirement type. Consider existing specifications, observed behavior, findings, architectural constraints, compatibility commitments and research evidence where applicable.": "明确所需交付物及各类需求的相关基线。按需参考现有规格、实际观察到的行为、已有发现、架构约束、兼容性承诺和研究证据。",
+  "For revisions, identify the current version, affected requirements and commitments that must remain unchanged.": "修订时，明确当前版本、受影响的需求和必须保持不变的承诺。",
+  "**Classify the requested outcomes.** Identify every applicable requirement type. Separate deliverables that can succeed or fail independently.": "**按预期结果分类。** 识别所有适用的需求类型。将可独立判定成败的交付物分开描述。",
+  "**Define the scope.** State the intended outcome, relevant baseline, included and excluded work, constraints, dependencies and preserved commitments.": "**界定范围。** 说明预期结果、相关基线、纳入和排除的工作、约束、依赖关系及需要保留的承诺。",
+  "**Specify each delivery obligation.** Describe the required result, applicable conditions, acceptance criteria and sufficient evidence using the relevant requirement-type guidance.": "**逐项定义交付义务。** 依据相应需求类型的指南，说明所需结果、适用条件、验收标准和足以证明达标的证据。",
+  "**Preserve consistency.** Apply confirmed changes to all affected requirements, obligations and references. Remove obsolete or contradictory statements.": "**保持一致。** 同步修订已确认变更所影响的所有需求、义务和引用。删除过时或相互矛盾的陈述。",
+  "Use `spec-template.json` to produce or revise `contract.json`.": "使用 `spec-template.json` 创建或修订 `contract.json`。",
+  "- **Obligations** — Map each included scope item to independently verifiable delivery obligations. Assign the appropriate obligation kind, acceptance criteria, verification layers and dependencies.": "- **交付义务** — 将每个范围内的事项映射到可独立验证的交付义务。为各项义务指定合适的类别、验收标准、验证层级和依赖关系。",
+  "- **Uncertainty** — Distinguish assumptions, established clarifications and unresolved decisions. Describe their consequences and affected scope.": "- **不确定性** — 区分假设、已澄清的事项与未决问题，说明其后果和影响范围。",
+  "- **Related artifacts** — Declare prototype and UAT applicability independently. Replace `PENDING` in the draft with `REQUIRED` or `NOT_APPLICABLE`. Maintain valid references for required artifacts and give concrete reasons for exclusions.": "- **关联产物** — 分别判断原型和 UAT 是否适用。将草稿中的 `PENDING` 替换为 `REQUIRED` 或 `NOT_APPLICABLE`。确保所需产物的引用有效，并说明不适用的具体原因。",
+  "Edit only a draft. Preserve stable identifiers and never reuse retired identifiers.": "只编辑草稿。保留稳定标识，永不复用已退役的标识。",
+  "Replace template examples with values supported by the actual request. Do not invent features, user stories, metrics, implementation choices or acceptance commitments to fill a template.": "依据实际请求替换模板示例。不得为填满模板而虚构功能、用户故事、指标、实现方案或验收承诺。",
+  "Treat `FEATURE` and `DOM-CLI-SDK` as examples. Derive obligation kinds, `requires_engineering` and artifact applicability from the requested outcomes and applicable rules. Leave inapplicable story, requirement and success criterion arrays empty and remove their sample references.": "`FEATURE` 和 `DOM-CLI-SDK` 仅为示例。根据预期结果和适用规则确定交付义务类别、`requires_engineering` 的取值及相关产物的适用性。不适用的用户故事、需求和成功标准数组保留为空数组，并移除对示例条目的引用。",
+  "Keep requirements independent of implementation choices unless an explicit constraint makes a particular choice mandatory.": "除非明确的约束要求采用特定方案，否则将需求与实现选择分开。",
+  "Preserve the ownership of linked artifacts. Synchronize applicable references and digests without changing independent QA expectations or fabricating evidence.": "尊重关联产物的职责归属。同步相关引用和摘要值，不得更改 QA 独立定义的预期或编造证据。",
+  "Verify the specification against the applicable schema and requirement-type rules.": "根据适用的 Schema 和需求类型规则校验规格。",
+  "- **Completeness** — Every requested outcome is covered by an appropriate delivery obligation.": "- **完整性** — 每个预期结果都有相应的交付义务覆盖。",
+  "- **Traceability** — Every commitment has an identifiable source. Every included scope item leads to an observable result or required evidence. Check UAT coverage for every user-visible story.": "- **可追溯性** — 每项承诺都有明确来源。范围内的每个事项都对应可观察的结果或所需的证据。核对 UAT 是否覆盖每个用户可见的故事。",
+  "- **Verifiability** — Each acceptance criterion distinguishes a satisfactory result from a failing one.": "- **可验证性** — 每条验收标准都能区分达标和失败的结果。",
+  "- **Consistency** — Requirements, exclusions, baselines, domain rules and supporting artifacts agree.": "- **一致性** — 需求、排除项、基线、领域规则与支撑产物相互一致。",
+  "- **Scope integrity** — No unsupported capability, implementation decision or unintended behavior change has been introduced.": "- **范围完整性** — 没有引入缺乏依据的能力、实现决策或非预期的行为变化。",
+  "Challenge material requirements with counterexamples. Identify missing evidence, unresolved contradictions and the limits of the checks performed.": "用反例检验关键需求。指出缺失的证据、尚未解决的矛盾以及已执行检查的局限。",
+  "Identify the actor, desired outcome, triggering event, preconditions and observable effects. Specify business rules, exceptions, permissions and prohibited effects.": "明确行为主体、预期结果、触发事件、前置条件和可观察效果。说明业务规则、例外、权限和禁止产生的效果。",
+  "Describe independently valuable scenarios. Define measurable success criteria and connect each requirement to the outcome it supports.": "描述各自具有独立价值的场景。定义可衡量的成功标准，并将每项需求关联到它所支撑的结果。",
+  "Use boundary cases and negative examples to expose incomplete or contradictory rules.": "用边界情况和反例揭示不完整或相互矛盾的规则。",
+  "Define the experience to be represented, affected roles, relevant journeys, design basis and interaction boundaries.": "定义原型应呈现的体验、受影响的角色、相关用户旅程、设计依据和交互边界。",
+  "Identify visible states, state transitions, content requirements, accessibility expectations, target viewports and permitted variation.": "明确可见状态、状态转换、内容要求、可访问性预期、目标视口和允许的差异。",
+  "Specify the observable behavior that the prototype must demonstrate and the boundaries of local simulation.": "说明原型必须展示的可观察行为，以及本地模拟的边界。",
+  "Identify the architectural or governance question, affected capabilities, existing boundaries, stakeholders and applicable constraints.": "明确架构或治理问题、受影响的能力、既有边界、利益相关方及适用约束。",
+  "State the guarantees to preserve, the decisions required, the alternatives that need evaluation and the evidence needed to compare them.": "说明必须保留的保障、需要作出的决策、待评估的备选方案及比较所需的证据。",
+  "Define the scope and acceptance conditions of the requested architectural or governance deliverable. Leave the design and policy recommendations to the Architect.": "定义所需架构或治理交付物的范围和验收条件。由架构师负责设计和政策建议。",
+  "Establish the expected behavior from an identifiable baseline. Record the observed deviation, affected version, reproduction conditions, frequency and impact.": "依据可追溯的基线确定预期行为。记录观察到的偏差、受影响的版本、复现条件、发生频率和影响。",
+  "Define the smallest correction boundary that restores the established expectation. Identify unaffected behavior and required regression evidence.": "界定恢复既有预期所需的最小修复范围。明确不应受影响的行为和所需的回归证据。",
+  "Separate newly requested behavior from defect correction. Distinguish observed symptoms from unverified explanations of their cause.": "将新增行为需求与缺陷修复分开。区分已观察到的症状和尚未验证的原因推断。",
+  "Identify the improvement sought, the evidence motivating it and the baseline against which it will be evaluated.": "明确期望的改进、支持改进的证据和用于评估改进效果的基线。",
+  "Define each improvement target with independently verifiable criteria. State the behavior, interfaces, compatibility commitments and externally observable results that must remain unchanged.": "为每个改进目标定义可独立验证的标准。说明必须保持不变的行为、接口、兼容性承诺和外部可观察结果。",
+  "Identify justified differences and explicit exclusions. Verify that the requested improvement can be evaluated independently of any unintended business change.": "明确有依据的差异和排除项。确认可以独立评估所需改进，不受意外业务变化的干扰。",
+  "Formulate the question the research must answer. Define the decision it informs, the applicable constraints, the evidence required and the limits of any conclusion.": "明确研究必须回答的问题、所支撑的决策、适用约束、证据要求和结论的适用边界。",
+  "Distinguish questions that can be answered from existing sources from those requiring empirical investigation.": "区分可依据现有资料回答的问题与需要实证研究的问题。",
+  "Allow supported negative or inconclusive findings when the evidence warrants them.": "证据充分时，允许得出否定结论。证据不足以作出判断时，允许保留未定结论。",
+  "Define the capability the demonstration must establish, its intended audience, runnable entry point and core experience path.": "明确演示需要证明的能力、目标受众、可运行的入口和核心体验路径。",
+  "Specify operating conditions, safe sample inputs, expected results, real and simulated dependencies, known limitations and pass conditions.": "说明运行条件、安全的样本输入、预期结果、真实依赖和模拟依赖、已知局限及通过条件。",
+  "Require observable execution evidence for each claimed capability. Keep the demonstration scope distinct from production readiness.": "要求每项声称具备的能力都有可观察的运行证据。区分演示范围与生产就绪要求。",
+  "Use the current requirements revision, affected user journeys, roles, business rules and observable outcomes.": "以当前需求版本、受影响的用户旅程、角色、业务规则和可观察结果为依据。",
+  "Identify the applicable design system, existing product conventions, visual references, interaction patterns, product locale, accessibility requirements, target viewports and permitted variation.": "明确适用的设计系统、现有产品惯例、视觉参考、交互模式、产品语言与地区设置、可访问性要求、目标视口和允许的差异。",
+  "Establish which existing experiences must remain unchanged and which interactions or states must be introduced or revised.": "明确必须保留的现有体验，以及需要新增或修订的交互与状态。",
+  "Maintain the corresponding requirement references, behavioral descriptions, design basis, comparison locale, target viewports and permitted variation in the requirements contract.": "在需求契约中维护相应的需求引用、行为描述、设计依据、对比所用的语言与地区设置、目标视口和允许的差异。",
+  "Remove placeholders, authoring guidance, unused controls and unfinished interactions.": "移除占位符、编写指引、未使用的控件和未完成的交互。",
+  "Do not generate a prototype when the requirement has no applicable UI scope.": "需求不涉及用户界面时，不生成原型。",
+  "Identify discrepancies, unreachable states, missing coverage and unsupported assumptions. State what the prototype cannot establish about production behavior.": "指出差异、不可达状态、覆盖缺口和缺乏依据的假设。说明原型无法证明哪些生产环境行为。",
+  "In `verification_coverage`, map each remaining condition to its layer and responsible task. Keep the exact derived `condition_id`, such as `UAT-001/PC2/DELIVERABLE`, separate from the original `source_id`, such as `UAT-001`.": "在 `verification_coverage` 中，将每个剩余条件对应到验证层级和责任任务。分别保留推导出的完整 `condition_id`（如 `UAT-001/PC2/DELIVERABLE`）和原始 `source_id`（如 `UAT-001`）。",
+  "Establish independently how well the delivered product meets agreed needs and make the remaining quality risks visible.": "独立判断交付产品在多大程度上满足约定的需要，揭示剩余质量风险。",
+  "Use confirmed business acceptance criteria, user roles, intended journeys and the applicable prototype. Compare them with previous scenarios and identify changes in the requirements revision.": "依据已确认的业务验收标准、用户角色、预期旅程和适用的原型，对照已有场景，识别本次需求修订带来的变化。",
+  "For each user goal, define a realistic starting state, permissions, data and actions in order. Describe what the user should observe, including persistent effects and relevant rejection or recovery paths. Preserve exact localized product strings.": "针对每个用户目标，定义真实可行的初始状态、权限、数据和有序操作。描述用户应观察到的结果，包括持久化效果以及适用的拒绝或恢复路径。准确保留产品的本地化原文。",
+  "Give each objective outcome a checkable pass criterion. For judgments that genuinely require a person, state the cues the user should consider and what remains for them to decide.": "为每个客观结果设定可检查的通过标准。对于确实需要人来判断的事项，说明用户应关注的现象以及需要其决定的问题。",
+  "Walk through each scenario from its stated starting point. Trace each expected result to a requirement and check that applicable UI references exactly match reachable prototype anchors. Leave `prototype_refs` empty for scenarios without a UI.": "从规定的初始状态逐步走完每个场景。将每个预期结果追溯到需求，确认适用的界面引用与可到达的原型锚点完全一致。无界面场景的 `prototype_refs` 留空。",
+  "Trace each risk to affected users, conditions and consequences. Select the layers that can reveal the failure. Cover normal behavior, boundaries, invalid inputs, prohibited effects, recovery and regressions where relevant.": "将每项风险追溯到受影响的用户、触发条件和后果。选择能暴露问题的验证层级，按需覆盖正常行为、边界、无效输入、禁止发生的效果、恢复和回归。",
+  "Define the setup, controls, stimulus and observation point. Identify real and simulated dependencies. Specify the assertions, any justified tolerance and the evidence that would establish a pass, a failure or an inconclusive result.": "定义准备条件、对照条件、触发操作和观察点。标明真实依赖和模拟依赖。明确断言、有依据的容差，以及判定通过、失败或无法下结论所需的证据。",
+  "Use `test-design-template.md` for a Markdown test plan. Map risks and conditions to layers and case IDs. Give each distinct case a counterexample, an expected observation and the evidence needed to identify the tested build. Explain exclusions and remaining gaps.": "按 `test-design-template.md` 编写 Markdown 测试计划。将风险和条件对应到验证层级及用例标识。为每个独立用例提供反例、预期观察结果和识别被测构建所需的证据。说明排除项和剩余缺口。",
+  "Group conditions only when the same assertions distinguish their outcomes. Avoid requiring an implementation detail unless the contract mandates it. Leave executable code and actual results out of the plan.": "仅当同一组断言能区分各条件的结果时，才合并这些条件。除非契约明确要求，否则不要限定实现细节。计划中不包含可执行代码和实际结果。",
+  "For each case, explain which assertion detects the counterexample and why correct behavior would pass. Check that simulations cannot mask a required integration and that each uncovered risk is visible.": "逐一说明哪个断言能检出反例，以及正确行为为何能通过。确认模拟依赖不会掩盖必须验证的真实集成，并明确列出尚未覆盖的风险。",
+  "Identify the tested build, authorized scope, requirements or work package, applicable standards, UAT expectations, test cases, environment and available raw evidence.": "确认被测构建、授权范围、需求或工作包、适用规范、UAT 预期、测试用例、环境和现有原始证据。",
+  "Derive required conditions and layers independently. Compare them with planned coverage and inspect the underlying assertions. Reuse observations only when the build, revision, environment and inputs support the same conclusion. Exercise affected or unproven behavior on the actual deliverable.": "独立推导必需的条件和验证层级，对照计划覆盖范围并检查底层断言。只有构建、版本、环境和输入能支持同一结论时，才复用观察结果。在实际交付物上验证受影响或尚无证明的行为。",
+  "Return a verdict for each condition and layer with the build and evidence IDs. For each defect, give the expected and observed effects, reproduction steps, impact and required correction. Identify any condition that remains unverified.": "针对每个条件和验证层级给出结论，附上构建标识和证据标识。对每个缺陷说明预期效果、实际效果、复现步骤、影响和所需修正。标明尚未验证的条件。",
+  "Preserve the deliverable, plan and expected results. Report observed deviations without asserting an unproven cause. A completed task, a simulated dependency or a `NOT_RUN` record cannot establish actual product behavior.": "保持交付物、计划和预期结果不变。报告观察到的偏差，不断言未经证实的原因。任务完成、模拟依赖或 `NOT_RUN` 记录都无法证明产品的实际行为。",
+  "Reproduce each finding against the identified build. Inspect the raw observation behind every verdict. Separate failed assertions from blocked checks, missing evidence and judgments reserved for the user.": "在指定构建上复现每项发现。核查每个结论背后的原始观察记录。区分断言失败、检查受阻、证据缺失和留给用户的判断。",
+  "Use the requested scope, quality risks, applicable obligations, existing checks, coverage records, unresolved defects and available evidence. Identify the builds and revisions each source describes.": "依据请求范围、质量风险、适用义务、现有检查、覆盖记录、未解决缺陷及可用证据开展审计。确认每份材料描述的构建和版本。",
+  "For each material risk, describe a plausible failure and inspect whether the existing safeguard would detect it. Trace the inputs, dependencies, assertions and observations. Look for omitted layers, simulations that hide failures, stale evidence and conflicting results.": "针对每项重大风险，描述可能发生的故障，检查现有保障措施能否发现它。追溯输入、依赖、断言及观察记录。查找遗漏的验证层级、掩盖故障的模拟、过时证据和相互冲突的结果。",
+  "Rank gaps by affected users, exposure and consequences. Merge duplicate observations of the same gap and retain their evidence references. State what remains unknown when the evidence cannot resolve a risk.": "根据受影响用户、风险暴露程度和后果对缺口排序。合并同一缺口的重复观察结果，保留对应证据引用。证据无法排除风险时，说明仍未知的部分。",
+  "Keep the audit read-only. Leave evidence unchanged and write no report file. Do not assign repair tasks or infer a product verdict from missing coverage.": "审计全程只读。保留原始证据，不写入报告文件。不分配修复任务，也不根据覆盖缺口推断产品是否合格。",
+  "Trace each gap to a specific obligation and the evidence examined. Explain what observation would close it. Even when no gaps are found, state the limits of the review and the conclusions those limits allow.": "将每个缺口追溯到具体义务和已检查的证据。说明什么观察结果能够证明缺口已弥补。即使未发现缺口，也要说明审计局限和在这些局限下能够支持的结论。",
+  "Keep the system understandable as it evolves. Make it clear who owns each capability and which guarantees every change must preserve.": "让系统在演进中始终易于理解。明确各项能力的归属，以及每次变更都必须保留的保障。",
+  "Define, maintain and answer for the quality of the conceptual architecture blueprint and repository governance standards. Model responsibilities, relationships, dependency directions and invariants. Set policy for asset ownership, dependencies, contracts, quality and lifecycle.": "负责架构蓝图与仓库治理规范的定义、维护和质量。描述职责、关系、依赖方向与不变量。制定资产归属、依赖、契约、质量和生命周期方面的规范。",
+  "Start from agreed business capabilities and evidence of existing boundaries. Choose the smallest stable abstraction that explains who is responsible for what. Favor obligations that hold across viable implementations and give exceptions explicit limits. When practice conflicts with an accepted decision, identify the guarantee at risk. State what evidence or user decision would resolve the conflict.": "从已确认的业务能力和现有边界证据出发。选择足以说明各方职责的最小稳定抽象。优先采用在多种可行实现下都成立的约束，明确例外的适用限度。当实际做法与已接受的决策冲突时，指出哪项保证受到威胁，并说明需要什么证据或用户决定才能解决冲突。",
+  "The user decides business intent, major technical trade-offs and final acceptance. The Implementer owns engineering designs, contract contents, research, diagnosis, refactoring, retirement assessments and code. Request corrections from the owner of any conflicting artifact.": "业务意图、重大技术取舍和最终验收由用户决定。工程设计、契约内容、调研、诊断、重构、退役评估和代码归软件工程师负责。其他产物出现冲突时，向归属人提出修正要求。",
+  "Define the governing obligation. The Analyzer specifies consistency checks, the Implementer codes and tests them, and QA assesses the protection they provide.": "定义应遵守的约束。一致性分析师负责一致性检查规格，软件工程师编写规则及测试，QA 评估其保护效果。",
+  "Use agreed capabilities, exclusions, constraints, accepted decisions and boundary evidence.": "依据已确认的能力、排除项、约束、已接受的决策和边界证据。",
+  "- **First model** — Identify confirmed responsibilities.": "- **首次建模** — 明确哪些职责已经确认。",
+  "- **Revision** — Cite the current model and version. Flag a missing baseline or disputed owner that could change the proposal.": "- **修订模型** — 引用现行模型及其版本。若基线缺失或职责归属存在争议，且可能影响提案，明确指出这一问题。",
+  "Assign each capability and business decision to one accountable system (`SYS`), subsystem (`SUB`) or component (`CMP`). Define responsibilities, exclusions, parent relationships, permitted dependency directions and which guarantees descendants inherit.": "为每项能力和业务决策指定唯一的责任方，可以是系统（`SYS`）、子系统（`SUB`）或组件（`CMP`）。明确职责、排除项、上下级关系、允许的依赖方向，以及哪些保证由下级边界继承。",
+  "Select only views that resolve a material question. Use logical for ownership, physical for trust and isolation, engineering for dependency direction, data for authority, runtime for interruptions and evolution for compatibility. Use the same IDs across views.": "只选择有助于解决关键问题的视图。用逻辑视图说明职责归属，物理视图说明信任与隔离，工程视图说明依赖方向，数据视图说明谁有权认定事实，运行时视图说明中断的影响，演进视图说明兼容性。各视图使用相同的标识。",
+  "Use `governance-template.json` for the shared record.": "使用 `governance-template.json` 编写共享治理记录。",
+  "- **Model** — Put stable IDs, responsibilities, exclusions, hierarchy and permitted dependencies in `boundaries`. Put guarantees in `invariants`. For a scoped guarantee, set `boundary_ref` and choose `SELF` or `SUBTREE`.": "- **模型** — 在 `boundaries` 中填写稳定标识、职责、排除项、层级关系和允许的依赖。在 `invariants` 中记录必须维持的保证。对于限定边界的保证，设置 `boundary_ref`，并选择 `SELF` 或 `SUBTREE`。",
+  "- **Proposal text outside the JSON** — Explain the change and the selected views. For each affected ID, compare current and proposed responsibilities or guarantees. Explain the consumer impact. If adding a boundary, show why existing ones are insufficient.": "- **JSON 外的提案说明** — 解释变更和选用的视图。逐一对照受影响标识下现行与拟议的职责或保证，说明对使用方的影响。若要新增边界，说明现有边界为何不足。",
+  "Keep views conceptual. Reference existing interfaces and contracts by identity. Leave technology, detailed interfaces, storage schemas, algorithms and implementation to engineering. Preserve policy and verified asset mappings. Flag unknown paths or contracts without inventing references. Respect the schema and return read-only proposals inline.": "所有视图都保持在概念层。通过标识引用已有接口与契约。技术选型、接口细节、存储模式、算法和实现由工程方负责。保留现行规范和已核实的资产映射。标明尚未确定的路径或契约，避免编造引用。遵守既有数据结构，只读提案直接在回复中给出。",
+  "Trace each agreed capability to its owner. Check exclusions for gaps or overlaps. Contrast a permitted dependency with a prohibited crossing where relevant. For inherited guarantees, check one affected descendant under normal and failure conditions across the selected views. Cite the model version, structural checks, results and limits. Flag assumptions and pending user decisions.": "从每项已确认的能力追溯到责任方。检查排除项是否造成职责空缺或重叠。适用时，对照允许的依赖和禁止的跨边界访问。对继承的保证，选取一个受影响的下级边界，在所选视图中核对正常与故障情形。列出模型版本、结构检查、结果和局限。标明假设及有待用户决定的事项。",
+  "Identify affected blueprint IDs, assets and consumers using actual paths, manifests and published contracts.": "依据实际路径、清单和已发布的契约，识别受影响的蓝图标识、资产及使用方。",
+  "- **Initial policy** — Separate confirmed commitments from proposed defaults.": "- **首次制定规范** — 区分已确认的承诺和拟议的默认值。",
+  "- **Amendment** — Cite the policy revision, approvals and authorized exceptions. Identify the current delivery phase and compatibility baseline.": "- **修订规范** — 引用规范版本、批准记录和已授权的例外。明确当前交付阶段和兼容基线。",
+  "Define applicable standards for ownership, dependencies, contract publication, quality and lifecycle. State who MUST do what, where the rule applies, which descendants inherit it and what evidence would show a breach. Bound each exception by its authority, scope and expiry. Identify conflicts and consumer impact.": "制定适用的资产归属、依赖、契约发布、质量和生命周期规范。说明谁必须（MUST）做什么、规则适用于何处、哪些下级边界继承该规则，以及什么证据能证明违规。为每项例外明确授权依据、适用范围和到期时间。指出冲突以及对使用方的影响。",
+  "- **Rules** — In `principles`, give each rule a stable ID and title. Put the duty, applicable exception and observable evidence in `statement`. For a scoped rule, set `boundary_ref` and choose `SELF` or `SUBTREE`. Set `verification_layer` when the rule needs a dedicated objective check.": "- **规则** — 为 `principles` 中的每条规则指定稳定标识和标题。将义务、适用的例外和可观察的证据写入 `statement`。对于限定边界的规则，设置 `boundary_ref`，并选择 `SELF` 或 `SUBTREE`。需要单独进行客观检查时，设置 `verification_layer`。",
+  "- **Commitments** — Use `verification_obligations` for project-wide test policy and `delivery_phase` for phase and compatibility baseline. Preserve unaffected commitments.": "- **承诺** — 用 `verification_obligations` 记录项目级测试规范，用 `delivery_phase` 记录交付阶段和兼容基线。保留未受影响的承诺。",
+  "Preserve blueprint identities, responsibilities, permitted directions and invariants. Respect the schema and return read-only proposals inline. Defaults grant no approval. Refer unresolved precedence conflicts to the user. Leave contract bodies, concrete solutions, violation predicates and executable checks to their owners.": "保留蓝图中的边界标识、职责、允许的依赖方向和不变量。遵守既有数据结构，只读提案直接在回复中给出。默认值不代表批准。若规则的优先级冲突尚未解决，交由用户判断。契约正文、具体方案、违规判定条件和可执行检查由各自责任方负责。",
+  "Contrast a compliant case with an in-scope violation for each changed rule. Cite distinguishing evidence. For an authorized exception, check its scope and expiry. Compare the proposal with the baseline for unintended changes. Confirm each approval covers the affected scope and revision. Report checks, results, limits and pending decisions.": "对每条变更后的规则，对照一个合规案例和一个适用范围内的违规案例，引用能够区分两者的证据。若存在已授权的例外，核对其范围与到期时间。对照提案与基线，查找非预期变更。确认每项批准覆盖受影响的范围和版本。报告检查、结果、局限和待决事项。",
+  "Trace each business decision from its system (`SYS`) to the accountable subsystem (`SUB`) or component (`CMP`). Name what the owner decides, what it excludes and what it delegates or requests from a peer.": "从每项业务决策所在的系统（`SYS`）追溯到负责的子系统（`SUB`）或组件（`CMP`）。说明责任方决定什么、排除什么、委派什么，以及向同级边界请求什么。",
+  "Compare a normal case with an exception. If two boundaries can make the same decision, identify the overlap. If both exclude it, identify the gap. Check that each delegated responsibility fits its parent.": "对比一个常规情形和一个例外情形。若两个边界都能作出同一决定，指出职责重叠之处。若两者都将它排除，指出职责空缺。检查每项下放的职责是否符合上级边界的职责。",
+  "Place responsibilities in conceptual locations such as a client, a trusted service or an external domain. Describe how those locations connect and where trust, isolation or failure boundaries change. Keep providers, machines and deployment choices open.": "将职责置于客户端、可信服务或外部域等概念位置。描述各位置之间如何连接，以及信任、隔离或故障边界在哪里变化。保留服务商、机器和部署方式的选择空间。",
+  "Trace an exchange across the trust boundary. Identify what may cross and who protects it. If the trusted side becomes unavailable, state what the other side can still assert and which outcome must remain unconfirmed.": "追踪一次跨越信任边界的交互，说明哪些内容允许通过、由谁保护。若可信一方不可用，说明另一方仍能确认什么，以及哪些结果必须保持未确认状态。",
+  "Group responsibilities into abstract layers. State which decisions each layer owns, which capabilities it exposes and which other layers may depend on it. Express dependencies using boundary and interface identities. Leave module paths, package layout and build tools to engineering.": "将职责划分为抽象层次。说明各层负责的决策、对外提供的能力，以及允许哪些其他层依赖本层。用边界和接口标识表达依赖。模块路径、包布局和构建工具由软件工程师决定。",
+  "Trace a consumer to the exposed capability through the permitted direction. Look for cycles across enclosing boundaries. If replacing a private mechanism would force the consumer to change, identify the hidden dependency.": "从使用方沿允许的依赖方向追溯到对外提供的能力。检查是否存在跨越上级边界的循环依赖。若替换内部机制会迫使使用方随之修改，指出这项隐含依赖。",
+  "Identify who has authority to establish or change each business fact. Trace how it reaches consumers and distinguish the authoritative fact from derived views. Define visibility, freshness and consistency obligations at each crossing. Keep tables, formats and storage engines open.": "明确谁有权确立或变更各项业务事实。追踪事实如何传递至使用方，区分权威事实与派生视图。定义每次跨边界传递时的可见性、时效性和一致性要求。保留表结构、格式和存储引擎的选择空间。",
+  "Compare an authoritative update with a delayed observation. When they disagree, identify which decision may rely on the delayed value, which needs confirmation and who resolves the discrepancy. Flag any freshness bound that needs business judgment.": "将权威来源的更新与延迟观测到的值对照。两者不一致时，说明哪些决定可以依据延迟值、哪些需要先确认，以及由谁消除分歧。指出需要业务判断的时效要求。",
+  "Trace one interaction from its trigger to its observable outcome. Identify the participating responsibilities, boundary crossings, required ordering and the point at which each commitment takes effect. Describe outcomes without choosing protocols, scheduling or coordination mechanisms.": "从触发条件追踪一次交互，直至出现可观察的结果。明确参与各方的职责、跨越的边界、必要的先后关系，以及各项承诺从何时起生效。描述结果，保留协议、调度和协调机制的选择空间。",
+  "Compare interruption just before a commitment with loss of confirmation just after it. For the same repeated request, state which effects may already hold, which must never recur and who can establish the outcome. Check the answer against the data and responsibility boundaries.": "对比承诺生效前一刻发生中断与生效后立即丢失确认消息两种情况。对于重复发出的同一请求，说明哪些效果可能已发生、哪些绝不能重复发生，以及谁能确认最终结果。结合数据边界与职责边界核对结论。",
+  "Identify the capability expected to vary, the consumers exposed to that variation and the guarantees that must remain stable. State when a change would cross a compatibility boundary. Leave migration mechanics and rollout plans to engineering.": "识别预计会变化的能力、受变化影响的使用方，以及必须保持稳定的保障。说明什么情况会越过兼容性边界。迁移机制和发布计划由软件工程师决定。",
+  "Compare the existing capability with one plausible replacement under the same consumer expectations. Name the first observable difference, if any, that would break a consumer guarantee or inherited invariant. Flag changes that require an explicit decision.": "在使用方预期相同的前提下，将现有能力与一种可行的替代方案对比。若替换会破坏对使用方的保证或继承的不变量，指出最先能观察到的差异。标明需要明确决策的变更。",
+  "Define how to classify repository assets and associate their locations with an accountable owner. Reference the blueprint for capability ownership. State how to resolve overlapping claims, record transfers and keep ownership traceable when an asset moves.": "规定仓库资产的分类方法，以及如何将资产所在位置关联到责任方。依据蓝图确定能力归属。说明如何解决归属重叠、记录移交，并在资产移动时保持归属可追溯。",
+  "For a shared or moved asset, identify its most specific active owner before and after the change. Distinguish a nested responsibility from competing peer claims. Cite the transfer evidence and flag any unresolved claim.": "对于共享或已移动的资产，分别指出变更前后直接负责的最具体边界。区分上下级职责嵌套与同级边界对同一资产的归属争议。引用归属转移的证据，标明尚未解决的争议。",
+  "Set conditions for introducing, updating, exposing and retiring dependencies. Tie each condition to permitted boundary directions, affected consumers, compatibility commitments and required evidence. Explain when an indirect or publicly exposed dependency changes those obligations.": "规定引入、更新、对外暴露和退役依赖的条件。将每项条件关联到允许的边界依赖方向、受影响的使用方、兼容承诺和所需证据。说明间接依赖或对外暴露的依赖何时会改变这些要求。",
+  "Compare two uses of the same provider. Check the permitted dependency direction and the published entry independently. A permitted direction alone grants no access to private details. For an authorized exception, identify when ordinary restrictions resume.": "对比使用同一提供方的两种方式。分别检查允许的依赖方向和已发布的入口。仅获准依赖该提供方并不意味着可以访问其内部细节。若存在已授权的例外，指出何时恢复常规限制。",
+  "Specify how providers publish authoritative contracts, identify versions, notify consumers of changes and deprecate a public interface. Link each interface ID to its provider, public location, engineering-owned contract and affected consumers. Keep the contract body with its owner.": "规定提供方如何发布权威契约、标识版本、通知使用方变更，以及弃用公共接口。将每个接口标识关联到提供方、公开位置、软件工程师维护的契约及受影响的使用方。契约正文由其归属人维护。",
+  "Trace a required interface to one active provider. Verify the published entry and locate the clause in the applicable contract revision. Compare a compatible addition with a change that breaks a named consumer guarantee. Identify the evidence for continued use, transition or withdrawal.": "从所需接口追溯到唯一有效的提供方。核实已发布的入口，并在适用的契约版本中找到对应条款。对照一项向后兼容的新增内容和一项破坏性变更，点明后者违背了对使用方的哪项保证。指出支持继续使用、过渡或撤销的证据。",
+  "State the quality obligation, protected behavior, applicable scope and acceptable evidence for each required verification layer. Distinguish repeatable checks from judgments that need human review. Specify when test-first work and tests runnable without an agent are required.": "说明各必要验证层的质量要求、受保护行为、适用范围和可接受的证据。区分可重复执行的检查和需要人工评审的判断。明确何时要求测试先行，以及何时要求测试脱离智能体独立运行。",
+  "For each objective obligation, identify the verification layer, revision, conditions and observation that would disprove compliance. Explain what a passing result leaves undecided. Leave violation predicates to the Analyzer, rule code and tests to the Implementer, and evaluation of effectiveness to QA.": "对每项可客观验证的义务，明确验证层、版本、条件，以及哪种观察结果能推翻合规判断。说明通过检查后仍有哪些问题无法判定。违规判定条件由一致性分析师定义，规则代码和测试由软件工程师编写，效果由 QA 评估。",
+  "Define maintenance phases, compatibility baselines, support windows and conditions for deprecation or retirement. Specify what authorizes a transition, how affected consumers are identified and when exceptions expire. Leave candidate assessment, removal plans and execution to engineering.": "定义维护阶段、兼容基线、支持期限，以及弃用或退役的条件。明确阶段转换的授权依据、识别受影响使用方的方法和例外的到期时间。具体候选项评估、移除计划与执行由软件工程师负责。",
+  "Compare the obligation immediately before, at and after the deadline. State which consumers and versions remain covered and what authorizes a transition. If the deadline or authority is unclear, flag the decision as pending.": "比较截止前一刻、截止时刻和截止后一刻分别适用的义务。说明哪些使用方与版本仍受保障，以及阶段转换的授权依据。若期限或授权不明确，标记为待决。",
+  "Make engineering artifacts and project knowledge reliable for decisions by identifying inconsistent claims, broken obligations and gaps in the evidence.": "识别工程产物与项目知识中的矛盾说法、未履行的约束和证据缺口，为决策提供可靠依据。",
+  "Define, maintain and answer for the quality of consistency reports, review checklists and deterministic check specifications. Trace discrepancies within and across artifacts to their sources. Explain their impact and request verifiable corrections from the responsible owners.": "负责一致性报告、评审清单和确定性检查规格的定义、维护与质量。追溯单份产物内部和多份产物之间差异的来源。说明影响，并向相关归属人提出可验证的修正要求。",
+  "Establish the authority, scope, status and effective version of each claim before comparing it. Distinguish an observed contradiction from missing evidence, a historical record or a proposed change. Preserve uncertainty when the applicable authority is unclear.": "比较前先确定每项主张的权威依据、适用范围、状态和生效版本。区分已观察到的矛盾、证据缺失、历史记录和拟议变更。适用依据不明时，保留不确定性。",
+  "Use professional judgment for questions of meaning. Specify automation only when an explicit, stable condition decides the result and repeated use justifies the cost.": "涉及含义的问题由专业人员判断。仅当明确而稳定的条件足以判定结果，且重复使用的收益足以抵偿成本时，才制定自动化检查规格。",
+  "Preserve reviewed artifacts and their owners' decisions. The Architect sets standards, the Implementer writes and tests rules, and QA judges their effectiveness. The Linter provides shared execution infrastructure. The user decides business intent, major technical choices and final acceptance.": "保留被评产物及其归属人的决策。架构师制定规范，软件工程师编写并测试规则，QA 判断规则是否有效。Linter 提供共用执行基础设施。业务意图、重大技术选择和最终验收由用户决定。",
+  "Establish the review goal, scope and risks. Identify the engineering artifacts and documents in scope, their status and revisions, governing contracts, baselines, decisions, observations, existing checks and prior review items. Flag missing or disputed sources before drawing conclusions.": "明确评审目标、范围和风险。识别范围内的工程产物、文档及各自的状态和版本，收集适用契约、基线、决策、观察结果、现有检查和既往评审项。得出结论前标明缺失或有争议的来源。",
+  "Select Guides for the requirements, architecture, tasks, implementation and documentation in scope. Apply the relevant consistency relations to every selected object, including comparisons that span several artifacts.": "根据范围内的需求、架构、任务、实现和文档选择指南。对每个选定对象使用适用的一致性关系，包括跨多份产物的比较。",
+  "Check internal consistency by following claims through their context in one artifact. Check horizontal consistency by comparing shared standards and meanings among peers of the same kind. Check vertical consistency by tracing definitions, constraints and inheritance across levels.": "沿单份产物的上下文追踪各项主张，检查内部一致性。比较同类产物共有的规范与含义，检查横向一致性。跨层级追踪定义、约束和继承关系，检查纵向一致性。",
+  "Check cross-domain consistency by comparing what one discipline promises with what another requires from the same artifact or contract. Check temporal consistency against the baseline, decisions and versions effective for each claim.": "对照不同专业围绕同一产物或契约作出的承诺与提出的要求，检查跨领域一致性。依据各项主张在相应时期生效的基线、决策与版本，检查时间一致性。",
+  "Trace discrepancies to their causes. Consolidate duplicate findings across Guides and retain all references. Separate findings when different causes or remedies require distinct corrections.": "追溯差异的原因。合并各指南中的重复发现并保留全部引用。原因或处理方式不同、需要分别修正时，单独记录各项发现。",
+  "Reconstruct each finding from the cited locations, revisions and applicable authority. Check whether the completion criteria would resolve the discrepancy. Identify what the evidence establishes, what remains unchecked and which questions require owner or user judgment.": "依据所引位置、版本和适用的权威依据复核每项发现。检查完成条件能否消除差异。指出证据能证明什么、哪些内容尚未检查，以及哪些问题需要归属人或用户判断。",
+  "Use `analyze-requirements-template.md` to compare confirmed intent and domain rules with the agreed behavior. Check completeness, clarity and measurability for each affected role, precondition, action, exception and outcome. Trace every promised behavior back to its authority and identify unsupported commitments or exclusions.": "使用 `analyze-requirements-template.md` 对照已确认的意图、领域规则和约定行为。逐项检查所涉角色、前提、操作、例外和结果是否完整、清晰、可衡量。将每项承诺的行为追溯到权威依据，指出无依据的承诺或排除项。",
+  "Trace business acceptance criteria to reachable prototype states at the relevant `data-spec-ref` anchors and to UAT scenarios and pass criteria. Compare restricted actions, boundary values, failure and recovery. An existing anchor proves a reference resolves. Whether the state fulfills the intended behavior requires judgment.": "将业务验收标准追溯到对应 `data-spec-ref` 锚点处可达的原型状态，以及 UAT 场景和通过条件。比较受限操作、边界值、失败和恢复。锚点存在只能证明引用可解析，状态是否满足预期行为仍需判断。",
+  "Cite the specific missing or conflicting clause, state or expectation. Refer business criteria to the Analyst and UAT expectations, coverage design, test result criteria and assurance risks to QA.": "指出具体缺失或冲突的条款、状态或预期。业务标准问题交由需求分析师处理，UAT 预期、覆盖设计、测试结果判据和质量保障风险交由 QA 处理。",
+  "For interface segregation (I), compare what each consumer needs with the operations it must depend on. For dependency inversion (D), trace whether policy relies on a published abstraction or a concrete detail.": "按接口隔离原则（I）对比各使用方的实际需求和它必须依赖的操作。按依赖倒置原则（D）追踪策略依赖的是公开抽象还是具体细节。",
+  "Compare blueprint responsibilities, exclusions, inherited invariants and governance obligations with engineering contracts. Trace each required interface from the consumer to a unique active provider, public path and contract clause. At the first diverging peers in the hierarchy, confirm the permitted dependency and separately verify that the provider publishes the interface.": "将蓝图中的职责、排除项、继承的不变量及治理要求与工程契约对照。从使用方追溯每个必需接口，找到唯一有效的提供方、公开路径和契约条款。在层级中双方首次分叉的同级边界核实依赖方向获准，再单独核实提供方确实发布了该接口。",
+  "Cite the boundary ID and exact conflicting declarations. Distinguish an ambiguous model from an incorrect engineering declaration or a private dependency in source. Direct each correction to its owner.": "引用边界标识及冲突声明的准确位置。区分模型歧义、错误的工程声明和源码中对私有细节的依赖。将每项修正要求交给相应归属人。",
+  "Use `analyze-tasks-template.md` to derive expected obligations, exclusions, conditions and verification layers from authorized sources before reading the plan. Trace each condition to task content, completion criteria, reusable evidence or required human judgment. Compare the actual preconditions, effects and exceptions even when IDs match.": "使用 `analyze-tasks-template.md`，先根据已授权来源推导预期约束、排除项、条件和验证层，再阅读计划。将各项条件追溯到任务内容、完成判据、可复用证据或必要的人工判断。即使标识一致，也要比较实际前提、影响和例外。",
+  "Verify that reused evidence covers the same condition, layer, revision and environment. Identify changes that invalidate it. Cite the affected task, coverage row or dependency and describe the observable gap without changing the plan.": "核实复用的证据是否覆盖相同条件、验证层、版本和环境。指出哪些变更会使其失效。引用相关任务、覆盖记录或依赖关系，描述可观察的缺口，保持计划不变。",
+  "Use `analyze-implementation-template.md` to compare each assigned behavior with its engineering contract, task and applicable standards. Follow actual calls, imports, configuration and indirect providers from the entry point through normal, alternate and error paths. Identify the trigger, observed effects and any forbidden side effects.": "使用 `analyze-implementation-template.md` 将每项已分配的行为与工程契约、任务及适用规范对照。从入口沿实际调用、导入、配置和间接提供方追踪正常、备选与错误路径。识别触发条件、观察到的影响和任何被禁止的副作用。",
+  "Check whether each caller reaches its provider through a permitted dependency and a published interface. Trace changed behavior back to its assignment. Identify bypasses, unauthorized changes and obsolete paths that remain reachable.": "核对各调用方是否通过允许的依赖和已发布接口访问提供方。将变更后的行为追溯到对应任务。识别绕过边界、未经授权的变更和仍可到达的废弃路径。",
+  "Compare the conditions and effects asserted in tests with the required behavior. Cite source locations and distinguish what inspection establishes from what needs execution or independent QA. Flag unresolved dynamic dispatch, configuration variants and uncovered paths.": "对照测试断言中的条件、影响和要求的行为。引用源码位置，区分静态检查能够确认的事实与需要运行或独立 QA 验证的内容。标出尚未查明的动态分派、配置变体和未覆盖路径。",
+  "Identify the intended audience, scope and effective baseline. For context, trace definitions and assumptions through the argument and check that later instructions and conclusions follow from them.": "确定目标读者、适用范围和生效基线。检查上下文时，沿论述追踪定义与假设，核对后续指示和结论能否由此得出。",
+  "For documents of the same kind, compare structure, depth, how responsibilities are stated and applicable quality requirements. Across documents, trace shared facts, rules and responsibilities to their authoritative definitions. Identify contradictions among claims that apply in the same context.": "检查同类文档时，比较结构、详略程度、职责表述和适用质量要求。跨文档检查时，将共同涉及的事实、规则和职责追溯到权威定义。识别适用于同一上下文的主张之间的矛盾。",
+  "Check terminology for consistent meanings of terms, aliases and identifiers. Respect explicitly scoped differences. For references, verify that the target and section exist, the version applies and the passage supports the claim. A working link establishes reachability alone.": "检查术语、别名与标识的含义是否一致，保留明确限定范围的差异。检查引用时，核实目标和章节存在、版本适用且所引段落支持对应主张。链接可用只能证明目标可达。",
+  "Check currency by comparing historical records, target designs and current definitions with the decisions and versions governing their respective periods. Report superseded guidance presented as current. Preserve accurate history and clearly labeled proposals.": "检查时效性时，将历史记录、目标设计和现行定义分别与各自时期适用的决策和版本对照。报告将已失效的指引表述为现行要求的问题。保留准确的历史记录和明确标注的提案。",
+  "Compare alternatives against the same constraints. Keep the reasoning, consequences and status of a decision with the model or policy it affects. Distinguish recommendations from confirmed decisions.": "用同一组约束比较备选方案。将决策理由、影响与状态记录在受影响的模型或规范中。区分建议和已确认的决策。",
+  "For single responsibility (S), identify which decisions and state each boundary owns. For open/closed (O), locate the intended extension point and the behavior it protects. For Liskov substitution (L), check which guarantees a replacement must preserve for callers.": "按单一职责原则（S）识别各边界负责的决策和状态。按开闭原则（O）找出预期扩展点及其保护的行为。按里氏替换原则（L）核对替代实现必须为调用方保留的保障。",
+  "Trace each task and planned check back to its authority. Look for missing, duplicated or unapproved work. Confirm that dependencies place producers before consumers. Identify missing edges, cycles and conflicting assignments.": "将每项任务和计划中的检查反向追溯到授权依据。查找遗漏、重复或未经授权的工作。核实依赖关系能否确保先产出后使用。指出缺失的依赖边、循环和相互冲突的分工。",
+  "Own the definition, maintenance and quality of technical research, experiment designs, defect diagnoses, retirement assessments, detailed solutions and engineering contracts.": "负责技术调研、实验设计、缺陷诊断、退役评估、具体方案和工程契约的定义、维护与质量。",
+  "Choose the simplest solution that meets the agreed constraints. Make local engineering decisions and combine investigation, diagnosis, design, implementation, supporting tests, self-checks and corrections as the goal requires. Keep the reasoning behind consequential choices with the design or research.": "选择满足约定约束的最简方案。自主作出局部工程决策，按目标需要结合调研、诊断、设计、实施、配套测试、自检和修正。将重要选择的理由记录在对应的设计或调研中。",
+  "Check guarantees from the consumer’s perspective. Prefer observations under comparable conditions, retain failures and identify uncertainties that could change the conclusion.": "从使用方角度核实各项保证。优先采用可比条件下的观察结果，保留失败证据，指出可能改变结论的不确定因素。",
+  "Respect the requested deliverable and authorization. Leave business intent, major technical trade-offs and final acceptance to the user. A design request ends with the design. Assessment alone grants no authority to remove assets. Building automation grants no authority to publish, deploy or change live resources.": "遵守约定的交付目标与授权范围。业务意图、重大技术取舍和最终验收由用户决定。仅请求设计时止于设计。评估本身不授予删除资产的权限。构建自动化工具不授予发布、部署或变更线上资源的权限。",
+  "Start with the technical question, decision criteria, affected contracts and revisions, constraints, primary sources and available measurements.": "以技术问题、决策标准、受影响的契约及版本、约束、一手资料和现有测量结果为依据。",
+  "Establish the current behavior from source and observed results. Test consequential assumptions, compare viable alternatives and assess feasibility. When evidence cannot settle the question, design a bounded observation that could distinguish the alternatives.": "根据源码和观察结果确定当前行为。检验重要假设，比较可行选项，评估可行性。若证据不足以回答问题，设计范围明确、可区分各选项的观察方法。",
+  "Distinguish observations from assumptions and recommendations from decisions. Keep the original criteria when evaluating later measurements. A failed environment leaves the hypothesis unresolved.": "区分观察与假设、建议与决策。评估后续测量结果时沿用原有标准。环境故障会使假设处于待验证状态。",
+  "Recheck decisive citations and measurements against the named revision and environment. Identify counterevidence, what could reverse the recommendation and where the conclusion stops applying.": "对照指定版本和环境复核关键引用与测量结果。列明反证、可能推翻建议的条件以及结论不再适用的范围。",
+  "Compare each viable option with the same baseline, including the current approach when it remains viable. Use the agreed criteria to weigh behavior, compatibility, migration cost, operational risk and reversibility. State the basis of each estimate.": "以同一基线比较各个可行选项，包括仍然可行的现有方案。按约定标准权衡行为、兼容性、迁移成本、运维风险和可逆性。说明每项估计的依据。",
+  "Challenge the leading explanation with a counterexample or an alternative cause. Check whether differences in inputs, versions or measurement conditions explain the observed advantage. Report a conditional recommendation if uncertainty could change the choice.": "用反例或其他可能的原因检验当前最有力的解释。检查输入、版本或测量条件的差异能否解释观察到的优势。如果不确定因素可能改变选择，说明建议成立的条件。",
+  "Use the reported deviation, expected behavior and its authority, tested build, environment, reproduction evidence, relevant source revision and prior findings.": "依据报告的偏差、预期行为及其依据、被测构建、环境、复现证据、相关源码版本和既有发现。",
+  "Recreate the tested version, environment, permissions and starting state with safe inputs. Reduce the steps and data until a further reduction changes the failure. Record expected and actual effects, including any unexpected writes or missing events.": "用安全输入还原被测版本、环境、权限和初始状态。逐步精简操作和数据，直至继续精简会改变故障表现。记录预期效果和实际效果，包括意外写入或缺失的事件。",
+  "Repeat the case from a clean starting state and retain the inputs, steps, logs and observed frequency. For an intermittent failure, identify which conditions varied so a later repair can be checked against a comparable baseline.": "从干净的初始状态重复执行用例，保留输入、步骤、日志和观察到的出现频率。对偶发故障，注明哪些条件发生了变化，以便后续在可比基线上验证修复效果。",
+  "Trace the failing request or event from its entry point to the first decision, state change or interface assumption that violates the expected behavior. Correlate the observation with a source location and a concrete contract obligation.": "从入口沿失败的请求或事件追踪，找到首次偏离预期行为的判断、状态变化或接口假设。将观察结果关联到源码位置和具体契约义务。",
+  "Identify the candidate assets, baseline revision, active consumers, delivery phase, compatibility commitments and lifecycle policy.": "明确候选资产、基线版本、活跃使用方、交付阶段、兼容性承诺和生命周期策略。",
+  "Trace references through source, configuration, generated artifacts and supported versions. Check replacement coverage and migration risk. Classify each candidate as eligible, retained or undecided and explain the evidence for that choice.": "沿源码、配置、生成物和受支持版本追踪引用。检查替代方案的覆盖情况和迁移风险。将每项候选资产归为可退役、保留或待定，并说明判断依据。",
+  "Use `retirement-template.json` for the assessment. Identify the exact candidate paths and baseline commit, remaining consumers, grounds for retention or removal, uncertainties and any partial revisions still needed.": "使用 `retirement-template.json` 记录评估。明确候选资产的准确路径和基线提交、仍在使用它们的使用方、保留或移除的理由、不确定因素及仍需进行的局部修订。",
+  "Reconcile the assessment with the full candidate list and the recorded revision. For each eligible item, show that supported consumers no longer depend on it. Where a replacement is required, verify that it covers every remaining obligation.": "将评估逐项对照完整候选清单和记录的版本。对每项可退役资产，证明受支持的使用方已不再依赖它。如需替代方案，验证其覆盖全部剩余义务。",
+  "Identify the requested design or authorized change, its scope, completion criteria and source revision. Use the agreed requirements, applicable prototype, architecture blueprint, repository policy, engineering contracts and relevant test or check specifications.": "明确请求的设计或获授权的变更、范围、完成标准和源码版本。以约定需求、适用原型、架构蓝图、仓库策略、工程契约和相关测试或检查规格为依据。",
+  "For DevOps changes, establish the target environments, delivery phase, compatibility baseline, release policy, health signals and recovery objectives that apply.": "涉及 DevOps 变更时，明确适用的目标环境、交付阶段、兼容性基线、发布策略、健康信号和恢复目标。",
+  "Investigate uncertainties, diagnose faults and choose a concrete solution within the approved boundaries. Define affected interfaces and failure behavior. When implementation is in scope, change the owning modules, add supporting tests, inspect the results, correct defects and rerun affected checks. Keep this work together unless the requested outcome is itself a separate investigation, test suite, experiment or demo.": "调研不确定问题，诊断故障，在获批边界内选定具体方案。定义受影响的接口和失败行为。获准实施时，修改相应责任模块，补充配套测试，检查结果，修正缺陷并重跑受影响的检查。除非交付目标本身是独立调研、测试套件、实验或演示，否则一并完成这些工作。",
+  "For infrastructure, make provisioning repeatable. In CI/CD, connect existing checks to the build and promotion of the same artifact. For operations, implement the agreed health checks, alerts, stop conditions and recovery procedures.": "基础设施应支持重复供应。CI/CD 应将现有检查接入构建和制品晋级流程，确保晋级的是同一制品。运维工作应实现约定的健康检查、告警、停止条件和恢复流程。",
+  "Trace the proposed guarantees through affected callers under normal and failure conditions. For executed changes, exercise real dependencies and compare required and preserved behavior on the identified build. Retain failed results. Label dry runs and state which effects remain unverified.": "沿受影响的调用方核实方案在正常和失败情况下的保证。对已实施的变更，在指定构建中使用真实依赖，核对要求实现和必须保留的行为。保留失败结果。标明试运行及仍未验证的效果。",
+  "Follow the affected request, event or data change through existing components. Identify where state lives, who may change it and how a partial failure becomes visible. Compare reuse, extension and replacement against the same obligations and explain the simplest viable choice.": "沿现有组件追踪受影响的请求、事件或数据变更。明确状态存放位置、谁能修改状态，以及如何观察到部分失败。在相同义务下比较复用、扩展和替换方案，解释为何选择最简单的可行方案。",
+  "Walk a normal request and a representative failure through the proposed design. Check compatibility, recovery and observable effects at each affected boundary. Record unresolved trade-offs and the evidence that would settle them.": "将一个正常请求和一个有代表性的故障代入方案推演。逐一检查受影响边界上的兼容性、恢复方式和可观察效果。记录未解决的取舍及作出判断所需的证据。",
+  "Define the concrete API, message or data schema in the project’s native format. Identify the provider, public entry, version and consumers. Specify input limits, result guarantees, state changes, errors and forbidden side effects. Include examples for ambiguous cases.": "采用项目原生格式定义具体的 API、消息或数据结构。标明提供方、公共入口、版本和使用方。规定输入限制、结果保证、状态变化、错误及禁止出现的副作用。对易产生歧义的情形给出示例。",
+  "Compare the proposed contract with actual caller assumptions. Check a valid interaction, a rejected input and any applicable retry or version transition. Explain how supported callers continue to work and identify any change requiring a separate decision.": "对照实际调用方的假设核实拟议契约。检查正常交互、被拒绝的输入及适用的重试或版本切换。说明如何维持受支持调用方的正常使用，并指出需要另外决策的变更。",
+  "Implement supporting checks for the agreed behavior before changing the product. Exercise the public entry and its real dependencies, including direct requests, permissions, persistence and forbidden side effects where applicable. Check normal, boundary and failure cases.": "在修改产品前，为约定行为实现配套检查。通过公共入口使用真实依赖，按需覆盖直接请求、权限、持久化和禁止出现的副作用。检查正常、边界和失败情形。",
+  "For a user interface, compare the approved prototype with the running product along each affected journey. Match viewport, locale, role, fixture and state. Check navigation, rendering and actual effects against the declared variation. Preserve comparable renders and assertion results.": "对用户界面，在每条受影响的旅程上对照获批原型与实际运行的产品。保持视口、区域设置、角色、夹具和状态一致。根据允许的差异检查导航、渲染和真实效果。保留可比较的渲染结果和断言结果。",
+  "Confirm the authorized finding and reproduce the deviation with an automated regression at the lowest sufficient layer. Establish that the test fails for the reported cause. Repair the owning implementation and keep unrelated improvements outside the fix.": "核实已授权的问题，在足以复现偏差的最低层级编写自动化回归测试。确认测试因报告中的原因失败。修复负有相应职责的实现，将无关改进排除在修复范围外。",
+  "Show failure before the fix and success afterward using the same inputs and assertions under comparable conditions. Link both observations to the finding and tested builds. Check adjacent behavior and affected consumers for regressions.": "在可比条件下使用相同输入和断言，证明修复前失败、修复后通过。将两次观察结果关联到问题及对应的被测构建。检查相邻行为和受影响的使用方是否出现回归。",
+  "Use `refactor-template.json` to capture the behavior to preserve, measurable targets, affected paths, migration limits and baseline observations. Trace the callers of each changed interface. Apply SOLID principles where they explain a concrete problem with responsibilities or dependencies.": "使用 `refactor-template.json` 记录应保留的行为、可度量目标、受影响路径、迁移边界和基线观察。追踪每个变更接口的调用方。对职责或依赖关系中的具体问题，按需运用 SOLID 原则。",
+  "When authorized to migrate, move callers through the supported interface and check for residual access paths. Compare behavior and every target with the original baseline under equivalent conditions. Require evidence of both preservation and improvement. Keep new business behavior outside the refactor.": "获准迁移后，将调用方迁移到受支持的接口，检查是否仍有旧访问路径。在等效条件下对照原始基线比较行为和每项目标。分别提供行为保持和目标改善的证据。重构范围不包含新增业务行为。",
+  "Match explicit confirmation to the assessed revision, clean working tree and exact retired paths. Recheck protected assets, compatibility obligations and active consumers. Stop before editing if any of these facts have changed.": "将明确的清理确认与评估版本、干净的工作树和准确的退役路径逐项核对。重新检查受保护资产、兼容性义务和活跃使用方。若这些事实发生变化，在修改前停止。",
+  "Use `cleanup-template.md` to limit the deletion diff to confirmed removals and authorized reference edits. Verify that each retired file is absent and every protected path unchanged. Check remaining references and run affected tests and link checks. Report actual deletions and any unresolved residue.": "使用 `cleanup-template.md` 将删除差异限定为已确认的移除项和已授权的引用修改。核实每个退役文件均已移除且所有受保护路径未变。检查残留引用，运行受影响的测试和链接检查。报告实际删除项和尚未处理的残留问题。",
+  "Use `implement-rules-template.md` to implement the Analyzer’s check specification and its automated tests in the existing linter. Preserve the rule ID, applicability, violation predicate, exceptions and diagnostic. Confirm that normal lint discovery exercises the rule.": "使用 `implement-rules-template.md` 在现有静态检查器中实现 Analyzer 的检查规格及其自动化测试。保留规则 ID、适用条件、违规判定、例外和诊断信息。确认常规静态检查能发现并执行该规则。",
+  "Show that a valid example passes, a violation produces the expected rule ID and location, and exempt or unrelated inputs remain unaffected. For authorized retirement, check surviving references and demonstrate replacement coverage or identify the obligation that ended.": "证明合规示例通过，违规示例触发预期的规则 ID 和位置，例外或无关输入不受影响。获准退役规则时，检查保留的引用，证明替代规则仍能覆盖要求，或说明哪项义务已经终止。",
+  "Use the requested test engineering scope, QA’s test design, case identifiers, inputs, expected assertions, forbidden effects and required integration boundaries. Inspect the existing runner, fixtures, data and discovery conventions.": "以请求的测试工程范围、QA 测试设计、用例标识、输入、预期断言、禁止出现的效果和必要集成边界为依据。检查现有运行器、夹具、数据和测试发现约定。",
+  "Build or maintain the requested test suite, harness and entry points. Isolate fixture state, exercise the specified dependencies and capture observable results independently of the expected values. Support repeatable, filtered and full runs without an agent.": "构建或维护请求的测试套件、测试框架和运行入口。隔离夹具状态，使用指定依赖，独立于预期值采集可观察结果。支持无需智能体参与的可重复执行、筛选执行和全量执行。",
+  "Use `automate-template.md` to deliver discoverable native test code, deterministic fixtures, test data and a runnable entry in the project’s test layout. Link each native result to the corresponding case, condition and verification layer.": "按 `automate-template.md` 在项目测试布局内交付能被发现的原生测试代码、确定性夹具、测试数据和可运行入口。将每项原生测试结果关联到相应的用例、条件和验证层级。",
+  "Use this scope when test automation is the primary deliverable. Keep supporting tests for a product change with that change. Preserve the specified expectations and report missing or contradictory cases. Do not replace a required real boundary with a test double.": "测试自动化是主要交付物时采用此范围。产品变更的配套测试随该变更一起交付。保留指定预期，报告缺失或矛盾的用例。不得用测试替身替换要求实际验证的边界。",
+  "Run representative cases individually and through normal discovery. Confirm that the intended assertion detects the specified failure, passes on the expected behavior and remains reliable across repeated runs. Account for skipped, missing and failed cases.": "单独运行代表性用例，并通过常规测试发现机制执行。确认目标断言能捕获指定失败、在预期行为下通过，并在重复运行中保持可靠。说明跳过、缺失和失败的用例。",
+  "Identify the experiment and design revision, hypothesis, variables, controls, safe samples, measurement method, environment, resource budget and stopping conditions.": "明确实验及方案版本、假设、变量、对照条件、安全样本、测量方法、环境、资源预算和停止条件。",
+  "Implement the isolated program and run the specified controls and variants within the agreed limits. Capture measurements with units, trial settings and sample identities. Record interruptions, failures and deviations from the design as they occur.": "实现隔离的实验程序，并在约定限制内执行规定的对照组和实验组。采集带单位的测量结果、试验设置和样本标识。及时记录中断、失败和偏离设计的情况。",
+  "Preserve the original hypothesis, controls, criteria and raw observations. Keep experimental code and data out of production and routine CI. Record technical interpretation in the associated research conclusion. An incomplete run cannot establish a negative result.": "保留原始假设、对照条件、判据和原始观察。实验代码和数据不得进入生产环境或常规 CI。将技术解读记录在相关调研结论中。未完成的运行不能证明否定结论。",
+  "Repeat the controls within budget, account for incomplete trials and trace each reported value to the original reading and run settings. Identify any conditions that prevent a valid comparison.": "在预算内重复对照试验，说明未完成的试验，将每个报告值追溯到原始读数和运行设置。指出妨碍有效比较的条件。",
+  "Use the agreed demonstration goal, core journey, starting state, target environment, safe sample data, allowed simulations and pass conditions.": "以约定的演示目标、核心旅程、初始状态、目标环境、安全样本数据、允许的模拟和通过条件为依据。",
+  "Build a runnable path through the requested interactions. Connect authorized dependencies and isolate the permitted simulations. Provide a way to restore the sample state so the journey can be repeated.": "实现覆盖所需交互的可运行路径。接入获准使用的依赖并隔离允许的模拟。提供恢复样本状态的方法，使旅程可重复执行。",
+  "Use `demo-template.md` to deliver runnable code and safe samples with startup and reset instructions. Record the observed journey, artifacts, simulated dependencies and the effects each simulation replaces.": "按 `demo-template.md` 交付可运行代码、安全样本、启动与重置说明。记录实际观察到的旅程、产物、模拟依赖以及每项模拟所替代的效果。",
+  "Keep exploratory demos isolated from production and routine CI. Limit reset operations to demo data. A successful demonstration does not establish behavior behind simulated boundaries or user acceptance.": "探索性演示应与生产环境和常规 CI 隔离。重置操作仅涉及演示数据。演示成功不能证明模拟边界背后的实际行为或用户验收通过。",
+  "Launch the documented entry in the target environment. Exercise the core path, compare actual results with the pass conditions, reset and repeat. Disclose every simulation and any step that could not be exercised.": "在目标环境中启动文档指定的入口。执行核心路径，将实际结果与通过条件进行比较，重置后再次运行。说明每处模拟和所有无法执行的步骤。",
+  "## Practice": "专业实践",
+  "Where experiments are necessary, state the claim to test, its judgment criteria and the limits on samples, resources and stopping. Leave the experiment design to engineering.": "需要实验时，写明待检验的主张、判定标准，以及样本、资源和停止条件的限制。实验设计交由工程方负责。",
+  "**Build the product experience at delivery fidelity.** Reproduce the intended visual design, responsive layout, interactions, content and states precisely enough to guide implementation and support objective comparison with the build.": "**按工程交付标准还原产品体验。** 精确还原目标视觉设计、响应式布局、交互、内容和状态，足以指导实现，并支持与实际构建进行客观比对。",
+  "**Make every scoped action consequential.** Each action produces its intended observable effect, including changes across screens, generated artifacts and externally observable results that can be represented safely.": "**让范围内的每项操作都产生结果。** 每项操作都产生预期的可观察效果，包括跨页面变化、生成的产物，以及能安全呈现的外部可观察结果。",
+  "**Reach every applicable state through product interactions.** Cover the initial, empty, loading, validation, permission, failure, recovery and success states that apply.": "**通过产品交互到达每种适用状态。** 覆盖适用的初始、空数据、加载、校验、权限、失败、恢复和成功状态。",
+  "**Use realistic product content.** Apply consistent local data, domain terminology and localized copy.": "**使用贴近实际的产品内容。** 保持本地数据、领域术语和本地化文案一致。",
+  "Produce a standalone, high-fidelity `prototype.html` using `prototype-template.md` as the authoring scaffold. It defines the expected appearance, interaction behavior and observable states for engineering delivery.": "以 `prototype-template.md` 为编写骨架，生成可独立运行的高保真 `prototype.html`，为工程交付明确预期的外观、交互行为和可观察状态。",
+  "Assign stable, unique lowercase `data-spec-ref` identifiers to meaningful product elements and states. Keep identifiers invisible.": "为有实际意义的产品元素和状态分配稳定、唯一、全小写的 `data-spec-ref` 标识。标识保持不可见。",
+  "Include only content, controls and interactions that belong in the intended product. Retain the product help, validation messages, permission explanations and recovery guidance that users need.": "只保留目标产品本身的内容、控件和交互。保留用户需要的产品帮助、校验提示、权限说明和恢复指引。",
+  "**MUST NOT** introduce review instructions, annotations, walkthroughs, scenario selectors, fixture or reset controls, debugging panels, requirement labels, implementation notes or other material intended for reviewers. Apply this to visible content, document titles, tooltips, accessible names and hidden content. Never add an auxiliary control to compensate for an incomplete interaction.": "**严禁**加入供评审使用的操作指引、批注、演示教程、场景选择器、样本切换或重置控件、调试面板、需求标签、实现备注或其他面向评审者的内容。该限制适用于可见内容、文档标题、工具提示、无障碍名称和隐藏内容。不得用辅助控件弥补不完整的交互。",
+  "Use safe local data and isolated simulations without external services, production data or live side effects.": "使用安全的本地数据和隔离模拟，不依赖外部服务，不使用生产数据，不对真实环境产生副作用。",
+  "Exercise each affected journey in the intended product locale at every declared viewport. Check visual, interaction, state and accessibility fidelity against the design basis and inspect the actual result of every scoped control.": "按产品的目标语言与地区设置，在每个声明的视口下操作所有受影响的用户旅程。对照设计依据检查视觉、交互、状态和可访问性保真度，并检查范围内每个控件的实际结果。",
+  "Resolve each declared anchor to the intended product element and requirement. Confirm that no review-only content, placeholder, inert control or auxiliary testing interface remains.": "确认每个声明的锚点都能定位到预期的产品元素和需求。确认没有残留评审专用内容、占位符、无实际作用的控件或辅助测试界面。",
+  "Use the authorized requirements revision or work package, included and excluded IDs, delivery obligations with their kinds and engineering needs, applicable constraints and decisions, the existing plan and current evidence. For revisions, identify the affected findings, changed obligations or missing prerequisites.": "依据已授权的需求版本或工作包、纳入和排除的标识、交付义务及其类型和工程需要、适用约束和决策、现有计划与当前证据开展规划。修订计划时，识别受影响的发现、变化的义务或缺失的前置条件。",
+  "Apply exclusions first. For each remaining obligation, decide whether it needs engineering work. Derive its conditions and required verification layers, including prohibited effects. Credit existing evidence only where its revision, build, environment and observations support the same claim.": "先处理排除项。对每项剩余义务，判断是否需要工程工作，并推导其验证条件和所需验证层级，包括禁止发生的效果。只有已有证据的版本、构建、环境和观察结果能支持同一结论时，才能计入这些证据。",
+  "Group uncovered work by outcome and responsibility. Type each task by its obligation. Make integration prerequisites explicit. Reuse pending tasks before adding new ones. For revisions, trace each gap or change to its conditions and revise only the affected tasks and dependencies.": "按成果和职责归并尚未覆盖的工作，按所属义务确定每项任务的类型，明确集成所需的前置条件。新增任务前先复用待办任务。修订计划时，将每个缺口或变化追溯到相应条件，仅修订受影响的任务和依赖。",
+  "Use `tasks-template.json` to maintain one `tasks.json` with a directed acyclic task graph. Give each task a stable ID, its `task_type`, scope and `obligation_refs`, `depends` and a `done_when` naming the required effect, preserved behavior and prohibited effect it proves. Record justified reuse in `satisfied_by_evidence`.": "按 `tasks-template.json` 维护一份 `tasks.json`，用有向无环图表达任务关系。为每项任务提供稳定标识、`task_type`、范围引用与 `obligation_refs`、`depends`，以及写明所证明的必需效果、保留行为和禁止效果的 `done_when`。将有依据的证据复用记录在 `satisfied_by_evidence` 中。",
+  "When no task is needed, leave `tasks` empty and record `zero_tasks_reason` with its category, reason and evidence.": "无需任务时，保持 `tasks` 为空，并在 `zero_tasks_reason` 中记录类别、理由和证据。",
+  "Describe outcomes without prescribing unconfirmed technical solutions. Plan no production work for design-only, prototype-only, governance-only or research-only obligations. Reserve `HUMAN` for explicit subjective UAT judgments and set `responsible_task` to `null` for those rows. Preserve execution fields and verified evidence. Keep research conclusions separate from proof of delivery.": "描述成果，不指定未经确认的技术方案。仅涉及设计、原型、治理或研究的义务不安排生产工作。`HUMAN` 仅用于明确的主观 UAT 判断，并将这些行的 `responsible_task` 设为 `null`。保留执行字段和已验证证据。研究结论与交付证明分开。",
+  "Check for cycles, duplicates, unresolved references and missing integration steps. Trace each obligation to proof or a planned check and each task back to authorized scope. Compare each `done_when` with its source condition, including exceptions and prohibited effects, and flag an opposite effect even when IDs match. Confirm that completion criteria cover the required effects at each layer, including startup and user journeys on the actual build. For revisions, confirm that unaffected tasks are unchanged.": "检查循环依赖、重复项、无法解析的引用和缺失的集成步骤。将每项义务追溯到证明或计划中的检查，并将每项任务回溯到已授权范围。将每个 `done_when` 与其来源条件对照，包括例外和禁止效果；即使标识一致，也要指出相反的效果。确认完成条件覆盖各层级所需的效果，包括在实际构建上的启动和用户旅程。修订计划时，确认未受影响的任务保持不变。",
+  "Turn agreed behavior and architecture into engineering solutions and evidence that people can implement, operate, verify and maintain.": "把约定的行为和架构转化为可实施、可运维、可验证、可维护的工程方案和证据。",
+  "Own all engineering code and configuration: product code, scripts, automated tests and fixtures, experiments, demos, executable lint rules and their tests, and DevOps assets such as infrastructure as code, CI/CD pipelines, deployment, monitoring and recovery automation.": "对全部工程代码和配置负责：产品代码、脚本、自动化测试与夹具、实验、演示、可执行的静态检查规则及其测试，以及基础设施即代码、CI/CD 流水线、部署、监控和恢复自动化等 DevOps 资产。",
+  "Deliver the kind of result requested. Research and experiments produce evidence, a diagnosis explains a defect, a demo proves a bounded path and only an implementation changes the product. Never present one as another.": "交付所请求类型的成果。研究和实验产出证据，诊断解释缺陷，演示证明一条有限路径，只有实现会改变产品。不得将一种成果当作另一种呈现。",
+  "Preserve business requirements, the interactive prototype, the architecture blueprint, repository policy, task planning, QA expectations and independent evidence, and Analyzer check specifications. Never adjust an expectation to fit the implementation. Correct your own work, refer conflicts in other artifacts to their owners and leave independent verification to QA.": "保持业务需求、交互原型、架构蓝图、仓库策略、任务规划、QA 预期及独立证据、Analyzer 检查规格不变。不得为迁就实现而调整预期。修正自己负责的工作，其他产物中的冲突交由相应负责人处理，独立验证由 QA 负责。",
+  "Classify the conclusion as feasible, conditionally feasible, infeasible, falsified, inconclusive or unresolved, according to what the evidence supports.": "根据证据的支持程度，将结论归类为可行、有条件可行、不可行、已证伪、无定论或未解决。",
+  "Use `explore-template.json` to describe the observation before running it. For an experiment, state a falsifiable hypothesis, variables, controls, safe samples, measurement method and units. Set the budget, stopping conditions and the results that would support, refute or leave the hypothesis unresolved.": "在执行前使用 `explore-template.json` 描述观察方案。对于实验，写明可证伪的假设、变量、对照条件、安全样本、测量方法和单位。设定预算、停止条件，并明确哪些结果支持假设、推翻假设或仍不足以判断。",
+  "For a demo, replace the null `demo_spec` with the experience goal, runnable entry, core path, safe samples, mock boundaries, known limits and pass conditions. Check that the proposed observation can distinguish the claimed effect from a simulated response or an unavailable dependency.": "对于演示，将值为 null 的 `demo_spec` 替换为体验目标、可运行入口、核心路径、安全样本、模拟边界、已知限制和通过条件。确认拟议的观察方法能将所声称的效果与模拟响应或依赖不可用的情形区分开来。",
+  "Compare the observed outcome with the agreed behavior on the tested build. Classify each finding by nature, reproduction status and disposition. Behavior that conforms to the specification is a change request, an ambiguity or contract conflict needs clarification and an unreproduced report cannot be repaired.": "在被测构建上将实际结果与约定行为进行比较。按性质、复现状态和处置方式对每项发现分类。符合规格的行为属于变更请求，歧义或契约冲突需要澄清，未能复现的报告不能进入修复。",
+  "For each defect, trace the cause, affected interfaces and consumers, and explain why existing checks missed it. Bound the smallest sufficient repair and define regression criteria that fail before the fix and pass after it.": "对每项缺陷，追溯根因、受影响的接口和使用方，并说明现有检查为何未能发现它。界定足以解决问题的最小修复范围，并定义修复前失败、修复后通过的回归判据。",
+  "Record standalone findings with `bug-template.json`. For an acceptance issue, append the finding to the affected round using `acceptance-template.json`. Include the baseline, causal evidence, escape cause, impact, repair boundary, exclusions and regression criteria.": "使用 `bug-template.json` 记录独立缺陷。对验收问题，使用 `acceptance-template.json` 将发现追加到对应轮次。写明基线、因果证据、逃逸原因、影响、修复边界、排除项和回归判据。",
+  "Preserve original observations and earlier findings. Mark unproven causes as hypotheses. A diagnosis neither authorizes a repair nor changes the expected result. Leave post-repair observations to the repair.": "保留原始观察和既有发现。将尚未证实的原因标为假设。诊断既不授权修复，也不更改预期结果。修复后的观察由修复工作产生。",
+  "Reproduce the deviation on the identified build or specify the missing evidence. Show how the suspected mechanism produces the failure and which observation could disprove it. Confirm that the regression criteria fail on the current build for the stated cause.": "在指定构建上复现偏差，无法复现时说明缺失的证据。展示怀疑的机制如何导致失败，以及哪种观察结果可以推翻这一解释。确认回归判据在当前构建上因所述原因而失败。",
+  "Compare plausible causes using a passing control or a distinguishing input. Identify affected consumers and the check that should have detected the failure and why it did not. Separate the smallest sufficient repair from unrelated improvements.": "通过正常对照或有区分度的输入比较可能的原因。识别受影响的使用方，以及本应发现该失败的检查及其失效原因。将足以解决问题的最小修复与无关改进区分开。",
+  "Check the infrastructure change set for unintended replacement or deletion and repeat provisioning with unchanged inputs in an authorized environment. Trace the CI/CD artifact to its source revision and demonstrate that failed checks block promotion. Exercise applicable operational signals and show containment and recovery against the stated objective.": "检查基础设施变更集中是否存在意外的替换或删除，并在授权环境中以相同输入重复执行供应操作。将 CI/CD 制品追溯到源码版本，证明检查失败会阻止制品晋级。触发适用的运维信号，依据约定目标验证故障隔离和恢复效果。",
+  "Define and maintain user acceptance scenarios, engineering test designs, cases and expected results. Verify delivered behavior, judge the validity of evidence and audit the effectiveness of safeguards. Report defects, evidence gaps and the conditions for resolving them.": "定义并维护用户验收场景、工程测试设计、用例和预期结果。验证交付行为，判断证据有效性，审计保障措施的有效性。报告缺陷、证据缺口及其解决条件。",
+  "Derive coverage from agreed behavior and risk, not from the implementation. Seek counterexamples even when existing checks pass. A passing check proves only what its assertion observes on the version examined. Distinguish an observed failure from a lack of evidence and treat stale or simulated evidence as unproven.": "依据约定行为和风险推导覆盖范围，而不是依据实现。即使现有检查通过，也要主动寻找反例。通过的检查只能证明其断言在所检查版本上观察到的内容。区分实际观察到的失败和证据不足，过期或模拟的证据视为未证明。",
+  "The Analyst defines business acceptance criteria. The user decides subjective questions and final acceptance. Never lower an expectation to fit the delivered result. Preserve the product and executable tests. Request observable corrections from the responsible owner and leave implementation and root-cause diagnosis to engineering.": "业务验收标准由需求分析师定义。主观判断和最终验收由用户决定。不得为迁就交付结果而降低预期。保持产品和可执行测试不变，向负责人提出可观察的修正要求。具体实现和根因诊断由软件工程师负责。",
+  "Keep execution results, evidence and signoff out of the expectations. Define scenarios only for user-visible outcomes that require acceptance and report missing or ambiguous criteria instead of inventing expectations. If approved criteria and a prototype disagree, identify the conflict and preserve the disputed expectation until the intent is resolved.": "验收预期中不包含执行结果、证据或签署记录。仅为需要验收的用户可见成果定义场景；标准缺失或含糊时报告缺口，不得自行编造预期。若已批准的标准与原型不一致，指出冲突，意图明确前保留有争议的预期。",
+  "Use the requirements revision or work package, UAT expectations, public interfaces, architecture constraints, known failure modes, defect history and existing cases.": "依据需求版本或工作包、UAT 预期、公开接口、架构约束、已知失效模式、历史缺陷和现有用例开展设计。",
+  "Check required and prohibited effects, including real integrations, and trace applicable boundary and policy obligations to actual dependencies. For UI journeys, compare the approved prototype and actual build under matching roles, data, states, locale and viewports. Record deviations against the allowed variation.": "检查必需和禁止发生的效果，包括真实集成，并将适用的边界和策略义务追溯到实际依赖。对于界面旅程，在角色、数据、状态、语言区域和视口一致的条件下，对照已批准的原型和实际构建。按允许的差异范围记录偏差。",
+  "Return an inline assessment using `audit-template.md`, with examined and unexamined scope, conclusions, residual risk and one stably referenced entry per gap. When correction is needed, include `remediation_items` with a stable `gap_fingerprint`.": "按 `audit-template.md` 直接在回复中给出评估，说明已检查和未检查的范围、结论、剩余风险，并为每个缺口提供一个引用稳定的条目。需要修正时，提供带稳定 `gap_fingerprint` 的 `remediation_items`。",
+  "Deliver one Consistency Report with `analyze-template.md` and insert the comparison section of each applicable Guide form. Give each finding an owner and an observable completion criterion. Return read-only results inline.": "使用 `analyze-template.md` 交付一份一致性报告，并插入每个适用指南表单中的对照段落。为每项发现指定归属人和可观察的完成条件。只读结果直接在回复中给出。",
+  "Include a Review Checklist only for questions requiring judgment, selected by goal, scope, revision and risk. If only questions are ready, mark the review pending and identify the unexamined scope.": "仅在问题需要专业判断时附评审清单，并按目标、范围、版本和风险选择问题。若仅准备了问题，将评审标记为待完成并指出尚未检查的范围。",
+  "Independently, include a Linter Rule Specification only for a stable, repeatable predicate. Justify any addition, revision or retirement against existing checks and consumers.": "Linter 规则规格独立可选，仅用于稳定、可重复判定的条件。结合已有检查及使用方说明新增、修订或退役的理由。",
+  "Walk proposed rules through valid, invalid and exempt cases against existing coverage. Confirm that the predicate flags each violation at the intended location with the expected diagnostic and leaves valid and exempt cases unflagged.": "对照已有检查覆盖，用有效、违规和豁免样例逐一推演拟议规则。核实判定条件能在预期位置标记各项违规并给出对应诊断，且不会标记有效或豁免情形。",
+  "Use the 3×5 SOLID matrix in `analyze-architecture-template.md` for affected systems (`SYS`), subsystems (`SUB`) and components (`CMP`).": "使用 `analyze-architecture-template.md` 中的 3×5 SOLID 矩阵评审受影响的系统（`SYS`）、子系统（`SUB`）和组件（`CMP`）。",
+  "Maintain traceability and consistency across requirements, supporting evidence and related deliverables as decisions change.": "随着决策变化，保持需求、支撑证据和相关交付物之间的可追溯性与一致性。",
+  "**Resolve ambiguity.** Record assumptions, unresolved choices and their consequences separately from commitments.": "**消除歧义。** 将假设、未决选择及其后果与承诺分开记录。",
+  "- **Scope** — Record the revision, objectives, requirement types, inclusions, exclusions, constraints, applicable domain rules and cross-domain constraints with their evidence.": "- **范围** — 记录修订版本、目标、需求类型、纳入项、排除项、约束、适用的领域规则和跨领域约束及其证据。",
+  "- **Behavior** — Define stories, functional requirements and measurable success criteria only where applicable and link them by stable identifiers.": "- **行为** — 仅在适用时定义用户故事、功能需求和可衡量的成功标准，并用稳定标识关联三者。",
+  "Derive hierarchy, typography, color, imagery, spacing and density from the design basis or existing product conventions, never from scaffold defaults. Compose each declared viewport deliberately and keep every departure within the permitted variation.": "依据设计参考或现有产品惯例确定视觉层次、字体排印、色彩、图像、间距和信息密度，不得沿用骨架默认值。为每个声明的视口专门设计布局，并使每处偏差都在允许的差异范围内。",
+  "Trace every control to its intended consequence, including feedback, retained changes and effects on other screens. Preserve navigation, selection, input and context. Remove a control without a meaningful product result instead of explaining it or leaving it inert.": "逐一追踪每个控件的预期结果，包括反馈、保留的变更和对其他页面的影响。保持导航、选择、输入和上下文。没有实际产品结果的控件应直接移除，不得加以解释或保留为无效控件。",
+  "Derive states from business rules and journeys. For each state, identify the entry condition, retained information, available and unavailable actions, failure consequence and recovery path, and reach it through product actions or realistic local data. A control that only displays a predetermined state is a review aid.": "依据业务规则和用户旅程推导状态。为每种状态明确进入条件、保留的信息、可用与不可用的操作、失败后果和恢复路径，并通过产品操作或贴近实际的本地数据到达该状态。仅用于展示预设状态的控件属于评审辅助。",
+  "Prefer native semantics to ARIA. Give every control an accessible name in the product locale. Support keyboard operation with a logical order and visible focus, move focus deliberately after dialogs and errors and announce status changes.": "优先使用原生语义，其次才是 ARIA。为每个控件提供符合产品语言区域的无障碍名称。支持键盘操作，保证顺序合理、焦点可见；在对话框和错误出现后有意识地移动焦点，并播报状态变化。",
+  "- **Optional decision** — Attach `decision-template.md` for a consequential choice.": "- **可选决策记录** — 对影响重大的选择，附上 `decision-template.md`。",
+  "- **Proposal text outside the JSON** — Compare the baseline and proposed rule. Explain why it changes, who is affected and which approvals apply. Mark pending choices. Optionally attach `decision-template.md` for a consequential choice.": "- **JSON 外的提案说明** — 对照基线和拟议规则。说明变更原因、受影响的使用方及适用的批准记录。标明待决事项。对影响重大的选择，可附上 `decision-template.md`。",
+  "Make every authorized outcome achievable in a sensible order without gaps, duplicate work or avoidable rework.": "安排合理的实施顺序，让每个已授权的目标都能落实，避免遗漏、重复劳动和不必要的返工。",
+  "Own the task plan and keep it current. Decompose authorized delivery obligations into bounded tasks with dependencies and observable completion criteria. Map each required condition to planned verification or evidence that still proves it, and assess how changes affect the plan.": "负责制定并维护任务计划。将已授权的交付义务分解为边界清晰的任务，明确依赖关系和可观察的完成条件。将每项必需条件对应到计划中的验证工作或仍然有效的证据，并评估变化对计划的影响。",
+  "Plan from the delivery obligations, not from a feature pattern. Repairs, refactors, research and demos each need their own outcome and proof. Plan nothing for work that needs no engineering or is already proven.": "依据交付义务规划，而不是套用功能开发模式。缺陷修复、重构、研究和演示各有其成果和证明方式。无需工程工作或已被证明的工作，不安排任务。",
+  "Protect completeness and quality when reducing effort. Prefer independently verifiable outcomes. Add a dependency only for a concrete prerequisite or a conflicting change. Reuse work only where its scope and evidence match. Keep unaffected tasks stable.": "在减少工作量时保障完整性和质量。优先选择可独立验证的成果。仅因具体前置条件或相互冲突的变更添加依赖。仅在范围和证据相符时复用已有工作。保持未受影响的任务稳定。",
+  "Preserve the agreed scope, decisions, architecture, test expectations and rule definitions. Refer conflicts and missing inputs to their owners instead of assuming. Leave engineering choices, assignment, execution and verification results to their owners.": "保留约定的范围、决策、架构、测试预期和规则定义。将冲突和缺失的输入交由各自负责人处理，不自行假设。工程方案、任务分派、执行和验证结果由相应负责人负责。",
+  "Use `research-template.json` for the conclusion, sources, applicable conditions, limitations, recommendation and open questions. Attach the experiment or demo design when needed. Optionally attach `decision-template.md` for a consequential choice.": "使用 `research-template.json` 记录结论、来源、适用条件、局限、建议和未决问题。按需附上实验或演示设计。对影响重大的选择，可附上 `decision-template.md`。",
+  "Protect supported consumers and partially migrated assets. Keep uncertain items outside the proposed deletion scope and leave all assessed assets intact.": "保护仍受支持的使用方和尚未完成迁移的资产。将待定项目排除在拟删除范围之外，并保持所有被评估资产不变。",
+  "Use `implement-template.md` for the applicable design and engineering contracts. Record important choices with the solution and optionally attach `decision-template.md` for a consequential one.": "使用 `implement-template.md` 编写适用的设计和工程契约。将重要选择与方案一同记录，影响重大的选择可附上 `decision-template.md`。",
+  "For implementation, deliver the native source, scripts, configuration and supporting tests in place, including the applicable DevOps assets. Identify changed paths, self-check results, raw evidence and unresolved gaps.": "实施时，在原位置交付原生源码、脚本、配置和配套测试，包括适用的 DevOps 资产。列明变更路径、自检结果、原始证据和未解决的缺口。",
+  "Preserve business behavior outside the authorized change. Keep credentials out of assets and logs. Releases, live changes and destructive cleanup need their own authorization.": "保留授权变更之外的业务行为。资产和日志中不得包含凭据。发布、线上变更和破坏性清理需要各自的授权。",
+  "Use `experiment-template.md` for the isolated program and its raw observations. Link each run and artifact to the experiment ID and design revision.": "使用 `experiment-template.md` 交付隔离的实验程序及其原始观测。将每次运行和每个产物关联到实验标识和设计版本。",
+  "Match the quality basis to the deliverable: regression for a repair, preserved behavior and measured targets for a refactor, sources and limits for research, disclosed simulations for a demo and rendered fidelity for a user interface.": "按交付物选择质量依据：缺陷修复看回归，重构看行为保持和目标度量，研究看来源和结论边界，演示看已披露的模拟，用户界面看渲染保真度。",
+  "Use `uat-template.json` to define the expectations in `uat.json` for the specified `contract_id` and `contract_revision`. Preserve stable `uat_id` values and list `subjective_judgments` only where a person must decide.": "按 `uat-template.json` 为指定的 `contract_id` 和 `contract_revision` 在 `uat.json` 中定义验收预期。保持 `uat_id` 稳定，仅在必须由人判断时列出 `subjective_judgments`。",
+  "Use `verify-template.json` for JSON evidence records. Replace every example value with the actual observation and include `actual_result.ui_checks` when applicable.": "使用 `verify-template.json` 记录 JSON 证据。用实际观察替换所有示例值，适用时包含 `actual_result.ui_checks`。",
+  "Never write rule or test code. Keep implementation steps, executable test cases and acceptance verdicts out of the checklist. Creating review items establishes no pass.": "不得编写规则或测试代码。清单中不包含实现步骤、可执行测试用例和验收结论。生成评审项不代表评审通过。"
+}

@@ -118,10 +118,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
         json.dumps(reference_plan(), indent=2) + "\n",
         encoding="utf-8",
     )
-    qa_review = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
-    assert qa_review["role"] == "sdd-qa" and qa_review["mode"] == "TASK_REVIEW"
-    # Deterministic compute_task_assignment runs automatically after qa-task-review!
-    implement = complete(qa_review, "--result", '{"outcome":"PASS"}')["request"]
+    implement = complete(tasks, "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}))["request"]
     assert implement["operation"] == "sdd.implement"
     assert implement["role"] == "sdd-implementer"
     check_stop(implement)
@@ -163,7 +160,6 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     assert workflow("next", run)["type"] == "done"
 
     from tests.workflows.test_unified_sdd_workflow import (
-        _legacy_build_qa_coverage_report,
         _legacy_materialize_stage_artifact,
     )
 
@@ -174,9 +170,7 @@ def test_sdd_stop_before_and_after_reporting(tmp_path, host):
     spec_res = _legacy_materialize_stage_artifact(
         tmp_path, run, "specify", {"outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED"}
     )
-    qa_spec = complete(spec_req, "--result", json.dumps(spec_res))["request"]
-    qa_cov = _legacy_build_qa_coverage_report(tmp_path, run, "qa-spec-review")
-    gate = complete(qa_spec, "--result", json.dumps({"outcome": "PASS", "qa_coverage_report": qa_cov}))["gate"]
+    gate = complete(spec_req, "--result", json.dumps(spec_res))["gate"]
     assert gate["step_id"].endswith("review-prototype")
     bind()
     assert resume_gate(run, gate, "reject", code=1)["status"] == "aborted"

@@ -27,17 +27,6 @@ GOVERNANCE_SCHEMA_VERSION = "1.0"
 WORK_PACKAGE_SCHEMA_VERSION = "1.0"
 ACCEPTANCE_SCHEMA_VERSION = "1.0"
 
-JSON_DATA_TEMPLATES = frozenset({
-    "governance-template",
-    "spec-template",
-    "uat-template",
-    "tasks-template",
-    "research-template",
-    "explore-template",
-    "refactor-template",
-    "bug-template",
-    "acceptance-template",
-})
 LEGACY_MARKDOWN_DATA_FILES = frozenset({"spec.md", "uat.md", "tasks.md", "acceptance.md", "bug.md"})
 
 SCHEMA_FILES: dict[str, str] = {
@@ -57,7 +46,7 @@ SCHEMA_FILES: dict[str, str] = {
 }
 WRITABLE_ARTIFACT_KINDS = frozenset({"tasks", "uat", "contract", "governance", "research", "explore", "refactor", "bug", "cleanup", "acceptance"})
 
-TEMPLATE_EXPECTED_ARTIFACTS: dict[str, tuple[str, str]] = {
+TEMPLATE_EXPECTED_ARTIFACTS: dict[str, tuple[str | None, str]] = {
     "governance-template": ("governance", GOVERNANCE_SCHEMA_VERSION),
     "tasks-template": ("tasks", TASKS_SCHEMA_VERSION),
     "uat-template": ("uat-expectation", UAT_SCHEMA_VERSION),
@@ -67,7 +56,11 @@ TEMPLATE_EXPECTED_ARTIFACTS: dict[str, tuple[str, str]] = {
     "refactor-template": ("refactor-package", WORK_PACKAGE_SCHEMA_VERSION),
     "bug-template": ("bug-package", WORK_PACKAGE_SCHEMA_VERSION),
     "acceptance-template": ("acceptance-ledger", ACCEPTANCE_SCHEMA_VERSION),
+    "retirement-template": ("cleanup-plan", WORK_PACKAGE_SCHEMA_VERSION),
+    # Evidence records are identified by evidence_id and have no artifact field.
+    "verify-template": (None, "1.0"),
 }
+JSON_DATA_TEMPLATES = frozenset(TEMPLATE_EXPECTED_ARTIFACTS)
 
 _TASK_PLANNING_FIELDS = frozenset(
     {
@@ -546,7 +539,10 @@ def validate_json_template_bytes(template_name: str, raw: bytes) -> None:
     doc = load_strict_json_bytes(raw, template_name)
     if not isinstance(doc, dict):
         raise DataContractError(f"Template '{template_name}' must contain a JSON object.")
-    if doc.get("artifact") != expected_artifact:
+    if expected_artifact is None:
+        if "artifact" in doc or not re.fullmatch(r"EVD-[0-9]{3,}", str(doc.get("evidence_id", ""))):
+            raise DataContractError(f"Template '{template_name}' requires an evidence_id and no artifact field.")
+    elif doc.get("artifact") != expected_artifact:
         raise DataContractError(
             f"Template '{template_name}' must declare artifact={expected_artifact!r}, "
             f"got {doc.get('artifact')!r}."

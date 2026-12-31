@@ -11,7 +11,7 @@ from sdd_workflow.core.install import core_install
 from sdd_workflow.core.roles import load_role_registry
 from sdd_workflow.workflows.handoff import HandoffError
 from tests.governance import ratify
-from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _legacy_build_qa_coverage_report
+from tests.workflows.test_unified_sdd_workflow import UnifiedDriver
 
 
 def test_installed_commands_resolve_to_their_actual_roles_and_guides(tmp_path: Path):
@@ -30,8 +30,7 @@ def test_installed_commands_resolve_to_their_actual_roles_and_guides(tmp_path: P
             assert path in role and (tmp_path / path).is_file()
 
 
-@pytest.mark.parametrize("fault", ["missing_evidence", "changed_scope", "none"])
-def test_submit_independent_review_for_the_actual_request(tmp_path: Path, fault: str):
+def test_linted_draft_goes_directly_to_user_prototype_review(tmp_path: Path):
     core_install(tmp_path, source="render-test")
     ratify(tmp_path)
     goal = "仅设计订单导出，已归档订单不可导出。"
@@ -41,31 +40,11 @@ def test_submit_independent_review_for_the_actual_request(tmp_path: Path, fault:
     request = driver.reply("specify", result={
         "outcome": "DRAFT_READY", "prototype_applicability": "REQUIRED",
         "contract_revision": "v1", "contract_id": "fixture",
-    })["request"]
-    assert request["role"] == "sdd-qa" and request["mode"] == "SPEC_REVIEW"
-    args = json.loads(request["args"])
-    assert args["scope_snapshot"]["goal"] == goal
-    report = _legacy_build_qa_coverage_report(tmp_path, driver.run, "qa-spec-review")
-    assert report["scope_snapshot_digest"] == args["scope_snapshot_digest"]
-    schema = json.loads((tmp_path / ".sdd/contracts/requirement-contract.schema.json").read_bytes())
-    validate = _load_data_contracts().validate_schema
-    assert not validate(report, schema["$defs"]["qaCoverageReport"])
-    result = {"outcome": "PASS", "qa_coverage_report": report}
-    if fault == "missing_evidence":
-        before = driver.state_path.read_bytes()
-        with pytest.raises(HandoffError, match="does not exist"):
-            driver.reply("qa-spec-review", result=result, evidence=["missing-browser-run.txt"])
-        assert driver.state_path.read_bytes() == before
-        assert driver.next()["request"]["request_id"] == request["request_id"]
-        del report["ui_checks"]
-    if fault == "changed_scope":
-        report["scope_snapshot_digest"] = "sha256:" + "0" * 64
-    answer = driver.reply("qa-spec-review", result=result, evidence=[args["contract_path"]])
-    if fault != "none":
-        assert answer["request"]["step_id"].endswith("repair-draft")
-    else:
-        assert answer["gate"]["step_id"].endswith("review-prototype")
-        assert "approve-and-build" not in answer["gate"]["options"]
+    })
+    assert request["gate"]["step_id"].endswith("review-prototype")
+    assert "approve-and-build" not in request["gate"]["options"]
+    assert request["gate"]["binding"]["lint_status"] == "VERIFIED"
+    assert "sdd-qa" not in driver.dispatched_roles()
 
 
 def test_refactor_already_satisfied_needs_evidence(tmp_path: Path):

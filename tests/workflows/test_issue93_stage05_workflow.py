@@ -71,7 +71,6 @@ def test_p1_1_workflow_incomplete_plan_and_version_mismatch_never_dispatch_imple
         rel="specs/001-wrong-char-retry/v1/tasks-incomplete.json",
     )
     driver_a.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_a})
-    driver_a.reply("qa-task-review", result={"outcome": "PASS"})
     assert "sdd-implementer" not in driver_a.dispatched_roles(), (
         "Incomplete plan (missing FR-002 / empty verification_coverage) must never reach sdd-implementer"
     )
@@ -98,7 +97,6 @@ def test_p1_1_workflow_incomplete_plan_and_version_mismatch_never_dispatch_imple
         rel="specs/001-wrong-char-retry/v1/tasks-v99.json",
     )
     driver_b.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_b})
-    driver_b.reply("qa-task-review", result={"outcome": "PASS"})
     assert "sdd-implementer" not in driver_b.dispatched_roles(), (
         "v99 revision mismatch must never reach sdd-implementer even after QA PASS"
     )
@@ -127,7 +125,6 @@ def test_p1_3_workflow_partial_auth_composite_and_excluded_verification_blocked(
         rel="specs/001-wrong-char-retry/v1/tasks-a.json",
     )
     driver_a.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_a})
-    driver_a.reply("qa-task-review", result={"outcome": "PASS"})
     assert "sdd-implementer" not in driver_a.dispatched_roles()
 
     # Case B: excluded FR-002 smuggled into verification_coverage
@@ -152,11 +149,10 @@ def test_p1_3_workflow_partial_auth_composite_and_excluded_verification_blocked(
         rel="specs/001-wrong-char-retry/v1/tasks-b.json",
     )
     driver_b.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_b})
-    driver_b.reply("qa-task-review", result={"outcome": "PASS"})
     assert "sdd-implementer" not in driver_b.dispatched_roles()
 
 
-def test_p1_4_workflow_tasks_mutated_during_qa_review_invalidates_stale_pass(project: Path) -> None:
+def test_lint_detects_plan_drift_without_a_qa_request(project: Path) -> None:
     driver = UnifiedDriver(project, goal="Deliver retry feature with mid-review drift")
     _enter_stage05_tasks(driver, project)
     rev1_tasks = make_tasks_json(
@@ -174,10 +170,11 @@ def test_p1_4_workflow_tasks_mutated_during_qa_review_invalidates_stale_pass(pro
         ],
     )
     tasks_rel = _write_tasks(project, rev1_tasks)
-    qa_req = driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
-    assert qa_req["request"]["step_id"].split(":")[-1] == "qa-task-review"
+    from sdd_workflow.workflows.step.validate import _load_contract_check
 
-    # Mutate tasks.json to revision 2 adding T003 BEFORE QA responds PASS to revision 1
+    cc = _load_contract_check()
+    inputs = {"tasks_path": tasks_rel, "acceptance_version": 1}
+    snapshot = cc.stage05_review_snapshot(project, inputs=inputs)
     rev2_tasks = json.loads((project / tasks_rel).read_text(encoding="utf-8"))
     rev2_tasks["revision"] = 2
     rev2_tasks["tasks"].append(
@@ -198,16 +195,11 @@ def test_p1_4_workflow_tasks_mutated_during_qa_review_invalidates_stale_pass(pro
     )
     _write_tasks(project, rev2_tasks, rel=tasks_rel)
 
-    after_stale = driver.reply("qa-task-review", result={"outcome": "PASS"})
-    assert "sdd-implementer" not in driver.dispatched_roles(), (
-        "Stale PASS on revision 1 must NOT dispatch revision 2 including unreviewed T003"
-    )
-    assert after_stale["type"] == "request"
-    assert after_stale["request"]["step_id"].split(":")[-1] == "qa-task-review"
-
-    # After fresh QA PASS on revision 2, all reviewed tasks are dispatched
-    impl_next = driver.reply("qa-task-review", result={"outcome": "PASS"})
-    assert impl_next["type"] == "request"
+    stale = cc.validate_stage05_review(project, inputs={**inputs, "expected_review_snapshot": snapshot}, lint=True)
+    assert "STALE_QA_TASK_REVIEW" in {v["code"] for v in stale["details"]}
+    assert "T003" in stale["changed_tasks"]
+    impl_next = driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
+    assert "sdd-qa" not in driver.dispatched_roles()
     assert impl_next["request"]["role"] == "sdd-implementer"
     assert impl_next["request"]["assignment"] == ["T001", "T002", "T003"]
 
@@ -240,7 +232,7 @@ def test_p1_5_workflow_pending_research_cannot_be_unlocked_by_planner_feasible(p
             "research_conclusions": {"T001": "FEASIBLE"},
         },
     )
-    after = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    after = driver.next()
     assert after["type"] == "request"
     assert after["request"]["role"] == "sdd-implementer"
     assert after["request"]["assignment"] == ["T001", "T003"]
@@ -278,9 +270,8 @@ def test_p1_6_workflow_upstream_clarification_collect_answer_and_reenter(project
     assert question in rev_req["request"]["args"]
 
 
-@pytest.mark.parametrize("source_step", ["tasks", "qa-task-review"])
 def test_p1_6_workflow_preserves_specific_clarification_question_outside_stage05(
-    project: Path, source_step: str
+    project: Path
 ) -> None:
     driver = UnifiedDriver(project, goal="Offline refund clarification")
     _enter_stage05_tasks(driver, project)
@@ -294,17 +285,7 @@ def test_p1_6_workflow_preserves_specific_clarification_question_outside_stage05
         "known_facts": ["当前契约仅定义普通用户视图"],
         "defect_source": "SPEC",
     }
-    if source_step == "tasks":
-        nxt = driver.reply("tasks", result=clar_payload)
-    else:
-        tasks_rel = _write_tasks(
-            project,
-            make_tasks_json(
-                [{"task_id": "T001", "task_type": "FEATURE", "description": "Retry", "refs": ["FR-001"], "done_when": "ok"}],
-            ),
-        )
-        driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
-        nxt = driver.reply("qa-task-review", result=clar_payload)
+    nxt = driver.reply("tasks", result=clar_payload)
 
     assert nxt["type"] == "gate"
     gate = nxt["gate"]
@@ -315,7 +296,7 @@ def test_p1_6_workflow_preserves_specific_clarification_question_outside_stage05
     assert scope_marker in json.dumps(gate["binding"], ensure_ascii=False)
 
 
-def test_p1_7_workflow_qa_issues_found_with_high_finding_never_dispatches_implement(project: Path) -> None:
+def test_missing_layer_never_dispatches_implement(project: Path) -> None:
     driver = UnifiedDriver(project, goal="Deliver retry feature with QA severity contradiction")
     _enter_stage05_tasks(driver, project)
     tasks_rel = _write_tasks(
@@ -334,20 +315,9 @@ def test_p1_7_workflow_qa_issues_found_with_high_finding_never_dispatches_implem
             ],
         ),
     )
+    doc = json.loads((project / tasks_rel).read_bytes())
+    doc["verification_coverage"].pop()
+    (project / tasks_rel).write_text(json.dumps(doc), encoding="utf-8")
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel})
-    driver.reply(
-        "qa-task-review",
-        result={
-            "outcome": "ISSUES_FOUND",
-            "findings": [
-                {
-                    "severity": "HIGH",
-                    "condition_id": "FR-002",
-                    "source_refs": ["FR-002"],
-                    "summary": "HIGH missing required coverage",
-                    "owner": "sdd-planner",
-                }
-            ],
-        },
-    )
+    assert "sdd-qa" not in driver.dispatched_roles()
     assert "sdd-implementer" not in driver.dispatched_roles()

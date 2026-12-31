@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "artifact": "cleanup-plan",
+  "package_id": "PLAN-001",
+  "revision": "v1",
+  "lifecycle_state": "DRAFT",
+  "title": "Replace with the retirement scope",
+  "summary": "Replace with technical grounds, remaining consumers and compatibility obligations for each candidate.",
+  "base_commit": "REPLACE_WITH_CLEAN_HEAD",
+  "delivery_phase": "ONLINE_MAINTENANCE",
+  "compatibility_baseline": "Replace with the ratified baseline",
+  "scope": {
+    "included": [],
+    "excluded": []
+  },
+  "planned_paths": [],
+  "specify_revisions": [],
+  "undecided": [],
+  "content_digests": {}
+}

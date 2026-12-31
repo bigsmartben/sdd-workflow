@@ -61,13 +61,14 @@ def project(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_nine_commands_uniquely_mapped_across_five_roles_and_zero_sdd_tasks() -> None:
+def test_eight_commands_uniquely_mapped_across_five_roles_and_zero_sdd_tasks() -> None:
     registry = load_role_registry(CONTRACTS_DIR)
     ownership = json.loads((CONTRACTS_DIR / "roles.json").read_text(encoding="utf-8"))
 
     assert tuple(registry.roles.keys()) == REQUIRED_ROLES
     assert len(registry.roles) == 5
-    assert len(registry.commands) == 9
+    assert len(registry.commands) == 8
+    assert "sdd.analyze" not in registry.commands
     assert "sdd.align" not in registry.commands
     assert "sdd.cleanup" not in registry.commands
     assert "sdd.clarify" not in registry.commands
@@ -124,7 +125,7 @@ def test_bugfix_only_assignment_loads_only_bugfix_guide(project: Path) -> None:
         (dict(actor="sdd.tasks", role="sdd-planner", mode="PLAN", path="specs/001/tasks.json", operation="write", field="status"), False, "FIELD_OWNERSHIP_VIOLATION"),
         (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="specs/001/tasks.json", operation="write", field="task_graph"), False, "FIELD_OWNERSHIP_VIOLATION"),
         (dict(actor="sdd.implement", role="sdd-implementer", mode="EXECUTE", path="src/app.py", operation="write", has_assignment=False), False, "EMPTY_TASK_ASSIGNMENT"),
-        (dict(actor="sdd.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/contract.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
+        (dict(actor="sdd.analyze", role="sdd-qa", mode="SPEC_REVIEW", path="specs/001/contract.json", operation="write"), False, "UNKNOWN_ACTOR"),
         (dict(actor="sdd.converge", role="sdd-qa", mode="AUDIT", path="specs/001/tasks.json", operation="write"), False, "MODE_WRITE_VIOLATION"),
         (dict(actor="sdd.converge", role="sdd-qa", mode="VERIFY", path="src/app.py", operation="write", asset_category="product_implementation"), False, "OWNERSHIP_VIOLATION"),
         (dict(actor="sdd.converge", role="sdd-qa", mode="VERIFY", path="tests/unit/test_x.py", operation="write", asset_category="test_assets", artifact_kind="formal_tests"), False, "OWNERSHIP_VIOLATION"),
@@ -247,7 +248,7 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
             "scope_excluded": ["FR-099"],
         },
     )
-    proto_gate = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    proto_gate = driver.next()
     assert proto_gate["type"] == "gate" and proto_gate["gate"]["step_id"] == "review-prototype"
     assert "approve-and-authorize" not in proto_gate["gate"]["options"]
     assert "approve-partial" not in proto_gate["gate"]["options"]
@@ -255,7 +256,6 @@ def test_e2e_01_analyze_and_deliver_single_reply_approve_and_authorize_zero_in_l
     assert json.loads(cpath.read_text(encoding="utf-8"))["lifecycle_state"] == "APPROVED"
     assert next_after_auth["type"] == "request" and next_after_auth["request"]["step_id"].endswith("tasks"), next_after_auth
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    driver.reply("qa-task-review", result={"outcome": "PASS"})
 
     tpath.write_text(json.dumps(reference_plan(status="COMPLETED", description="Add favorites toggle"), indent=2) + "\n", encoding="utf-8")
     record = fx["converge"]["evidence_records"][0]
@@ -289,7 +289,7 @@ def test_e2e_05_readonly_audit_with_deviations_leaves_assets_untouched(project: 
     assert spec_file.read_bytes() == spec_before and tasks_file.read_bytes() == tasks_before
 
 
-def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits_loop(project: Path) -> None:
+def test_e2e_06_lint_planning_gap_remediation_autonomous_and_scope_expansion_exits_loop(project: Path) -> None:
     from tests.workflows._exit_fixtures import reference_plan
 
     fx = reference_delivery(project)
@@ -306,11 +306,12 @@ def test_e2e_06_qa_planning_gap_remediation_autonomous_and_scope_expansion_exits
         },
     )
     driver.answer("authorize-delivery")
-    driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    replan = driver.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "PLANNING", "gap_fingerprint": "missing-edge-case-1"})
+    original = json.loads(tpath.read_bytes())
+    tpath.write_text(json.dumps({**original, "verification_coverage": []}), encoding="utf-8")
+    replan = driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
+    tpath.write_text(json.dumps(original), encoding="utf-8")
     assert replan["type"] == "request" and replan["request"]["role"] == "sdd-planner"
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    driver.reply("qa-task-review", result={"outcome": "PASS"})
     tpath.write_text(json.dumps(reference_plan(status="COMPLETED", description="Partial implementation", done_when="passes"), indent=2) + "\n", encoding="utf-8")
     ev_rel = _write_task_evidence(project, "specs/001-wrong-char-retry/v1/EVD-906.json", evidence_id="EVD-906", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0", contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"})
     driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "test_reports": [fx["converge"]["test_reports"][1]], "evidence_records": [ev_rel]})
@@ -348,9 +349,7 @@ def test_already_satisfied_skips_planner_and_implementer_and_verifies_exit(proje
     )
     driver.answer("authorize-delivery")
     path = reuse_reference_plan(project, fx)
-    review = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED", "tasks_path": path})["request"]
-    assert review["mode"] == "TASK_REVIEW"
-    verify_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    verify_req = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED", "tasks_path": path})["request"]
     assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
     done = driver.reply("converge", result=fx["converge"])
     assert done["type"] == "done" and done["status"] == "completed"
@@ -376,9 +375,7 @@ def test_already_satisfied_requires_evidence_and_cannot_override_qa_blocked_or_n
             with pytest.raises(HandoffError, match="evidence"):
                 driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED"}, evidence=[])
         path = reuse_reference_plan(project, fx)
-        review = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED", "tasks_path": path})["request"]
-        assert review["mode"] == "TASK_REVIEW"
-        verify_req = driver.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+        verify_req = driver.reply("tasks", result={"outcome": "ALREADY_SATISFIED", "tasks_path": path})["request"]
         assert verify_req["role"] == "sdd-qa" and verify_req["operation"] == "sdd.converge" and verify_req["mode"] == "VERIFY"
         settled = driver.reply("converge", result={"outcome": qa_outcome, "summary": f"QA ({qa_outcome})"})
         assert settled["type"] == "done"
@@ -479,10 +476,7 @@ def test_e2e_07_nfr08_nfr10_recovery_retry_no_progress_and_persistent_budget(pro
     )
     stalled.answer("authorize-delivery")
     stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    stalled.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "PLANNING", "gap_fingerprint": "same-gap", "summary": "round 1 wording"})
-    stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    # Reworded summary + new round/request_id, SAME gap_fingerprint -> deterministic no-progress stop!
-    stopped = stalled.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "PLANNING", "gap_fingerprint": "same-gap", "summary": "completely reworded prose"})
+    stopped = stalled.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
     assert stopped["status"] == "failed"
     assert "progress" in stopped["error"].lower()
 
@@ -504,9 +498,9 @@ steps:
     mode: AUDIT
     outcomes: [CONVERGED, BLOCKED]
   - id: s3
-    command: sdd.analyze
-    mode: SPEC_REVIEW
-    outcomes: [PASS, BLOCKED]
+    command: sdd.converge
+    mode: VERIFY
+    outcomes: [CONVERGED, BLOCKED]
 """
     defn = WorkflowDefinition.from_string(tiny_yaml)
     eng = WorkflowEngine(project, allow_gate_prompt=False)
@@ -592,7 +586,6 @@ def test_nfr07_deterministic_replay_produces_identical_dispatch_sequence(tmp_pat
         )
         d.answer("authorize-delivery")
         d.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-        d.reply("qa-task-review", result={"outcome": "PASS"})
         tpath.write_text(json.dumps(reference_plan(status="COMPLETED", description="Primary item", done_when="passes", extra_tasks=[excluded_task]), indent=2) + "\n", encoding="utf-8")
         ev_rel = _write_task_evidence(root, "specs/001-wrong-char-retry/v1/EVD-907.json", evidence_id="EVD-907", evidence_kind="REGRESSION_CHECK", target_refs=["FR-001", "T001"], product_version="1.0.0", contract_ref={"contract_id": "wrong-char-retry", "revision": "v1"})
         d.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T001"], "product_version": "1.0.0", "test_reports": [fx["converge"]["test_reports"][1]], "evidence_records": [ev_rel]})
@@ -908,7 +901,7 @@ def test_e2e_02_spec_only_no_engineering_authorization_or_tasks(project: Path) -
     assert req_gate["request"]["step_id"].endswith("govern-propose")
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
     driver.reply("specify", result={"outcome": "DRAFT_READY", "requires_engineering": False, "prototype_applicability": "NOT_APPLICABLE"})
-    done = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    done = driver.next()
     assert done["type"] == "done" and done["status"] == "completed"
     assert "sdd-planner" not in driver.dispatched_roles()
     assert "sdd-implementer" not in driver.dispatched_roles()
@@ -927,12 +920,12 @@ def test_e2e_03_partial_bug_fix_scope_and_e2e_04_readonly_research_qa(project: P
     bug_req = bug.reply("classify-goal", result={"outcome": "BUG"})["request"]
     assert bug_req["role"] == "sdd-architect" and bug_req["operation"] == "sdd.bug"
     bug.reply("bug-triage", result={"outcome": "FIX_REQUIRED", "bug_id": "BUG-E2E03", "findings": ["F-001", "F-002"]})
-    gate = bug.reply("qa-bug-review", result={"outcome": "PASS"})
+    gate = bug.next()
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "review-bug-triage"
     plan_req = bug.answer("approve-partial")["request"]
     assert plan_req["role"] == "sdd-planner" and plan_req["operation"] == "sdd.tasks"
     bug.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "BUG_FIX", "excluded_tasks": ["T002"]})
-    impl_req = bug.reply("qa-task-review", result={"outcome": "PASS"})["request"]
+    impl_req = bug.next()["request"]
     assert impl_req["assignment"] == ["T001"]
 
     ro_res = UnifiedDriver(project, "Read-only feasibility check for local search")
@@ -952,7 +945,7 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
     tpath.parent.mkdir(parents=True, exist_ok=True)
     tpath.write_text(json.dumps(reference_plan(description="Main work", done_when="ok"), indent=2) + "\n", encoding="utf-8")
 
-    d_spec = UnifiedDriver(project, "Deliver hitting spec defect in TASK_REVIEW")
+    d_spec = UnifiedDriver(project, "Deliver with a conflicting requirement")
     d_spec.reply(
         "classify-goal",
         result={
@@ -961,8 +954,7 @@ def test_task_review_spec_defect_gap_loop_reentry_and_cleanup_post_apply(project
         },
     )
     d_spec.answer("authorize-delivery")
-    d_spec.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"})
-    gate = d_spec.reply("qa-task-review", result={"outcome": "CRITICAL_ISSUES", "defect_source": "SPEC"})
+    gate = d_spec.reply("tasks", result={"outcome": "CONTRACT_CONFLICT", "defect_source": "SPEC"})
     assert gate["type"] == "gate" and gate["gate"]["step_id"] == "upstream-reentry-gate"
 
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)

@@ -23,7 +23,6 @@ from sdd_workflow.core.roles import REQUIRED_ROLES, load_role_registry, parse_ro
 
 COMMANDS_DIR = _repo_root() / "templates" / "commands"
 CORE_COMMANDS = {
-    "analyze",
     "bug",
     "converge",
     "govern",
@@ -124,6 +123,39 @@ def test_command_refs_and_paths_are_neutral() -> None:
     assert rewrite_project_paths("keep .sdd/memory/c.md") == "keep .sdd/memory/c.md"
 
 
+def test_installed_commands_reference_their_output_templates() -> None:
+    """Match runtime consumers to professional outputs, including Guide-specific assets."""
+    index = json.loads((COMMANDS_DIR.parent / "command-templates.json").read_bytes())
+    outputs = {}
+    for commands in index.values():
+        for name, command in commands.items():
+            if command["templates"]:
+                outputs[name] = command["templates"]
+            for guide, files in command.get("guides", {}).items():
+                if files:
+                    outputs[f"{name}.{guide}"] = files
+
+    # One runtime module may serve several scenarios or use a Guide from another one.
+    consumers = {
+        "specify": ("specify", "prototype", "uat"),  # Synchronizes confirmed QA expectations.
+        "govern": ("blueprint", "govern"),
+        "research": ("research", "research.experiment-design"),
+        "bug": ("diagnose",),
+        "refactor": ("implement.refactor", "retirement"),
+        "tasks": ("tasks",),
+        "implement": ("implement", "automate", "experiment", "demo", "implement.implement-rules", "implement.cleanup"),
+        "converge": ("verify", "audit"),
+    }
+    rendered = {cmd.name: cmd.content for cmd in render_commands(COMMANDS_DIR, role_registry=load_role_registry())}
+    assert rendered.keys() == consumers.keys()
+    for command, scenarios in consumers.items():
+        for scenario in scenarios:
+            for template in outputs.pop(scenario):
+                assert Path(template).stem in rendered[command], (command, template)
+    review_guides = index["Analyzer"]["analyze"]["guides"]
+    assert set(outputs) == {"test-design", "analyze", *(f"analyze.{guide}" for guide, files in review_guides.items() if files)}
+
+
 def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> None:
     template = _write_template(
         tmp_path, "demo", '---\ndescription: "Colon: and # hash"\n---\nBody\n'
@@ -134,17 +166,32 @@ def test_frontmatter_is_valid_yaml_with_quoted_description(tmp_path: Path) -> No
     assert yaml.safe_load(yaml.safe_dump(meta)) == meta
 
 
+def test_role_deliverable_is_optional_and_scoped_to_what() -> None:
+    data = json.loads((_repo_root() / "contracts/roles.json").read_bytes())
+    architect = data["roles"]["sdd-architect"]
+    deliverable = architect.pop("deliverable")
+    old = parse_role_registry(json.dumps(data))
+    current = load_role_registry()
+    rendered = render_role_markdown("sdd-architect", current)
+    what = rendered.split("## What\n", 1)[1].split("### Operation Index", 1)[0]
+    assert what.strip().startswith(deliverable)
+    assert rendered.replace(deliverable + "\n\n", "", 1) == render_role_markdown("sdd-architect", old)
+    for role in REQUIRED_ROLES:
+        if role != "sdd-architect":
+            assert render_role_markdown(role, current) == render_role_markdown(role, old)
+
+
 def test_registry_changes_propagate_to_the_matching_mode_only(tmp_path: Path):
     core_install(tmp_path, source="render-test")
     data = json.loads((tmp_path / ".sdd/contracts/roles.json").read_bytes())
     data["roles"]["sdd-qa"]["verification"] = "Compare archived order eligibility."
-    data["commands"]["sdd.analyze"]["modes"]["SPEC_REVIEW"]["outcomes"].append("RECHECK")
+    data["commands"]["sdd.converge"]["modes"]["VERIFY"]["outcomes"].append("RECHECK")
     registry = parse_role_registry(json.dumps(data))
     qa = render_role_markdown("sdd-qa", registry)
     assert "Compare archived order eligibility." in qa
-    analyze = render_command(COMMANDS_DIR / "analyze.md", role_registry=registry).content
-    assert [line.split(" — ")[0] for line in analyze.splitlines() if "RECHECK" in line] == ["- `SPEC_REVIEW`"]
-    assert "RECHECK" not in render_command(COMMANDS_DIR / "converge.md", role_registry=registry).content
+    converge = render_command(COMMANDS_DIR / "converge.md", role_registry=registry).content
+    assert [line.split(" — ")[0] for line in converge.splitlines() if "RECHECK" in line] == ["- `VERIFY`"]
+    assert "RECHECK" not in render_command(COMMANDS_DIR / "tasks.md", role_registry=registry).content
     assert "Compare archived order eligibility." not in render_role_markdown("sdd-planner", registry)
 
     # Historical registries still render without the newer proof guidance.

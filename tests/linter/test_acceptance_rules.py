@@ -25,6 +25,8 @@ def test_shipped_acceptance_rules_pass():
 def checkout(tmp_path):
     for directory in ("linter", "scripts/python", "templates", "contracts", "workflows", ".github", "src", "docs", "skills"):
         shutil.copytree(ROOT / directory, tmp_path / directory, ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "tools").mkdir()
+    shutil.copyfile(ROOT / "tools/prompt_sources.py", tmp_path / "tools/prompt_sources.py")
     (tmp_path / "tests/sdd_workflow").mkdir(parents=True)
     (tmp_path / "tests/skills").mkdir()
     (tmp_path / "tests/skills/test_sdd_connection.py").touch()
@@ -116,7 +118,7 @@ def test_cross_file_evidence_and_scope(checkout):
            lambda d: d["properties"]["verification"]["properties"]["acceptance"]["properties"]["conditions"]
            ["items"]["required"].remove("dependency_digest"))
     change("contracts/uat-expectation.schema.json", lambda d: d["properties"].pop("verdict"))
-    change("contracts/roles.json", lambda d: d["commands"]["sdd.analyze"]["modes"]["TASK_REVIEW"]["writes"].append("product_implementation"))
+    change("contracts/roles.json", lambda d: d["commands"]["sdd.converge"]["modes"]["AUDIT"]["writes"].append("product_implementation"))
     change("contracts/domain-rules.json", lambda d: d["domains"][0]["rules"][0]["deliverable_targets"].append("missing"))
     result = run_lint(checkout)
     assert result.returncode == 1
@@ -124,7 +126,7 @@ def test_cross_file_evidence_and_scope(checkout):
                   "SDD101", "SDD301", "SDD401", "OBL-999", "FR-001: unresolved reference DOM-WEB-UI-001",
                   "uat-template: stale contract", "completed without verified evidence",
                   "bug-template: stale domain_rules_version", "evidence.actual_result", "execution field verdict",
-                  "TASK_REVIEW violates QA", "unknown deliverable missing"):
+                  "AUDIT violates QA", "unknown deliverable missing"):
         assert error in result.stderr, result.stderr
 
 
@@ -144,16 +146,16 @@ def test_lint_parses_embedded_expressions_after_yaml_decoding(checkout):
 
 
 @pytest.mark.parametrize("kind", ["research", "refactor", "bug"])
-def test_package_settlement_requires_matching_qa(checkout, kind):
+def test_package_settlement_requires_matching_lint(checkout, kind):
     path = checkout / "workflows/sdd/workflow.yml"
     text = path.read_text(encoding="utf-8")
-    name = f"validate-{kind}-qa-coverage"
+    name = f"lint-{kind}-coverage"
     before, after = text.split(f"- id: {name}\n")
     after = after.replace("persist: {review: package}", "", 1)
     path.write_text(before + f"- id: {name}\n" + after, encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
-    assert f"{name}: package settlement requires the matching QA check" in result.stderr, result.stderr
+    assert f"{name}: package settlement requires the matching lint check" in result.stderr, result.stderr
 
 
 def test_workflow_lint_rejects_bypasses(checkout):
@@ -171,19 +173,19 @@ def test_workflow_lint_rejects_bypasses(checkout):
     steps["review-prototype"]["options"] = ["confirm-prototype", "approve-and-build", "reject"]
     steps["review-prototype"]["persist"][0]["when_choices"].append("defer")
     steps["review-prototype"]["binding"]["contract_digest"] = "{{ steps.specify.output.result.contract_digest }}"
-    steps["validate-stage03-qa-coverage"]["inputs"]["scope_snapshot"] = "{{ steps.qa-spec-review.output.result }}"
-    steps["stage03-after-qa"]["condition"] = "{{ true }}"
+    steps["lint-stage03-coverage"]["inputs"]["scope_snapshot"] = "{{ steps.specify.output.result }}"
+    steps["lint-stage03-coverage"]["inputs"]["target_kind"] = "bug"
     steps["reassign-after-prerequisites"]["inputs"].pop("require_coverage_check")
-    steps["assign-tasks"]["inputs"]["require_qa_review"] = False
+    steps["assign-tasks"]["inputs"]["require_qa_review"] = True
     steps["implement"]["binding"]["scope"] = "{{ steps.tasks.output.result.authorized_refs }}"
     steps["resume-implement"]["evidence_optional_for"].append("COMPLETE")
     steps["refactor-revise"]["evidence_optional_for"].append("ALREADY_SATISFIED")
     steps["validate-accept-exit"]["inputs"]["record_signoff"] = "{{ steps.implement.output.result }}"
     steps["persist-bug-exit"]["inputs"]["authorization"] = ""
     steps["validate-prereq-review"]["inputs"]["expected_review_snapshot"] = "{{ steps.snapshot-task-review.output.data }}"
-    steps["validate-bug-qa-coverage"]["inputs"]["require_coverage_report"] = False
-    steps["validate-refactor-qa-coverage"]["inputs"]["qa_review_result"] = "{{ steps.refactor.output.result }}"
-    steps["validate-research-qa-coverage"]["inputs"]["effective_context"] = "{{ steps.qa-research-review.output.result }}"
+    steps["lint-bug-coverage"]["inputs"]["target_kind"] = "research"
+    steps["lint-refactor-coverage"]["inputs"]["target_kind"] = "bug"
+    steps["lint-research-coverage"]["inputs"]["effective_context"] = "{{ steps.research.output.result }}"
     # The expected predicate is still present but no longer necessary.
     gate = steps["gate2-freeze"]
     gate["condition"] = gate["condition"][:-2] + " or true }}"
@@ -203,12 +205,12 @@ def test_workflow_lint_rejects_bypasses(checkout):
     assert result.returncode == 1
     for error in ("delivery must not be authorized by default", "settlement requires explicit prototype approval",
                   "wrong approval options for design",
-                  "review-prototype: contract_digest", "validate-stage03-qa-coverage: scope_snapshot",
-                  "validate-stage03-qa-coverage: must be gated by qa-spec-review",
+                  "review-prototype: contract_digest", "lint-stage03-coverage: scope_snapshot",
+                  "lint-stage03-coverage: lint the current",
                   "reassign-after-prerequisites: require_coverage_check", "assign-tasks: require_coverage_check",
                   "implement: scope", "resume-implement: successful", "validate-prereq-review: expected_review_snapshot",
-                  "validate-bug-qa-coverage: independent", "validate-refactor-qa-coverage: qa_review_result",
-                  "validate-research-qa-coverage: scope", "review-prototype: must be gated", "partial scope",
+                  "lint-bug-coverage: lint the current", "lint-refactor-coverage: lint the current",
+                  "lint-research-coverage: scope", "review-prototype: must be gated", "partial scope",
                   "misrouted ACCEPTANCE_SIGNOFF", "misrouted GOVERNANCE_DECISION",
                   "persist-deliver-exit: must be gated by converge",
                   "validate-accept-exit: wrong", "evidence_records missing resume-implement",
@@ -408,7 +410,50 @@ def test_pin_is_a_complete_case_insensitive_commit():
 def test_refactor_gate_must_use_reviewed_version(checkout):
     path = checkout / "workflows/sdd/workflow.yml"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("{{ steps.validate-refactor-qa-coverage.output.data.revision }}", "v1"), encoding="utf-8")
+    path.write_text(text.replace("{{ steps.lint-refactor-coverage.output.data.revision }}", "v1"), encoding="utf-8")
     result = run_lint(checkout)
     assert result.returncode == 1
     assert "review-refactor-plan.version" in result.stderr
+
+
+def test_real_entry_reports_role_model_drift(checkout):
+    registry = checkout / "contracts/roles.json"
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    del data["roles"]["sdd-architect"]["verification"]
+    del data["field_ownership"]["requirement_contract"]["fields"]["prototype_html"]
+    data["commands"]["sdd.specify"]["modes"]["CLASSIFY"]["writes"].append("requirement_contract.prototype")
+    registry.write_text(json.dumps(data), encoding="utf-8")
+
+    review = checkout / "docs/agent-guides/role-prompt-review.md"
+    text = review.read_text(encoding="utf-8")
+    review.write_text(text.replace("- **Output**", "- **What**", 1), encoding="utf-8")
+
+    index = checkout / "templates/command-templates.json"
+    catalog = json.loads(index.read_bytes())
+    del catalog["Analyzer"]["analyze"]["guides"]["documentation"]
+    index.write_text(json.dumps(catalog), encoding="utf-8")
+
+    result = run_lint(checkout)
+    assert result.returncode == 1, result.stderr
+    for code, path, obj in (
+        ("ROLE101", registry, "sdd-architect.verification"),
+        ("ROLE201", review, "specify.Output"),
+        ("ROLE201", index, "Analyzer.analyze.guides.documentation"),
+        ("ROLE401", registry, "prototype_html"),
+        ("ROLE501", registry, "sdd.specify.CLASSIFY"),
+    ):
+        prefix = f"{code} {path.relative_to(checkout).as_posix()}"
+        assert any(line.startswith(prefix) and obj in line for line in result.stderr.splitlines()), result.stderr
+
+
+def test_registered_mode_requires_a_call_site(checkout):
+    registry = checkout / "contracts/roles.json"
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    modes = data["commands"]["sdd.tasks"]["modes"]
+    modes["UNUSED"] = modes["PLAN"]
+    registry.write_text(json.dumps(data), encoding="utf-8")
+    with (checkout / "templates/commands/tasks.md").open("a", encoding="utf-8") as prompt:
+        prompt.write("\nUNUSED\n")
+    result = run_lint(checkout)
+    assert result.returncode == 1
+    assert "SDD501 workflows/sdd/workflow.yml: sdd.tasks.UNUSED" in result.stderr

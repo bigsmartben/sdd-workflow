@@ -37,8 +37,8 @@ can register step types or expression functions.
   Engine via `FileHelper` upon settlement. `validate` executes a fixed allowlist
   of read-only deterministic checks reusing the packaged `contract_check.py`
   (including `verify_authorization`, `stage05_review_snapshot`,
-  `validate_stage05_review`, `compute_task_assignment`, `evaluate_cycle`,
-  `validate_contract`, `validate_qa_coverage`, `cleanup_plan_check`,
+  `lint_tasks`, `compute_task_assignment`, `evaluate_cycle`,
+  `validate_contract`, `lint_spec`, `cleanup_plan_check`,
   `engineering_governance`, `task_assignment`, `task_completion`, and exit
   guards — never arbitrary commands, script paths, or dynamic check
   expressions). Exit checks (`deliver_exit`, `refactor_exit`,
@@ -72,7 +72,7 @@ and inputs, and pause/resume behavior when applicable. See the
 The Engine retains the original goal and delivery intent on resume. It binds
 each review to a versioned scope snapshot, draft digest and external files.
 The UI gate records a single explicit choice. For non-UI work a passing
-`validate_qa_coverage` can settle independent review. A later explicit build
+`lint_spec` can settle automated validation. A later explicit build
 request may reuse a verified review of the same revision.
 
 Each event under `decisions/events/` reserves its decision records for replay.
@@ -82,16 +82,16 @@ A retry can finish an interrupted event without allocating new decisions.
 Saved older definitions retain their original persistence actions.
 
 Workflow 5 also binds the admitted governance fingerprint, rule catalog,
-independent QA applicability decisions and any proposed charter digest.
+catalog rule bindings and any proposed charter digest.
 Settlement compares the live review context before changing the draft.
 A separate governance decision must approve the exact proposed charter
 against that baseline. Product approval cannot create a new charter
 decision. Previously applied policies and completed records retain their
 historical meaning. If a pending legacy freeze lacks a matching draft
-digest, repeat independent review before authorizing the current revision.
+digest, repeat validation before authorizing the current revision.
 
 The receipt reserves decision IDs even if another run starts before
-recovery. For non-UI review it records the validated QA result and its
+recovery. For non-UI review it records the validated lint result and its
 input digest so replay can finish after the frozen file is written and
 before the commit marker is durable.
 

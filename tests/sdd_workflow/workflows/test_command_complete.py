@@ -63,7 +63,6 @@ class FakeHarness:
         static_outcomes = {
             "classify-goal": {"outcome": "DELIVER", "context_kind": "feature", "work_kind": "DELIVER"},
             "inventory-gaps": {"outcome": "GAPS_INVENTORIED"},
-            "qa-task-review": {"outcome": "PASS"},
         }
         evidence = f"specs/{safe_id}.txt"
         ev_path = self.project_dir / evidence
@@ -215,7 +214,6 @@ def test_deliver_workflow_completes_without_integration(project_dir):
     assert harness.executed == [
         "sdd-analyst",         # classify-goal
         "sdd-planner",         # tasks
-        "sdd-qa",              # qa-task-review
         "sdd-implementer",     # implement
         "sdd-qa",              # converge (VERIFY)
     ]

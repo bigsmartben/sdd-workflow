@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -65,6 +66,8 @@ _JSON_DATA_TEMPLATES = {
     "refactor-template": ("refactor-package", "1.0"),
     "bug-template": ("bug-package", "1.0"),
     "acceptance-template": ("acceptance-ledger", "1.0"),
+    "retirement-template": ("cleanup-plan", "1.0"),
+    "verify-template": (None, "1.0"),
 }
 _RETIRED_MD_OVERRIDES = frozenset({
     "acceptance-template.md",
@@ -744,13 +747,20 @@ def _check_template_overrides(files: FileHelper) -> list[dict[str, str]]:
                         }
                     )
                     continue
-                if not isinstance(doc, dict) or doc.get("artifact") != expected_art or doc.get("schema_version") != expected_ver:
+                if expected_art is None:
+                    valid_identity = (isinstance(doc, dict) and "artifact" not in doc
+                                      and re.fullmatch(r"EVD-[0-9]{3,}", str(doc.get("evidence_id", ""))))
+                    identity = "an evidence_id and no artifact field"
+                else:
+                    valid_identity = isinstance(doc, dict) and doc.get("artifact") == expected_art
+                    identity = f"artifact={expected_art!r}"
+                if not valid_identity or doc.get("schema_version") != expected_ver:
                     issues.append(
                         {
                             "code": "INVALID_TEMPLATE_OVERRIDE",
                             "path": rel_str,
                             "message": (
-                                f"Template override '{entry.name}' must declare artifact={expected_art!r} "
+                                f"Template override '{entry.name}' must declare {identity} "
                                 f"and schema_version={expected_ver!r}."
                             ),
                         }

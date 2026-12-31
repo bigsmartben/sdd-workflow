@@ -28,9 +28,9 @@ definition. Inspect `ENGINE workflow next <run_id> --json` after every transitio
 - **Result**. Submit actual results via `ENGINE workflow complete <run_id> --request <request_id> --status completed --role <role> --mode <mode> [--output-file <file>] [--result-file <file>] [--evidence <path>]... --json`.
   For failure use `--status failed --error "<reason>"`.
 - **Gate**. Speak the user's language. For UI review open or link only the
-  QA-reviewed `prototype.html`. Offer available actions outside the product.
+  validated `prototype.html`. Offer available actions outside the product.
   Preserve feedback verbatim, revise the affected contract, prototype and UAT
-  together and reopen after fresh QA. Revise subsets before approval.
+  together and reopen after fresh validation. Revise subsets before approval.
   Distinguish approve design only (`confirm-prototype`) from approve design
   and start development (`approve-and-build`). Offer the latter only for
   clearly bounded scope. Allow pause or decline. Leave paused gates pending.

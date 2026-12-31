@@ -2,7 +2,7 @@
 
 SDD Workflow exposes **one shared runtime project Skill** (`sdd-workflow` at
 `.agents/skills/sdd-workflow/SKILL.md`) and organizes all professional
-capabilities into **five logical Roles** and **nine on-demand Command modules**
+capabilities into **five logical Roles** and **eight on-demand Command modules**
 (sole authoritative registry declared in `contracts/roles.json` v2.0, installed
 under `.sdd/roles/` and `.sdd/commands/`, with five `implement` guides under
 `.sdd/commands/implement/guides/`). For a guided workflow run, see the
@@ -11,7 +11,7 @@ under `.sdd/roles/` and `.sdd/commands/`, with five `implement` guides under
 
 Users express goals through `sdd-workflow` without picking Roles or vertical
 Skills. The Workflow Engine orchestrates eight logical stages (`01` Intent →
-`02` Analysis & Candidate Design → `03` Spec Production & Independent QA Review →
+`02` Analysis & Candidate Design → `03` Spec Production & Lint →
 `04` Human Confirmation & Authorization → `05–07` Autonomous Planning,
 Execution, QA Verification & Exit → `08` Independent Human Acceptance), plus
 explicit standalone `CLEANUP` and read-only `AUDIT` branches.
@@ -20,7 +20,7 @@ explicit standalone `CLEANUP` and read-only `AUDIT` branches.
 
 SDD defines the five logical Roles, their permission ceilings, and independent
 QA isolation; the active Harness chooses how each Role executes (current
-context, separate session, or subagent) and maps the nine on-demand Command
+context, separate session, or subagent) and maps the eight on-demand Command
 modules exclusively as follows:
 
 | Command (`sdd.*`) | Owning Role | Controlled Modes | Core Responsibility |
@@ -32,7 +32,6 @@ modules exclusively as follows:
 | `sdd.refactor` | `sdd-architect` | `SPECIFY`, `CLEANUP_PLAN` | Behavior-invariance & target-property dual baselines (`refactors/<REF-###>/<vN>/work-package.json`) and explicit read-only cleanup plans (`CLEANUP_PLAN`) |
 | `sdd.tasks` | `sdd-planner` | `PLAN`, `REMEDIATE`, `PREREQUISITES` | Sole owner of the typed `tasks.json` DAG (`FEATURE`, `BUGFIX`, `RESEARCH`, `DEMO`, `REFACTOR`) anchored to `SYS/SUB/CMP` boundaries and deduplicated remediation |
 | `sdd.implement` | `sdd-implementer` | `EXECUTE`, `CLEANUP_APPLY` | Sole writer of product code, formal tests, isolated experiments/demos, confirmed retired-asset deletion (`CLEANUP_APPLY`), and controlled `tasks.json` status/evidence fields on non-empty Engine assignments (loads matching guides only) |
-| `sdd.analyze` | `sdd-qa` | `SPEC_REVIEW`, `TASK_REVIEW` | Strictly read-only pre-freeze spec/package review (zero `tasks.json` required) emitting structured `qa_coverage_report`, and post-planning coverage/boundary audit |
 | `sdd.converge` | `sdd-qa` | `VERIFY`, `AUDIT` | Unified independent deliverable/baseline verification writing only `evidence/qa/EVD-###.json` (`VERIFY`), and strictly zero-write convergence audit (`AUDIT`) |
 
 ## `sdd.research` (`sdd-architect`)
@@ -217,26 +216,12 @@ mappings, Planner blocks (`BLOCKED`) or requests clarification
 (`NEEDS_CLARIFICATION`). It does not invent a requirement, prototype reference,
 UAT case, or technical design.
 
-## `sdd.analyze` (`sdd-qa`)
+## Specification and task lint
 
-Owned by context-isolated `sdd-qa`. Performs a **strictly read-only** (zero file
-writes) consistency and quality analysis in two modes:
-
-- **`SPEC_REVIEW`**: pre-freeze review across `contract.json`, applicable
-  `prototype.html`, `uat.json`, and specialist work packages (`tasks.json` is
-  **not** required). Independently identifies applicable vertical domains and
-  cross-domain rules from `.sdd/contracts/domain-rules.json` (never passively
-  adopting Author's self-declared denominator), flags omitted domains or
-  unjustified exemptions, and emits a digest- and `rules_version`-bound
-  `qa_coverage_report` checked deterministically by Engine `validate_qa_coverage`.
-- **`TASK_REVIEW`**: post-planning audit of obligation traceability, task
-  dependencies, gaps, and verification layers across `tasks.json` and frozen
-  contracts.
-
-Reports `PASS`, `ISSUES_FOUND`, `CRITICAL_ISSUES`, `NEEDS_CLARIFICATION`, or
-`BLOCKED` (with `defect_source: "PLANNING" | "SPEC" | "ARCHITECTURE"` for
-routing by the Workflow Engine). Never edits files or asks humans for
-in-loop remediation approval.
+The Engine runs **lint_spec** on drafts and specialist packages and
+**lint_tasks** on plans and prerequisite updates. Authors receive the
+specific gaps to fix. The checks bind the inputs to the current scope and
+governance. They do not authorize delivery or attest to product behavior.
 
 ## `sdd.implement` (`sdd-implementer`)
 

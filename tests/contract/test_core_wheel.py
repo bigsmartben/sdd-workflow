@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 PREFIX = "sdd_workflow/"
 PIN = "git+https://github.com/bigsmartben/sdd-workflow@0123456789012345678901234567890123456789"
 COMMANDS = {
-    "analyze", "bug", "converge", "govern", "implement",
+    "bug", "converge", "govern", "implement",
     "refactor", "research", "specify", "tasks",
 }
 ROLES = {
@@ -36,6 +36,18 @@ def run(*args, cwd, env=None, expected=0):
     )
     assert result.returncode == expected, (args, result.stdout, result.stderr)
     return result.stdout
+
+
+def indexed_template_files(index):
+    """Collect each physical asset once across commands, guides and shared attachments."""
+    files = set()
+    for commands in index.values():
+        for command in commands.values():
+            files.update(command["templates"])
+            files.update(command.get("attachments", ()))
+            for guide_files in command.get("guides", {}).values():
+                files.update(guide_files)
+    return files
 
 
 @pytest.fixture(scope="module")
@@ -107,7 +119,11 @@ def test_wheel_contains_only_core(wheel):
         "skills/sdd-init/instances.py",
         "skills/sdd-init/verify.py",
     }
-    assert "templates/agents-template.md" in assets
+    index = json.loads((REPO / "templates/command-templates.json").read_bytes())
+    expected = indexed_template_files(index) | {"agents-template.md", "command-templates.json"}
+    template_prefix = PREFIX + "core_pack/templates/"
+    shipped = [p.removeprefix(template_prefix) for p in paths if p.startswith(template_prefix)]
+    assert sorted(shipped) == sorted(expected)
     for json_tpl in (
         "acceptance-template.json",
         "bug-template.json",
@@ -207,12 +223,19 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     assert result["TEMPLATE_CONTENT"] == (REPO / "templates" / "governance-template.json").read_text(encoding="utf-8")
     research = (project / ".sdd" / "commands" / "research.md").read_text(encoding="utf-8")
     research_cmd, = re.findall(r"`([^`\n]+research-template --json)`", research)
-    for template_name in ("research-template", "explore-template"):
-        cmd = research_cmd.replace("research-template", template_name)
+    templates = project / ".sdd" / "templates"
+    index = json.loads((templates / "command-templates.json").read_bytes())
+    assert index == json.loads((REPO / "templates/command-templates.json").read_bytes())
+    professional_commands = [command for role in index.values() for command in role.values()]
+    assert len(index) == 6
+    assert len(professional_commands) == 17
+    assert sum(len(command.get("guides", {})) for command in professional_commands) == 27
+    for name in sorted(indexed_template_files(index)):
+        stem = Path(name).stem
+        cmd = research_cmd.replace("research-template", stem)
         resolved = json.loads(run(*shlex.split(cmd), cwd=project, env=env))
-        assert resolved["TEMPLATE_CONTENT"] == (
-            project / ".sdd" / "templates" / f"{template_name}.json"
-        ).read_text(encoding="utf-8")
+        assert resolved["TEMPLATE_NAME"] == stem
+        assert resolved["TEMPLATE_CONTENT"] == (templates / name).read_text(encoding="utf-8")
     assert (project / ".sdd" / "contracts" / "roles.json").is_file()
     assert not (project / ".sdd" / "contracts" / "asset-ownership.json").exists()
     assert "validate-contract" in run(
@@ -369,8 +392,6 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
         "tasks", "--output-file", str(evidence), "--evidence", evidence.name,
         "--result", json.dumps({"outcome": "TASKS_READY", "tasks_path": tasks_rel, "work_kind": "DELIVER"}),
     )
-    # QA TASK_REVIEW passes -> Engine deterministically executes assign-tasks and dispatches sdd-implementer!
-    complete_req("qa-task-review", "--evidence", evidence.name, "--result", '{"outcome":"PASS"}')
 
     initial_implement = next_action()["request"]
     assert initial_implement["role"] == "sdd-implementer" and initial_implement["operation"] == "sdd.implement"
@@ -463,7 +484,7 @@ def test_prototype_strict_choice_cli_from_wheel(wheel, tmp_path):
     """Cross-process persistence of both decisions from one strict choice."""
     import hashlib as _hashlib
 
-    from tests.test_issue91_domain_rules_and_coverage import _catalog, _make_domain_coverage_items
+    from tests.test_issue91_domain_rules_and_coverage import _catalog
 
     project = tmp_path / "project87"
     project.mkdir()
@@ -550,7 +571,7 @@ def test_prototype_strict_choice_cli_from_wheel(wheel, tmp_path):
     after_gov = complete_req("govern-propose", {"outcome": "NO_ARCHITECTURAL_CHANGE"})
     assert after_gov["request"]["role"] == "sdd-analyst" and after_gov["request"]["mode"] == "AUTHOR"
 
-    # Author + QA -> review-prototype (Engine freezes contract.json -> APPROVED & writes REVIEW_APPROVAL DEC)
+    # Author + lint -> review-prototype (Engine freezes contract.json -> APPROVED & writes REVIEW_APPROVAL DEC)
     cat = _catalog()
     web_dom = next(d for d in cat["domains"] if d["domain_id"] == "DOM-WEB-UI")
     c_rel = "specs/001-wrong-char-retry/v1/contract.json"
@@ -674,9 +695,8 @@ def test_prototype_strict_choice_cli_from_wheel(wheel, tmp_path):
         "content_digests": {u_rel: u_dig, p_rel: p_dig},
     }
     (project / c_rel).write_text(json.dumps(draft_contract, indent=2) + "\n", encoding="utf-8")
-    c_dig = "sha256:" + _hashlib.sha256((project / c_rel).read_bytes()).hexdigest()
 
-    complete_req(
+    g2 = complete_req(
         "specify",
         {
             "outcome": "DRAFT_READY",
@@ -688,28 +708,6 @@ def test_prototype_strict_choice_cli_from_wheel(wheel, tmp_path):
             "prototype_path": p_rel,
             "scope_included": ["Retry queue"],
             "scope_excluded": ["Cloud sync"],
-        },
-    )
-    g2 = complete_req(
-        "qa-spec-review",
-        {
-            "outcome": "PASS",
-            "qa_coverage_report": {
-                "rules_version": cat["rules_version"],
-                "target_digest": c_dig,
-                "ui_checks": [{
-                    "uat_id": "UAT-001", "viewport": "1280x800", "locale": "en", "role": "User",
-                    "visual": "PASSED", "behavior": "PASSED", "observed": "Only wrong characters appear.",
-                }],
-                "target_revision": "v1",
-                "scope_snapshot_digest": json.loads(state_file.read_bytes())["step_results"]["review-scope"]["output"]["data"]["scope_snapshot_digest"],
-                "independent_domains": ["DOM-WEB-UI"],
-                "coverage_items": _make_domain_coverage_items(
-                    ["DOM-WEB-UI"], scope_ids=["SCOPE-001"], obligation_ids=["OBL-001"]
-                ),
-                "critical_open_count": 0,
-                "unresolved_conflicts": [],
-            },
         },
     )
     assert g2.get("gate", {}).get("step_id") == "review-prototype", g2

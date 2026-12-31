@@ -7,7 +7,7 @@ scope and the frozen SDD semantics.
 - `core/` owns Role/Command/Workflow rendering (from the sole authoritative
   `contracts/roles.json` v2.0 registry), pinned source resolution, managed-file
   manifests, and install/status/uninstall. It materializes `.sdd/roles/` (five
-  logical Role definitions), `.sdd/commands/` (nine Command modules plus five
+  logical Role definitions), `.sdd/commands/` (eight Command modules plus five
   on-demand `implement` guides), and the sole shared runtime project Skill
   `.agents/skills/sdd-workflow/SKILL.md` identically from either an editable
   checkout or the installed wheel. It does not read or write per-CLI

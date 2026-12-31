@@ -1185,7 +1185,7 @@ def test_pr90_finding3_engine_request_binding_enforces_target_assignment_and_aut
         },
     )
     driver.reply("tasks", result={"outcome": "TASKS_READY", "tasks_path": trel, "work_kind": "DELIVER", "excluded_tasks": ["T002"]})
-    impl_action = driver.reply("qa-task-review", result={"outcome": "PASS"})
+    impl_action = driver.next()
     impl_req = impl_action["request"]
     assert impl_req["operation"] == "sdd.implement"
     assert impl_req["assignment"] == ["T001"]
@@ -1562,7 +1562,7 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
             "summary": "Draft v1 ready for review",
         },
     )
-    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2 = driver.next()
     assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     g2_id = g2["gate"]["gate_id"]
 
@@ -1647,7 +1647,7 @@ def test_pr90_finding5_contract_freeze_is_exclusive_to_engine_gate2_and_checks_l
 
 
 def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically(tmp_path: Path) -> None:
-    """Engine settlement binds the displayed UI to the exact QA-reviewed snapshot."""
+    """Engine settlement binds the displayed UI to the exact linted snapshot."""
     import yaml
 
     from tests.workflows.test_unified_sdd_workflow import UnifiedDriver, _all_steps
@@ -1658,7 +1658,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
     assert step["persist"][0]["kind"] == "settle_review"
     assert {"contract_path", "contract_revision", "contract_digest", "scope_snapshot_digest"} <= step["binding"].keys()
     assert "review-spec-summary" not in steps_by_id
-    assert steps_by_id["validate-stage03-qa-coverage"]["persist"] == {"review": "non_ui"}
+    assert steps_by_id["lint-stage03-coverage"]["persist"] == {"review": "non_ui"}
     proj = tmp_path / "reapprove_proj"
     proj.mkdir()
     core_install(proj, source="test-pin-88")
@@ -1710,7 +1710,7 @@ def test_pr90_finding5_gate2_steps_persist_engine_freeze_and_decision_atomically
             "scope_excluded": ["Cloud sync"],
         },
     )
-    g2 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g2 = driver.next()
     assert g2["type"] == "gate" and g2["gate"]["step_id"].split(":")[-1] == "review-prototype"
     g3 = driver.answer("confirm-prototype")
     assert g3["type"] == "done"
@@ -1774,6 +1774,19 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
         },
     )
     driver.reply("govern-propose", result={"outcome": "NO_ARCHITECTURAL_CHANGE"})
+    # Manual freeze via update_artifact is blocked even for non-UI drafts
+    blocked = update_artifact(
+        proj,
+        artifact_kind="contract",
+        rel_path=crel,
+        actor="sdd.specify",
+        role="sdd-analyst",
+        mode="AUTHOR",
+        patch={"lifecycle_state": "APPROVED"},
+        expected_digest=draft_digest,
+    )
+    assert blocked["valid"] is False and "ENGINE_FREEZE_REQUIRED" in {v["code"] for v in blocked["violations"]}
+    assert cpath.read_bytes() == draft_bytes
     driver.reply(
         "specify",
         result={
@@ -1789,21 +1802,8 @@ def test_pr90_finding5_non_ui_no_uat_empty_content_digests_freeze_via_engine(tmp
             "summary": "Internal non-UI/no-UAT draft ready.",
         },
     )
-    # Manual freeze via update_artifact is blocked even for non-UI drafts
-    blocked = update_artifact(
-        proj,
-        artifact_kind="contract",
-        rel_path=crel,
-        actor="sdd.specify",
-        role="sdd-analyst",
-        mode="AUTHOR",
-        patch={"lifecycle_state": "APPROVED"},
-        expected_digest=draft_digest,
-    )
-    assert blocked["valid"] is False and "ENGINE_FREEZE_REQUIRED" in {v["code"] for v in blocked["violations"]}
-    assert cpath.read_bytes() == draft_bytes
 
-    g3 = driver.reply("qa-spec-review", result={"outcome": "PASS"})
+    g3 = driver.next()
     assert g3["type"] == "gate" and g3["gate"]["step_id"].split(":")[-1] == "authorize-delivery"
     frozen = json.loads(cpath.read_text(encoding="utf-8"))
     assert frozen["lifecycle_state"] == "APPROVED"
