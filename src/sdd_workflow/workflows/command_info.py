@@ -32,4 +32,32 @@ def workflow_info(workflow_id: str = cli.typer.Argument(..., help="Local workflo
 
     cli.console.print(f"\n  [bold]Steps ({len(definition.steps)}):[/bold]")
     for step in definition.steps:
-        cli.console.print(f"    {safe(step['id'])} \\[{safe(step.get('type', 'command'))}]")
+        kind = step.get("type", "command")
+        cli.console.print(f"    {safe(step['id'])} \\[{safe(kind)}]")
+        if kind == "flow":
+            from ._flow import flow_scenarios
+
+            table = flow_scenarios(step)
+            rows = (table or {}).get("rows") if isinstance(table, dict) else None
+            if isinstance(rows, list) and rows:
+                cli.console.print(f"\n  [bold]Scenarios ({len(rows)}):[/bold]")
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    row_id = safe(str(row.get("id", "?")))
+                    match = ", ".join(safe(str(m)) for m in (row.get("match") or []))
+                    analysis = row.get("analysis") or {}
+                    op = safe(str(analysis.get("command", "")))
+                    mode = safe(str(analysis.get("mode", "")))
+                    call = f"{op} / {mode}" if op and mode else op or "—"
+                    before = safe(str(row.get("before_planning") or row.get("summary") or ""))
+                    cli.console.print(
+                        f"    {row_id} \\[{match}] -> {call}"
+                        + (f" ({before})" if before else "")
+                    )
+            states = step.get("states")
+            if isinstance(states, dict) and states:
+                cli.console.print(f"\n  [bold]States ({len(states)}):[/bold]")
+                for state_id, state_cfg in states.items():
+                    skind = state_cfg.get("type", "command") if isinstance(state_cfg, dict) else "?"
+                    cli.console.print(f"    {safe(str(state_id))} \\[{safe(str(skind))}]")

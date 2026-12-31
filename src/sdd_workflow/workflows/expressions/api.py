@@ -10,7 +10,7 @@ from .namespace import _build_namespace
 
 def evaluate_expression(template: str, context: Any) -> Any:
     """Evaluate a template string with ``{{ ... }}`` expressions."""
-    if not isinstance(template, str):
+    if not isinstance(template, str) or getattr(context, "literal", False):
         return template
 
     namespace = _build_namespace(context)

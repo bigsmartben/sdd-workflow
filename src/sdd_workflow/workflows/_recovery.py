@@ -23,6 +23,7 @@ SIDE_EFFECT_FREE_STEP_TYPES = frozenset(
         "fan-out",
         "fan-in",
         "workflow",
+        "flow",
     }
 )
 RECOVERY_OPTIONS = ("retry", "abort")

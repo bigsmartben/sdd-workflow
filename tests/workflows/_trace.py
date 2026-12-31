@@ -45,7 +45,12 @@ class Recorder:
         if run_id not in self._runs:
             self._runs[run_id] = f"run{len(self._runs)}"
             root = str(Path(state.project_root).resolve())
-            for variant in {root, root.replace("\\", "/"), str(state.project_root)}:
+            for variant in {
+                root,
+                root.replace("\\", "/"),
+                root.replace("\\", "\\\\"),
+                str(state.project_root),
+            }:
                 if variant not in self._roots:
                     self._roots.append(variant)
         return self._runs[run_id]
