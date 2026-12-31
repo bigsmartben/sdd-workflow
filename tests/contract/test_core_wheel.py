@@ -229,7 +229,7 @@ def test_global_bootstrap_and_resumable_run_from_wheel(wheel, tmp_path):
     professional_commands = [command for role in index.values() for command in role.values()]
     assert len(index) == 6
     assert len(professional_commands) == 17
-    assert sum(len(command.get("guides", {})) for command in professional_commands) == 27
+    assert sum(len(command.get("guides", {})) for command in professional_commands) == 38
     for name in sorted(indexed_template_files(index)):
         stem = Path(name).stem
         cmd = research_cmd.replace("research-template", stem)

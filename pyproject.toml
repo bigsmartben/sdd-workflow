@@ -34,6 +34,7 @@ packages = ["src/sdd_workflow"]
 "templates/analyze-implementation-template.md" = "sdd_workflow/core_pack/templates/analyze-implementation-template.md"
 "templates/analyze-requirements-template.md" = "sdd_workflow/core_pack/templates/analyze-requirements-template.md"
 "templates/analyze-tasks-template.md" = "sdd_workflow/core_pack/templates/analyze-tasks-template.md"
+"templates/analyze-template.md" = "sdd_workflow/core_pack/templates/analyze-template.md"
 "templates/audit-template.md" = "sdd_workflow/core_pack/templates/audit-template.md"
 "templates/automate-template.md" = "sdd_workflow/core_pack/templates/automate-template.md"
 "templates/bug-template.json" = "sdd_workflow/core_pack/templates/bug-template.json"

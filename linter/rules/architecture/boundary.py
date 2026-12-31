@@ -70,6 +70,7 @@ ARTIFACT_TEMPLATES = (
     "analyze-implementation-template.md",
     "analyze-requirements-template.md",
     "analyze-tasks-template.md",
+    "analyze-template.md",
     "audit-template.md",
     "automate-template.md",
     "bug-template.json",
