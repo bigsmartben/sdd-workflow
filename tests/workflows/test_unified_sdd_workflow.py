@@ -25,6 +25,10 @@ SDD_WORKFLOW_PATH = REPO_ROOT / "workflows" / "sdd" / "workflow.yml"
 def _all_steps(steps):
     for step in steps:
         yield step
+        if step.get("type") == "flow" and isinstance(step.get("states"), dict):
+            for state_id, state in step["states"].items():
+                if isinstance(state, dict):
+                    yield {"id": state_id, **state}
         for key in ("steps", "then", "else"):
             if isinstance(step.get(key), list):
                 yield from _all_steps(step[key])
@@ -2181,8 +2185,6 @@ def test_unified_sdd_bug_retriage_new_package_path_propagates_to_tasks_and_deliv
 
 
 def test_unified_sdd_stale_reassign_after_prerequisites_does_not_override_cycle2_assignment(project: Path) -> None:
-    from sdd_workflow.workflows.base import StepContext
-    from sdd_workflow.workflows.expressions import evaluate_expression
     from tests.workflows._exit_fixtures import reference_plan
 
     fx = reference_delivery(project, state_name="deliver-stale-reassign.json")
@@ -2215,11 +2217,18 @@ def test_unified_sdd_stale_reassign_after_prerequisites_does_not_override_cycle2
     conv2_req = driver.reply("implement", result={"outcome": "COMPLETE", "completed_tasks": ["T002"], "product_version": fx["deliverable"]["product_version"], "test_reports": [fx["converge"]["test_reports"][1]], "evidence_records": [ev_doc]}, evidence=[tasks_rel, ev_rel])["request"]
     assert conv2_req["step_id"] == "converge"
 
+    from sdd_workflow.workflows._execution import steps_of
+
     wf_def = WorkflowDefinition.from_yaml(SDD_WORKFLOW_PATH)
     comp_step = next(s for s in _all_steps(wf_def.steps) if s.get("id") == "validate-task-completion")
+    assert comp_step["inputs"]["assigned_tasks"] == {"$ref": "assignment.tasks", "default": []}
     state = json.loads(driver.state_path.read_text(encoding="utf-8"))
-    ctx = StepContext(steps={k: {"output": v.get("output", {})} for k, v in state["step_results"].items()})
-    assert evaluate_expression(comp_step["inputs"]["assigned_tasks"], ctx) == ["T002"]
+    comp_runs = [
+        steps_of(child)[0]
+        for child in state["execution"]["sequence"]["nodes"][0]["children"]
+        if steps_of(child)[0]["id"] == "validate-task-completion"
+    ]
+    assert comp_runs[-1]["inputs"]["assigned_tasks"] == ["T002"]
 
 
 def test_unified_sdd_remediation_needs_clarification_skips_converge_and_opens_upstream_reentry(project: Path) -> None:

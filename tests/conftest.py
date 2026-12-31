@@ -79,6 +79,93 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         pytest.skip("working bash not available")
 
 
+_RECORDED_TRACES: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _sdd_behavior_trace(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """Compare each bundled ``sdd`` run with the recorded pre-refactor baseline (issue #132)."""
+    from sdd_workflow.workflows import _execution, engine
+    from tests.workflows._trace import Recorder, load_golden, record_path
+
+    recorder = Recorder()
+    original_finish = _execution.Execution.finish
+
+    def finish(self, occurrence, result):
+        outcome = original_finish(self, occurrence, result)
+        recorder.observe(self.state, occurrence.config, occurrence.node)
+        return outcome
+
+    def wrap(name):
+        original = getattr(engine.WorkflowEngine, name)
+
+        def call(self, *args, **kwargs):
+            try:
+                state = original(self, *args, **kwargs)
+            except BaseException:
+                current = self._execution_state.get()
+                if current is not None:
+                    recorder.finished(current)
+                raise
+            recorder.finished(state)
+            return state
+
+        monkeypatch.setattr(engine.WorkflowEngine, name, call)
+
+    monkeypatch.setattr(_execution.Execution, "finish", finish)
+    wrap("execute")
+    wrap("resume")
+    yield
+    if not recorder.entries:
+        return
+    if record_path() is not None:
+        _RECORDED_TRACES[request.node.nodeid] = recorder.entries
+        return
+    expected = load_golden().get(request.node.nodeid)
+    if expected is not None and request.node.rep_call_passed:
+        assert recorder.entries == expected, (
+            f"sdd behavior trace changed for {request.node.nodeid}; "
+            "compare with tests/workflows/golden/sdd-traces.json"
+        )
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item: pytest.Item, call):
+    report = yield
+    if report.when == "call":
+        item.rep_call_passed = report.passed
+    elif not hasattr(item, "rep_call_passed"):
+        item.rep_call_passed = False
+    return report
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    from tests.workflows._trace import record_path
+
+    target = record_path()
+    if target is None or not _RECORDED_TRACES:
+        return
+    import json
+    from pathlib import Path
+
+    path = Path(target)
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker:
+        path = path.with_name(f"{path.name}.{worker}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    merged = {}
+    if path.exists():
+        merged = json.loads(path.read_text(encoding="utf-8"))
+    merged.update(_RECORDED_TRACES)
+    path.write_text(
+        "{\n" + ",\n".join(
+            f"{json.dumps(key)}: {json.dumps(merged[key], ensure_ascii=False, separators=(',', ':'))}"
+            for key in sorted(merged)
+        ) + "\n}\n",
+        encoding="utf-8",
+    )
+
+
 def strip_ansi(text: str) -> str:
     """Remove ANSI escape codes from Rich-formatted CLI output."""
     return _ANSI_ESCAPE_RE.sub("", text)

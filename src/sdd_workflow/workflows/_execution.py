@@ -129,10 +129,11 @@ def steps_of(seq: dict[str, Any]) -> Any:
 LOOP_TYPES = frozenset({"while", "do-while"})
 TRANSITIONS = {
     "begin": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset()),
-    "expand": (frozenset({"ready", "blocked"}), frozenset({"result", "children", "template", "progress"})),
+    "expand": (frozenset({"ready", "blocked"}), frozenset({"result", "children", "template", "progress", "flow"})),
     "bind": (frozenset({"ready", "blocked"}), frozenset({"binding", "children"})),
     "rebind": (frozenset({"children", "blocked", "outputs"}), frozenset({"binding"})),
     "iterate": (frozenset({"children"}), frozenset({"children", "progress"})),
+    "advance": (frozenset({"children"}), frozenset({"children", "flow"})),
     "outputs": (frozenset({"children", "blocked", "outputs"}), frozenset()),
     "finish": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset({"result", "outcome", "error"})),
     "settle": (frozenset({"children"}), frozenset({"outcome", "error", "fan_results"})),
@@ -210,7 +211,7 @@ def child_path(config, path, item):
     """Return a child's reporting path from its parent occurrence."""
     return (
         [*path, str(item)]
-        if config.get("type") in {"fan-out"} | LOOP_TYPES
+        if config.get("type") in {"fan-out", "flow"} | LOOP_TYPES
         else path
     )
 
@@ -323,6 +324,8 @@ def check_node(step, node, *, changed=None, new_children=()):
         kind != "fan-out" or not isinstance(node["fan_results"], list)
     ):
         raise ValueError("Invalid fan-out aggregate results")
+    if "flow" in node and (kind != "flow" or not isinstance(node["flow"], dict)):
+        raise ValueError("Invalid flow state")
     if "template" in node and (kind != "fan-out" or not isinstance(node["template"], str)):
         raise ValueError("Invalid fan-out template")
     binding = node.get("binding")
@@ -531,6 +534,16 @@ def result_view(node):
     if "fan_results" in node:
         return {**result, "output": {**result["output"], "results": node["fan_results"]}}
     return result
+
+
+def flow_history(node):
+    """Visited flow states in order with their settled results (``None`` while unsettled)."""
+    history = []
+    for child in node.get("children", []):
+        state_id = steps_of(child)[0]["id"]
+        settled = child["nodes"][0]
+        history.append((state_id, settled.get("result") if settled["phase"] == "done" else None))
+    return history
 
 
 def _shutdown_workers(pool: ThreadPoolExecutor, pending: Any) -> None:
@@ -784,12 +797,18 @@ class Execution:
 
         occurrence = Occurrence(config, node, context, ancestry, path, public, qualified)
         calls = kind == "workflow"
+        flows = kind == "flow"
         try:
             self.transition(
                 "begin", occurrence,
                 announce=node["phase"] in {"ready", "blocked"} or calls,
             )
-            result = self.workflow(occurrence) if calls else self.execute_step(occurrence)
+            if calls:
+                result = self.workflow(occurrence)
+            elif flows:
+                result = self.flow(occurrence)
+            else:
+                result = self.execute_step(occurrence)
             return self.finish(occurrence, result)
         except BaseException:
             if node.get("active"):
@@ -1045,6 +1064,69 @@ class Execution:
             publish=not missing,
         )
         return outcome
+
+    def flow(self, occurrence):
+        """Run a decision-table flow: execute the current state, then route to the next."""
+        from ._flow import END, FlowError, FlowRuntime
+
+        config, node, context = occurrence.config, occurrence.node, occurrence.context
+        ancestry, path, public = occurrence.ancestry, occurrence.path, occurrence.public
+        flow_id = config["id"]
+        literal = replace(context, literal=True)
+        if not node.get("children"):
+            runtime = FlowRuntime(config, context.inputs, [], node.get("flow"))
+            try:
+                target, _ = runtime.advance(None, None)
+                if target == END:
+                    return StepResult(StepStatus.COMPLETED, output={"flow": flow_id})
+                first = runtime.materialize(target)
+            except FlowError as exc:
+                return StepResult(
+                    StepStatus.FAILED, output={"flow": flow_id}, error=f"Flow {flow_id!r}: {exc}"
+                )
+            data = self.record(
+                config,
+                StepResult(StepStatus.COMPLETED, output={"flow": flow_id, "start": target}),
+            )
+            data["input"] = {}
+            self.transition(
+                "expand", occurrence,
+                {"result": data, "children": [sequence([first])], "flow": runtime.flow_state},
+                publish=True,
+            )
+        else:
+            for index, child in enumerate(node["children"][:-1]):
+                self.run(
+                    child, literal, ancestry, path=(*path, index), public=public,
+                    steps=steps_of(child),
+                )
+        while True:
+            children = node["children"]
+            index = len(children) - 1
+            current = children[index]
+            outcome, error = self.run(
+                current, literal, ancestry, path=(*path, index), public=public,
+                steps=steps_of(current),
+            )
+            if outcome in HALTING:
+                return SubtreeResult(outcome, error)
+            history = flow_history(node)
+            runtime = FlowRuntime(config, context.inputs, history, node.get("flow"))
+            settled, record = history[-1]
+            try:
+                target, hops = runtime.advance(settled, record)
+                following = None if target == END else runtime.materialize(target)
+            except FlowError as exc:
+                return SubtreeResult("failed", f"Flow {flow_id!r}: {exc}")
+            self.state.append_log(
+                {"event": "flow_route", "step_id": settled, "via": hops, "to": target}
+            )
+            if following is None:
+                return SubtreeResult("completed", None)
+            self.transition(
+                "advance", occurrence,
+                {"children": [*children, sequence([following])], "flow": runtime.flow_state},
+            )
 
     def workflow(self, occurrence):
         from .engine import WorkflowDefinition, workflow_dir_for
